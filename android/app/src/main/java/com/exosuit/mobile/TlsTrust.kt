@@ -60,7 +60,11 @@ object TlsTrust {
         return file.inputStream().use { CertificateFactory.getInstance("X.509").generateCertificates(it) }.filterIsInstance<X509Certificate>()
     }
 
-    /** The platform's HTTPS (NativeKit's HTTP client on Android) trusts the system roots plus the development CA. */
+    /**
+     * The platform's TLS trusts the system roots plus the development CA: HTTPS (NativeKit's HTTP client on Android) through
+     * HttpsURLConnection's default factory, and secure WebSockets (NativeKit's TLS on Android is a javax.net.ssl socket from
+     * SSLSocketFactory.getDefault()) through the default SSLContext.
+     */
     private fun trustPlatformHttps(extra: List<X509Certificate>) {
         val store = KeyStore.getInstance(KeyStore.getDefaultType())
         store.load(null, null)
@@ -73,6 +77,7 @@ object TlsTrust {
         factory.init(store)
         val context = SSLContext.getInstance("TLS")
         context.init(null, factory.trustManagers, null)
+        SSLContext.setDefault(context)
         HttpsURLConnection.setDefaultSSLSocketFactory(context.socketFactory)
     }
 }
