@@ -9,6 +9,11 @@ import haxeon.rpc.RpcPeerOptions;
 import exohost.remote.MachineDeviceSession;
 import exohost.remote.MachineDeviceStore;
 import exohost.remote.MachineRelayIds;
+import exohost.remote.RelayCredentialMigration;
+import exohost.remote.RelayCredentialMigration.RelayCredentialMigrationResult;
+import workspace.runtime.WorkspaceCredentialStores.RelayCredentialLocation;
+import workspace.runtime.FileWorkspaceCredentialStore;
+import workspace.runtime.WorkspaceCredentialStores;
 import workspace.service.MachineDirectoryProtocol;
 import workspace.service.MachineDirectoryProtocol.MachineDirectory;
 import workspace.service.MachineGrants;
@@ -34,6 +39,9 @@ class MachineRemoteUnitTests {
 		machineGrants();
 		machineDeviceStore();
 		machineRelayIds();
+		relayCredentialLocation();
+		privateCredentialFiles();
+		relayCredentialMigration();
 		forwardedIntro();
 		machineDeviceSession();
 		return failures;
@@ -135,6 +143,14 @@ class MachineRemoteUnitTests {
 			check(again.remembered("https://a.example") == fresh && again.remembered("https://b.example") == null, "a remembered id persists");
 			check(again.choose("https://a.example", legacy, function(_) return true, make) == fresh && made == 1,
 				"a remembered id wins over the catalog id and over a new one");
+			check(again.choose("https://a.example", legacy, function(_) return false, make) == fresh && made == 1,
+				"an OS store (maybe locked) keeps a remembered id even when its secrets are not found");
+			check(again.choose("https://a.example", legacy, function(id) return id == legacy, make, true) == legacy && made == 1,
+				"in the file store a remembered id whose secrets are gone gives way to the catalog id the machine holds secrets under");
+			check(again.choose("https://a.example", legacy, function(_) return false, make, true) == fresh && made == 2,
+				"in the file store a remembered id whose secrets are gone is not used again: a new one is made");
+			check(again.choose("https://a.example", legacy, function(_) return true, make, true) == fresh && made == 2,
+				"in the file store a remembered id whose secrets are held is kept");
 			var refused = false;
 			try again.remember("https://c.example", "machine-1") catch (_:Dynamic) refused = true;
 			check(refused, "only a 32-hex-digit id is remembered");
@@ -146,6 +162,117 @@ class MachineRemoteUnitTests {
 		} catch (error:Dynamic)
 			check(false, "relay ids: " + Std.string(error));
 		try sys.FileSystem.deleteFile(file) catch (_:Dynamic) {}
+	}
+
+	/** Where relay secrets go: a test's own directory only with the loopback switch, exohost's files on macOS, else the OS store. */
+	static function relayCredentialLocation():Void {
+		var home = "/home/credentials";
+		check(describe(WorkspaceCredentialStores.locate("Mac", null, null, home)) == "files /home/credentials",
+			"macOS keeps relay secrets in exohost's private folder");
+		check(describe(WorkspaceCredentialStores.locate("Windows", null, null, home)) == "os"
+			&& describe(WorkspaceCredentialStores.locate("Linux", null, null, home)) == "os", "Windows and Linux keep the OS credential store");
+		for (system in ["Mac", "Windows", "Linux"]) {
+			check(describe(WorkspaceCredentialStores.locate(system, "/t", "1", home)) == "test /t", system + ": a test directory with the loopback switch");
+			check(describe(WorkspaceCredentialStores.locate(system, "/t", null, home)).indexOf("test") < 0
+				&& describe(WorkspaceCredentialStores.locate(system, "", "1", home)).indexOf("test") < 0,
+				system + ": a test directory alone, or an empty one, is ignored");
+		}
+	}
+
+	static function describe(location:RelayCredentialLocation):String {
+		return switch (location) {
+			case TestDirectory(directory): "test " + directory;
+			case PrivateFiles(directory): "files " + directory;
+			case OsStore: "os";
+		}
+	}
+
+	static function tempBase(name:String):String {
+		var temp = Sys.systemName() == "Windows" ? Sys.getEnv("TEMP") : "/tmp";
+		return haxe.io.Path.join([temp, name + "-" + Sys.getPid() + "-" + Std.int(Sys.time())]);
+	}
+
+	static function removeTree(directory:String):Void {
+		if (!sys.FileSystem.exists(directory))
+			return;
+		for (name in sys.FileSystem.readDirectory(directory)) {
+			var path = haxe.io.Path.join([directory, name]);
+			if (sys.FileSystem.isDirectory(path)) removeTree(path) else sys.FileSystem.deleteFile(path);
+		}
+		sys.FileSystem.deleteDirectory(directory);
+	}
+
+	/** The private store makes its folder 0700 and its files 0600, and refuses a folder others can read. */
+	static function privateCredentialFiles():Void {
+		if (Sys.systemName() == "Windows")
+			return;
+		var base = tempBase("exohost-credentials");
+		var folder = haxe.io.Path.join([base, "credentials"]);
+		try {
+			sys.FileSystem.createDirectory(base);
+			var store = FileWorkspaceCredentialStore.privateIn(folder);
+			store.write("relay:https://a.example/machine/1", Bytes.ofString("bearer"));
+			check(store.read("relay:https://a.example/machine/1").toString() == "bearer" && store.read("other") == null, "a secret round-trips");
+			check(sys.FileSystem.stat(folder).mode & 511 == 448, "the folder is 0700");
+			var files = sys.FileSystem.readDirectory(folder);
+			check(files.length == 1 && sys.FileSystem.stat(haxe.io.Path.join([folder, files[0]])).mode & 511 == 384, "a secret's file is 0600");
+			var open = haxe.io.Path.join([base, "open"]);
+			sys.FileSystem.createDirectory(open);
+			Sys.command("chmod", ["755", open]);
+			var refused = false;
+			try FileWorkspaceCredentialStore.privateIn(open) catch (_:Dynamic) refused = true;
+			check(refused, "a folder others can read is refused");
+		} catch (error:Dynamic)
+			check(false, "private credential files: " + Std.string(error));
+		try removeTree(base) catch (_:Dynamic) {}
+	}
+
+	/**
+		Moving a relay's secrets out of an older build's keychain: all of them or none, never asking (a reader that would ask
+		throws), and once per account, so a keychain that asked anyway asks at most once.
+	**/
+	static function relayCredentialMigration():Void {
+		var base = tempBase("exohost-migration");
+		var bearer = "relay:https://a.example/machine/0123", key = "noise-static:0123";
+		try {
+			sys.FileSystem.createDirectory(base);
+			var marker = haxe.io.Path.join([base, RelayCredentialMigration.MARKER]);
+			var keychain = [bearer => "b1", key => "k1"];
+			var reads = 0;
+			var silent = function(account:String):Null<Bytes> {
+				reads++;
+				return keychain.exists(account) ? Bytes.ofString(keychain.get(account)) : null;
+			};
+			var store = FileWorkspaceCredentialStore.privateIn(haxe.io.Path.join([base, "moved"]));
+			check(RelayCredentialMigration.run([bearer, key], store, silent, marker) == Moved, "secrets the keychain gives silently are moved");
+			check(store.read(bearer).toString() == "b1" && store.read(key).toString() == "k1", "the bearer and the key are in the file store");
+			check(RelayCredentialMigration.run([bearer, key], store, silent, marker) == NeedsReenable && reads == 2,
+				"an account is tried once: the keychain is not read again");
+
+			var asking = FileWorkspaceCredentialStore.privateIn(haxe.io.Path.join([base, "asking"]));
+			var other = "relay:https://b.example/machine/0456", otherKey = "noise-static:0456";
+			keychain.set(other, "b2");
+			var wouldAsk = function(account:String):Null<Bytes> {
+				if (account == otherKey)
+					throw "the operating-system credential store denied access";
+				return silent(account);
+			};
+			check(RelayCredentialMigration.run([other, otherKey], asking, wouldAsk, marker) == NeedsReenable, "a key the keychain would ask for is not moved");
+			check(asking.read(other) == null && asking.read(otherKey) == null, "nor is its bearer: a bearer without its key is a different machine");
+
+			var partial = FileWorkspaceCredentialStore.privateIn(haxe.io.Path.join([base, "partial"]));
+			var lone = "relay:https://d.example/machine/0abc", loneKey = "noise-static:0abc";
+			keychain.set(lone, "b3");
+			check(RelayCredentialMigration.run([lone, loneKey], partial, silent, marker) == NeedsReenable,
+				"a bearer whose key the keychain does not hold is not moved");
+			check(partial.read(lone) == null && partial.read(loneKey) == null, "nothing is written for a partial keychain");
+
+			var empty = FileWorkspaceCredentialStore.privateIn(haxe.io.Path.join([base, "empty"]));
+			check(RelayCredentialMigration.run(["relay:https://c.example/machine/0789", "noise-static:0789"], empty, silent, marker) == Absent
+				&& empty.read("relay:https://c.example/machine/0789") == null, "a keychain holding nothing moves nothing");
+		} catch (error:Dynamic)
+			check(false, "relay credential migration: " + Std.string(error));
+		try removeTree(base) catch (_:Dynamic) {}
 	}
 
 	static function hexBytes(hex:String):Bytes {

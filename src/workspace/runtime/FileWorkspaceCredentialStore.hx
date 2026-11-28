@@ -5,18 +5,33 @@ import haxe.io.Bytes;
 import haxe.io.Path;
 import sys.FileSystem;
 
+@:hlNative("haxeon_runtime", "__host_prepare_private_directory")
+extern function preparePrivateDirectory(path:String):Bool;
+
 /**
-	Test-only secret store: one hex file per account in a directory the test owns. It exists so local
-	relay tests never write to the user's OS credential store; `WorkspaceCredentialStores` hands it out
-	only for loopback development relays.
+	Secrets as one hex file per account in a directory: exohost's private `credentials` folder on macOS
+	(`privateIn`), or a directory a test owns (`EXOSUIT_RELAY_TEST_CREDENTIALS_DIR`). `WorkspaceCredentialStores`
+	picks it. A file is named by a hash of the account, and a new one is created with mode 0600.
 **/
 class FileWorkspaceCredentialStore implements WorkspaceCredentialStore {
 	final directory:String;
 
 	public function new(directory:String) {
 		if (directory == null || directory.length == 0 || !FileSystem.isDirectory(directory))
-			throw "Test credential directory does not exist";
+			throw "The credential directory does not exist";
 		this.directory = directory;
+	}
+
+	/**
+		The store in `directory`, created with mode 0700 if missing. Refuses a directory others can read or that
+		another account owns, so a secret is never written where it is not private.
+	**/
+	public static function privateIn(directory:String):FileWorkspaceCredentialStore {
+		if (directory == null || directory.length == 0)
+			throw "The credential folder is not set";
+		if (!preparePrivateDirectory(directory))
+			throw "The credential folder " + directory + " cannot be made readable only by this user";
+		return new FileWorkspaceCredentialStore(directory);
 	}
 
 	public function read(account:String):Null<Bytes> {
@@ -48,12 +63,12 @@ class FileWorkspaceCredentialStore implements WorkspaceCredentialStore {
 
 	static function fromHex(text:String):Bytes {
 		if (text.length % 2 != 0)
-			throw "Invalid test credential file";
+			throw "Invalid credential file";
 		var bytes = Bytes.alloc(text.length >> 1);
 		for (index in 0...bytes.length) {
 			var high = digit(text.charCodeAt(index * 2)), low = digit(text.charCodeAt(index * 2 + 1));
 			if (high < 0 || low < 0)
-				throw "Invalid test credential file";
+				throw "Invalid credential file";
 			bytes.set(index, high * 16 + low);
 		}
 		return bytes;

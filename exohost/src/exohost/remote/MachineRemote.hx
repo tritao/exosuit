@@ -16,6 +16,7 @@ import exohost.ExohostClient;
 import exohost.ExohostPaths;
 import exohost.ExohostRecord.ExohostRecords;
 import exohost.remote.MachineDeviceSession.MachineSessionHost;
+import exohost.remote.RelayCredentialMigration.RelayCredentialMigrationResult;
 import workspace.runtime.WorkspaceCredentialStores;
 import workspace.runtime.WorkspaceNoiseIdentity;
 import workspace.runtime.WorkspacePairingManager;
@@ -42,7 +43,8 @@ private typedef PendingApproval = {
 	machine-level directory filtered to the device's grants; and, when a device opens a granted workspace, a stream
 	forwarded to that workspace's service over its local pipe with the grants attached (`MachineDeviceSession`).
 
-	Secrets: the Noise static key and the relay bearer live in the OS credential store under the machine's relay id. Each
+	Secrets: the Noise static key and the relay bearer live in the credential store `WorkspaceCredentialStores.relay` picks
+	(exohost's `credentials` folder on macOS, the OS credential store elsewhere) under the machine's relay id. Each
 	relay gets its own id, derived from a Noise key made for it (`MachineKeys.relayId`); a relay set up before that keeps
 	the 32 hex digits of the catalog id (`MachineRelayIds`). Devices learn the relay id from the invitation and the
 	directory's `relay` field. `machine-relay.json` in exohost's home holds only the relay origin and that id,
@@ -51,6 +53,12 @@ private typedef PendingApproval = {
 **/
 class MachineRemote implements MachineSessionHost {
 	static inline final MAX_SESSIONS = 16;
+
+	/** Remote access on macOS when the relay secrets are not in exohost's folder and could not be moved from the keychain. */
+	public static inline final MIGRATION_FAILED = "relay_credential_missing: this machine's relay credential is not in exohost's "
+		+ "credentials folder, and it could not be moved from the macOS keychain an older Exosuit used: the keychain would have "
+		+ "asked for a password, or did not hold all of it. Turn remote access off and on again: this machine gets a new relay id, "
+		+ "and paired devices pair again.";
 
 	final events:EventPump;
 	final hub:NativeRpcHub;
@@ -127,10 +135,17 @@ class MachineRemote implements MachineSessionHost {
 			throw "relay_loopback_disabled";
 		// A relay set up before machine-relay-ids.json: remember its id, so turning remote access off and on keeps it.
 		try new MachineRelayIds(relayIdsFile()).remember(target.origin, target.machineId) catch (_:Dynamic) {}
-		var credentials = WorkspaceCredentialStores.relay();
+		var credentials = credentialStore();
 		var stored = credentials.read(WorkspaceCredentialStores.machineAccount(target));
-		if (stored == null)
-			throw "relay_credential_missing";
+		if (stored == null) {
+			var moved = moveFromKeychain(target, credentials);
+			if (moved == null)
+				throw "relay_credential_missing";
+			if (moved)
+				stored = credentials.read(WorkspaceCredentialStores.machineAccount(target));
+			if (stored == null)
+				throw MIGRATION_FAILED;
+		}
 		var token = stored.toString();
 		wipe(stored);
 		endpoint = target;
@@ -163,6 +178,13 @@ class MachineRemote implements MachineSessionHost {
 		endpoint = null;
 	}
 
+	/** exohost's own folder for relay secrets on macOS (`WorkspaceCredentialStores`): mode 0700, one 0600 file per secret. */
+	public static function credentialsDirectory():String
+		return Path.join([ExohostPaths.home(), "credentials"]);
+
+	static function credentialStore():workspace.runtime.WorkspaceCredentialStore
+		return WorkspaceCredentialStores.relay(credentialsDirectory());
+
 	public static function relayIdsFile():String
 		return Path.join([ExohostPaths.home(), "machine-relay-ids.json"]);
 
@@ -180,29 +202,66 @@ class MachineRemote implements MachineSessionHost {
 	**/
 	function relayIdFor(origin:String, credentials:workspace.runtime.WorkspaceCredentialStore):String {
 		var canonical = new RelayMachineEndpoint(origin, StringTools.lpad("", "0", 32)).origin;
+		// Only this store is asked: secrets an older build left in the keychain are moved when exohost starts with remote
+		// access on (`load`), so turning it on never reads the keychain.
+		// Only on macOS's file store is a missing secret really gone: a locked Secret Service also answers "not found", so
+		// elsewhere a remembered id is kept and a legacy id needs only its bearer, as before.
+		var filesOnly = WorkspaceCredentialStores.usesPrivateFiles(credentialsDirectory());
 		return new MachineRelayIds(relayIdsFile()).choose(canonical, legacyRelayId(), function(id) {
-			var stored = credentials.read(WorkspaceCredentialStores.machineAccount(new RelayMachineEndpoint(canonical, id)));
-			if (stored == null)
-				return false;
-			wipe(stored);
-			return true;
+			var target = new RelayMachineEndpoint(canonical, id);
+			return filesOnly ? holds(target, credentials) : holdsBearer(target, credentials);
 		}, function() {
 			var generated = NoiseSession.generateKeypair();
 			var id = MachineKeys.relayId(generated.publicKey);
-			try credentials.write("noise-static:" + id, generated.privateKey) catch (error:Dynamic) {
+			try credentials.write(WorkspaceCredentialStores.noiseAccount(id), generated.privateKey) catch (error:Dynamic) {
 				wipe(generated.privateKey);
 				throw error;
 			}
 			wipe(generated.privateKey);
 			return id;
-		});
+		}, filesOnly);
+	}
+
+	/** Whether the store holds both the bearer and the Noise key of this relay id: only then can it be used and proven. */
+	static function holds(target:RelayMachineEndpoint, credentials:workspace.runtime.WorkspaceCredentialStore):Bool {
+		for (account in [WorkspaceCredentialStores.machineAccount(target), WorkspaceCredentialStores.noiseAccount(target.machineId)]) {
+			var stored = credentials.read(account);
+			if (stored == null)
+				return false;
+			wipe(stored);
+		}
+		return true;
+	}
+
+	/** Whether the store holds the bearer of this relay id (the OS stores' rule for a legacy id). */
+	static function holdsBearer(target:RelayMachineEndpoint, credentials:workspace.runtime.WorkspaceCredentialStore):Bool {
+		var stored = credentials.read(WorkspaceCredentialStores.machineAccount(target));
+		if (stored == null)
+			return false;
+		wipe(stored);
+		return true;
+	}
+
+	/**
+		Moves this relay id's bearer and Noise key out of the keychain an older macOS build kept them in, without asking
+		(`RelayCredentialMigration`, at most once per id), when exohost starts with remote access on. True when both were
+		moved, false when nothing was (the keychain would have asked, held only one of them, or held neither), null when
+		this store has no keychain to move from (tests, Windows, Linux).
+	**/
+	static function moveFromKeychain(target:RelayMachineEndpoint, credentials:workspace.runtime.WorkspaceCredentialStore):Null<Bool> {
+		var keychain = WorkspaceCredentialStores.legacyKeychainReader(credentialsDirectory());
+		if (keychain == null)
+			return null;
+		var accounts = [WorkspaceCredentialStores.machineAccount(target), WorkspaceCredentialStores.noiseAccount(target.machineId)];
+		var marker = Path.join([credentialsDirectory(), RelayCredentialMigration.MARKER]);
+		return RelayCredentialMigration.run(accounts, credentials, keychain, marker) == Moved;
 	}
 
 	/** Sets up remote access with this relay: a bearer in the credential store and the machine's config. Safe to repeat for the same relay. */
 	function enable(origin:String):Void {
 		if (storeError != null)
 			throw storeError;
-		var credentials = WorkspaceCredentialStores.relay();
+		var credentials = credentialStore();
 		var current = endpoint;
 		if (current != null) {
 			if (current.origin == new RelayMachineEndpoint(origin, current.machineId).origin)

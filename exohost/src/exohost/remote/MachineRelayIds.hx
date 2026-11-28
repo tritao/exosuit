@@ -50,15 +50,20 @@ class MachineRelayIds {
 	}
 
 	/**
-		The relay id to use with a relay: the remembered one; else `legacy` (the catalog id's hex) when this machine already
-		holds a bearer for the relay under it (`hasBearer`), since its devices are paired under that id; else `fresh()`, a
-		new id (which also makes the Noise key it is derived from).
+		The relay id to use with a relay: the remembered one; else `legacy` (the catalog id's hex) when this machine holds
+		its secrets under it (`holds`), since its devices are paired under that id; else `fresh()`, a new id (which also
+		makes the Noise key it is derived from).
+
+		With `dropUnheld` (macOS's file store, where a missing secret is really gone) a remembered id is used only while
+		`holds` it: without its key the relay cannot be shown the id is this machine's, and its devices could not reach
+		this machine under it anyway. Elsewhere a missing secret may be a locked store (a Secret Service whose unlock
+		prompt was dismissed answers "not found"), so the remembered id is kept and its devices stay paired.
 	**/
-	public function choose(origin:String, legacy:Null<String>, hasBearer:String->Bool, fresh:Void->String):String {
+	public function choose(origin:String, legacy:Null<String>, holds:String->Bool, fresh:Void->String, dropUnheld:Bool = false):String {
 		var known = remembered(origin);
-		if (known != null)
+		if (known != null && (!dropUnheld || holds(known)))
 			return known;
-		if (legacy != null && valid(legacy) && hasBearer(legacy))
+		if (legacy != null && valid(legacy) && legacy != known && holds(legacy))
 			return legacy;
 		var made = fresh();
 		if (!valid(made))
