@@ -170,7 +170,7 @@ A device is a paired client. It pairs once with a machine (exohost) and sees the
 - **Pairing.** A one-time invitation from the Remote Access panel (`RemoteAccessPanel`, exohost's `remote-*` ops), Noise
   XX over the relay's pairing socket, a code both sides compare, and the owner's approval. The device side is
   `DevicePairing`; exohost keeps pins and grants in `machine-devices.json` (`MachineDeviceStore`), keys in the OS
-  credential store. Details: [relay-identity.md](mobile/relay-identity.md).
+  credential store (on macOS in its private `credentials` folder instead). Details: [relay-identity.md](mobile/relay-identity.md).
 - **Channel.** Each device has one Noise channel carrying stream frames (`StreamMultiplexer`). Stream 0 is the
   machine directory, served by exohost (`MachineDeviceSession`) and filtered to the device's grants. `OPEN` starts an
   idle service and opens a stream that exohost forwards, unread, to the service's pipe after an intro naming the device

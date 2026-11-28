@@ -33,9 +33,12 @@ proof is `bd14af04eba3b85dbfb2bca787b9a64bcf63070ec15a5e2de9170096057b1598`. `re
 
 Turning remote access on with a relay picks its relay id (`MachineRelayIds.choose`):
 
-1. the id remembered for that relay origin in `machine-relay-ids.json` (exohost's home);
-2. else the catalog id's hex, when exohost already holds a bearer for the relay under it: a relay used before relay ids
-   were separate keeps that id, so its devices stay paired;
+1. the id remembered for that relay origin in `machine-relay-ids.json` (exohost's home). On macOS only while exohost
+   holds both its bearer and key: a missing secret in its files is really gone, and an id without its key could not be
+   proven, so it is not used again. Windows and Linux keep the remembered id regardless, since a locked Secret
+   Service also answers "not found";
+2. else the catalog id's hex, when exohost already holds the relay's secrets under it (macOS: bearer and key;
+   elsewhere: the bearer): a relay used before relay ids were separate keeps that id, so its devices stay paired;
 3. else a new id: exohost makes a Noise key for this relay, stores it as the relay identity's key
    (`noise-static:<relay id>` in the credential store) and derives the relay id from it.
 
@@ -45,6 +48,50 @@ it but keeps `machine-relay-ids.json`, the bearer and the key, so on again with 
 The machine directory names the relay id in its optional field 5, `relay` (RPC-VECTORS.md, method 180). The phone
 accepts a directory that names its relay id under any machine id. A machine that sends no `relay` must answer with the
 relay id, or `machine-` and the relay id, as its machine id (the old rule).
+
+## Where the secrets are kept
+
+The bearer (`relay:<origin>/machine/<relay id>`) and the Noise key (`noise-static:<relay id>`) are kept by
+`WorkspaceCredentialStores.relay`:
+
+| System | Store | Asks the user? |
+| --- | --- | --- |
+| macOS | files in exohost's `credentials` folder (`~/.local/state/exosuit/exohost/credentials`, or under `EXOSUIT_EXOHOST_HOME`): the folder mode 0700, one 0600 file per secret, named by a hash of the account | never |
+| Windows | Credential Manager, service `com.exosuit.workspace-relay` | never |
+| Linux | the Secret Service (`libsecret`), same service | only to unlock a locked collection |
+| tests | `EXOSUIT_RELAY_TEST_CREDENTIALS_DIR`, honoured only with `EXOSUIT_RELAY_ALLOW_LOOPBACK_HTTP=1` | never |
+
+Why not the macOS keychain: a login keychain item trusts a program by its code signature's designated requirement. A
+self-built `hl` is ad-hoc signed, so that requirement is its code hash, and every rebuild of the runtime is a new,
+untrusted program: macOS then asks "hl wants to access key com.exosuit.workspace-relay" and wants the login keychain
+password. That prompt never offers Touch ID, and a daemon must not wait on it. The trust also named `hl`, the VM, not
+exohost: any bytecode `hl` ran was trusted alike. So the keychain kept the secrets from other programs of this user
+little better than files only this user can read do, and those files never ask. What the files do not have: the
+keychain's encryption at rest when the Mac is off is FileVault's job here, and a backup (Time Machine) copies the
+folder like the rest of the home folder.
+
+What was weighed and not done, for a self-built exohost:
+
+- The data-protection keychain (`kSecUseDataProtectionKeychain`), and with it Touch ID (`kSecAccessControlUserPresence`)
+  or a Secure Enclave key: they need a `keychain-access-groups` entitlement, which only a provisioning profile from an
+  Apple developer team grants. And remote access is used away from the Mac: a secret behind Touch ID would leave
+  exohost unable to reconnect after a restart until someone touched the sensor.
+- A keychain key that encrypts the files, stored with an access list that trusts any program: the same protection as
+  the files, plus the keychain's lock (which asks to unlock it when the login keychain password is not the Mac's).
+- A stable signature: signing `hl` with a fixed identifier and a local code-signing certificate keeps "Always Allow"
+  across rebuilds, but the owner has to make a certificate first, every prompt still wants the keychain password, and
+  it still trusts the VM rather than exohost.
+
+Moving from the keychain: an exohost that starts with remote access on (`machine-relay.json`) and finds no bearer for
+its relay in the folder reads the bearer and key that an older build left in the keychain once (`RelayCredentialMigration`, `nk_credentials_get_without_ui`), never letting macOS
+ask. If both can be read they are moved, and remote access goes on with the same relay id and pairings. If the keychain
+would ask (the common case: it trusts only the `hl` build that wrote the items), or holds only one of them or neither,
+nothing is moved and the Remote Access
+status says `relay_credential_missing: ... Turn remote access off and on again`. Doing that gives the relay a new id and
+key; paired devices pair again. `keychain-migration.json` in the folder records the accounts tried, so the keychain is
+never read for them again; the old items stay in the keychain (deleting them could ask too) and can be removed in
+Keychain Access (`com.exosuit.workspace-relay`). Turning remote access on never reads the keychain: a relay that was off
+when exohost was updated gets a new relay id, and its devices pair again.
 
 ## The invitation fingerprint
 

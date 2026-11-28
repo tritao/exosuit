@@ -45,7 +45,8 @@ local pipe, devices through the relay as paired devices. All of them hold one `W
 ### 3. Remote: devices pair with the machine
 
 - **Identity.** exohost holds the machine's relay identity: a relay id per relay, the Noise static key and the relay
-  bearer in the OS credential store ([relay-identity.md](../mobile/relay-identity.md)). One machine socket to the
+  bearer in the OS credential store, on macOS in exohost's private `credentials` folder
+  ([relay-identity.md](../mobile/relay-identity.md#where-the-secrets-are-kept)). One machine socket to the
   relay.
 - **Devices and grants.** exohost keeps the paired devices and their grants in `machine-devices.json`. Pairing grants
   only the machine directory; the owner grants workspaces, each with capabilities (presets read, edit, all, or an
@@ -64,5 +65,6 @@ local pipe, devices through the relay as paired devices. All of them hold one `W
 - exohost is required: it holds the workspace list, starts services and holds remote access. It must run on every
   system Exosuit runs on; the tray is Windows only.
 - exohost holds secrets: device pins and grants in its home, which is private to the user, and keys in the OS
-  credential store.
+  credential store (on macOS, files in its home: the keychain asked again after every rebuild of an ad-hoc-signed
+  runtime).
 - A crash in one workspace's service affects only that workspace.

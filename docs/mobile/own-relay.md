@@ -31,6 +31,12 @@ Point the editor at it. Either type the https URL in the Remote Access panel (th
 Settings under Remote access, "Relay URL" (`remote/access/relay_url` in `settings.json`). It is saved and survives
 restarts. Empty means the old default.
 
+The machine's credential for the relay (its bearer and Noise key) stays on the machine: on macOS in exohost's
+`credentials` folder (`~/.local/state/exosuit/exohost/credentials`, files only you can read), on Windows in Credential
+Manager, on Linux in the Secret Service. macOS does not use the keychain because it asked for the keychain password after
+every rebuild of the runtime; why, and how an older keychain item is moved:
+[relay-identity.md](relay-identity.md#where-the-secrets-are-kept).
+
 If remote access was already enabled with another relay, press "Use a different relay" in the panel first. Devices
 paired through the old relay stop working and must pair again.
 
