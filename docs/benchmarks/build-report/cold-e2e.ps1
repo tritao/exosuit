@@ -96,17 +96,20 @@ $meta = [ordered]@{
 
 # --- Clean (timed, outside the measured build). ---------------------------------------------------------------------
 $clean = [Diagnostics.Stopwatch]::StartNew()
+# Reset to what a fresh clone has: every git-ignored path in the checkout and in every submodule goes, except local
+# state no build reads (agent and user settings, recorded perf runs, node tooling of the relay and naming tools).
+$keep = '^(\.claude/|\.local/|docs/benchmarks/perf-harness/runs/)|(^|/)(node_modules|\.wrangler)/'
 $targets = if ($SkipClean) { @() } else { @(
-	git -C $root clean -ndX |
-		ForEach-Object { $_ -replace '^Would remove ', '' } |
-		Where-Object { $_ -match '(^|/)(build[^/]*|__pycache__|\.ruff_cache)/$' } |
+	@(git -C $root clean -ndX | ForEach-Object { $_ -replace '^Would remove ', '' }) +
+	@(git -C $root submodule foreach --quiet --recursive 'git clean -ndX | sed "s|^Would remove |$displaypath/|"') |
+		Where-Object { $_ -and $_ -notmatch $keep } |
 		ForEach-Object { Join-Path $root $_ }
-) + @((Join-Path $haxeon 'out'), (Join-Path $haxeon '.tools')) }
+) }
 foreach ($target in $targets) {
 	if (Test-Path $target) {
 		Log "removing $target"
-		# cmd's rd handles paths past MAX_PATH that Remove-Item and git trip on.
-		cmd /c "rd /s /q `"$target`"" | Out-Null
+		# cmd's rd and del handle paths past MAX_PATH that Remove-Item and git trip on.
+		if (Test-Path -PathType Container $target) { cmd /c "rd /s /q `"$target`"" | Out-Null } else { cmd /c "del /f /q `"$target`"" | Out-Null }
 		if (Test-Path $target) { throw "could not remove $target" }
 	}
 }
