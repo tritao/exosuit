@@ -58,12 +58,10 @@ def short_tree(tree: str) -> str:
     return parts[-1]
 
 
-def main() -> int:
-    run = Path(sys.argv[1]).resolve()
-    drill = Path(sys.argv[sys.argv.index("--drill") + 1]) if "--drill" in sys.argv else run.parent / "drill"
-    out = Path(sys.argv[sys.argv.index("--out") + 1]) if "--out" in sys.argv else run / "build-anatomy.html"
+def build_data(run: Path, drill: Path | None) -> dict:
+    """Everything the anatomy page shows for one run (and the comparison page shows for two)."""
     rep = json.loads((run / "report.json").read_text(encoding="utf-8"))
-    drilled = json.loads((drill / "drill.json").read_text(encoding="utf-8")) if (drill / "drill.json").exists() else {}
+    drilled = json.loads((drill / "drill.json").read_text(encoding="utf-8")) if drill and (drill / "drill.json").exists() else {}
 
     procs = rep["processes"]
     index = {p["key"]: i for i, p in enumerate(procs)}
@@ -197,10 +195,36 @@ def main() -> int:
         "log": [[round(t, 1), x[:200]] for t, x in rep["log"] if t is not None],
         "duplicates": duplicates, "drill": drilled,
     }
+    return data
+
+
+def label_of(p: dict) -> str:
+    """A name for a process that is stable across runs (pids and times are not): program plus what it works on."""
+    c = p["cmd"].replace("\\", "/")
+    for pattern, fmt in (
+        (r"--output=[^\"]*?/(?:(agent)/build/(terminal-host)|([^/]+)/build)/host/main\.hl", "haxeon compile {}"),
+        (r" -S \S*?/([^/\s]+(?:/native)?)\s", "configure {}"),
+        (r"[\/]([^\/\s\"]+\.(?:c|cc|cpp|cxx))", "{}"),
+        (r"--build\s+\"?\S*?/host/([^/\s\"]+)", "build {}"),
+    ):
+        m = re.search(pattern, c)
+        if m:
+            groups = [g for g in m.groups() if g]
+            arg = groups[-1] if groups else ""
+            return f"{p['n']} · {fmt.format(re.sub(r'-[0-9a-f]{10}$', '', arg))}".strip()
+    return p["n"]
+
+
+def main() -> int:
+    run = Path(sys.argv[1]).resolve()
+    drill = Path(sys.argv[sys.argv.index("--drill") + 1]) if "--drill" in sys.argv else run.parent / "drill"
+    out = Path(sys.argv[sys.argv.index("--out") + 1]) if "--out" in sys.argv else run / "build-anatomy.html"
+    data = build_data(run, drill)
+    rows = data["procs"]
     template = (HERE / "build_anatomy.template.html").read_text(encoding="utf-8")
     payload = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
     out.write_text(template.replace("/*__DATA__*/null", payload), encoding="utf-8")
-    print(f"wrote {out} ({out.stat().st_size // 1024} KB, {len(rows)} processes, {len(edges)} ninja steps)")
+    print(f"wrote {out} ({out.stat().st_size // 1024} KB, {len(rows)} processes, {len(data['edges'])} ninja steps)")
     return 0
 
 
