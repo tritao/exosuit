@@ -599,7 +599,7 @@ Standard Haxe APIs haxeon's standard library does not have yet. Each one forced 
   the line went to `CreateProcess` too, so a shell line (`a > log 2>&1`, as `WatchRun` and `ProfileCapture` pass) was
   not run by a shell at all. Haxe's own HashLink `Process` builds `"cmd" args...` with C-runtime quoting only, and
   `"%COMSPEC%" /C "line"` for the shell form.
-- **Fix:** haxeon `7a7a99e05` builds the line as Haxe's HashLink `Process` does: `"%COMSPEC%" /C "cmd"` without
+- **Fix:** haxeon `6248d8d59` builds the line as Haxe's HashLink `Process` does: `"%COMSPEC%" /C "cmd"` without
   arguments; `"cmd"` and `quoteWinArg(argument, false)` for each argument otherwise. Other platforms pass the argument
   array to the runtime unchanged and are not affected.
 - **Status:** fixed. `stdlib-process` passes on Windows (exit 42).
@@ -629,7 +629,7 @@ Standard Haxe APIs haxeon's standard library does not have yet. Each one forced 
 - **Cause:** `CompilerDriver.compile` writes `request.output` and its side files with `File.saveBytes`/`saveContent`,
   which do not create folders.
 - **Workaround:** create the folder first (CompilerClient and ToolArtifacts build into a temporary folder they create).
-- **Fix:** haxeon `f62a93ba8` (branch `exosuit-windows-build`): the driver creates the parent folder of every output it
+- **Fix:** haxeon `72ab50ef0` (branch `exosuit-windows-build`): the driver creates the parent folder of every output it
   will write (`--output`, the published output, `--xml`, `--ir-output`, `--inputs-output`, the FFI header, the entry id
   and baseline outputs) before writing, and names the folder if it cannot.
 - **Status:** fixed in the sources; `bootstrap/compiler.hl` keeps the bug until it is next regenerated. A compiler built

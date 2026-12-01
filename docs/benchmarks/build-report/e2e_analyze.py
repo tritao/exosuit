@@ -683,7 +683,7 @@ def analyze(run: Path, xperf: Path) -> dict:
 
     # Exit waits: a stage's top process (the outermost one of that stage, e.g. build.py for the app builds) that ends
     # well after the last of the stage's other (not detached) processes, using next to no CPU meanwhile, was waiting to
-    # exit: in a default build before haxeon f62a93ba8, build.py read its CLIs' output until the resident compiler
+    # exit: in a default build before haxeon 72ab50ef0, build.py read its CLIs' output until the resident compiler
     # workers, which had inherited the pipe, ended on their idle timeout. The stage ends at its last other process; the
     # wait is a row of its own, with the detached processes that ended during it.
     exit_waits = {}
