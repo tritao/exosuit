@@ -23,16 +23,6 @@
       "path": "../native-packages/noise"
     }
   },
-  "native": {
-    "cmake": {
-      "source": "native",
-      "target": "exosuit_exohost_native",
-      "inputs": [
-        "native/CMakeLists.txt",
-        "../haxeon/vendor/nativekit/CMakeLists.txt"
-      ]
-    }
-  },
   "target": "host",
   "outputDir": "build"
 }
