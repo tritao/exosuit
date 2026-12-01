@@ -33,11 +33,22 @@ param(
 	[switch]$SkipAnalysis,
 	# Testing the pipeline only: another folder holding scripts/build-windows.ps1, and no clean.
 	[string]$Root = '',
-	[switch]$SkipClean
+	[switch]$SkipClean,
+	# The first-time experience: build in a brand-new clone of the committed state (fresh-clone.ps1), optionally at an
+	# older commit for a baseline. Nothing ignored or built exists in it, so no clean is needed.
+	[switch]$FreshClone,
+	[string]$CloneDir = (Join-Path ([IO.Path]::GetTempPath()) 'efc'),
+	[string]$Ref = ''
 )
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 . (Join-Path $here 'common.ps1')
+if ($FreshClone) {
+	& pwsh -NoProfile -File (Join-Path $here 'fresh-clone.ps1') -Dest $CloneDir @(if ($Ref) { '-Ref', $Ref })
+	if ($LASTEXITCODE) { throw 'fresh clone failed' }
+	$Root = $CloneDir
+	$SkipClean = $true
+}
 $root = if ($Root) { (Resolve-Path $Root).Path } else { (Resolve-Path (Join-Path $here '..\..\..')).Path }
 $haxeon = Join-Path $root 'haxeon'
 if ($Name -notmatch '^[A-Za-z0-9._-]+$') { throw "bad run name $Name" }
