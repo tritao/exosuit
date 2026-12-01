@@ -38,9 +38,11 @@ def summarise(run: Path, drill_arg: str | None = None) -> dict:
 
     # Tasks across runs: processes keyed by (step, stable label), ninja outputs keyed by (tree, output). Detached
     # processes count too (the resident compiler worker does the compile work of a default build), with their time
-    # clipped to the build's end: wall up to the root's end, CPU inside the build's window. Visual Studio's PDB server
-    # and telemetry stay out: their lifetime is not work for any task (their CPU is in the CPU by kind).
-    tasks: dict = defaultdict(lambda: {"count": 0, "wall": 0.0, "cpu": 0.0, "max": 0.0, "kind": ""})
+    # clipped to the build's end: wall up to the root's end, CPU inside the build's window. A detached task's wall is
+    # how long it was alive (a resident worker idles most of it, and waits out the build's exit), not task time: it is
+    # marked "detached" and compared by its CPU. Visual Studio's PDB server and telemetry stay out: their lifetime is not
+    # work for any task (their CPU is in the CPU by kind).
+    tasks: dict = defaultdict(lambda: {"count": 0, "wall": 0.0, "cpu": 0.0, "max": 0.0, "kind": "", "detached": False})
     for i, p in enumerate(procs):
         end = min(p["e"], data["wall"])
         if end <= p["s"] or (p["x"] and p["n"].lower() in ("mspdbsrv.exe", "vctip.exe")):
@@ -51,6 +53,7 @@ def summarise(run: Path, drill_arg: str | None = None) -> dict:
             label = p["n"] + " (all)"
         t = tasks[f"{p['sp'] or p['st']}|{label}"]
         t["count"] += 1; t["wall"] += end - p["s"]; t["cpu"] += cpu_in_build[i]; t["max"] = max(t["max"], end - p["s"]); t["kind"] = p["k"]
+        t["detached"] = t["detached"] or bool(p["x"])
     outputs: dict = defaultdict(float)
     for e in data["edges"]:
         outputs[f"{e['t']}|{strip_hash(e['o'])}"] += e["e"] - e["s"]
@@ -130,15 +133,27 @@ def markdown(payload: dict) -> str:
     for title, rows in (("Critical chain, before", b["chain"]), ("Critical chain, after", a["chain"])):
         lines += ["", f"## {title}", ""]
         lines += [f"{'  ' * c['d']}- {s(c['e'] - c['s'])} {c['n']} ({c['s'] / 1000:.1f}–{c['e'] / 1000:.1f} s)" for c in rows if c["e"] - c["s"] >= 500]
-    task = lambda r: {k: v["wall"] for k, v in r["tasks"].items()}
+    detached = {k for r in (b, a) for k, v in r["tasks"].items() if v.get("detached")}
+    task = lambda r, field, keep: {k: v[field] for k, v in r["tasks"].items() if (k in detached) == keep}
     cpu = lambda r, k: r["tasks"].get(k, {}).get("cpu", 0.0)
+    wall = lambda r, k: r["tasks"].get(k, {}).get("wall", 0.0)
     lines += ["", "## Tasks that changed most (summed wall per task, ≥ 100 ms change)", "",
-              "Detached processes count with their wall clipped to the build's end and their CPU inside the build.", "",
+              "Processes the build waited for. Detached ones (the resident compiler worker) are in the next table.", "",
               "| Step | Task | Before | After | Change | CPU before | CPU after |", "|---|---|---:|---:|---:|---:|---:|"]
-    changed = deltas(task(b), task(a))
+    changed = deltas(task(b, "wall", False), task(a, "wall", False))
     for key, x, y in changed[:40] + (changed[-10:] if len(changed) > 40 else []):
         step, label = key.split("|", 1)
         lines.append(f"| {step} | {label} | {s(x)} | {s(y)} | {d(x, y)} | {s(cpu(b, key))} | {s(cpu(a, key))} |")
+    changed = deltas(task(b, "cpu", True), task(a, "cpu", True))
+    if changed:
+        lines += ["", "## Detached processes that changed most (CPU inside the build, ≥ 100 ms change)", "",
+                  "A detached process (the resident compiler worker) outlives the step that started it. \"Alive\" is its "
+                  "lifetime up to the build's end, idle time and any exit wait included, so it is not time the task took; "
+                  "its work is its CPU.", "",
+                  "| Step | Task | CPU before | CPU after | Change | Alive before | Alive after |", "|---|---|---:|---:|---:|---:|---:|"]
+        for key, x, y in changed[:20]:
+            step, label = key.split("|", 1)
+            lines.append(f"| {step} | {label} | {s(x)} | {s(y)} | {d(x, y)} | {s(wall(b, key))} | {s(wall(a, key))} |")
     lines += ["", "## Ninja outputs that changed most", "", "| Tree | Output | Before | After | Change |", "|---|---|---:|---:|---:|"]
     for key, x, y in deltas(b["outputs"], a["outputs"], 200)[:30]:
         tree, output = key.split("|", 1)

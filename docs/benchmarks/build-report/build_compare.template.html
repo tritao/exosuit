@@ -92,7 +92,8 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space:
 
   <h2>Tasks that changed</h2>
   <p class="sub">Every process matched across the two runs by its step and what it works on (a configure of a package, a haxeon
-    compile of an app, a native build), summed per task. Tasks that exist in only one run show as new or gone.</p>
+    compile of an app, a native build), summed per task. Tasks that exist in only one run show as new or gone. A detached
+    process (the resident compiler worker) is compared by its CPU inside the build, not by how long it was alive.</p>
   <div class="row" style="justify-content:flex-start"><input type="text" id="filter" placeholder="Filter tasks" style="min-width:280px"><span class="muted" id="count"></span></div>
   <div class="card" style="overflow-x:auto; margin-top:8px"><table id="tasks"></table></div>
 
@@ -253,7 +254,9 @@ function deltaTable(t, head, rows, scale) {
 (function tasks() {
   const keys = [...new Set([...Object.keys(B.tasks), ...Object.keys(A.tasks)])];
   const all = keys.map(k => { const [step, label] = k.split("|"); const b = B.tasks[k], a = A.tasks[k];
-    return { cells: [step, Math.max((b || {}).count || 0, (a || {}).count || 0) > 1 ? `${label} ×${(a || b).count}` : label], b: b ? b.wall : 0, a: a ? a.wall : 0 }; })
+    const detached = !!((b || {}).detached || (a || {}).detached), value = t => t ? (detached ? t.cpu : t.wall) : 0;
+    const name = Math.max((b || {}).count || 0, (a || {}).count || 0) > 1 ? `${label} ×${(a || b).count}` : label;
+    return { cells: [step, detached ? `${name} (detached: CPU in the build)` : name], b: value(b), a: value(a) }; })
     .filter(r => Math.abs(r.a - r.b) >= 50).sort((x, y) => (x.a - x.b) - (y.a - y.b));
   const scale = Math.max(...all.map(r => Math.abs(r.a - r.b)), 1);
   const render = () => {
