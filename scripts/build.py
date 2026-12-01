@@ -88,11 +88,25 @@ def build_in_parallel(root_dir: Path, builds: list[str], arguments_for) -> int:
         process = subprocess.Popen(command, env=environment, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                    text=True, errors="replace", bufsize=1)
         assert process.stdout is not None
-        for line in process.stdout:
-            with lock:
-                sys.stdout.write(f"[{project:<{width}}] {line}")
-                sys.stdout.flush()
+        output = process.stdout
+
+        def relay() -> None:
+            for line in output:
+                with lock:
+                    sys.stdout.write(f"[{project:<{width}}] {line}")
+                    sys.stdout.flush()
+
+        # The build ends when the CLI exits, not when its output pipe closes: a process it leaves running (a resident
+        # compiler worker started by an older CLI) can hold the pipe open until it exits on its own. Everything the CLI
+        # wrote is in the pipe by the time it exits, so a short wait still relays all of it.
+        reader = threading.Thread(target=relay, daemon=True)
+        reader.start()
         status = process.wait()
+        reader.join(5)
+        if reader.is_alive():
+            with lock:
+                print(f"[{project:<{width}}] (output pipe still held open by a process the build left running; not waiting for it)",
+                      flush=True)
         results[project] = (status, time.monotonic() - started)
         with lock:
             outcome = f"built in {results[project][1]:.0f} s" if status == 0 else f"FAILED (exit {status})"
