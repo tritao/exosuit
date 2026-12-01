@@ -1,5 +1,5 @@
-param([Parameter(Mandatory)][string]$Log, [switch]$Bootstrap)
-# Runs scripts/build-windows.ps1 -SkipBootstrap --timings in the current directory (an Exosuit checkout) and writes
+param([Parameter(Mandatory)][string]$Log, [switch]$Bootstrap, [string]$BuildArguments = '-SkipBootstrap --timings')
+# Runs scripts/build-windows.ps1 $BuildArguments (default -SkipBootstrap --timings) in the current directory (an Exosuit checkout) and writes
 # each output line to $Log, prefixed with the Unix time in milliseconds at which it arrived. With -Bootstrap it runs
 # only the Haxeon toolchain bootstrap instead, in the same Visual Studio environment build-windows.ps1 loads.
 # measure.ps1 and bootstrap.ps1 run it under the crash-dialog guard.
@@ -79,6 +79,6 @@ exit 0
 '@ | Set-Content -Encoding utf8 $helper
 	try { $code = [StampedRun]::Run('pwsh', "-NoProfile -File `"$helper`"", $Log) } finally { Remove-Item $helper -ErrorAction SilentlyContinue }
 } else {
-	$code = [StampedRun]::Run('pwsh', '-NoProfile -File scripts/build-windows.ps1 -SkipBootstrap --timings', $Log)
+	$code = [StampedRun]::Run('pwsh', "-NoProfile -File scripts/build-windows.ps1 $BuildArguments", $Log)
 }
 exit $code

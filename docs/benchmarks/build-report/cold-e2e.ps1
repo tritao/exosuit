@@ -1,0 +1,202 @@
+<#
+.SYNOPSIS
+One fully cold, end-to-end, self-hosted Windows build of Exosuit, traced as completely as the machine allows.
+
+.DESCRIPTION
+"Cold" here means everything is rebuilt from source: the app build folders, haxeon/out (the HashLink VM, the native
+preset, the shared native cache) and haxeon/.tools (the bootstrapped toolchain, downloaded again) are removed, and
+every per-user cache the build reads is pointed at a new, empty folder inside the run folder (ccache, Haxeon's
+artifact, digest, source and script caches, the compiler session folder). The user's own caches are not touched.
+Downloaded SDKs outside the checkout (Visual Studio, Windows SDK) are kept.
+
+The build itself runs unmodified: `scripts/build-windows.ps1 --timings` (bootstrap, native preset, the four app
+builds) with HAXEON_SELF_HOSTED=1, under the crash-dialog guard, every output line timestamped.
+
+Recorded alongside it:
+  - a kernel ETW trace (exact process/thread lifetimes, context switches with what readied each thread, disk and file
+    I/O, hard faults, 1 ms CPU samples with stacks), started and stopped by etw-helper.ps1 running elevated;
+  - per-core CPU (typeperf, 1 s);
+  - ccache's counters; every .ninja_log, build.ninja and CMakeCache.txt under the checkout (copied after the build);
+  - the machine's state before the run (other build processes, Defender, power plan).
+
+Then e2e_analyze.py turns it into a Perfetto trace and a report.
+
+.EXAMPLE
+pwsh -NoProfile -File docs/benchmarks/build-report/cold-e2e.ps1
+#>
+param(
+	[string]$Name = ('cold-' + (Get-Date -Format 'yyyyMMdd-HHmmss')),
+	[string]$Out = '',
+	[int]$TimeoutSeconds = 1500,
+	[switch]$NoEtw,
+	[string]$EtwQueue = (Join-Path ([IO.Path]::GetTempPath()) 'exosuit-build-reports\etw'),
+	[switch]$SkipAnalysis
+)
+$ErrorActionPreference = 'Stop'
+$here = $PSScriptRoot
+. (Join-Path $here 'common.ps1')
+$root = (Resolve-Path (Join-Path $here '..\..\..')).Path
+$haxeon = Join-Path $root 'haxeon'
+if ($Name -notmatch '^[A-Za-z0-9._-]+$') { throw "bad run name $Name" }
+if (-not $Out) { $Out = Join-Path ([IO.Path]::GetTempPath()) "exosuit-build-reports\$Name" }
+if (Test-Path $Out) { throw "run folder $Out already exists" }
+New-Item -ItemType Directory -Force $Out | Out-Null
+$Out = (Resolve-Path $Out).Path
+$python = (Get-Command python -ErrorAction Stop).Source
+function Log([string]$Text) { $line = "$(Get-Date -Format 'HH:mm:ss.fff') $Text"; Write-Host $line; Add-Content -Encoding utf8 (Join-Path $Out 'runner.log') $line }
+
+# --- Preconditions: nothing else building, nothing of this checkout running. ---------------------------------------
+$busy = @(Get-CimInstance Win32_Process | Where-Object {
+	$cmd = [string]$_.CommandLine
+	($_.Name -match '^(cl|clang-cl|link|lib|ninja|cmake|ctest|haxe|ccache)\.exe$') -or
+	($_.Name -eq 'hl.exe' -and $cmd -match '(haxeon-cli\.hl|compiler\.hl)') -or
+	($_.Name -eq 'python.exe' -and $cmd -match '(build\.py|test[-\w]*\.py)')
+})
+if ($busy) {
+	$busy | ForEach-Object { Log "busy: $($_.ProcessId) $($_.Name) $([string]$_.CommandLine)" }
+	throw 'other build processes are running; the run would not be clean'
+}
+
+# --- Machine state. ------------------------------------------------------------------------------------------------
+$cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+$defender = try { $p = Get-MpComputerStatus -ErrorAction Stop; [ordered]@{ realtime = $p.RealTimeProtectionEnabled; behavior = $p.BehaviorMonitorEnabled; onAccess = $p.OnAccessProtectionEnabled } } catch { "unknown: $($_.Exception.Message)" }
+$power = (powercfg /getactivescheme) -join ' '
+$git = $BuildReportGit
+$meta = [ordered]@{
+	name = $Name; kind = 'cold-e2e'; selfHosted = $true
+	root = $root
+	exosuitCommit = (git @git -C $root rev-parse HEAD); exosuitDirty = @(git @git -C $root status --porcelain).Count
+	haxeonCommit = (git @git -C $haxeon rev-parse HEAD)
+	machine = [ordered]@{ cpu = $cpu.Name.Trim(); cores = $cpu.NumberOfCores; logical = [Environment]::ProcessorCount
+		memoryGB = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
+		disks = @(Get-PhysicalDisk | ForEach-Object { "$($_.FriendlyName) $($_.MediaType) $($_.BusType)" })
+		os = (Get-CimInstance Win32_OperatingSystem).Caption + ' ' + [Environment]::OSVersion.Version.ToString() }
+	defender = $defender; powerScheme = $power
+}
+
+# --- Clean (timed, outside the measured build). ---------------------------------------------------------------------
+$clean = [Diagnostics.Stopwatch]::StartNew()
+$targets = @(
+	git -C $root clean -ndX |
+		ForEach-Object { $_ -replace '^Would remove ', '' } |
+		Where-Object { $_ -match '(^|/)(build[^/]*|__pycache__|\.ruff_cache)/$' } |
+		ForEach-Object { Join-Path $root $_ }
+) + @((Join-Path $haxeon 'out'), (Join-Path $haxeon '.tools'))
+foreach ($target in $targets) {
+	if (Test-Path $target) {
+		Log "removing $target"
+		# cmd's rd handles paths past MAX_PATH that Remove-Item and git trip on.
+		cmd /c "rd /s /q `"$target`"" | Out-Null
+		if (Test-Path $target) { throw "could not remove $target" }
+	}
+}
+$meta.cleanSeconds = [math]::Round($clean.Elapsed.TotalSeconds, 1)
+$meta.removed = $targets | Where-Object { $_ } | ForEach-Object { $_.Replace($root, '<root>') }
+
+# --- Fresh, empty caches inside the run folder. ---------------------------------------------------------------------
+$caches = Join-Path $Out 'caches'
+$cacheVariables = [ordered]@{
+	CCACHE_DIR = 'ccache'; HAXEON_ARTIFACT_CACHE = 'artifacts'; HAXEON_DIGEST_STORE = 'content-digests'
+	HAXEON_SOURCE_CACHE = 'sources'; HAXEON_SCRIPT_CACHE = 'scripts'; HAXEON_COMPILER_SESSION_DIR = 'compiler'
+}
+foreach ($variable in $cacheVariables.Keys) {
+	$folder = Join-Path $caches $cacheVariables[$variable]
+	New-Item -ItemType Directory -Force $folder | Out-Null
+	[Environment]::SetEnvironmentVariable($variable, $folder)
+}
+$env:HAXEON_SELF_HOSTED = '1'
+$meta.environment = [ordered]@{}
+foreach ($variable in @($cacheVariables.Keys) + 'HAXEON_SELF_HOSTED') { $meta.environment[$variable] = [Environment]::GetEnvironmentVariable($variable).Replace($Out, '<run>') }
+
+# --- Recorders. -------------------------------------------------------------------------------------------------------
+$etwName = $null
+if (-not $NoEtw) {
+	$etwName = $Name
+	New-Item -ItemType Directory -Force $EtwQueue | Out-Null
+	foreach ($leftover in 'started', 'failed', 'stopped') { Remove-Item (Join-Path $EtwQueue "$etwName.$leftover") -ErrorAction SilentlyContinue }
+	New-Item -ItemType File (Join-Path $EtwQueue "$etwName.start") | Out-Null
+	Log 'asked etw-helper.ps1 for a kernel trace'
+	$deadline = (Get-Date).AddSeconds(60)
+	while (-not (Test-Path (Join-Path $EtwQueue "$etwName.started"))) {
+		if (Test-Path (Join-Path $EtwQueue "$etwName.failed")) { throw "kernel trace did not start: $(Get-Content -Raw (Join-Path $EtwQueue "$etwName.failed"))" }
+		if ((Get-Date) -gt $deadline) {
+			Remove-Item (Join-Path $EtwQueue "$etwName.start") -ErrorAction SilentlyContinue
+			throw 'etw-helper.ps1 did not answer in 60 s: is it running elevated? (-NoEtw runs without the kernel trace)'
+		}
+		Start-Sleep -Milliseconds 200
+	}
+	Log 'kernel trace running'
+}
+$cpuCsv = Join-Path $Out 'cpu.csv'
+$typeperf = Start-Process -FilePath typeperf -WindowStyle Hidden -PassThru -ArgumentList @(
+	'"\Processor(*)\% Processor Time"', '-si', '1', '-sc', ($TimeoutSeconds + 300), '-f', 'CSV', '-o', "`"$cpuCsv`"", '-y')
+$sampler = $null
+if ($NoEtw) {
+	# Without the kernel trace, fall back to polling processes (misses anything shorter than the interval).
+	$sampler = Start-Process -FilePath pwsh -WindowStyle Hidden -PassThru -ArgumentList @(
+		'-NoProfile', '-File', (Join-Path $here 'sampler.ps1'), '-Out', (Join-Path $Out 'samples.jsonl'), '-IntervalMs', '250',
+		'-MaxSeconds', ($TimeoutSeconds + 300), '-StopFile', (Join-Path $Out 'sampler.stop'), '-WatchPid', $PID)
+}
+
+# --- The build. -------------------------------------------------------------------------------------------------------
+$code = $null
+try {
+	Start-Sleep -Seconds 3   # a few seconds of the idle machine before the build, in the trace
+	$meta.started = (Get-Date).ToUniversalTime().ToString('o')
+	Log 'build starting'
+	Invoke-BuildReportGuarded -Exe pwsh -TimeoutSeconds $TimeoutSeconds -WorkingDirectory $root -Log (Join-Path $Out 'guard.log') `
+		-ArgLine "-NoProfile -File `"$(Join-Path $here 'stamped-build.ps1')`" -Log `"$(Join-Path $Out 'build.log')`" -BuildArguments --timings"
+	$code = $LASTEXITCODE
+	$meta.finished = (Get-Date).ToUniversalTime().ToString('o')
+	Log "build exit $code"
+	Start-Sleep -Seconds 3
+} finally {
+	# Compiler processes the build left behind (a resident worker keeps running until its idle timeout).
+	$left = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'hl.exe' -and ([string]$_.CommandLine).Contains($caches) })
+	foreach ($process in $left) { Log "stopping leftover $($process.ProcessId) $($process.CommandLine)"; Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }
+	$meta.leftoverProcesses = $left.Count
+	if ($etwName) {
+		New-Item -ItemType File -Force (Join-Path $EtwQueue "$etwName.stop") | Out-Null
+		Log 'asked etw-helper.ps1 to stop the kernel trace (merging can take minutes)'
+		$deadline = (Get-Date).AddMinutes(15)
+		while (-not (Test-Path (Join-Path $EtwQueue "$etwName.stopped")) -and -not (Test-Path (Join-Path $EtwQueue "$etwName.failed"))) {
+			if ((Get-Date) -gt $deadline) { Log 'kernel trace did not stop in 15 min'; break }
+			Start-Sleep -Milliseconds 500
+		}
+		if (Test-Path (Join-Path $EtwQueue "$etwName.stopped")) {
+			Move-Item (Join-Path $EtwQueue "$etwName\trace.etl") (Join-Path $Out 'trace.etl')
+			Log "kernel trace: $([math]::Round((Get-Item (Join-Path $Out 'trace.etl')).Length / 1MB)) MB"
+		} elseif (Test-Path (Join-Path $EtwQueue "$etwName.failed")) {
+			Log "kernel trace failed: $(Get-Content -Raw (Join-Path $EtwQueue "$etwName.failed"))"
+		}
+	}
+	Stop-Process -Id $typeperf.Id -ErrorAction SilentlyContinue
+	if ($sampler) {
+		New-Item -ItemType File -Force (Join-Path $Out 'sampler.stop') | Out-Null
+		if (-not $sampler.WaitForExit(30000)) { Stop-Process -Id $sampler.Id -Force -ErrorAction SilentlyContinue }
+	}
+	$meta.exitCode = $code
+	$meta | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 (Join-Path $Out 'meta.json')
+}
+
+# --- Build-tree facts. ------------------------------------------------------------------------------------------------
+$ccache = Join-Path $haxeon '.tools\ccache\ccache.exe'
+if (Test-Path $ccache) {
+	(Invoke-BuildReportGuarded -Exe $ccache -ArgLine '--print-stats' -TimeoutSeconds 60 -Capture) | Set-Content -Encoding utf8 (Join-Path $Out 'ccache-stats.txt')
+}
+$trees = Join-Path $Out 'trees'
+foreach ($file in Get-ChildItem $root -Recurse -File -Force -Include '.ninja_log', 'build.ninja', 'CMakeCache.txt', 'CMakeConfigureLog.yaml' -ErrorAction SilentlyContinue |
+		Where-Object { $_.FullName -notmatch '\\(\.git|node_modules)\\' }) {
+	$relative = $file.FullName.Substring($root.Length + 1)
+	$target = Join-Path $trees $relative
+	New-Item -ItemType Directory -Force (Split-Path $target) | Out-Null
+	Copy-Item $file.FullName $target
+}
+Copy-Item -Recurse (Join-Path $caches 'compiler') (Join-Path $Out 'compiler-session') -ErrorAction SilentlyContinue
+Log "build-tree files copied to $trees"
+
+if (-not $SkipAnalysis) {
+	& $python -I (Join-Path $here 'e2e_analyze.py') $Out
+}
+Log "run folder: $Out"
+exit $code
