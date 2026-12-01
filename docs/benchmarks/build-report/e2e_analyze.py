@@ -26,6 +26,8 @@ import sys
 from collections import Counter, defaultdict
 from pathlib import Path
 
+# Long-lived helpers a build starts that outlive the work they were started for.
+DETACHED = {"mspdbsrv.exe", "vctip.exe"}
 XPERF = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Windows Kits/10/Windows Performance Toolkit/xperf.exe"
 BUCKET_US = 100_000  # utilization buckets: 100 ms
 
@@ -120,7 +122,7 @@ class Etw:
             return default
 
     # Events this analysis reads; every other line is skipped before it is split.
-    WANTED = ("P-Start", "P-End", "P-DCStart", "T-Start", "T-DCStart", "CSwitch", "ReadyThread", "SampledProfile",
+    WANTED = ("P-Start", "P-End", "P-DCStart", "T-Start", "T-DCStart", "T-End", "CSwitch", "ReadyThread", "SampledProfile",
               "DiskRead", "DiskWrite", "FileIoCreate", "FileIoRead", "FileIoWrite", "FileIoDelete", "FileIoRename",
               "FileIoDirEnum", "FileIoQueryInfo", "FileIoSetInfo", "FileIoCleanup", "FileIoClose", "HardFault")
     # Events whose fields may hold quoted text with commas (paths): split with the csv reader. The rest are plain.
@@ -182,6 +184,13 @@ class Etw:
             tid = int(get("ThreadID", "-1") or -1)
             key = self.live.get(pid) or self.ensure_process(pid, name, t)
             self.threads[tid] = key
+            self.switched_out.pop(tid, None)
+            self.readied_at.pop(tid, None)
+        elif event == "T-End":
+            tid = int(get("ThreadID", "-1") or -1)
+            self.threads.pop(tid, None)
+            self.switched_out.pop(tid, None)
+            self.readied_at.pop(tid, None)
         elif event == "SampledProfile":
             name, pid = process_ref(get("Process Name ( PID)"))
             cpu = int(get("CPU", "-1") or -1)
@@ -441,13 +450,23 @@ def analyze(run: Path, xperf: Path) -> dict:
     unix_at_t0 = (trace_start_unix_ms + t0 / 1000) if trace_start_unix_ms is not None else log_start
 
     # Stages: a process takes its own stage, else its parent's.
-    def stage_of(key):
+    def stages_of(key):
+        found = []
         while key is not None:
             stage = classify(processes[key])
             if stage:
-                return stage
+                found.append(stage)
             key = processes[key].get("parent")
-        return "build-windows.ps1"
+        if not found:
+            return "build-windows.ps1", "build-windows.ps1"
+        return found[-1], found[0]
+
+    # Processes that outlive their work (Visual Studio's PDB server and telemetry, a resident compiler) would hold a
+    # stage open: they are kept, marked detached, and left out of stage spans and the critical path.
+    root_end = processes[root]["end"] or etw.last
+
+    def detached(process):
+        return process["name"].lower() in DETACHED or process["end"] is None or process["end"] > root_end
 
     threads_of = defaultdict(list)
     for (pkey, tid) in set(etw.thread_cpu) | set(etw.thread_wait) | set(etw.thread_ready):
@@ -471,7 +490,8 @@ def analyze(run: Path, xperf: Path) -> dict:
         rows.append({
             "key": f"{key[0]}@{key[1]}", "pid": p["pid"], "name": p["name"], "cmd": p.get("cmd", ""),
             "start_ms": (p["start"] - t0) / 1000, "end_ms": (end - t0) / 1000, "wall_ms": (end - p["start"]) / 1000,
-            "cpu_ms": etw.cpu_samples.get(key, 0), "stage": stage_of(key), "kind": kind_of(p),
+            "cpu_ms": etw.cpu_samples.get(key, 0), "stage": stages_of(key)[0], "step": stages_of(key)[1],
+            "detached": detached(p), "kind": kind_of(p),
             "parent": f"{p['parent'][0]}@{p['parent'][1]}" if p.get("parent") else None,
             "waits_ms": {reason: round(us / 1000, 1) for reason, us in waits.most_common()},
             "ready_ms": round(etw.ready_us.get(key, 0) / 1000, 1),
@@ -486,14 +506,20 @@ def analyze(run: Path, xperf: Path) -> dict:
 
     # Stage spans and CPU.
     stages = {}
+    steps = {}
     for r in rows:
-        s = stages.setdefault(r["stage"], {"start_ms": r["start_ms"], "end_ms": r["end_ms"], "cpu_ms": 0, "processes": 0, "kinds": Counter()})
-        s["start_ms"] = min(s["start_ms"], r["start_ms"])
-        s["end_ms"] = max(s["end_ms"], r["end_ms"])
-        s["cpu_ms"] += r["cpu_ms"]
-        s["processes"] += 1
-        s["kinds"][r["kind"]] += r["cpu_ms"]
-    for s in stages.values():
+        for table, name in ((stages, r["stage"]), (steps, (r["stage"], r["step"]))):
+            s = table.setdefault(name, {"start_ms": r["start_ms"], "end_ms": r["start_ms"], "cpu_ms": 0, "processes": 0, "detached": 0, "kinds": Counter()})
+            s["start_ms"] = min(s["start_ms"], r["start_ms"])
+            if not r["detached"]:
+                s["end_ms"] = max(s["end_ms"], r["end_ms"])
+            else:
+                s["detached"] += 1
+            s["cpu_ms"] += r["cpu_ms"]
+            s["processes"] += 1
+            s["kinds"][r["kind"]] += r["cpu_ms"]
+    steps = {f"{stage} / {step}": value for (stage, step), value in steps.items() if stage != step}
+    for s in list(stages.values()) + list(steps.values()):
         s["wall_ms"] = s["end_ms"] - s["start_ms"]
         s["avg_cores"] = round(s["cpu_ms"] / s["wall_ms"], 2) if s["wall_ms"] > 0 else 0
         s["kinds"] = dict(s["kinds"].most_common())
@@ -512,7 +538,9 @@ def analyze(run: Path, xperf: Path) -> dict:
     key = root
     while True:
         r = by_key[f"{key[0]}@{key[1]}"]
-        kids = [k for k in children.get(key, []) if k in build]
+        # A console host ends with the program it serves, so it is never what a parent waited on.
+        kids = [k for k in children.get(key, []) if k in build and not detached(processes[k])
+                and processes[k]["name"].lower() != "conhost.exe"]
         if not kids:
             critical.append({"process": r["name"], "cmd": r["cmd"][:200], "start_ms": r["start_ms"], "end_ms": r["end_ms"],
                              "wall_ms": r["wall_ms"], "cpu_ms": r["cpu_ms"], "waits_ms": r["waits_ms"], "main": r["main_thread"], "leaf": True})
@@ -570,7 +598,7 @@ def analyze(run: Path, xperf: Path) -> dict:
 
     return {
         "meta": meta, "t0_unix_ms": unix_at_t0, "wall_ms": wall_ms, "processes": rows, "stages": stages,
-        "kinds": dict(sorted(kinds.items(), key=lambda kv: -kv[1]["cpu_ms"])), "critical_path": critical,
+        "steps": steps, "kinds": dict(sorted(kinds.items(), key=lambda kv: -kv[1]["cpu_ms"])), "critical_path": critical,
         "utilization": utilization, "timeline": timeline, "outside_build_cpu_ms": dict(outside.most_common(15)),
         "ninja_edges": aligned, "log": [((t - unix_at_t0) if unix_at_t0 else None, text) for t, text in log],
         "etw_unknown_events": dict(etw.unknown_events.most_common(20)), "cpus": cores,
@@ -657,6 +685,11 @@ def report(result: dict) -> str:
     for name, s in sorted(result["stages"].items(), key=lambda kv: kv[1]["start_ms"]):
         kinds = ", ".join(f"{k} {v / 1000:.1f}" for k, v in list(s["kinds"].items())[:4])
         lines.append(f"| {name} | {s['start_ms'] / 1000:.1f} | {s['wall_ms'] / 1000:.1f} | {s['cpu_ms'] / 1000:.1f} | {s['avg_cores']} | {s['processes']} | {kinds} |")
+    if result.get("steps"):
+        lines += ["", "## Steps inside stages", "", "| step | start s | wall s | CPU s | avg cores | processes | CPU by kind |", "|---|---:|---:|---:|---:|---:|---|"]
+        for name, s in sorted(result["steps"].items(), key=lambda kv: kv[1]["start_ms"]):
+            kinds = ", ".join(f"{k} {v / 1000:.1f}" for k, v in list(s["kinds"].items())[:4])
+            lines.append(f"| {name} | {s['start_ms'] / 1000:.1f} | {s['wall_ms'] / 1000:.1f} | {s['cpu_ms'] / 1000:.1f} | {s['avg_cores']} | {s['processes']} | {kinds} |")
     lines += ["", "## Critical path", "", "Each step is the process its parent waited on last.", "",
               "| process | start s | wall s | CPU s | busiest thread (ms) |", "|---|---:|---:|---:|---|"]
     for step in result["critical_path"]:
