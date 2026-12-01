@@ -4,7 +4,9 @@ One fully cold, end-to-end, self-hosted Windows build of Exosuit, traced as comp
 
 .DESCRIPTION
 "Cold" here means everything is rebuilt from source. By default the build runs in a brand-new clone of the committed
-state (fresh-clone.ps1, into -CloneDir, at -Ref or this checkout's HEAD): nothing ignored or built exists there. Every
+state (fresh-clone.ps1, into -CloneDir, at -Ref or this checkout's HEAD): an earlier clone there is deleted first, so
+every file is new and nothing ignored or built exists. -ReuseClone resets an earlier clone instead (faster, but files
+unchanged since its earlier runs keep their file-cache and Defender state); meta.json records which (cloneReused). Every
 per-user cache the build reads is pointed at a new, empty place inside the run folder (ccache, Haxeon's artifact,
 digest, source and script caches, the compiler session folder), and every HAXEON_* and EXOSUIT_* variable the session
 inherited is cleared first (recorded in meta.json), so nothing of another checkout leaks in. The user's own caches are
@@ -30,7 +32,11 @@ Then e2e_analyze.py turns it into a Perfetto trace and a report.
 
 .EXAMPLE
 pwsh -NoProfile -File docs/benchmarks/build-report/cold-e2e.ps1 -Name after-1201
-A fresh clone of this checkout's HEAD in %TEMP%\efc.
+A fresh clone of this checkout's HEAD in %TEMP%\efc (an earlier clone there is deleted first).
+
+.EXAMPLE
+pwsh -NoProfile -File docs/benchmarks/build-report/cold-e2e.ps1 -Name quick-1201 -ReuseClone
+Resets the earlier clone in %TEMP%\efc instead of recloning: faster, not as cold.
 
 .EXAMPLE
 pwsh -NoProfile -File docs/benchmarks/build-report/cold-e2e.ps1 -Name base-1201 -Ref 1369cf3f
@@ -48,11 +54,13 @@ param(
 	[string]$EtwQueue = (Join-Path ([IO.Path]::GetTempPath()) 'exosuit-build-reports\etw'),
 	[switch]$SkipAnalysis,
 	# The default: build in a brand-new clone of the committed state (fresh-clone.ps1), at -Ref (default: this
-	# checkout's HEAD). Nothing ignored or built exists in it, so no clean is needed. The switch is accepted for scripts
-	# that pass it.
+	# checkout's HEAD), deleting an earlier clone in -CloneDir first. Nothing ignored or built exists in it, so no clean
+	# is needed. The switch is accepted for scripts that pass it.
 	[switch]$FreshClone,
 	[string]$CloneDir = (Join-Path ([IO.Path]::GetTempPath()) 'efc'),
 	[string]$Ref = '',
+	# Reset an earlier clone in -CloneDir (fetch, reset --hard, clean) instead of deleting it and cloning anew.
+	[switch]$ReuseClone,
 	# Destructive: build this checkout (or -Root) where it is, after deleting every git-ignored path in it and its
 	# submodules (listed first). -SkipClean builds it as it is (testing the pipeline only).
 	[switch]$InPlace,
@@ -67,6 +75,7 @@ $here = $PSScriptRoot
 if ($InPlace -and $FreshClone) { throw '-InPlace and -FreshClone exclude each other' }
 if (-not $InPlace -and ($Root -or $SkipClean)) { throw '-Root and -SkipClean build a checkout in place: pass -InPlace with them' }
 if ($InPlace -and $Ref) { throw '-Ref picks the commit of a fresh clone; with -InPlace the checkout is built as it is' }
+if ($InPlace -and $ReuseClone) { throw '-ReuseClone resets an earlier fresh clone; with -InPlace no clone is made' }
 $mode = if ($InPlace) { 'in-place' } else { 'fresh-clone' }
 if ($Name -notmatch '^[A-Za-z0-9._-]+$') { throw "bad run name $Name" }
 if (-not $Out) { $Out = Join-Path ([IO.Path]::GetTempPath()) "exosuit-build-reports\$Name" }
@@ -83,9 +92,16 @@ foreach ($item in @(Get-ChildItem Env: | Where-Object { $_.Name -match '^(HAXEON
 }
 
 $source = (Resolve-Path (Join-Path $here '..\..\..')).Path
+$cloneReused = $null
 if ($mode -eq 'fresh-clone') {
-	& pwsh -NoProfile -File (Join-Path $here 'fresh-clone.ps1') -Dest $CloneDir @(if ($Ref) { '-Ref', $Ref })
+	$cloneArguments = @('-NoProfile', '-File', (Join-Path $here 'fresh-clone.ps1'), '-Dest', $CloneDir)
+	if ($Ref) { $cloneArguments += @('-Ref', $Ref) }
+	if ($ReuseClone) { $cloneArguments += '-Reuse' }
+	$cloneOutput = @(& pwsh @cloneArguments)
+	$cloneOutput | Write-Host
 	if ($LASTEXITCODE) { throw 'fresh clone failed' }
+	# Its last line says whether it reset an earlier clone or cloned anew.
+	$cloneReused = [string]$cloneOutput[-1] -like 'reset *'
 	$Root = $CloneDir
 	$SkipClean = $true
 }
@@ -169,6 +185,7 @@ $meta = [ordered]@{
 		os = (Get-CimInstance Win32_OperatingSystem).Caption + ' ' + [Environment]::OSVersion.Version.ToString() }
 	defender = $defender; powerScheme = $power
 	inheritedEnvironment = $inherited
+	cloneReused = $cloneReused
 }
 
 # --- Clean, -InPlace only (timed, outside the measured build). ------------------------------------------------------

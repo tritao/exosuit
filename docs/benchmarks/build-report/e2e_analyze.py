@@ -490,6 +490,17 @@ def meta_notes(run: Path, meta: dict) -> list[str]:
     if "mode" not in meta:
         notes.append("meta.json does not record the run mode (fresh clone or in place), the requested ref or the clone "
                      f"folder (recorded since this change); the checkout root was {meta.get('root', 'not recorded')}.")
+    if meta.get("mode") == "fresh-clone":
+        if "cloneReused" not in meta:
+            notes.append("meta.json does not record whether the clone was new or an earlier one reset in place (recorded "
+                         "since this change); before it, cold-e2e.ps1 reused an existing clone, whose unchanged files kept "
+                         "their earlier on-disk, file-cache and Defender state.")
+        elif meta["cloneReused"]:
+            notes.append(f"The clone in {meta.get('cloneDir')} was reused (-ReuseClone: fetched, reset and cleaned), not "
+                         "made anew: files unchanged since its earlier runs kept their on-disk, file-cache and Defender "
+                         "state, so the checkout was not as cold as a first-time user's.")
+        else:
+            notes.append(f"The clone in {meta.get('cloneDir')} was made anew for this run (any earlier one was deleted).")
     if "inheritedEnvironment" not in meta:
         notes.append("meta.json does not record which HAXEON_*/EXOSUIT_* variables the runner inherited or cleared "
                      "(recorded since this change); only the cache variables cold-e2e.ps1 set are listed.")
@@ -917,7 +928,9 @@ def report(result: dict) -> str:
               f"- machine: {m.get('machine', {}).get('cpu')} ({u['cores']} logical CPUs in the trace), Defender: {m.get('defender')}",
               f"- performance cores: {len(result['performance_cpus']) if result['performance_cpus'] is not None else 'unknown'} of "
               f"{len(result['logical_cpus'])} logical CPUs, from {result['performance_cpus_source']}",
-              f"- mode: {m.get('mode', 'not recorded')}, ref: {m.get('ref') or 'not recorded'}, checkout: {m.get('root', 'not recorded')}",
+              f"- mode: {m.get('mode', 'not recorded')}"
+              + (f" ({'reused clone' if m['cloneReused'] else 'new clone'})" if m.get('cloneReused') is not None else "")
+              + f", ref: {m.get('ref') or 'not recorded'}, checkout: {m.get('root', 'not recorded')}",
               f"- exit code: {m.get('exitCode')}", "",
               f"**Wall clock: {u['wall_ms'] / 1000:.1f} s.** Build CPU {u['build_cpu_ms'] / 1000:.1f} s = "
               f"{u['avg_build_cores']} cores on average out of {u['cores']}. "
