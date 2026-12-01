@@ -33,7 +33,7 @@ def group_of(kind: str, name: str) -> str:
     k, n = kind.lower(), name.lower()
     if kind == "C/C++ compile" or kind == "ccache" or n in ("ml64.exe", "rc.exe", "cvtres.exe", "mt.exe", "cmcldeps.exe"):
         return "compile"
-    if kind == "haxeon compiler (self-hosted)":
+    if kind in ("haxeon compiler (self-hosted)", "haxeon compiler worker (resident)"):
         return "haxeon"
     if kind == "link / archive":
         return "link"

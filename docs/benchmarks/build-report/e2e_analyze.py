@@ -379,6 +379,10 @@ def kind_of(process: dict) -> str:
         return "stock Haxe compile"
     if name == "hl.exe" and "bootstrap/compiler.hl" in cmd:
         return "haxeon compiler (self-hosted)"
+    if name == "hl.exe" and re.search(r"/(haxeon|caches)/compiler/[^ \"]+\.hl\"? \"?[^ ]+\.json", cmd):
+        # The resident compiler worker (CompilerClient): `hl <session dir>/<version>.hl <state>.json`. It compiles every
+        # project of a default (not self-hosted) build and outlives the build, so it is detached from stages.
+        return "haxeon compiler worker (resident)"
     if name == "hl.exe" and "haxeon-cli.hl" in cmd:
         return "haxeon CLI"
     if name == "hl.exe":
