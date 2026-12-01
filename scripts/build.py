@@ -42,9 +42,9 @@ def main() -> int:
     serial = "--serial" in passed
     passed = [argument for argument in passed if argument != "--serial"]
     try:
-        # The Claude naming adapter belongs to the agent.
-        if "agent" in projects:
-            prepare(root_dir)
+        # The Claude naming adapter belongs to the agent. Only the agent's runtime reads it (agent/naming/node_modules), so
+        # parallel builds install it beside the compiles.
+        naming = "agent" in projects
         # The terminal host is built on its own beside the agent: a small program starts much faster (TerminalHosts).
         builds = [part for project in projects for part in ([project, "agent/terminal-host"] if project == "agent" else [project])]
 
@@ -55,6 +55,8 @@ def main() -> int:
             return arguments + passed
 
         if serial or len(builds) == 1:
+            if naming:
+                prepare(root_dir)
             for project in builds:
                 started = time.monotonic()
                 status = run_cli(root_dir, arguments_for(project))
@@ -62,22 +64,26 @@ def main() -> int:
                     return status
                 print(f"== {project} built in {time.monotonic() - started:.0f} s", flush=True)
             return 0
-        return build_in_parallel(root_dir, builds, arguments_for)
+        return build_in_parallel(root_dir, builds, arguments_for,
+                                 (lambda log: prepare(root_dir, log=log)) if naming else None)
     except (OSError, RuntimeError) as error:
         print(f"Unable to prepare the Haxeon CLI: {error}", file=sys.stderr)
         return 127
 
 
-def build_in_parallel(root_dir: Path, builds: list[str], arguments_for) -> int:
+def build_in_parallel(root_dir: Path, builds: list[str], arguments_for, beside=None) -> int:
     """Runs the project builds at once, each line of output prefixed with its project. The Haxe compile of each project
     is single-threaded, so the builds overlap well; native packages they share wait on the native-cache lock, as before.
-    graphical, the longest, starts first. `--serial` builds one after another instead."""
+    graphical, the longest, starts first. `--serial` builds one after another instead. `beside`, when given, runs at the
+    same time (the naming adapter's npm install): it is called with a function that relays one line of its output, under
+    the prefix `agent/naming`, and the run waits for it before it reports."""
     # Every CLI start checks that the CLI itself is up to date (scripts/haxeon runs cmake for it). Do that once, alone,
     # so the parallel starts never race to rebuild it in the same CMake tree.
     status = run_cli(root_dir, ["--version"], None) if os.name != "nt" else 0
     if status != 0:
         return status
     order = sorted(builds, key=lambda project: project != "graphical")
+    beside_label = "agent/naming"
     width = max(len(project) for project in order)
     lock = threading.Lock()
     results: dict[str, tuple[int, float]] = {}
@@ -112,8 +118,21 @@ def build_in_parallel(root_dir: Path, builds: list[str], arguments_for) -> int:
             outcome = f"built in {results[project][1]:.0f} s" if status == 0 else f"FAILED (exit {status})"
             print(f"== {project} {outcome}", flush=True)
 
+    def relay_beside(line: str) -> None:
+        with lock:
+            sys.stdout.write(f"[{beside_label:<{width}}] {line}\n")
+            sys.stdout.flush()
+
+    def run_beside() -> None:
+        try:
+            beside(relay_beside)
+        except Exception as error:  # A failure beside the builds is reported, not raised in a thread nobody joins on.
+            relay_beside(f"failed: {error}")
+
     started = time.monotonic()
     threads = [threading.Thread(target=run, args=(project,)) for project in order]
+    if beside is not None:
+        threads.append(threading.Thread(target=run_beside))
     for thread in threads:
         thread.start()
     for thread in threads:

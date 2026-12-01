@@ -3,7 +3,8 @@
 
 A build can leave a process running that holds its output pipe open (a resident compiler worker). Checks that such a build
 still delivers every line it wrote, with the project prefix, that the run returns in bounded time instead of waiting for the
-holder, and that the exit status is the build's own.
+holder, and that the exit status is the build's own. Work run beside the builds (the naming adapter's npm install) is
+relayed under its own prefix and waited for.
 """
 
 from __future__ import annotations
@@ -34,6 +35,12 @@ sys.exit({status})
 """
 
 
+def beside(log) -> None:
+    time.sleep(0.5)
+    log("added 1 package")
+    log("beside done")
+
+
 def run_build(status: int) -> tuple[int, list[str], float, int]:
     with tempfile.TemporaryDirectory(prefix="build-relay-") as folder:
         pid_file = Path(folder) / "holder.pid"
@@ -43,7 +50,7 @@ def run_build(status: int) -> tuple[int, list[str], float, int]:
         captured = io.StringIO()
         started = time.monotonic()
         with redirect_stdout(captured):
-            result = build.build_in_parallel(Path(folder), ["app"], lambda project: [])
+            result = build.build_in_parallel(Path(folder), ["app"], lambda project: [], beside)
         elapsed = time.monotonic() - started
         holder = int(pid_file.read_text())
         # The holder must have outlived the run, or the test did not exercise a held pipe.
@@ -70,6 +77,10 @@ def main() -> int:
     assert "[app] last line" in lines, "the last line the build wrote was lost"
     assert any("output pipe still held open" in line for line in lines), "the held pipe was not reported"
     assert any(line.startswith("== app built") for line in lines), "no result line for the build"
+    assert "[agent/naming] added 1 package" in lines and "[agent/naming] beside done" in lines, \
+        "the work beside the builds was not relayed under its prefix"
+    assert lines.index("[agent/naming] beside done") < next(index for index, line in enumerate(lines) if line.startswith("== 1 builds")), \
+        "the run reported before the work beside the builds finished"
 
     result, lines, elapsed, _ = run_build(3)
     assert result == 3, f"a failed build returned {result}, expected 3"
