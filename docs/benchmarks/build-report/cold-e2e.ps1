@@ -10,7 +10,8 @@ artifact, digest, source and script caches, the compiler session folder). The us
 Downloaded SDKs outside the checkout (Visual Studio, Windows SDK) are kept.
 
 The build itself runs unmodified: `scripts/build-windows.ps1 --timings` (bootstrap, native preset, the four app
-builds) with HAXEON_SELF_HOSTED=1, under the crash-dialog guard, every output line timestamped.
+builds) exactly as a first-time user runs it (no HAXEON_SELF_HOSTED unless -SelfHosted), under the crash-dialog guard,
+every output line timestamped.
 
 Recorded alongside it:
   - a kernel ETW trace (exact process/thread lifetimes, context switches with what readied each thread, disk and file
@@ -38,7 +39,9 @@ param(
 	# older commit for a baseline. Nothing ignored or built exists in it, so no clean is needed.
 	[switch]$FreshClone,
 	[string]$CloneDir = (Join-Path ([IO.Path]::GetTempPath()) 'efc'),
-	[string]$Ref = ''
+	[string]$Ref = '',
+	# Build with HAXEON_SELF_HOSTED=1 (one-shot self-hosted compiles, no resident worker) instead of the defaults.
+	[switch]$SelfHosted
 )
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
@@ -127,9 +130,10 @@ foreach ($variable in $cacheVariables.Keys) {
 	New-Item -ItemType Directory -Force $folder | Out-Null
 	[Environment]::SetEnvironmentVariable($variable, $folder)
 }
-$env:HAXEON_SELF_HOSTED = '1'
+# A first-time user sets nothing: the default path (resident compiler worker) is what is measured, unless asked.
+if ($SelfHosted) { $env:HAXEON_SELF_HOSTED = '1' } else { Remove-Item Env:HAXEON_SELF_HOSTED -ErrorAction SilentlyContinue }
 $meta.environment = [ordered]@{}
-foreach ($variable in @($cacheVariables.Keys) + 'HAXEON_SELF_HOSTED') { $meta.environment[$variable] = [Environment]::GetEnvironmentVariable($variable).Replace($Out, '<run>') }
+foreach ($variable in @($cacheVariables.Keys) + 'HAXEON_SELF_HOSTED') { $meta.environment[$variable] = ([string][Environment]::GetEnvironmentVariable($variable)).Replace($Out, '<run>') }
 
 # --- Recorders. -------------------------------------------------------------------------------------------------------
 $etwName = $null
