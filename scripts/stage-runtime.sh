@@ -14,7 +14,10 @@ cp "$root_dir/graphical/build/host/main.hl" "$stage/exosuit.hl"
 hashlink_dir=$("$haxeon_root/scripts/hashlink-path.sh")
 cp "$hashlink_dir/hl" "$stage/tools/"
 cp "$root_dir/graphical/build/host/native/pluginhost/libexosuit_plugin_host.so" "$stage/lib/"
-cp -a "$root_dir/graphical/build/host/native/exosuit-ui-native/"*.so* "$stage/lib/"
+# NativeKit and the UI library come from the shared haxeon trees; exosuit-ui-native holds only Exosuit's own libraries.
+for tree in haxeon-nativekit haxeon-ui exosuit-ui-native; do
+	cp -a "$root_dir/graphical/build/host/native/$tree/"*.so* "$stage/lib/"
+done
 cp "$root_dir/agent/build/host/main.hl" "$stage/tools/exosuit-agent.hl"
 cp "$root_dir/agent/build/terminal-host/host/main.hl" "$stage/tools/exosuit-terminal-host.hl"
 cp -a "$root_dir/agent/build/host/native/terminalkit/"*.so* "$stage/lib/"
