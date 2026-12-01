@@ -62,18 +62,22 @@ $config = @('-c', 'protocol.file.allow=always', '-c', 'core.longpaths=true')
 foreach ($url in $rewrites.Keys) { $config += @('-c', "url.$($rewrites[$url].Replace('\', '/')).insteadOf=$url") }
 
 $started = Get-Date
-$target = if ($Ref) { $Ref } else { git -C $source rev-parse HEAD }
+# The commit itself is fetched as well: a ref the source resolves (a remote-tracking branch, a bare hash) may be
+# reachable from none of its branches, which are all a clone copies.
+$target = git -C $source rev-parse --verify "$(if ($Ref) { $Ref } else { 'HEAD' })^{commit}"
+if ($LASTEXITCODE -or -not $target) { throw "$Ref is not a commit in $source" }
 if ($resetInPlace) {
-	& git @config -C $Dest fetch --quiet $source '+refs/heads/*:refs/remotes/origin/*'
+	& git @config -C $Dest fetch --quiet $source '+refs/heads/*:refs/remotes/origin/*' $target
 	if ($LASTEXITCODE) { throw "fetch failed" }
-	$target = git -C $source rev-parse $target
 	git -C $Dest -c core.longpaths=true reset --quiet --hard $target
 	if ($LASTEXITCODE) { throw "reset to $target failed" }
 } else {
 	& git @config clone --quiet --no-local $source $Dest
 	if ($LASTEXITCODE) { throw "clone failed" }
 	git -C $Dest config core.longpaths true
-	git -C $Dest checkout --quiet --detach (git -C $source rev-parse $target)
+	& git @config -C $Dest fetch --quiet $source $target
+	if ($LASTEXITCODE) { throw "fetch of $target failed" }
+	git -C $Dest checkout --quiet --detach $target
 	if ($LASTEXITCODE) { throw "checkout $target failed" }
 }
 & git @config -C $Dest submodule sync --recursive --quiet
