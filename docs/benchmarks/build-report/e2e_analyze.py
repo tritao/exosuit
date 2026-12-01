@@ -95,6 +95,8 @@ class Etw:
         # threads add their whole life as WrQueue waits).
         self.thread_cpu = Counter()
         self.cpu_by_bucket = Counter()  # (process key, bucket) -> samples, for CPU inside a time window
+        self.cpu_by_core = Counter()  # (process key, logical cpu) -> samples
+        self.thread_by_core = Counter()  # (process key, tid, logical cpu) -> samples
         self.thread_ready = Counter()
         self.thread_wait = defaultdict(Counter)
         self.first = None
@@ -200,6 +202,8 @@ class Etw:
                 self.cpu_samples[key] += 1
                 self.thread_cpu[(key, int(get("ThreadID", "-1") or -1))] += 1
                 self.cpu_by_bucket[(key, t // BUCKET_US)] += 1
+                self.cpu_by_core[(key, cpu)] += 1
+                self.thread_by_core[(key, int(get("ThreadID", "-1") or -1), cpu)] += 1
                 self.busy[t // BUCKET_US][cpu] += 1
         elif event == "CSwitch":
             new_name, new_pid = process_ref(get("New Process Name ( PID)"))
@@ -483,6 +487,14 @@ def analyze(run: Path, xperf: Path) -> dict:
                 "ready_ms": round(etw.thread_ready.get((key, tid), 0) / 1000, 1),
                 "waits_ms": {reason: round(us / 1000, 1) for reason, us in waits.most_common()}}
 
+    performance = set(meta.get("performanceCpus") or range(16))
+    core_rows = defaultdict(Counter)
+    for (pkey, cpu), samples in etw.cpu_by_core.items():
+        core_rows[pkey]["p" if cpu in performance else "e"] += samples
+    thread_cores = defaultdict(Counter)
+    for (pkey, tid, cpu), samples in etw.thread_by_core.items():
+        thread_cores[(pkey, tid)]["p" if cpu in performance else "e"] += samples
+
     rows = []
     for key in build:
         p = processes[key]
@@ -501,7 +513,12 @@ def analyze(run: Path, xperf: Path) -> dict:
             "top_files": etw.file_names.get(key, Counter()).most_common(8),
             "hard_faults": etw.hard_faults.get(key, 0), "exit": p.get("exit"),
             "threads": len(threads_of.get(key, [])), "main_thread": main_thread(key),
+            "p_core_ms": core_rows.get(key, Counter())["p"], "e_core_ms": core_rows.get(key, Counter())["e"],
         })
+        main = rows[-1]["main_thread"]
+        if main:
+            split = thread_cores.get((key, main["tid"]), Counter())
+            main["p_core_ms"], main["e_core_ms"] = split["p"], split["e"]
     rows.sort(key=lambda r: r["start_ms"])
     by_key = {r["key"]: r for r in rows}
 
@@ -563,6 +580,22 @@ def analyze(run: Path, xperf: Path) -> dict:
         busy = sum(per_cpu.values()) / (BUCKET_US / 1000)  # samples are 1 ms: busy cores averaged over the bucket
         timeline.append({"t_ms": (b * BUCKET_US - t0) / 1000, "busy_cores": round(busy, 2)})
     busy_values = [x["busy_cores"] for x in timeline]
+    cpu_ids = sorted(c for c in etw.cpus if c >= 0)
+    per_core = {str(c): [round(etw.busy.get(b, {}).get(c, 0) / (BUCKET_US / 1000), 2) for b in range(lo, hi + 1)] for c in cpu_ids}
+    kind_of_key = {key: kind_of(processes[key]) for key in build}
+    background = {"msmpeng.exe": "Defender", "mpdefendercoreservice.exe": "Defender", "searchindexer.exe": "indexers",
+                  "searchprotocolhost.exe": "indexers", "searchfilterhost.exe": "indexers", "everything.exe": "indexers"}
+    by_kind_bucket = defaultdict(Counter)
+    for (pkey, bucket), samples in etw.cpu_by_bucket.items():
+        if not lo <= bucket <= hi:
+            continue
+        if pkey in kind_of_key:
+            group = kind_of_key[pkey]
+        else:
+            group = background.get(processes[pkey]["name"].lower(), "other programs")
+        by_kind_bucket[group][bucket - lo] += samples
+    cpu_by_kind = {group: [round(counts.get(i, 0) / (BUCKET_US / 1000), 2) for i in range(hi - lo + 1)]
+                   for group, counts in by_kind_bucket.items()}
     wall_ms = (t_end - t0) / 1000
     total_cpu_ms = sum(r["cpu_ms"] for r in rows)
     utilization = {
@@ -606,6 +639,8 @@ def analyze(run: Path, xperf: Path) -> dict:
         "utilization": utilization, "timeline": timeline, "outside_build_cpu_ms": dict(outside.most_common(15)),
         "ninja_edges": aligned, "log": [((t - unix_at_t0) if unix_at_t0 else None, text) for t, text in log],
         "etw_unknown_events": dict(etw.unknown_events.most_common(20)), "cpus": cores,
+        "per_core": per_core, "cpu_by_kind": cpu_by_kind, "bucket_ms": BUCKET_US / 1000,
+        "performance_cpus": sorted(performance),
     }
 
 
