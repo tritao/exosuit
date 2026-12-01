@@ -32,16 +32,6 @@
       "path": "../native-packages/terminal/session"
     }
   },
-  "native": {
-    "cmake": {
-      "source": "native",
-      "target": "exosuit_agent_native",
-      "inputs": [
-        "native/CMakeLists.txt",
-        "../haxeon/vendor/nativekit/CMakeLists.txt"
-      ]
-    }
-  },
   "target": "host",
   "outputDir": "build"
 }

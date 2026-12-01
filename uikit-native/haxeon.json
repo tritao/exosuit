@@ -3,6 +3,9 @@
 	"package": { "name": "exosuit-ui-native" },
 	"sourceRoots": ["src"],
 	"scopeSourceRoots": false,
+	"dependencies": {
+		"haxeon-nativekit": { "path": "../haxeon/packages/nativekit" }
+	},
 	"native": {
 		"cmake": {
 			"source": ".",
@@ -11,10 +14,7 @@
 				"CMakeLists.txt", "clipboard.cpp", "thumbnail.cpp",
                 "../haxeon/packages/ui/vendor/nanovg/src/stb_image.h", "artifact_preview.cpp",
 				"windows/app-icon.rc.in",
-				"../graphical/assets/exosuit.ico",
-				"../haxeon/vendor/nativekit/CMakeLists.txt",
-				"../haxeon/vendor/nativekit/modules/gpu/CMakeLists.txt",
-				"../haxeon/packages/ui/CMakeLists.txt"
+				"../graphical/assets/exosuit.ico"
 			]
 		}
 	},

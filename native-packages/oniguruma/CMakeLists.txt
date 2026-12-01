@@ -17,6 +17,23 @@ set(BUILD_TEST OFF CACHE BOOL "" FORCE)
 set(INSTALL_DOCUMENTATION OFF CACHE BOOL "" FORCE)
 set(INSTALL_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(ENABLE_POSIX_API OFF CACHE BOOL "" FORCE)
+# Oniguruma's configure checks (headers, type sizes, alloca, clock_gettime) cost one try_compile each, most of this
+# tree's configure. With MSVC for x64 their results are known, so they are given here as the checks would cache them;
+# other compilers and targets still run the checks.
+if(CMAKE_C_COMPILER_ID STREQUAL "MSVC" AND CMAKE_C_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
+    foreach(_textmate_check IN ITEMS
+            HAVE_ALLOCA_H= HAVE_STDINT_H=1 HAVE_SYS_TIMES_H= HAVE_SYS_TIME_H= HAVE_TIME_H=1 HAVE_SYS_TYPES_H=1
+            HAVE_UNISTD_H= HAVE_INTTYPES_H=1 HAVE_STDDEF_H=1
+            HAVE_SIZEOF_INT=TRUE SIZEOF_INT=4 HAVE_SIZEOF_INTPTR_T=TRUE SIZEOF_INTPTR_T=8
+            HAVE_SIZEOF_LONG=TRUE SIZEOF_LONG=4 HAVE_SIZEOF_LONG_LONG=TRUE SIZEOF_LONG_LONG=8
+            HAVE_SIZEOF_VOIDP=TRUE SIZEOF_VOIDP=8 HAVE_SIZEOF_TIME_T=TRUE SIZEOF_TIME_T=8
+            HAVE_ALLOCA=1 HAVE_CLOCK_GETTIME=)
+        string(REGEX MATCH "^([A-Z_]+)=(.*)$" _textmate_matched "${_textmate_check}")
+        if(NOT DEFINED CACHE{${CMAKE_MATCH_1}})
+            set(${CMAKE_MATCH_1} "${CMAKE_MATCH_2}" CACHE INTERNAL "Known for MSVC x64")
+        endif()
+    endforeach()
+endif()
 add_subdirectory(vendor/oniguruma oniguruma)
 set(BUILD_SHARED_LIBS ${_textmate_saved_shared})
 if(_textmate_had_shared_cache)
