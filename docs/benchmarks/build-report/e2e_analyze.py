@@ -38,6 +38,8 @@ EXIT_WAIT_MIN_MS = 1000
 EXIT_WAIT_MAX_CPU_SHARE = 0.05
 XPERF = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Windows Kits/10/Windows Performance Toolkit/xperf.exe"
 BUCKET_US = 100_000  # utilization buckets: 100 ms
+# A run is noisy when programs outside the build used more CPU during it than this share of the build's own CPU.
+NOISY_OUTSIDE_SHARE = 0.25
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -501,6 +503,17 @@ def meta_notes(run: Path, meta: dict) -> list[str]:
                          "state, so the checkout was not as cold as a first-time user's.")
         else:
             notes.append(f"The clone in {meta.get('cloneDir')} was made anew for this run (any earlier one was deleted).")
+    if "path" not in meta:
+        notes.append("meta.json does not record PATH (recorded since this change): which cmake, ninja and DLLs the build "
+                     "found by name is unknown.")
+    elif meta.get("pathRemoved"):
+        notes.append("PATH entries inside another Exosuit or Haxeon checkout were removed before the build: "
+                     + "; ".join(meta["pathRemoved"]) + ".")
+    quiet = meta.get("quietWait")
+    if isinstance(quiet, dict) and not quiet.get("reached", True):
+        notes.append(f"The machine did not become quiet before the build: total CPU stayed above "
+                     f"{quiet.get('thresholdPercent')}% for {quiet.get('waitedSeconds')} s (last "
+                     f"{quiet.get('lastPercent')}%); the build started anyway.")
     if "inheritedEnvironment" not in meta:
         notes.append("meta.json does not record which HAXEON_*/EXOSUIT_* variables the runner inherited or cleared "
                      "(recorded since this change); only the cache variables cold-e2e.ps1 set are listed.")
@@ -796,6 +809,15 @@ def analyze(run: Path, xperf: Path) -> dict:
     for (key, bucket), samples in etw.cpu_by_bucket.items():
         if key not in build and lo <= bucket <= hi:
             outside[processes[key]["name"]] += samples
+    # A busy machine: other programs' CPU during the build, against the build's own. Defender is named: it scans the
+    # files the build writes, so it is the usual one.
+    outside_ms = sum(outside.values())
+    defender_ms = sum(v for k, v in outside.items() if k.lower() in ("msmpeng.exe", "mpdefendercoreservice.exe"))
+    if total_cpu_ms and outside_ms > NOISY_OUTSIDE_SHARE * total_cpu_ms:
+        top = ", ".join(f"{name} {ms / 1000:.1f} s" for name, ms in outside.most_common(5))
+        notes.append(f"Noisy run: programs outside the build used {outside_ms / 1000:.1f} s of CPU during it "
+                     f"({outside_ms / total_cpu_ms * 100:.0f}% of the build's {total_cpu_ms / 1000:.1f} s; Defender "
+                     f"{defender_ms / 1000:.1f} s). Busiest: {top}. Its times are slower than a quiet machine's.")
     # ninja edges aligned: each tree's run starts with the ninja.exe whose parent cmake --build names the tree.
     ninja_procs = [r for r in rows if r["name"].lower() == "ninja.exe"]
     aligned = []
@@ -841,6 +863,7 @@ def analyze(run: Path, xperf: Path) -> dict:
         "processes": rows, "stages": stages,
         "steps": steps, "kinds": dict(sorted(kinds.items(), key=lambda kv: -kv[1]["cpu_ms"])), "critical_path": critical,
         "utilization": utilization, "timeline": timeline, "outside_build_cpu_ms": dict(outside.most_common(15)),
+        "outside_build_cpu_total_ms": outside_ms, "defender_cpu_ms": defender_ms,
         "ninja_edges": aligned, "log": [((t - unix_at_t0) if unix_at_t0 else None, text) for t, text in log],
         "etw_unknown_events": dict(etw.unknown_events.most_common(20)), "cpus": cores,
         "per_core": per_core, "cpu_by_kind": cpu_by_kind, "bucket_ms": BUCKET_US / 1000,
@@ -931,6 +954,8 @@ def report(result: dict) -> str:
               f"- mode: {m.get('mode', 'not recorded')}"
               + (f" ({'reused clone' if m['cloneReused'] else 'new clone'})" if m.get('cloneReused') is not None else "")
               + f", ref: {m.get('ref') or 'not recorded'}, checkout: {m.get('root', 'not recorded')}",
+              f"- CPU outside the build during it: {result.get('outside_build_cpu_total_ms', 0) / 1000:.1f} s, of it Defender "
+              f"{result.get('defender_cpu_ms', 0) / 1000:.1f} s",
               f"- exit code: {m.get('exitCode')}", "",
               f"**Wall clock: {u['wall_ms'] / 1000:.1f} s.** Build CPU {u['build_cpu_ms'] / 1000:.1f} s = "
               f"{u['avg_build_cores']} cores on average out of {u['cores']}. "

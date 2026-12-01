@@ -9,9 +9,14 @@ every file is new and nothing ignored or built exists. -ReuseClone resets an ear
 unchanged since its earlier runs keep their file-cache and Defender state); meta.json records which (cloneReused). Every
 per-user cache the build reads is pointed at a new, empty place inside the run folder (ccache, Haxeon's artifact,
 digest, source and script caches, the compiler session folder), and every HAXEON_* and EXOSUIT_* variable the session
-inherited is cleared first (their names recorded in meta.json, values only where they cannot be secrets), so nothing
-of another checkout leaks in. The user's own caches are not touched. Downloaded SDKs outside the checkout (Visual
-Studio, Windows SDK) are kept.
+inherited is cleared first (their names recorded in meta.json, values only where they cannot be secrets), so nothing of
+another checkout leaks in. PATH is recorded, and entries inside another Exosuit or Haxeon checkout are removed (the build
+starts cmake, ninja and others by name). The user's own caches are not touched. Downloaded SDKs outside the checkout
+(Visual Studio, Windows SDK) are kept.
+
+Before the build it waits for other builds to end (wait-quiet.ps1) and for the machine's total CPU to stay under
+-QuietPercent for a few seconds, up to -QuietTimeoutSeconds (then it builds anyway and the report says so). The report
+notes a run during which programs outside the build used much CPU (Defender's share named).
 
 -InPlace builds this checkout (or -Root) instead, after deleting every git-ignored path in it and in all its
 submodules (app build folders, haxeon/out, haxeon/.tools, local env files, scratch state, anything else ignored), except
@@ -68,7 +73,12 @@ param(
 	[string]$Root = '',
 	[switch]$SkipClean,
 	# Build with HAXEON_SELF_HOSTED=1 (one-shot self-hosted compiles, no resident worker) instead of the defaults.
-	[switch]$SelfHosted
+	[switch]$SelfHosted,
+	# Before the build: wait until total CPU stays under -QuietPercent for 5 s, at most -QuietTimeoutSeconds (other
+	# builds included: they are waited for first, with wait-quiet.ps1). -NoQuietWait skips the CPU wait.
+	[ValidateRange(1, 100)][int]$QuietPercent = 15,
+	[ValidateRange(0, 3600)][int]$QuietTimeoutSeconds = 300,
+	[switch]$NoQuietWait
 )
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
@@ -108,19 +118,53 @@ if ($mode -eq 'fresh-clone') {
 	$SkipClean = $true
 }
 $root = if ($Root) { (Resolve-Path $Root).Path } else { $source }
+
+# PATH: the build starts cmake, ninja, git and others by name, and its programs load DLLs through it. An entry inside
+# another Exosuit or Haxeon checkout (a session started from one has its haxeon\out or tool folders on PATH) would put
+# that checkout's programs and DLLs in the run: such entries are removed. The PATH the build sees is recorded.
+function Get-CheckoutOf([string]$Folder) {
+	try { $at = [IO.DirectoryInfo]::new($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Folder)) } catch { return $null }
+	while ($at) {
+		$exosuit = (Test-Path -LiteralPath (Join-Path $at.FullName 'scripts\build-windows.ps1')) -and (Test-Path -LiteralPath (Join-Path $at.FullName 'haxeon'))
+		$haxeonCheckout = (Test-Path -LiteralPath (Join-Path $at.FullName 'bootstrap\compiler.hl')) -and (Test-Path -LiteralPath (Join-Path $at.FullName 'src\build'))
+		if ($exosuit -or $haxeonCheckout) { return $at.FullName.TrimEnd('\') }
+		$at = $at.Parent
+	}
+	$null
+}
+$pathKept = [Collections.Generic.List[string]]::new()
+$pathRemoved = [Collections.Generic.List[string]]::new()
+foreach ($entry in @($env:PATH -split ';' | Where-Object { $_ })) {
+	$checkout = Get-CheckoutOf $entry
+	$own = $checkout -and ($checkout.Equals($root, [StringComparison]::OrdinalIgnoreCase) -or
+		$checkout.Equals((Join-Path $root 'haxeon'), [StringComparison]::OrdinalIgnoreCase))
+	if ($checkout -and -not $own) { $pathRemoved.Add($entry) } else { $pathKept.Add($entry) }
+}
+$env:PATH = $pathKept -join ';'
 $haxeon = Join-Path $root 'haxeon'
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 $python = (Get-Command python -ErrorAction Stop).Source
 function Log([string]$Text) { $line = "$(Get-Date -Format 'HH:mm:ss.fff') $Text"; Write-Host $line; Add-Content -Encoding utf8 (Join-Path $Out 'runner.log') $line }
 
+foreach ($entry in $pathRemoved) { Log "removed from PATH (inside another checkout): $entry" }
+
 # --- Preconditions: nothing else building, nothing of this checkout running. ---------------------------------------
-$busy = @(Get-CimInstance Win32_Process | Where-Object {
-	$cmd = [string]$_.CommandLine
-	($_.Name -match '^(cl|clang-cl|link|lib|ninja|cmake|ctest|haxe|ccache)\.exe$') -or
-	($_.Name -eq 'hl.exe' -and $cmd -match '(haxeon-cli\.hl|compiler\.hl)') -or
-	($_.Name -eq 'python.exe' -and $cmd -match '(build\.py|test[-\w]*\.py)')
-})
+function Get-OtherBuilds {
+	@(Get-CimInstance Win32_Process | Where-Object {
+		$cmd = [string]$_.CommandLine
+		($_.Name -match '^(cl|clang-cl|link|lib|ninja|cmake|ctest|haxe|ccache)\.exe$') -or
+		($_.Name -eq 'hl.exe' -and $cmd -match '(haxeon-cli\.hl|compiler\.hl)') -or
+		($_.Name -eq 'python.exe' -and $cmd -match '(build\.py|test[-\w]*\.py)')
+	})
+}
+$busy = Get-OtherBuilds
+if ($busy -and $QuietTimeoutSeconds -gt 0) {
+	Log "other builds are running; waiting up to $QuietTimeoutSeconds s for them to end (wait-quiet.ps1)"
+	pwsh -NoProfile -File (Join-Path $here 'wait-quiet.ps1') -MaxMinutes ([math]::Ceiling($QuietTimeoutSeconds / 60)) -QuietChecks 1 |
+		ForEach-Object { Log "wait-quiet: $_" }
+	$busy = Get-OtherBuilds
+}
 if ($busy) {
 	$busy | ForEach-Object { Log "busy: $($_.ProcessId) $($_.Name) $([string]$_.CommandLine)" }
 	throw 'other build processes are running; the run would not be clean'
@@ -188,6 +232,7 @@ $meta = [ordered]@{
 	defender = $defender; powerScheme = $power
 	inheritedEnvironment = $inherited
 	cloneReused = $cloneReused
+	path = @($pathKept); pathRemoved = @($pathRemoved)
 }
 
 # --- Clean, -InPlace only (timed, outside the measured build). ------------------------------------------------------
@@ -238,6 +283,29 @@ if ($SelfHosted) { $env:HAXEON_SELF_HOSTED = '1' }
 $meta.environment = [ordered]@{}
 foreach ($item in @(Get-ChildItem Env: | Where-Object { $_.Name -match '^(HAXEON|EXOSUIT)_' -or $_.Name -eq 'CCACHE_DIR' } | Sort-Object Name)) {
 	$meta.environment[$item.Name] = ([string]$item.Value).Replace($Out, '<run>')
+}
+
+# --- A quiet machine. -------------------------------------------------------------------------------------------------
+# Total CPU (all programs) under -QuietPercent for 5 consecutive 1 s samples, waiting at most -QuietTimeoutSeconds. A
+# machine that stays busy is built on anyway; meta.json says so and the report notes it.
+if (-not $NoQuietWait -and $QuietTimeoutSeconds -gt 0) {
+	$waited = [Diagnostics.Stopwatch]::StartNew()
+	$calm = 0; $last = $null; $reached = $false
+	try {
+		while ($waited.Elapsed.TotalSeconds -lt $QuietTimeoutSeconds) {
+			$last = [math]::Round((Get-Counter '\Processor(_Total)\% Processor Time' -SampleInterval 1 -MaxSamples 1 -ErrorAction Stop).CounterSamples[0].CookedValue, 1)
+			$calm = if ($last -lt $QuietPercent) { $calm + 1 } else { 0 }
+			if ($calm -ge 5) { $reached = $true; break }
+		}
+		Log "quiet wait: $(if ($reached) { 'quiet' } else { 'still busy' }) after $([math]::Round($waited.Elapsed.TotalSeconds)) s (last $last% total CPU, threshold $QuietPercent%)"
+		$meta.quietWait = [ordered]@{ thresholdPercent = $QuietPercent; reached = $reached; lastPercent = $last
+			waitedSeconds = [math]::Round($waited.Elapsed.TotalSeconds, 1) }
+	} catch {
+		Log "quiet wait skipped: CPU counter unavailable ($($_.Exception.Message))"
+		$meta.quietWait = "skipped: $($_.Exception.Message)"
+	}
+} else {
+	$meta.quietWait = 'skipped (-NoQuietWait)'
 }
 
 # --- Recorders. -------------------------------------------------------------------------------------------------------
