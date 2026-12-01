@@ -583,6 +583,27 @@ Standard Haxe APIs haxeon's standard library does not have yet. Each one forced 
 - **No `sys.io.File.copy`.** Workaround: `File.saveBytes(to, File.getBytes(from))`, which reads the whole file into
   memory. Added in haxeon `6562434f6` (it copies through memory the same way).
 
+## Standard library: sys.io.Process built wrong Windows command lines
+
+- **Symptom:** a CLI built by the self-hosted compiler (`HAXEON_SELF_HOSTED_CLI=ON`, 2026-12-01) printed `haxeon 0.3.0
+  (compiler unknown, HashLink unknown)`, and `haxeon doctor` reported MSVC missing. Its `git -C <path>` child received
+  the path as `^C:\...^`, and `new Process("<dir>\hl.exe", ["--version"])` failed with "Could not start process".
+  The CLI built by stock Haxe was fine, because stock Haxe compiles its own `sys.io.Process`.
+- **Repro:** `haxeon/tests/programs/stdlib-process.hx` on Windows (it skipped Windows before): the program runs itself
+  as a child with arguments containing spaces, quotes, `^ & | < > ( ) % !`, backslashes and trailing backslashes, and
+  compares what the child received. Exit 22 before the fix.
+- **Cause:** on Windows the runtime (`native/runtime/processes.c`) hands one command line to `CreateProcess`, with no
+  cmd.exe in between. `stdlib/sys/io/Process.hx` built that line with `SysTools.quoteWinArg(part, true)`, the variant
+  that escapes cmd.exe's meta characters with `^` for `Sys.command`. With no cmd.exe to remove them, the carets reached
+  the child: `"C:\x"` became `^"C:\x^"`, and a quoted program path was no longer a program name. Without arguments,
+  the line went to `CreateProcess` too, so a shell line (`a > log 2>&1`, as `WatchRun` and `ProfileCapture` pass) was
+  not run by a shell at all. Haxe's own HashLink `Process` builds `"cmd" args...` with C-runtime quoting only, and
+  `"%COMSPEC%" /C "line"` for the shell form.
+- **Fix:** haxeon `6eceb06a1` builds the line as Haxe's HashLink `Process` does: `"%COMSPEC%" /C "cmd"` without
+  arguments; `"cmd"` and `quoteWinArg(argument, false)` for each argument otherwise. Other platforms pass the argument
+  array to the runtime unchanged and are not affected.
+- **Status:** fixed. `stdlib-process` passes on Windows (exit 42).
+
 ## Unclear: bug or deliberate
 
 These are stricter than stock Haxe. Each needs a decision, and a better message if it is deliberate.

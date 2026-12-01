@@ -9,6 +9,10 @@ downloads, together with `common.hxml`, `haxe --run` and `haxe -hl`. Haxeon's ow
 `haxeon/bootstrap/compiler.hl` or a build of the compiler's sources that Haxeon made itself (`haxeon-aot`, or a
 self-hosting stage).
 
+Update 2026-12-01 (haxeon `86f47e1cf`): on Windows the CLI bytecode (A2) is now built by `bootstrap/compiler.hl`; the
+`windows-msvc` preset sets `HAXEON_SELF_HOSTED_CLI=ON`. The pinned Haxe is still downloaded by the bootstrap, because A1
+and A3 still need it on the default path; see "Still needed on the Windows default path" below.
+
 The main point: Exosuit's own code is never compiled by stock Haxe. Haxeon's compiler compiles every Exosuit module. But
 in a default checkout, stock Haxe builds that compiler: the resident worker's bytecode, the CLI's bytecode and the
 language server's bytecode. A cold build cannot finish without it. `HAXEON_SELF_HOSTED=1` replaces only the
@@ -34,7 +38,7 @@ Haxe.
 |---|---|---|---|---|
 | **On the default cold build and run path** | | | | |
 | A1 | Download the pinned Haxe; treat it as a required tool | `haxeon/cmake/Bootstrap.cmake:66-102,194`; `scripts/build-windows.ps1:103`; `scripts/run.py:58-61`; `scripts/toolchain_repair.py:20-43`; `haxeon/src/tools/HaxeonCli.hx:537-540` | Every cold build. Every Windows `run.py` checks it is there | None. Every item below needs it |
-| A2 | Compile the CLI bytecode `haxeon-cli.hl` with `haxe common.hxml -main tools.HaxeonCli -hl` | `haxeon/CMakeLists.txt:384-431` (command at 417) | Every cold native build. Rebuilt whenever a file under `haxeon/src` or `haxeon/lib` changes; every CLI start checks for that | `haxeon-aot` (`haxeon dev aot`), which the launcher prefers (`haxeon/native/haxeon_main.c:8-10,170-180`). The self-hosting check also builds `tools.HaxeonCli` |
+| A2 | Compile the CLI bytecode `haxeon-cli.hl` with `haxe common.hxml -main tools.HaxeonCli -hl` | `haxeon/CMakeLists.txt:404-490` (stock command at 470) | **Windows: no longer** (the `windows-msvc` preset builds it with `bootstrap/compiler.hl`, `:458`). Linux and macOS: every cold native build, and whenever a file under `haxeon/src` or `haxeon/lib` changes | `HAXEON_SELF_HOSTED_CLI=ON` (default on Windows); `haxeon-aot`, which the launcher prefers |
 | A3 | Compile the resident compiler worker's bytecode with `haxe -hl ... -main compiler.tools.CompilerServer` | `haxeon/src/build/execution/CompilerClient.hx:105-108,303-323`, command chosen at `haxeon/src/build/provider/CompilerProvider.hx:146` | The first compile after each change to the compiler's sources, the stdlib or the VM. Output goes to `%LOCALAPPDATA%\haxeon\compiler\<version>.hl` | `--self-hosted` (bootstrap/compiler.hl, which has no worker), or a current `haxeon-aot serve` |
 | A4 | Compile the language server `LspMain` with `haxe common.hxml -main LspMain -hl` | `src/config/LanguageServerCommand.hx:56-64` leads to `haxeon/src/tools/HaxeonCli.hx:774-791`, then `haxeon/src/tools/dev/ToolArtifacts.hx:59-66,125-140` | The first `haxeon lsp` after each change to the sources. The editor starts it at run time. Cached as `haxeon/out/tools/LspMain-<key>.hl` | A current `haxeon-aot lsp`. The self-hosting check builds `LspMain` |
 | **Tests** | | | | |
@@ -54,7 +58,24 @@ Haxe.
 | C8 | Bootstrap refresh and the self-hosting check seed with `haxe --run` | `haxeon/src/build/HaxeonBuild.hx:82-84,221-222`; `haxeon/src/tools/dev/DevCommand.hx:171-185`; `haxeon/scripts/bootstrap-compiler.sh:4,18`; `haxeon/scripts/check-self-hosting.hx:23-26,44-46` | When the bootstrap is refreshed and when the merge gate runs | `bootstrap-self` (`HaxeonBuild.hx:70-79`) only checks the result; it does not refresh |
 | C9 | `haxeon lint`, `dev format` and Haxeon's pre-push hook build `LintMain` with stock Haxe | `haxeon/src/tools/HaxeonCli.hx:205,774-786`; `haxeon/scripts/hooks/pre-push:31,40-41` | Formatting and pushes in the haxeon repo | A current `haxeon-aot lint` |
 
-Counts: 4 on the default path, 5 in tests, 9 in dev tools and fallbacks.
+Counts: 4 on the default path (3 on Windows since A2 moved), 5 in tests, 9 in dev tools and fallbacks.
+
+## Still needed on the Windows default path
+
+As of 2026-12-01 the default Windows path (`scripts/build-windows.ps1` → `Bootstrap.cmake` → the `windows-msvc` build →
+`scripts/build.py`) still needs the pinned Haxe, so `Bootstrap.cmake` still downloads it and checks `haxe --version`:
+
+- **A3:** `build.py` leaves `HAXEON_SELF_HOSTED` at `0`, so each project compile goes through the resident worker, whose
+  bytecode `CompilerClient.ensureArtifact` builds with `.tools/haxe/haxe` (`CompilerProvider.hx:146`). With
+  `HAXEON_SELF_HOSTED=1` the compile uses `bootstrap/compiler.hl` instead, without a resident worker.
+- **A1:** `haxeon doctor` reports the pinned Haxe as required (`HaxeonCli.hx:539`), and `scripts/run.py`'s
+  `toolchain_repair.ensure` re-runs the bootstrap when `haxe.exe` is missing (`scripts/toolchain_repair.py:42-43`).
+- `scripts/haxeon_cli.py:62-67` still lists `haxe.exe` and `common.hxml` among the CLI's inputs (harmless: a missing file is
+  skipped) and not `stdlib/` or `bootstrap/compiler.hl`, which the self-hosted CLI rule depends on. The CMake rule itself
+  lists them, so only `run_cli`'s quick up-to-date check misses a change there.
+
+The download can be skipped on the default path once the worker artifact is built by Haxeon (step 3 below) and doctor and
+`toolchain_repair` stop requiring `haxe.exe`. The tests and dev tools in B and C would then fetch it on demand.
 
 ## Details
 
@@ -69,7 +90,16 @@ compiles code. The pinned Haxe is required because A2 to A4 call it.
 
 ### A2: the CLI bytecode, `haxeon-cli.hl`
 
-`haxeon/CMakeLists.txt:384` sets `HAXEON_PINNED_HAXE` to `.tools/haxe/haxe`. When that file exists, the rule at `:414-420`
+Since 2026-12-01 the `windows-msvc` preset sets `HAXEON_SELF_HOSTED_CLI=ON`: `haxeon/CMakeLists.txt:458` runs `hl
+bootstrap/compiler.hl --build-mode=release --entry=tools.HaxeonCli --root=src --root=stdlib --root=lib/haxeon-io
+--sources-file=...`, which depends on every `.hx` under `src/`, `stdlib/` and `lib/haxeon-io`, on `compiler.hl` and on `hl`.
+It took 5.8 s, after `hl` links, where the stock compile took 12.0 s from the start of the build (warm ccache:
+`haxeon-native` 11.7 s against 14.0 s). It needed the `sys.io.Process` fix in haxeon `6eceb06a1`
+(docs/haxeon-compiler-bugs.md). The committed compiler must keep compiling the current CLI sources; the merge gate
+(`check-self-hosting`) is what checks that. The rest of this section describes the stock rule, which Linux and macOS
+still use.
+
+`haxeon/CMakeLists.txt:407` sets `HAXEON_PINNED_HAXE` to `.tools/haxe/haxe`. When that file exists, the rule at `:469-472`
 runs `haxe --cwd <haxeon> common.hxml -main tools.HaxeonCli -hl hashlink-staging/haxeon-cli.hl`. The rule depends on every
 `.hx` file under `src/` and `lib/`, on `common.hxml` and on the Haxe binary. Without the pinned Haxe, no `haxeon` command is
 built at all (`:429-431`). The rule runs:
@@ -266,7 +296,8 @@ and `test-self-build.sh` when compiler sources change (`:40-41`). These run only
 3. **Make the worker artifact compile with Haxeon.** `CompilerClient.ensureArtifact` (`:303-323`) should use the same route as
    step 2, so the worker keeps its residency. A3 is then gone. Then remove the interpreted fallback (C1), or make it run
    `hl <stage>.hl`, and let Windows use the HashLink one-shot as Linux and macOS do (`:382`).
-4. **Replace the CMake rule for `haxeon-cli.hl`.** `CMakeLists.txt:414-420` should run `hl bootstrap/compiler.hl
+4. **Replace the CMake rule for `haxeon-cli.hl`.** Done for Windows on 2026-12-01 (`HAXEON_SELF_HOSTED_CLI`, on in the
+   `windows-msvc` preset); Linux and macOS still use the stock rule. `CMakeLists.txt:469-472` should run `hl bootstrap/compiler.hl
    --entry=tools.HaxeonCli ...`, or a stage built from it. The `if(EXISTS HAXEON_PINNED_HAXE)` guard (`:387`) should go. Then
    update the inputs in `scripts/haxeon_cli.py:62-67`, which name `haxe.exe`. After this, a cold build needs no stock Haxe.
 5. **Remove the direct call in exosuit.** In `scripts/devtools.py:41-42`, build `devtools/bridge` as a Haxeon project.
