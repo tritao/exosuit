@@ -86,7 +86,7 @@ $defender = try { $p = Get-MpComputerStatus -ErrorAction Stop; [ordered]@{ realt
 $power = (powercfg /getactivescheme) -join ' '
 $git = $BuildReportGit
 $meta = [ordered]@{
-	name = $Name; kind = 'cold-e2e'; selfHosted = $true
+	name = $Name; kind = 'cold-e2e'; selfHosted = [bool]$SelfHosted
 	root = $root
 	exosuitCommit = (git @git -C $root rev-parse HEAD); exosuitDirty = @(git @git -C $root status --porcelain).Count
 	haxeonCommit = (git @git -C $haxeon rev-parse HEAD)
