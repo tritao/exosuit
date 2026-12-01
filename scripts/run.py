@@ -55,8 +55,9 @@ def main() -> int:
     if self_hosted:
         agent_arguments.append("--self-hosted")
     try:
-        # A missing or half-deleted haxeon/.tools (no haxe.exe, or no ccache.exe the native caches launch through) is
-        # repaired with the bootstrap scripts/build-windows.ps1 runs, instead of failing deep inside the Haxeon CLI.
+        # A missing or half-deleted haxeon/.tools (no ccache.exe the native caches launch through) is repaired with the
+        # bootstrap scripts/build-windows.ps1 runs, instead of failing deep inside the Haxeon CLI. The pinned Haxe is not
+        # needed on Windows and is not repaired (scripts/toolchain_repair.py).
         if os.name == "nt" and "HAXEON_BIN" not in os.environ:
             toolchain_repair.ensure(Path(os.environ.get("HAXEON_ROOT") or root_dir / "haxeon").expanduser().resolve())
         prepare(root_dir)
