@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """scripts/run.py repairs a Haxeon toolchain with a tool missing: it runs the bootstrap build-windows.ps1 runs.
 
-Moves haxe and ccache aside in THIS checkout's haxeon/.tools (never another checkout's), checks that they are noticed
-(ccache only because a native CMake cache launches through it), repairs, and checks that both are back.
+Moves haxe and ccache aside in THIS checkout's haxeon/.tools (never another checkout's), checks that a missing ccache is
+noticed (because a native CMake cache launches through it) and a missing haxe is not (the Windows build does not need it),
+repairs, and checks that ccache is back.
 """
 
 from __future__ import annotations
@@ -20,11 +21,11 @@ HAXEON = ROOT / "haxeon"
 
 def main() -> int:
     tools = HAXEON / ".tools"
-    if not toolchain_repair.haxe_executable(HAXEON).is_file():
-        print("SKIP: the toolchain is not bootstrapped here; run scripts/build-windows.ps1 first")
+    launchers = toolchain_repair.cached_launchers(HAXEON)
+    if not launchers:
+        print("SKIP: no native CMake cache launches through ccache here; run scripts/build-windows.ps1 first")
         return 0
     assert toolchain_repair.missing_tools(HAXEON) == [], f"a complete toolchain reports missing tools: {toolchain_repair.missing_tools(HAXEON)}"
-    launchers = toolchain_repair.cached_launchers(HAXEON)
     aside: list[tuple[Path, Path]] = []
     try:
         for name in ("haxe", "ccache"):
@@ -35,9 +36,8 @@ def main() -> int:
                 folder.rename(moved)
                 aside.append((moved, folder))
         missing = toolchain_repair.missing_tools(HAXEON)
-        assert any(path.endswith("haxe.exe") or path.endswith("haxe") for path in missing), f"a missing haxe was not noticed: {missing}"
-        if launchers:
-            assert any("ccache" in path for path in missing), f"a missing ccache that the native caches use was not noticed: {missing}"
+        assert not any(path.endswith("haxe.exe") or path.endswith("haxe") for path in missing), f"a missing haxe was counted: {missing}"
+        assert any("ccache" in path for path in missing), f"a missing ccache that the native caches use was not noticed: {missing}"
         repaired = toolchain_repair.ensure(HAXEON)
         assert repaired == missing, f"ensure reported {repaired}, expected {missing}"
         assert toolchain_repair.missing_tools(HAXEON) == [], f"still missing after the repair: {toolchain_repair.missing_tools(HAXEON)}"
@@ -48,7 +48,7 @@ def main() -> int:
                 shutil.rmtree(moved, ignore_errors=True)  # the bootstrap made a new one
             elif moved.is_dir():
                 moved.rename(folder)
-    print("PASS: run.py's toolchain repair notices a missing haxe or ccache and restores both with the bootstrap")
+    print("PASS: run.py's toolchain repair restores a missing ccache with the bootstrap and does not need haxe")
     return 0
 
 

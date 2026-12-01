@@ -1,8 +1,13 @@
 """Repairs a Haxeon toolchain that is missing or partly deleted, with the bootstrap scripts/build-windows.ps1 runs.
 
-`haxeon/.tools` holds the pinned Haxe compiler and ccache. With either gone (or the whole folder), the Haxeon CLI fails
-with "Pinned Haxe compiler is not bootstrapped" or, when the native CMake caches still launch the compiler through the
-missing ccache.exe, "CreateProcess failed". scripts/run.py calls `ensure` first, so one command repairs it.
+`haxeon/.tools` holds ccache. With it gone (or the whole folder) while the native CMake caches still launch the compiler
+through the missing ccache.exe, native builds fail with "CreateProcess failed". scripts/run.py calls `ensure` first, so one
+command repairs it.
+
+The pinned Haxe (`haxeon/.tools/haxe`) is not part of the toolchain on Windows: the default build compiles the CLI and the
+compiler worker with Haxeon's self-hosted compiler, and the bootstrap no longer downloads Haxe there
+(docs/stock-haxe-uses.md). A missing `haxe.exe` is therefore not repaired; the tests and dev tools that need it fetch it with
+`cmake -DHAXEON_BOOTSTRAP_STEP=haxe -P haxeon/cmake/Bootstrap.cmake`.
 """
 
 from __future__ import annotations
@@ -15,10 +20,6 @@ import sys
 from pathlib import Path
 
 _LAUNCHER = re.compile(r"^CMAKE_[A-Z]+_COMPILER_LAUNCHER:[A-Z]+=(.+ccache(?:\.exe)?)\s*$", re.MULTILINE | re.IGNORECASE)
-
-
-def haxe_executable(haxeon_root: Path) -> Path:
-    return haxeon_root / ".tools" / "haxe" / ("haxe.exe" if os.name == "nt" else "haxe")
 
 
 def cached_launchers(haxeon_root: Path) -> set[Path]:
@@ -37,12 +38,8 @@ def cached_launchers(haxeon_root: Path) -> set[Path]:
 
 
 def missing_tools(haxeon_root: Path) -> list[str]:
-    """What the bootstrap would put back: the Haxe compiler, and any ccache a native CMake cache points at that is gone."""
-    missing: list[str] = []
-    if not haxe_executable(haxeon_root).is_file():
-        missing.append(str(haxe_executable(haxeon_root)))
-    missing.extend(sorted(str(launcher) for launcher in cached_launchers(haxeon_root) if not launcher.is_file()))
-    return missing
+    """What the bootstrap would put back: any ccache a native CMake cache points at that is gone."""
+    return sorted(str(launcher) for launcher in cached_launchers(haxeon_root) if not launcher.is_file())
 
 
 def visual_studio_environment() -> dict[str, str]:
