@@ -52,7 +52,7 @@ set -u
 native=$root/graphical/build/host/native
 export PRAGTICAL_PORTABLE=$out/state XDG_CONFIG_HOME=$out/state/config XDG_DATA_HOME=$out/state/data
 export XDG_STATE_HOME=$out/state/state XDG_CACHE_HOME=$out/state/cache
-export LD_LIBRARY_PATH=$haxeon/out:$vm:\$native/pluginhost:\$native/exosuit-ui-native:\$native/textmateregex:\$native/terminalkit
+export LD_LIBRARY_PATH=$haxeon/out:$vm:\$native/pluginhost:\$native/haxeon-nativekit:\$native/haxeon-ui:\$native/exosuit-ui-native:\$native/textmateregex:\$native/terminalkit
 port=\$((20000 + RANDOM % 20000))
 if [[ $live == 1 ]]; then
 	cd $root
