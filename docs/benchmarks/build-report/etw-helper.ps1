@@ -35,7 +35,9 @@ $xperf = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\Windows Performance
 if (-not (Test-Path $xperf)) { throw "xperf not found at $xperf (install the Windows Performance Toolkit)" }
 New-Item -ItemType Directory -Force $Queue | Out-Null
 $Queue = (Resolve-Path $Queue).Path
-$kernelFlags = 'PROC_THREAD+LOADER+CSWITCH+DISPATCHER+DISK_IO+DISK_IO_INIT+HARD_FAULTS+FILENAME+FILE_IO+FILE_IO_INIT+PROFILE'
+# File I/O completions (FILE_IO) and CPU-sample stacks multiply the trace's size (a 13 s idle probe: 263 MB, 950k
+# stack frames, 560k FileIoOpEnd). They are opt-in: a .start file may hold the words "stacks" and/or "fileio-complete".
+$kernelFlags = 'PROC_THREAD+LOADER+CSWITCH+DISPATCHER+DISK_IO+DISK_IO_INIT+HARD_FAULTS+FILENAME+FILE_IO_INIT+PROFILE'
 $active = $null   # @{ name; started; raw }
 
 function Write-Status([string]$Text) { Write-Host "$(Get-Date -Format 'HH:mm:ss') $Text" }
@@ -80,6 +82,7 @@ try {
 			$lastRequest = Get-Date
 			$name = $request.BaseName
 			$kind = $request.Extension
+			$options = @((Get-Content -Raw $request.FullName -ErrorAction SilentlyContinue) -split '\s+' | Where-Object { $_ })
 			Remove-Item $request.FullName
 			if ($name -notmatch '^[A-Za-z0-9._-]+$') { Write-Status "ignored request with bad name '$name'"; continue }
 			if ($kind -eq '.start') {
@@ -90,8 +93,13 @@ try {
 				$folder = Join-Path $Queue $name
 				New-Item -ItemType Directory -Force $folder | Out-Null
 				$raw = Join-Path $folder 'kernel.raw.etl'
-				Write-Status "starting $name"
-				$output = & $xperf -on $kernelFlags -stackwalk Profile -BufferSize 1024 -MinBuffers 256 -MaxBuffers 2048 -f $raw 2>&1 | Out-String
+				$flags = $kernelFlags
+				if ($options -contains 'fileio-complete') { $flags += '+FILE_IO' }
+				$arguments = @('-on', $flags)
+				if ($options -contains 'stacks') { $arguments += @('-stackwalk', 'Profile') }
+				$arguments += @('-BufferSize', '1024', '-MinBuffers', '256', '-MaxBuffers', '2048', '-f', $raw)
+				Write-Status "starting $name ($flags$(if ($options -contains 'stacks') { ', stacks' }))"
+				$output = & $xperf @arguments 2>&1 | Out-String
 				$code = $LASTEXITCODE
 				$output | Set-Content -Encoding utf8 (Join-Path $folder 'xperf-start.log')
 				if ($code -eq 0) {

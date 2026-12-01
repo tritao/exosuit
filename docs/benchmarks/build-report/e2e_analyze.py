@@ -89,6 +89,12 @@ class Etw:
         self.file_io = defaultdict(Counter)  # process key -> op -> count
         self.file_names = defaultdict(Counter)  # process key -> file -> ops (top files)
         self.hard_faults = Counter()
+        # Per thread, keyed (process key, tid): a process's threads summed hide what its busy thread did (idle pool
+        # threads add their whole life as WrQueue waits).
+        self.thread_cpu = Counter()
+        self.cpu_by_bucket = Counter()  # (process key, bucket) -> samples, for CPU inside a time window
+        self.thread_ready = Counter()
+        self.thread_wait = defaultdict(Counter)
         self.first = None
         self.last = 0
         self.unknown_events = Counter()
@@ -113,39 +119,64 @@ class Etw:
         except (ValueError, IndexError):
             return default
 
+    # Events this analysis reads; every other line is skipped before it is split.
+    WANTED = ("P-Start", "P-End", "P-DCStart", "T-Start", "T-DCStart", "CSwitch", "ReadyThread", "SampledProfile",
+              "DiskRead", "DiskWrite", "FileIoCreate", "FileIoRead", "FileIoWrite", "FileIoDelete", "FileIoRename",
+              "FileIoDirEnum", "FileIoQueryInfo", "FileIoSetInfo", "FileIoCleanup", "FileIoClose", "HardFault")
+    # Events whose fields may hold quoted text with commas (paths): split with the csv reader. The rest are plain.
+    QUOTED = ("DiskRead", "DiskWrite", "HardFault")
+
     def feed(self, line: str) -> None:
-        if not line or line[0] in " \t" and not line.strip():
+        stripped = line.lstrip()
+        comma = stripped.find(",")
+        if comma <= 0:
             return
-        values = split_fields(line)
-        if len(values) < 2:
+        event = stripped[:comma]
+        if event not in self.WANTED:
             return
-        event = values[0]
-        if values[1] == "TimeStamp":  # a header: the event's field names
-            self.headers[event] = values
+        rest = stripped[comma + 1:]
+        if rest.lstrip().startswith("TimeStamp"):  # a header: the event's field names
+            self.headers[event] = [event] + [f.strip() for f in rest.split(",")]
             return
+        header = self.headers.get(event)
+        if header is None:
+            return
+        if event in ("P-Start", "P-End", "P-DCStart"):
+            # The command line is not quoted as one field and may hold commas: it runs from its column up to the two
+            # package fields at the end.
+            index = header.index("Command Line")
+            parts = stripped.split(",", index)
+            values = [x.strip() for x in parts[:index]] + [parts[index].rsplit(",", 2)[0].strip()]
+        elif event in self.QUOTED or event.startswith("FileIo"):
+            values = split_fields(stripped)
+        else:
+            values = [x.strip() for x in stripped.split(",")]
         try:
             t = int(values[1])
-        except ValueError:
+        except (ValueError, IndexError):
             return
         if self.first is None:
             self.first = t
         self.last = max(self.last, t)
-        get = lambda name, default="": self.field(event, values, name, default)  # noqa: E731
+
+        def get(name, default=""):
+            try:
+                return values[header.index(name)]
+            except (ValueError, IndexError):
+                return default
+
         if event in ("P-Start", "P-DCStart"):
             name, pid = process_ref(get("Process Name ( PID)"))
             ppid = int(get("ParentPID", "-1") or -1)
             key = self.ensure_process(pid, name, t, ppid=ppid, cmd=get("Command Line"), started=event == "P-Start")
-            if event == "P-DCStart":
-                self.processes[key]["ppid"] = ppid
-                self.processes[key]["cmd"] = get("Command Line")
-        elif event in ("P-End", "P-DCEnd"):
+            self.processes[key]["ppid"] = ppid
+            self.processes[key]["cmd"] = get("Command Line")
+        elif event == "P-End":
             name, pid = process_ref(get("Process Name ( PID)"))
             key = self.live.get(pid)
-            if key is not None and event == "P-End":
+            if key is not None:
                 self.processes[key]["end"] = t
-                exit_status = get("ExitStatus")
-                if exit_status:
-                    self.processes[key]["exit"] = exit_status
+                self.processes[key]["exit"] = get("Status")
         elif event in ("T-Start", "T-DCStart"):
             name, pid = process_ref(get("Process Name ( PID)"))
             tid = int(get("ThreadID", "-1") or -1)
@@ -158,6 +189,8 @@ class Etw:
             if pid != 0:  # Idle
                 key = self.live.get(pid) or self.ensure_process(pid, name, t)
                 self.cpu_samples[key] += 1
+                self.thread_cpu[(key, int(get("ThreadID", "-1") or -1))] += 1
+                self.cpu_by_bucket[(key, t // BUCKET_US)] += 1
                 self.busy[t // BUCKET_US][cpu] += 1
         elif event == "CSwitch":
             new_name, new_pid = process_ref(get("New Process Name ( PID)"))
@@ -165,48 +198,69 @@ class Etw:
             new_tid = int(get("New TID", "-1") or -1)
             old_tid = int(get("Old TID", "-1") or -1)
             if old_pid > 0:
-                self.switched_out[old_tid] = (t, get("Wait Reason") or get("OldWaitReason") or "?")
+                state = get("OldState")
+                # A thread switched out while still Ready/Running was preempted: it waits for a CPU, not on something.
+                reason = "Preempted" if state in ("Ready", "Running", "Standby") else (get("Wait Reason") or "?")
+                self.switched_out[old_tid] = (t, reason)
             if new_pid > 0:
                 key = self.live.get(new_pid) or self.ensure_process(new_pid, new_name, t)
                 out = self.switched_out.pop(new_tid, None)
                 readied = self.readied_at.pop(new_tid, None)
+                thread = (key, new_tid)
                 if out is not None:
-                    waited_until = readied if readied is not None and readied >= out[0] else t
-                    self.wait_us[key][out[1]] += waited_until - out[0]
-                if readied is not None:
-                    self.ready_us[key] += max(0, t - readied)
+                    if out[1] == "Preempted":
+                        self.ready_us[key] += t - out[0]
+                        self.thread_ready[thread] += t - out[0]
+                    else:
+                        waited_until = readied if readied is not None and readied >= out[0] else t
+                        self.wait_us[key][out[1]] += waited_until - out[0]
+                        self.thread_wait[thread][out[1]] += waited_until - out[0]
+                        if readied is not None and readied >= out[0]:
+                            self.ready_us[key] += max(0, t - readied)
+                            self.thread_ready[thread] += max(0, t - readied)
         elif event == "ReadyThread":
-            tid = int(get("Rdy TID", "-1") or get("ReadyThread TID", "-1") or -1)
+            tid = int(get("Rdy TID", "-1") or -1)
             self.readied_at[tid] = t
-            readier_name, _ = process_ref(get("Process Name ( PID)"))
+            readier_name, _ = process_ref(get("Process Name ( PID)").strip('"'))
             target = self.threads.get(tid)
             if target is not None:
                 self.readied_by[target][readier_name] += 1
         elif event in ("DiskRead", "DiskWrite"):
             name, pid = process_ref(get("Process Name ( PID)"))
             key = self.live.get(pid) or self.ensure_process(pid, name, t)
-            size = int(get("IOSize", "0") or 0, 0) if get("IOSize", "0").startswith("0x") else int(get("IOSize", "0") or 0)
             stats = self.disk[key]
-            stats["readBytes" if event == "DiskRead" else "writeBytes"] += size
-            stats["ios"] += 1
             try:
+                stats["readBytes" if event == "DiskRead" else "writeBytes"] += int(get("IOSize", "0") or "0", 0)
                 stats["ioUs"] += int(get("ElapsedTime", "0") or 0)
             except ValueError:
                 pass
+            stats["ios"] += 1
         elif event.startswith("FileIo"):
             name, pid = process_ref(get("Process Name ( PID)"))
             if pid > 0:
                 key = self.live.get(pid) or self.ensure_process(pid, name, t)
                 self.file_io[key][event] += 1
-                path = get("FileName")
+                path = get("FileName").strip('"')
                 if path and event in ("FileIoCreate", "FileIoRead", "FileIoWrite"):
                     self.file_names[key][path] += 1
         elif event == "HardFault":
             name, pid = process_ref(get("Process Name ( PID)"))
             key = self.live.get(pid) or self.ensure_process(pid, name, t)
             self.hard_faults[key] += 1
-        else:
-            self.unknown_events[event] += 1
+
+
+def trace_start_unix(run: Path) -> float | None:
+    """Unix ms of the kernel trace's time 0, from xperf's tracestats ("Start time (UTC) : 2026/12/01:06:33:37.7566599")."""
+    from datetime import datetime, timezone
+    stats = run / "etl-tracestats.txt"
+    if not stats.exists():
+        return None
+    match = re.search(r"Start time \(UTC\)\s*:\s*(\d{4})/(\d\d)/(\d\d):(\d\d):(\d\d):(\d\d)\.(\d+)", stats.read_text(errors="replace"))
+    if not match:
+        return None
+    y, mo, d, h, mi, sec, frac = match.groups()
+    stamp = datetime(int(y), int(mo), int(d), int(h), int(mi), int(sec), tzinfo=timezone.utc).timestamp()
+    return stamp * 1000 + float("0." + frac) * 1000
 
 
 def read_etw(dump: Path) -> Etw:
@@ -381,7 +435,10 @@ def analyze(run: Path, xperf: Path) -> dict:
 
     # Alignment of the build log (unix ms) to the trace (us): the root starts right after stamped-build's "#start".
     log_start = next((t for t, text in log if text == "#start"), None)
-    unix_at_t0 = log_start  # ms; within a few ms (process creation)
+    # The trace's own start (UTC, 100 ns) puts trace time 0 at an exact wall-clock time; the build log's lines are
+    # in unix ms, so both share one clock. Fall back to stamped-build's "#start" when tracestats is missing.
+    trace_start_unix_ms = trace_start_unix(run)
+    unix_at_t0 = (trace_start_unix_ms + t0 / 1000) if trace_start_unix_ms is not None else log_start
 
     # Stages: a process takes its own stage, else its parent's.
     def stage_of(key):
@@ -391,6 +448,20 @@ def analyze(run: Path, xperf: Path) -> dict:
                 return stage
             key = processes[key].get("parent")
         return "build-windows.ps1"
+
+    threads_of = defaultdict(list)
+    for (pkey, tid) in set(etw.thread_cpu) | set(etw.thread_wait) | set(etw.thread_ready):
+        threads_of[pkey].append(tid)
+
+    def main_thread(key):
+        tids = threads_of.get(key, [])
+        if not tids:
+            return None
+        tid = max(tids, key=lambda t: (etw.thread_cpu.get((key, t), 0), sum(etw.thread_wait.get((key, t), {}).values())))
+        waits = etw.thread_wait.get((key, tid), Counter())
+        return {"tid": tid, "cpu_ms": etw.thread_cpu.get((key, tid), 0),
+                "ready_ms": round(etw.thread_ready.get((key, tid), 0) / 1000, 1),
+                "waits_ms": {reason: round(us / 1000, 1) for reason, us in waits.most_common()}}
 
     rows = []
     for key in build:
@@ -408,6 +479,7 @@ def analyze(run: Path, xperf: Path) -> dict:
             "disk": dict(etw.disk.get(key, Counter())), "file_io": dict(etw.file_io.get(key, Counter())),
             "top_files": etw.file_names.get(key, Counter()).most_common(8),
             "hard_faults": etw.hard_faults.get(key, 0), "exit": p.get("exit"),
+            "threads": len(threads_of.get(key, [])), "main_thread": main_thread(key),
         })
     rows.sort(key=lambda r: r["start_ms"])
     by_key = {r["key"]: r for r in rows}
@@ -443,11 +515,11 @@ def analyze(run: Path, xperf: Path) -> dict:
         kids = [k for k in children.get(key, []) if k in build]
         if not kids:
             critical.append({"process": r["name"], "cmd": r["cmd"][:200], "start_ms": r["start_ms"], "end_ms": r["end_ms"],
-                             "wall_ms": r["wall_ms"], "cpu_ms": r["cpu_ms"], "waits_ms": r["waits_ms"], "leaf": True})
+                             "wall_ms": r["wall_ms"], "cpu_ms": r["cpu_ms"], "waits_ms": r["waits_ms"], "main": r["main_thread"], "leaf": True})
             break
         last = max(kids, key=lambda k: processes[k]["end"] or t_end)
         critical.append({"process": r["name"], "cmd": r["cmd"][:200], "start_ms": r["start_ms"], "end_ms": r["end_ms"],
-                         "wall_ms": r["wall_ms"], "cpu_ms": r["cpu_ms"], "waits_ms": r["waits_ms"], "leaf": False,
+                         "wall_ms": r["wall_ms"], "cpu_ms": r["cpu_ms"], "waits_ms": r["waits_ms"], "main": r["main_thread"], "leaf": False,
                          "next_child": by_key[f"{last[0]}@{last[1]}"]["name"]})
         key = last
 
@@ -474,8 +546,8 @@ def analyze(run: Path, xperf: Path) -> dict:
     }
     # Non-build CPU in the build's window (Defender, indexer, the user's own programs).
     outside = Counter()
-    for key, samples in etw.cpu_samples.items():
-        if key not in build:
+    for (key, bucket), samples in etw.cpu_by_bucket.items():
+        if key not in build and lo <= bucket <= hi:
             outside[processes[key]["name"]] += samples
     # ninja edges aligned: each tree's run starts with the ninja.exe whose parent cmake --build names the tree.
     ninja_procs = [r for r in rows if r["name"].lower() == "ninja.exe"]
@@ -562,6 +634,14 @@ def perfetto(result: dict) -> dict:
     return {"traceEvents": events, "displayTimeUnit": "ms"}
 
 
+def thread_split(main: dict | None) -> str:
+    """The busiest thread's time: on CPU, waiting for a CPU, and blocked by reason."""
+    if not main:
+        return ""
+    waits = ", ".join(f"{k} {v:.0f}" for k, v in list(main["waits_ms"].items())[:3] if v >= 1)
+    return f"run {main['cpu_ms']}, ready {main['ready_ms']:.0f}" + (f"; blocked: {waits}" if waits else "")
+
+
 def report(result: dict) -> str:
     u = result["utilization"]
     lines = [f"# Cold end-to-end build: {result['meta'].get('name', '')}", ""]
@@ -578,17 +658,17 @@ def report(result: dict) -> str:
         kinds = ", ".join(f"{k} {v / 1000:.1f}" for k, v in list(s["kinds"].items())[:4])
         lines.append(f"| {name} | {s['start_ms'] / 1000:.1f} | {s['wall_ms'] / 1000:.1f} | {s['cpu_ms'] / 1000:.1f} | {s['avg_cores']} | {s['processes']} | {kinds} |")
     lines += ["", "## Critical path", "", "Each step is the process its parent waited on last.", "",
-              "| process | start s | wall s | CPU s | top waits (ms) |", "|---|---:|---:|---:|---|"]
+              "| process | start s | wall s | CPU s | busiest thread (ms) |", "|---|---:|---:|---:|---|"]
     for step in result["critical_path"]:
-        waits = ", ".join(f"{k} {v:.0f}" for k, v in list(step["waits_ms"].items())[:3])
-        lines.append(f"| {step['process']} `{step['cmd'][:90]}` | {step['start_ms'] / 1000:.1f} | {step['wall_ms'] / 1000:.1f} | {step['cpu_ms'] / 1000:.1f} | {waits} |")
+        lines.append(f"| {step['process']} `{step['cmd'][:90]}` | {step['start_ms'] / 1000:.1f} | {step['wall_ms'] / 1000:.1f} | {step['cpu_ms'] / 1000:.1f} | {thread_split(step.get('main'))} |")
     lines += ["", "## Where the CPU went, by kind of process", "", "| kind | processes | CPU s | summed wall s |", "|---|---:|---:|---:|"]
     for name, k in list(result["kinds"].items())[:25]:
         lines.append(f"| {name} | {k['count']} | {k['cpu_ms'] / 1000:.1f} | {k['wall_ms_sum'] / 1000:.1f} |")
-    lines += ["", "## Longest processes", "", "| process | stage | wall s | CPU s | CPU/wall | waits (ms) | readied by | disk |", "|---|---|---:|---:|---:|---|---|---|"]
+    lines += ["", "## Longest processes", "", "CPU is all threads; the busiest thread's split shows what the process waited on.", "",
+              "| process | stage | wall s | CPU s | CPU/wall | threads | busiest thread (ms) | readied by | disk |", "|---|---|---:|---:|---:|---:|---|---|---|"]
     for r in sorted(result["processes"], key=lambda r: -r["wall_ms"])[:30]:
         ratio = r["cpu_ms"] / r["wall_ms"] if r["wall_ms"] else 0
-        waits = ", ".join(f"{k} {v:.0f}" for k, v in list(r["waits_ms"].items())[:3])
+        waits = f"{r['threads']} | {thread_split(r.get('main_thread'))}"
         readied = ", ".join(f"{k} {v}" for k, v in list(r["readied_by"].items())[:3])
         disk = f"r {r['disk'].get('readBytes', 0) // 1024} KB, w {r['disk'].get('writeBytes', 0) // 1024} KB" if r["disk"] else ""
         lines.append(f"| {r['name']} `{r['cmd'][:80]}` | {r['stage']} | {r['wall_ms'] / 1000:.1f} | {r['cpu_ms'] / 1000:.1f} | {ratio:.2f} | {waits} | {readied} | {disk} |")

@@ -30,12 +30,15 @@ param(
 	[int]$TimeoutSeconds = 1500,
 	[switch]$NoEtw,
 	[string]$EtwQueue = (Join-Path ([IO.Path]::GetTempPath()) 'exosuit-build-reports\etw'),
-	[switch]$SkipAnalysis
+	[switch]$SkipAnalysis,
+	# Testing the pipeline only: another folder holding scripts/build-windows.ps1, and no clean.
+	[string]$Root = '',
+	[switch]$SkipClean
 )
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 . (Join-Path $here 'common.ps1')
-$root = (Resolve-Path (Join-Path $here '..\..\..')).Path
+$root = if ($Root) { (Resolve-Path $Root).Path } else { (Resolve-Path (Join-Path $here '..\..\..')).Path }
 $haxeon = Join-Path $root 'haxeon'
 if ($Name -notmatch '^[A-Za-z0-9._-]+$') { throw "bad run name $Name" }
 if (-not $Out) { $Out = Join-Path ([IO.Path]::GetTempPath()) "exosuit-build-reports\$Name" }
@@ -55,6 +58,12 @@ $busy = @(Get-CimInstance Win32_Process | Where-Object {
 if ($busy) {
 	$busy | ForEach-Object { Log "busy: $($_.ProcessId) $($_.Name) $([string]$_.CommandLine)" }
 	throw 'other build processes are running; the run would not be clean'
+}
+# A program running from the checkout (the editor, exohost, a test) holds files the clean has to delete.
+$inside = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase) })
+if ($inside -and -not $SkipClean) {
+	$inside | ForEach-Object { Log "running from the checkout: $($_.ProcessId) $($_.ExecutablePath)" }
+	throw 'programs are running from the checkout; quit them first (the clean deletes their files)'
 }
 
 # --- Machine state. ------------------------------------------------------------------------------------------------
@@ -76,12 +85,12 @@ $meta = [ordered]@{
 
 # --- Clean (timed, outside the measured build). ---------------------------------------------------------------------
 $clean = [Diagnostics.Stopwatch]::StartNew()
-$targets = @(
+$targets = if ($SkipClean) { @() } else { @(
 	git -C $root clean -ndX |
 		ForEach-Object { $_ -replace '^Would remove ', '' } |
 		Where-Object { $_ -match '(^|/)(build[^/]*|__pycache__|\.ruff_cache)/$' } |
 		ForEach-Object { Join-Path $root $_ }
-) + @((Join-Path $haxeon 'out'), (Join-Path $haxeon '.tools'))
+) + @((Join-Path $haxeon 'out'), (Join-Path $haxeon '.tools')) }
 foreach ($target in $targets) {
 	if (Test-Path $target) {
 		Log "removing $target"
