@@ -1,0 +1,296 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Build Compare</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #898781;
+  --grid: #e1e0d9; --axis: #c3c2b7; --border: rgba(11,11,11,0.10); --wash: rgba(11,11,11,0.04);
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --s8: #e34948;
+  --gap: #c3c2b7; --faster: #2a78d6; --slower: #e34948; --mid: #f0efec;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10); --wash: rgba(255,255,255,0.05);
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #0ca30c; --s7: #9085e9; --s8: #e66767;
+    --gap: #52514e; --faster: #3987e5; --slower: #e66767; --mid: #383835;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
+  --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10); --wash: rgba(255,255,255,0.05);
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #0ca30c; --s7: #9085e9; --s8: #e66767;
+  --gap: #52514e; --faster: #3987e5; --slower: #e66767; --mid: #383835;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1500px; margin: 0 auto; padding: 24px 16px 80px; }
+h1 { font-size: 22px; margin: 0 0 4px; font-weight: 600; }
+h2 { font-size: 17px; margin: 34px 0 6px; font-weight: 600; }
+h3 { font-size: 14px; margin: 14px 0 6px; font-weight: 600; }
+.sub { color: var(--ink2); margin: 0 0 12px; max-width: 1000px; }
+.muted { color: var(--muted); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+.hero { font-size: 56px; font-weight: 600; line-height: 1; }
+.hero small { font-size: 18px; color: var(--ink2); font-weight: 400; margin-left: 10px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-top: 16px; }
+.tile .label { color: var(--ink2); font-size: 13px; }
+.tile .value { font-size: 20px; font-weight: 600; }
+.tile .note { color: var(--ink2); font-size: 12px; }
+.row { display: flex; gap: 16px; flex-wrap: wrap; align-items: baseline; justify-content: space-between; }
+button, input[type=text] { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; }
+button { cursor: pointer; }
+button[aria-pressed=true] { border-color: var(--ink2); font-weight: 600; }
+canvas { display: block; width: 100%; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--ink2); margin: 6px 0; }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--c); margin-right: 6px; vertical-align: -1px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--grid); vertical-align: middle; }
+th { color: var(--ink2); font-weight: 600; white-space: nowrap; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.delta { position: relative; height: 14px; min-width: 220px; }
+.delta .mid { position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--axis); }
+.delta i { position: absolute; top: 2px; height: 10px; }
+.delta i.f { right: 50%; background: var(--faster); border-radius: 4px 0 0 4px; }
+.delta i.s { left: 50%; background: var(--slower); border-radius: 0 4px 4px 0; }
+.pair { display: grid; grid-template-columns: 1fr; gap: 2px; min-width: 200px; }
+.pair div { height: 8px; border-radius: 0 4px 4px 0; }
+#tip { position: fixed; pointer-events: none; z-index: 10; background: var(--surface); color: var(--ink); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px; font-size: 12px; max-width: 460px; box-shadow: 0 4px 16px rgba(0,0,0,.12); display: none; }
+#tip .v { font-weight: 600; font-size: 13px; }
+#tip .k { color: var(--ink2); }
+.tag { font-size: 11px; padding: 1px 6px; border-radius: 10px; border: 1px solid var(--border); color: var(--ink2); margin-left: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="row">
+    <div><h1 id="title"></h1><div class="sub" id="subtitle"></div></div>
+    <button id="theme" type="button">Theme</button>
+  </div>
+  <div class="card">
+    <div class="hero" id="hero"></div>
+    <div class="tiles" id="tiles"></div>
+  </div>
+  <div class="card" id="notes-wrap"><div class="sub">About these runs' records</div><ul id="notes" class="sub"></ul></div>
+
+  <h2>Both builds on one time axis</h2>
+  <p class="sub">Busy cores by kind of work, then each build's critical chain (three levels deep), on the same scale, so the
+    shorter build ends earlier on the page. Hover for the numbers.</p>
+  <div class="legend" id="legend"></div>
+  <div class="card"><canvas id="axis-canvas"></canvas></div>
+
+  <h2>Stages and steps</h2>
+  <p class="sub">Wall clock of each stage and step. A stage ends with its last process other than detached helpers (the resident compiler worker among them); a stage's exit wait is a row of its own. Bars grow left (blue) when the step got faster, right (red) when it got slower.</p>
+  <div class="card" style="overflow-x:auto"><table id="stages"></table></div>
+
+  <h2>Tasks that changed</h2>
+  <p class="sub">Every process matched across the two runs by its step and what it works on (a configure of a package, a haxeon
+    compile of an app, a native build), summed per task. Tasks that exist in only one run show as new or gone. A detached
+    process (the resident compiler worker) is compared by its CPU inside the build, not by how long it was alive.</p>
+  <div class="row" style="justify-content:flex-start"><input type="text" id="filter" placeholder="Filter tasks" style="min-width:280px"><span class="muted" id="count"></span></div>
+  <div class="card" style="overflow-x:auto; margin-top:8px"><table id="tasks"></table></div>
+
+  <h2>Ninja outputs that changed</h2>
+  <p class="sub">Each object, library and program from the build trees' <span style="font-family:monospace">.ninja_log</span>, matched by tree and output.</p>
+  <div class="card" style="overflow-x:auto"><table id="outputs"></table></div>
+
+  <h2>CPU by kind of work</h2>
+  <div class="card"><table id="cpu"></table></div>
+
+  <h2>Where the data is</h2>
+  <div class="card" id="sources"></div>
+</main>
+<div id="tip"></div>
+<script>
+const DATA = /*__DATA__*/null;
+(() => {
+"use strict";
+const B = DATA.before, A = DATA.after, $ = (id) => document.getElementById(id);
+const el = (tag, attrs, ...kids) => {
+  const e = document.createElement(tag);
+  if (attrs) for (const [k, v] of Object.entries(attrs)) {
+    if (k === "style" && typeof v === "object") { for (const [sk, sv] of Object.entries(v)) sk.startsWith("--") ? e.style.setProperty(sk, sv) : (e.style[sk] = sv); }
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "text") e.textContent = v; else e.setAttribute(k, v);
+  }
+  for (const kid of kids) if (kid != null) e.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  return e;
+};
+const css = (n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fs = (ms) => (ms / 1000).toFixed(Math.abs(ms) >= 10000 ? 1 : 2) + " s";
+const fd = (ms) => (ms > 0 ? "+" : ms < 0 ? "−" : "±") + fs(Math.abs(ms));
+const pct = (b, a) => b ? ((a / b - 1) * 100).toFixed(0) + "%" : "new";
+const GROUPS = B.groups;
+
+$("theme").addEventListener("click", () => {
+  const r = document.documentElement, dark = r.dataset.theme ? r.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  r.dataset.theme = dark ? "light" : "dark"; try { localStorage.setItem("compare-theme", r.dataset.theme); } catch (e) {} draw();
+});
+try { const t = localStorage.getItem("compare-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+
+$("title").textContent = DATA.title;
+$("subtitle").textContent = `Before: ${B.name} (exosuit ${B.exosuit}, haxeon ${B.haxeon}) · After: ${A.name} (exosuit ${A.exosuit}, haxeon ${A.haxeon})`;
+$("hero").append(`${fs(B.wall)} → ${fs(A.wall)}`, el("small", { text: `${fd(A.wall - B.wall)} (${pct(B.wall, A.wall)}) wall clock, cold, end to end` }));
+const tile = (label, b, a, fmt, note) => $("tiles").append(el("div", { class: "tile" }, el("div", { class: "label", text: label }),
+  el("div", { class: "value", text: `${fmt(b)} → ${fmt(a)}` }), el("div", { class: "note", text: note })));
+const n1 = (x) => x.toFixed(1), n0 = (x) => Math.round(x).toLocaleString("en-US");
+tile("Build CPU time", B.util.build_cpu_ms, A.util.build_cpu_ms, fs, fd(A.util.build_cpu_ms - B.util.build_cpu_ms));
+tile("Busy cores, average", B.util.avg_build_cores, A.util.avg_build_cores, n1, `of ${A.util.cores}`);
+tile("Processes", B.processes, A.processes, n0, (A.processes - B.processes >= 0 ? "+" : "") + (A.processes - B.processes));
+tile("Ninja steps", B.edges, A.edges, n0, (A.edges - B.edges >= 0 ? "+" : "") + (A.edges - B.edges));
+tile("Compile time duplicated across trees", B.duplicateMs, A.duplicateMs, fs, `${B.duplicates} → ${A.duplicates} sources`);
+const SB = B.summary || {}, SA = A.summary || {};
+if (SB.last_cli_exit_ms != null && SA.last_cli_exit_ms != null) {
+  tile("Last haxeon CLI exit", SB.last_cli_exit_ms, SA.last_cli_exit_ms, fs, `${fd(SA.last_cli_exit_ms - SB.last_cli_exit_ms)} · time into the build`);
+  tile("Exit wait after the last CLI", SB.exit_wait_ms || 0, SA.exit_wait_ms || 0, fs, "build.py waiting to exit");
+}
+const notes = [...(B.notes || []).map(n => "Before: " + n), ...(A.notes || []).map(n => "After: " + n)];
+if (notes.length) $("notes").append(...notes.map(n => el("li", { text: n }))); else $("notes-wrap").remove();
+
+// ---------- shared time axis ----------
+GROUPS.forEach((g, i) => $("legend").append(el("span", { style: { "--c": `var(--s${i + 1})` }, text: g.label })));
+$("legend").append(el("span", { style: { "--c": "var(--gap)" }, text: "Own time or exit wait (critical chain)" }));
+const canvas = $("axis-canvas"), tip = $("tip");
+let hits = [];
+const GUT = 150, CORES_H = 110, ROW = 15, DEPTH = 3, MAX_CORES = Math.max(B.util.cores || 0, A.util.cores || 0, 1);
+function draw() {
+  const dpr = devicePixelRatio || 1, w = canvas.parentElement.clientWidth - 32;
+  const T = Math.max(B.wall, A.wall) * 1.02;
+  const blockH = 26 + CORES_H + 10 + DEPTH * ROW + 18;
+  const H = 24 + 2 * blockH;
+  canvas.width = w * dpr; canvas.height = H * dpr; canvas.style.height = H + "px";
+  const g = canvas.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = css("--surface"); g.fillRect(0, 0, w, H); hits = [];
+  const x = (t) => GUT + t / T * (w - GUT - 8);
+  // Axis.
+  const step = T > 60000 ? 10000 : 5000;
+  g.font = "11px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+  for (let t = 0; t <= T; t += step) { g.fillStyle = css("--muted"); g.fillText((t / 1000) + " s", x(t), 10); g.fillStyle = css("--grid"); g.fillRect(Math.round(x(t)), 20, 1, H - 20); }
+  [[B, "Before"], [A, "After"]].forEach(([R, name], k) => {
+    let y = 24 + k * blockH;
+    g.fillStyle = css("--ink"); g.font = "600 13px system-ui, sans-serif"; g.textAlign = "left"; g.textBaseline = "top";
+    g.fillText(`${name}: ${fs(R.wall)}`, 6, y + 4);
+    g.fillStyle = css("--muted"); g.font = "11px system-ui, sans-serif"; g.fillText(R.name, 6, y + 20);
+    y += 26;
+    const yc = (v) => y + CORES_H - v / MAX_CORES * CORES_H;
+    g.textAlign = "right"; g.textBaseline = "middle";
+    for (const v of [Math.round(MAX_CORES / 2), MAX_CORES]) { g.fillStyle = css("--muted"); g.fillText(String(v), GUT - 6, yc(v)); g.fillStyle = css("--grid"); g.fillRect(GUT, Math.round(yc(v)), w - GUT - 8, 1); }
+    g.fillStyle = css("--axis"); g.fillRect(GUT, y + CORES_H, w - GUT - 8, 1);
+    const n = R.cpuByGroup[GROUPS[0].id].length, base = new Array(n).fill(0), tb = (j) => R.timelineStart + j * R.bucket;
+    GROUPS.forEach((grp, gi) => {
+      const s = R.cpuByGroup[grp.id]; g.fillStyle = css("--s" + (gi + 1)); g.beginPath();
+      for (let j = 0; j < n; j++) { const px = x(tb(j)), py = yc(base[j] + s[j]); j ? g.lineTo(px, py) : g.moveTo(px, py); }
+      for (let j = n - 1; j >= 0; j--) g.lineTo(x(tb(j)), yc(base[j]));
+      g.closePath(); g.fill(); for (let j = 0; j < n; j++) base[j] += s[j];
+    });
+    hits.push({ x0: GUT, x1: w, y0: y, y1: y + CORES_H, kind: "cores", R, T, w });
+    y += CORES_H + 10;
+    for (const c of R.chain.filter(c => c.d < DEPTH)) {
+      const x0 = x(c.s), x1 = x(c.e), yy = y + c.d * ROW;
+      g.fillStyle = c.g < 0 ? css("--gap") : css("--s" + (c.g + 1));
+      g.fillRect(x0, yy + 1, Math.max(1, x1 - x0 - 1), ROW - 3);
+      if (x1 - x0 > 60) {
+        g.save(); g.beginPath(); g.rect(x0, yy, x1 - x0 - 2, ROW); g.clip();
+        g.fillStyle = c.g < 0 ? css("--ink") : "#fff"; g.textAlign = "left"; g.textBaseline = "middle"; g.font = "11px system-ui, sans-serif";
+        g.fillText(`${c.n}  ${fs(c.e - c.s)}`, x0 + 3, yy + ROW / 2); g.restore();
+      }
+      hits.push({ x0, x1: Math.max(x1, x0 + 3), y0: yy, y1: yy + ROW, kind: "chain", c });
+    }
+    g.fillStyle = css("--ink2"); g.textAlign = "left"; g.textBaseline = "top"; g.font = "11px system-ui, sans-serif";
+    g.fillText("critical chain", 6, y);
+  });
+}
+canvas.addEventListener("pointermove", (ev) => {
+  const r = canvas.getBoundingClientRect(), px = ev.clientX - r.left, py = ev.clientY - r.top;
+  const h = hits.slice().reverse().find(h => px >= h.x0 && px <= h.x1 && py >= h.y0 && py <= h.y1);
+  if (!h) { tip.style.display = "none"; return; }
+  let nodes;
+  if (h.kind === "chain") nodes = [el("div", { class: "v", text: fs(h.c.e - h.c.s) }), el("div", { text: h.c.n }), el("div", { class: "k", text: `${fs(h.c.s)} → ${fs(h.c.e)} · inside ${h.c.p}` })];
+  else {
+    const t = (px - GUT) / (h.w - GUT - 8) * h.T, j = Math.floor((t - h.R.timelineStart) / h.R.bucket);
+    if (j < 0 || j >= h.R.cpuByGroup[GROUPS[0].id].length) { tip.style.display = "none"; return; }
+    const rows = GROUPS.map((grp, gi) => [gi, grp.label, h.R.cpuByGroup[grp.id][j]]).filter(r => r[2] >= 0.05).sort((a, b) => b[2] - a[2]);
+    nodes = [el("div", { class: "v", text: rows.reduce((a, r) => a + r[2], 0).toFixed(1) + " busy cores" }), el("div", { class: "k", text: `${h.R.name} at ${fs(t)}` }),
+      ...rows.map(([gi, name, v]) => el("div", null, el("span", { style: { display: "inline-block", width: "12px", height: "2px", background: `var(--s${gi + 1})`, verticalAlign: "3px", marginRight: "6px" } }), el("b", { text: v.toFixed(1) + " " }), el("span", { class: "k", text: name })))];
+  }
+  tip.replaceChildren(...nodes); tip.style.display = "block";
+  const tr = tip.getBoundingClientRect();
+  tip.style.left = Math.min(ev.clientX + 14, innerWidth - tr.width - 8) + "px";
+  tip.style.top = Math.min(ev.clientY + 14, innerHeight - tr.height - 8) + "px";
+});
+canvas.addEventListener("pointerleave", () => tip.style.display = "none");
+addEventListener("resize", draw);
+
+// ---------- delta tables ----------
+function deltaBar(b, a, scale) {
+  const d = a - b, box = el("div", { class: "delta", title: `${fs(b)} → ${fs(a)} (${fd(d)})` }, el("div", { class: "mid" }));
+  const width = Math.min(50, Math.abs(d) / scale * 50) + "%";
+  if (d < 0) box.append(el("i", { class: "f", style: { width } })); else if (d > 0) box.append(el("i", { class: "s", style: { width } }));
+  return box;
+}
+function deltaTable(t, head, rows, scale) {
+  t.replaceChildren(el("tr", null, ...head.map((h, k) => el("th", { class: k >= head.length - 4 && k < head.length - 1 ? "n" : "", text: h }))));
+  for (const r of rows) {
+    const status = r.b === 0 ? "new" : r.a === 0 ? "gone" : "";
+    t.append(el("tr", null, ...r.cells.map((c, k) => el("td", k === 0 && status ? null : null, c, k === r.cells.length - 1 && status ? el("span", { class: "tag", text: status }) : null)),
+      el("td", { class: "n", text: r.b ? fs(r.b) : "–" }), el("td", { class: "n", text: r.a ? fs(r.a) : "–" }),
+      el("td", { class: "n", text: `${fd(r.a - r.b)}` }), el("td", null, deltaBar(r.b, r.a, scale))));
+  }
+}
+(function stages() {
+  const keys = [...new Set([...Object.keys(B.stages), ...Object.keys(B.steps), ...Object.keys(A.stages), ...Object.keys(A.steps)])];
+  const get = (R, k) => R.stages[k] || R.steps[k];
+  keys.sort((x, y) => ((get(B, x) || get(A, x)).start_ms) - ((get(B, y) || get(A, y)).start_ms));
+  const rows = keys.map(k => ({ cells: [k], b: (get(B, k) || {}).wall_ms || 0, a: (get(A, k) || {}).wall_ms || 0 }));
+  deltaTable($("stages"), ["Stage / step", "Before", "After", "Change", ""], rows, Math.max(...rows.map(r => Math.abs(r.a - r.b)), 1));
+})();
+(function tasks() {
+  const keys = [...new Set([...Object.keys(B.tasks), ...Object.keys(A.tasks)])];
+  const all = keys.map(k => { const [step, label] = k.split("|"); const b = B.tasks[k], a = A.tasks[k];
+    const detached = !!((b || {}).detached || (a || {}).detached), value = t => t ? (detached ? t.cpu : t.wall) : 0;
+    const name = Math.max((b || {}).count || 0, (a || {}).count || 0) > 1 ? `${label} ×${(a || b).count}` : label;
+    return { cells: [step, detached ? `${name} (detached: CPU in the build)` : name], b: value(b), a: value(a) }; })
+    .filter(r => Math.abs(r.a - r.b) >= 50).sort((x, y) => (x.a - x.b) - (y.a - y.b));
+  const scale = Math.max(...all.map(r => Math.abs(r.a - r.b)), 1);
+  const render = () => {
+    const q = $("filter").value.toLowerCase();
+    const rows = all.filter(r => !q || r.cells.join(" ").toLowerCase().includes(q));
+    $("count").textContent = `${rows.length} tasks changed by ≥ 50 ms${rows.length > 200 ? ", showing the 200 largest changes" : ""}`;
+    const shown = rows.length > 200 ? [...rows.slice(0, 150), ...rows.slice(-50)] : rows;
+    deltaTable($("tasks"), ["Step", "Task", "Before", "After", "Change", ""], shown, scale);
+  };
+  $("filter").addEventListener("input", render); render();
+})();
+(function outputs() {
+  const keys = [...new Set([...Object.keys(B.outputs), ...Object.keys(A.outputs)])];
+  const rows = keys.map(k => { const [tree, o] = k.split("|"); return { cells: [tree, o.split("/").slice(-1)[0]], b: B.outputs[k] || 0, a: A.outputs[k] || 0 }; })
+    .filter(r => Math.abs(r.a - r.b) >= 200).sort((x, y) => (x.a - x.b) - (y.a - y.b));
+  deltaTable($("outputs"), ["Tree", "Output", "Before", "After", "Change", ""], rows.length > 120 ? [...rows.slice(0, 90), ...rows.slice(-30)] : rows, Math.max(...rows.map(r => Math.abs(r.a - r.b)), 1));
+})();
+(function cpu() {
+  const t = $("cpu"), max = Math.max(...GROUPS.map(g => Math.max(B.cpuByGroupTotal[g.id] || 0, A.cpuByGroupTotal[g.id] || 0)), 1);
+  t.append(el("tr", null, ...["Kind of work", "Before", "After", "Change", ""].map((h, k) => el("th", { class: k && k < 4 ? "n" : "", text: h }))));
+  GROUPS.forEach((grp, gi) => {
+    const b = B.cpuByGroupTotal[grp.id] || 0, a = A.cpuByGroupTotal[grp.id] || 0;
+    const pair = el("div", { class: "pair", title: `before ${b.toFixed(1)} s, after ${a.toFixed(1)} s` },
+      el("div", { style: { width: (b / max * 100) + "%", background: `var(--s${gi + 1})`, opacity: 0.45 } }),
+      el("div", { style: { width: (a / max * 100) + "%", background: `var(--s${gi + 1})` } }));
+    t.append(el("tr", null, el("td", { text: grp.label }), el("td", { class: "n", text: b.toFixed(1) + " s" }), el("td", { class: "n", text: a.toFixed(1) + " s" }),
+      el("td", { class: "n", text: (a - b >= 0 ? "+" : "−") + Math.abs(a - b).toFixed(1) + " s" }), el("td", null, pair)));
+  });
+  t.parentElement.append(el("div", { class: "muted", style: { marginTop: "6px" }, text: "Each row: faded bar before, solid bar after." }));
+})();
+$("sources").append(el("p", { class: "sub", text: "Every number on this page is computed from these runs' report.json (kernel ETW trace + .ninja_log) by build_compare.py. The same comparison is written as build-compare.json (all numbers) and build-compare.md (text) beside this page." }),
+  el("div", null, "Before: ", el("code", { text: B.anatomy })), el("div", null, "After: ", el("code", { text: A.anatomy })));
+draw();
+})();
+</script>
+</body>
+</html>
