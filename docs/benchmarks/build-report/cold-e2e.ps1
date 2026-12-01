@@ -3,11 +3,17 @@
 One fully cold, end-to-end, self-hosted Windows build of Exosuit, traced as completely as the machine allows.
 
 .DESCRIPTION
-"Cold" here means everything is rebuilt from source: the app build folders, haxeon/out (the HashLink VM, the native
-preset, the shared native cache) and haxeon/.tools (the bootstrapped toolchain, downloaded again) are removed, and
-every per-user cache the build reads is pointed at a new, empty folder inside the run folder (ccache, Haxeon's
-artifact, digest, source and script caches, the compiler session folder). The user's own caches are not touched.
-Downloaded SDKs outside the checkout (Visual Studio, Windows SDK) are kept.
+"Cold" here means everything is rebuilt from source. By default the build runs in a brand-new clone of the committed
+state (fresh-clone.ps1, into -CloneDir, at -Ref or this checkout's HEAD): nothing ignored or built exists there. Every
+per-user cache the build reads is pointed at a new, empty place inside the run folder (ccache, Haxeon's artifact,
+digest, source and script caches, the compiler session folder), and every HAXEON_* and EXOSUIT_* variable the session
+inherited is cleared first (recorded in meta.json), so nothing of another checkout leaks in. The user's own caches are
+not touched. Downloaded SDKs outside the checkout (Visual Studio, Windows SDK) are kept.
+
+-InPlace builds this checkout (or -Root) instead, after deleting every git-ignored path in it and in all its
+submodules (app build folders, haxeon/out, haxeon/.tools, local env files, scratch state, anything else ignored), except
+a short keep-list. It lists what it deletes before deleting it. Use it only on a checkout whose ignored files are
+disposable.
 
 The build itself runs unmodified: `scripts/build-windows.ps1 --timings` (bootstrap, native preset, the four app
 builds) exactly as a first-time user runs it (no HAXEON_SELF_HOSTED unless -SelfHosted), under the crash-dialog guard,
@@ -23,7 +29,16 @@ Recorded alongside it:
 Then e2e_analyze.py turns it into a Perfetto trace and a report.
 
 .EXAMPLE
-pwsh -NoProfile -File docs/benchmarks/build-report/cold-e2e.ps1
+pwsh -NoProfile -File docs/benchmarks/build-report/cold-e2e.ps1 -Name after-1201
+A fresh clone of this checkout's HEAD in %TEMP%\efc.
+
+.EXAMPLE
+pwsh -NoProfile -File docs/benchmarks/build-report/cold-e2e.ps1 -Name base-1201 -Ref 1369cf3f
+A fresh clone at an older commit, for a baseline.
+
+.EXAMPLE
+pwsh -NoProfile -File docs/benchmarks/build-report/cold-e2e.ps1 -InPlace -Root C:\path\to\disposable-checkout
+Deletes every git-ignored path in that checkout, then builds it there.
 #>
 param(
 	[string]$Name = ('cold-' + (Get-Date -Format 'yyyyMMdd-HHmmss')),
@@ -32,31 +47,50 @@ param(
 	[switch]$NoEtw,
 	[string]$EtwQueue = (Join-Path ([IO.Path]::GetTempPath()) 'exosuit-build-reports\etw'),
 	[switch]$SkipAnalysis,
-	# Testing the pipeline only: another folder holding scripts/build-windows.ps1, and no clean.
-	[string]$Root = '',
-	[switch]$SkipClean,
-	# The first-time experience: build in a brand-new clone of the committed state (fresh-clone.ps1), optionally at an
-	# older commit for a baseline. Nothing ignored or built exists in it, so no clean is needed.
+	# The default: build in a brand-new clone of the committed state (fresh-clone.ps1), at -Ref (default: this
+	# checkout's HEAD). Nothing ignored or built exists in it, so no clean is needed. The switch is accepted for scripts
+	# that pass it.
 	[switch]$FreshClone,
 	[string]$CloneDir = (Join-Path ([IO.Path]::GetTempPath()) 'efc'),
 	[string]$Ref = '',
+	# Destructive: build this checkout (or -Root) where it is, after deleting every git-ignored path in it and its
+	# submodules (listed first). -SkipClean builds it as it is (testing the pipeline only).
+	[switch]$InPlace,
+	[string]$Root = '',
+	[switch]$SkipClean,
 	# Build with HAXEON_SELF_HOSTED=1 (one-shot self-hosted compiles, no resident worker) instead of the defaults.
 	[switch]$SelfHosted
 )
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 . (Join-Path $here 'common.ps1')
-if ($FreshClone) {
+if ($InPlace -and $FreshClone) { throw '-InPlace and -FreshClone exclude each other' }
+if (-not $InPlace -and ($Root -or $SkipClean)) { throw '-Root and -SkipClean build a checkout in place: pass -InPlace with them' }
+if ($InPlace -and $Ref) { throw '-Ref picks the commit of a fresh clone; with -InPlace the checkout is built as it is' }
+$mode = if ($InPlace) { 'in-place' } else { 'fresh-clone' }
+if ($Name -notmatch '^[A-Za-z0-9._-]+$') { throw "bad run name $Name" }
+if (-not $Out) { $Out = Join-Path ([IO.Path]::GetTempPath()) "exosuit-build-reports\$Name" }
+if (Test-Path $Out) { throw "run folder $Out already exists" }
+
+# --- Environment: what a first-time user has. -------------------------------------------------------------------------
+# Every HAXEON_* and EXOSUIT_* variable this session inherited goes before anything runs (a worktree session inherits
+# another checkout's HAXEON_ROOT, HAXEON_HOME, HAXEON_BIN, HAXEON_NATIVE_CACHE, HAXEON_CCACHE, ...). The run sets only
+# its own caches below. What was cleared is recorded in meta.json.
+$inherited = [ordered]@{}
+foreach ($item in @(Get-ChildItem Env: | Where-Object { $_.Name -match '^(HAXEON|EXOSUIT)_' } | Sort-Object Name)) {
+	$inherited[$item.Name] = $item.Value
+	Remove-Item "Env:$($item.Name)"
+}
+
+$source = (Resolve-Path (Join-Path $here '..\..\..')).Path
+if ($mode -eq 'fresh-clone') {
 	& pwsh -NoProfile -File (Join-Path $here 'fresh-clone.ps1') -Dest $CloneDir @(if ($Ref) { '-Ref', $Ref })
 	if ($LASTEXITCODE) { throw 'fresh clone failed' }
 	$Root = $CloneDir
 	$SkipClean = $true
 }
-$root = if ($Root) { (Resolve-Path $Root).Path } else { (Resolve-Path (Join-Path $here '..\..\..')).Path }
+$root = if ($Root) { (Resolve-Path $Root).Path } else { $source }
 $haxeon = Join-Path $root 'haxeon'
-if ($Name -notmatch '^[A-Za-z0-9._-]+$') { throw "bad run name $Name" }
-if (-not $Out) { $Out = Join-Path ([IO.Path]::GetTempPath()) "exosuit-build-reports\$Name" }
-if (Test-Path $Out) { throw "run folder $Out already exists" }
 New-Item -ItemType Directory -Force $Out | Out-Null
 $Out = (Resolve-Path $Out).Path
 $python = (Get-Command python -ErrorAction Stop).Source
@@ -81,23 +115,63 @@ if ($inside -and -not $SkipClean) {
 }
 
 # --- Machine state. ------------------------------------------------------------------------------------------------
+# Logical CPUs and which are performance cores, as the kernel trace numbers them (group * 64 + index), from
+# GetSystemCpuSetInformation: one SYSTEM_CPU_SET_INFORMATION per logical CPU (Size at byte 0, Type at 4, Group at 12,
+# LogicalProcessorIndex at 14, EfficiencyClass at 18). A CPU of the highest efficiency class is a performance core:
+# EfficiencyClass is 1 on P-cores and 0 on E-cores of a hybrid Intel CPU, and the same for every CPU of a CPU with one
+# kind of core.
+function Get-CpuSets {
+	if (-not ('BuildReport.CpuSets' -as [type])) {
+		Add-Type -Namespace BuildReport -Name CpuSets -MemberDefinition @'
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool GetSystemCpuSetInformation(byte[] information, uint bufferLength, out uint returnedLength, System.IntPtr process, uint flags);
+'@
+	}
+	$length = [uint32]0
+	[void][BuildReport.CpuSets]::GetSystemCpuSetInformation($null, 0, [ref]$length, [IntPtr]::Zero, 0)
+	if ($length -eq 0) { return $null }
+	$buffer = [byte[]]::new($length)
+	if (-not [BuildReport.CpuSets]::GetSystemCpuSetInformation($buffer, $length, [ref]$length, [IntPtr]::Zero, 0)) { return $null }
+	$classes = @{}
+	$offset = 0
+	while ($offset + 20 -le $length) {
+		$size = [BitConverter]::ToUInt32($buffer, $offset)
+		if ($size -eq 0) { break }
+		if ([BitConverter]::ToUInt32($buffer, $offset + 4) -eq 0) {
+			$classes[[int][BitConverter]::ToUInt16($buffer, $offset + 12) * 64 + [int]$buffer[$offset + 14]] = [int]$buffer[$offset + 18]
+		}
+		$offset += $size
+	}
+	if (-not $classes.Count) { return $null }
+	$top = ($classes.Values | Measure-Object -Maximum).Maximum
+	[ordered]@{
+		logicalCpus = @($classes.Keys | Sort-Object)
+		performanceCpus = @($classes.Keys | Where-Object { $classes[$_] -eq $top } | Sort-Object)
+	}
+}
 $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
+$cpuSets = Get-CpuSets
 $defender = try { $p = Get-MpComputerStatus -ErrorAction Stop; [ordered]@{ realtime = $p.RealTimeProtectionEnabled; behavior = $p.BehaviorMonitorEnabled; onAccess = $p.OnAccessProtectionEnabled } } catch { "unknown: $($_.Exception.Message)" }
 $power = (powercfg /getactivescheme) -join ' '
 $git = $BuildReportGit
 $meta = [ordered]@{
 	name = $Name; kind = 'cold-e2e'; selfHosted = [bool]$SelfHosted
+	mode = $mode; ref = $(if ($mode -eq 'fresh-clone') { if ($Ref) { $Ref } else { 'HEAD' } } else { $null })
+	cloneDir = $(if ($mode -eq 'fresh-clone') { $CloneDir } else { $null }); source = $source; skipClean = [bool]$SkipClean
 	root = $root
 	exosuitCommit = (git @git -C $root rev-parse HEAD); exosuitDirty = @(git @git -C $root status --porcelain).Count
 	haxeonCommit = (git @git -C $haxeon rev-parse HEAD)
 	machine = [ordered]@{ cpu = $cpu.Name.Trim(); cores = $cpu.NumberOfCores; logical = [Environment]::ProcessorCount
+		logicalCpus = $(if ($cpuSets) { $cpuSets.logicalCpus } else { $null })
+		performanceCpus = $(if ($cpuSets) { $cpuSets.performanceCpus } else { $null })
 		memoryGB = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
 		disks = @(Get-PhysicalDisk | ForEach-Object { "$($_.FriendlyName) $($_.MediaType) $($_.BusType)" })
 		os = (Get-CimInstance Win32_OperatingSystem).Caption + ' ' + [Environment]::OSVersion.Version.ToString() }
 	defender = $defender; powerScheme = $power
+	inheritedEnvironment = $inherited
 }
 
-# --- Clean (timed, outside the measured build). ---------------------------------------------------------------------
+# --- Clean, -InPlace only (timed, outside the measured build). ------------------------------------------------------
 $clean = [Diagnostics.Stopwatch]::StartNew()
 # Reset to what a fresh clone has: every git-ignored path in the checkout and in every submodule goes, except local
 # state no build reads (agent and user settings, recorded perf runs, node tooling of the relay and naming tools).
@@ -108,6 +182,11 @@ $targets = if ($SkipClean) { @() } else { @(
 		Where-Object { $_ -and $_ -notmatch $keep } |
 		ForEach-Object { Join-Path $root $_ }
 ) }
+if ($targets) {
+	# Everything that goes is listed before anything goes.
+	Log "-InPlace: deleting $($targets.Count) git-ignored paths in $root and its submodules:"
+	foreach ($target in $targets) { Log "  will remove $target" }
+}
 foreach ($target in $targets) {
 	if (Test-Path $target) {
 		Log "removing $target"
@@ -121,19 +200,26 @@ $meta.removed = $targets | Where-Object { $_ } | ForEach-Object { $_.Replace($ro
 
 # --- Fresh, empty caches inside the run folder. ---------------------------------------------------------------------
 $caches = Join-Path $Out 'caches'
-$cacheVariables = [ordered]@{
-	CCACHE_DIR = 'ccache'; HAXEON_ARTIFACT_CACHE = 'artifacts'; HAXEON_DIGEST_STORE = 'content-digests'
-	HAXEON_SOURCE_CACHE = 'sources'; HAXEON_SCRIPT_CACHE = 'scripts'; HAXEON_COMPILER_SESSION_DIR = 'compiler'
+New-Item -ItemType Directory -Force $caches | Out-Null
+$cacheFolders = [ordered]@{
+	CCACHE_DIR = 'ccache'; HAXEON_ARTIFACT_CACHE = 'artifacts'; HAXEON_SOURCE_CACHE = 'sources'
+	HAXEON_SCRIPT_CACHE = 'scripts'; HAXEON_COMPILER_SESSION_DIR = 'compiler'
 }
-foreach ($variable in $cacheVariables.Keys) {
-	$folder = Join-Path $caches $cacheVariables[$variable]
+foreach ($variable in $cacheFolders.Keys) {
+	$folder = Join-Path $caches $cacheFolders[$variable]
 	New-Item -ItemType Directory -Force $folder | Out-Null
 	[Environment]::SetEnvironmentVariable($variable, $folder)
 }
+# HAXEON_DIGEST_STORE names a file, not a folder: DigestStore (haxeon/src/build/execution/DigestStore.hx) reads it and
+# saves by renaming a temporary file onto it. It is not created here; the build writes it.
+[Environment]::SetEnvironmentVariable('HAXEON_DIGEST_STORE', (Join-Path $caches 'content-digests.tsv'))
 # A first-time user sets nothing: the default path (resident compiler worker) is what is measured, unless asked.
-if ($SelfHosted) { $env:HAXEON_SELF_HOSTED = '1' } else { Remove-Item Env:HAXEON_SELF_HOSTED -ErrorAction SilentlyContinue }
+if ($SelfHosted) { $env:HAXEON_SELF_HOSTED = '1' }
+# The effective values: every HAXEON_* and EXOSUIT_* variable the build sees, and ccache's folder.
 $meta.environment = [ordered]@{}
-foreach ($variable in @($cacheVariables.Keys) + 'HAXEON_SELF_HOSTED') { $meta.environment[$variable] = ([string][Environment]::GetEnvironmentVariable($variable)).Replace($Out, '<run>') }
+foreach ($item in @(Get-ChildItem Env: | Where-Object { $_.Name -match '^(HAXEON|EXOSUIT)_' -or $_.Name -eq 'CCACHE_DIR' } | Sort-Object Name)) {
+	$meta.environment[$item.Name] = ([string]$item.Value).Replace($Out, '<run>')
+}
 
 # --- Recorders. -------------------------------------------------------------------------------------------------------
 $etwName = $null
