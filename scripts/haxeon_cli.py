@@ -57,13 +57,15 @@ def cli_command(
             f"The Haxeon VM is not built ({hashlink if not hashlink.is_file() else cli} is missing); "
             "run scripts/build-windows.ps1"
         )
-    # As scripts/haxeon does on POSIX, bring the CLI's bytecode up to date with its sources first (the inputs its CMake rule names).
+    # As scripts/haxeon does on POSIX, bring the CLI's bytecode up to date with its sources first (the inputs its CMake rule
+    # names: the self-hosted compiler and the sources it reads, as haxeon/CMakeLists.txt lists them for HAXEON_SELF_HOSTED_CLI).
     built = cli.stat().st_mtime_ns
     inputs = [
-        haxeon_root / "common.hxml",
-        haxeon_root / ".tools" / "haxe" / "haxe.exe",
+        haxeon_root / "bootstrap" / "compiler.hl",
+        hashlink,
         *(haxeon_root / "src").rglob("*.hx"),
-        *(haxeon_root / "lib").rglob("*.hx"),
+        *(haxeon_root / "stdlib").rglob("*.hx"),
+        *(haxeon_root / "lib" / "haxeon-io").rglob("*.hx"),
     ]
     if any(source.is_file() and source.stat().st_mtime_ns > built for source in inputs):
         build = subprocess.run(

@@ -604,6 +604,20 @@ Standard Haxe APIs haxeon's standard library does not have yet. Each one forced 
   array to the runtime unchanged and are not affected.
 - **Status:** fixed. `stdlib-process` passes on Windows (exit 42).
 
+## Standard library: Sys.command on Windows did not escape cmd.exe's meta characters
+
+- **Symptom:** `Sys.command(program, args)` on Windows with an argument holding `^ & | < > ( ) % !` (seen 2026-12-01
+  while reviewing the `sys.io.Process` fix) ran the part after `&` or `|` as a command of its own, or redirected to a
+  file, instead of passing the text to the program.
+- **Repro:** `haxeon/tests/programs/stdlib-process.hx` on Windows: `Sys.command` runs the program itself with such
+  arguments, and the child writes what it received to a file. Exit 27 before the fix.
+- **Cause:** the runtime's `__sys_command` runs the line through cmd.exe (`system`). `stdlib/Sys.hx` quoted each argument
+  as `"..."` with `\"` only, which cmd.exe does not treat as quoting for its own operators, and it did not replace `/` in
+  the program name. Haxe's HashLink `Sys.command` builds the line with `SysTools.quoteWinArg(part, true)`, which also
+  escapes the meta characters with `^` (cmd.exe removes them), after turning `/` in the program into `\`.
+- **Fix:** `Sys.command` builds the Windows line as Haxe does. Other platforms are unchanged.
+- **Status:** fixed. `stdlib-process` passes on Windows (exit 42), compiled with `bootstrap/compiler.hl`.
+
 ## Unclear: bug or deliberate
 
 These are stricter than stock Haxe. Each needs a decision, and a better message if it is deliberate.
