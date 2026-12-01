@@ -1,0 +1,617 @@
+#!/usr/bin/env python3
+"""Turns a cold-e2e.ps1 run folder into one Perfetto trace (trace.json) and a report (report.md, report.json).
+
+Inputs, all in the run folder:
+  build.log      every build output line, "<unix ms> <text>" (stamped-build.ps1)
+  trace.etl      the kernel ETW trace (etw-helper.ps1); dumped to text with xperf's dumper, cached as etl-dump.txt
+  cpu.csv        per-core CPU, 1 s (typeperf), used when there is no kernel trace
+  trees/         every .ninja_log / build.ninja / CMakeCache.txt of the checkout, copied after the build
+  meta.json      the run's facts
+
+The kernel trace gives every process with its exact start, end, parent and command line, and per process: CPU time
+(1 ms samples), time spent waiting by wait reason, who readied its threads, disk and file I/O, hard faults. From the
+process tree it derives the build's stages and the critical path (the chain of processes the build waited on).
+
+Usage: e2e_analyze.py <run folder> [--xperf <path>]
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import os
+import re
+import subprocess
+import sys
+from collections import Counter, defaultdict
+from pathlib import Path
+
+XPERF = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "Windows Kits/10/Windows Performance Toolkit/xperf.exe"
+BUCKET_US = 100_000  # utilization buckets: 100 ms
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Kernel trace
+
+
+def dump_etl(run: Path, xperf: Path) -> Path | None:
+    etl = run / "trace.etl"
+    dump = run / "etl-dump.txt"
+    if dump.exists() and dump.stat().st_size > 0:
+        return dump
+    if not etl.exists():
+        return None
+    print(f"dumping {etl} ({etl.stat().st_size // (1 << 20)} MB) with xperf...", flush=True)
+    with open(dump, "w", encoding="utf-8", errors="replace") as out:
+        status = subprocess.run([str(xperf), "-i", str(etl), "-quiet", "-tle", "-tti", "-a", "dumper"], stdout=out,
+                                stderr=subprocess.PIPE, text=True, errors="replace").returncode
+    if status != 0:
+        print(f"xperf dumper exit {status}", file=sys.stderr)
+    stats = run / "etl-tracestats.txt"
+    with open(stats, "w", encoding="utf-8", errors="replace") as out:
+        subprocess.run([str(xperf), "-i", str(etl), "-quiet", "-tle", "-tti", "-a", "tracestats"], stdout=out,
+                       stderr=subprocess.STDOUT, text=True, errors="replace")
+    return dump
+
+
+def split_fields(line: str) -> list[str]:
+    """xperf dumper lines are comma-separated; command lines and paths are double-quoted and may hold commas."""
+    return [field.strip() for field in next(csv.reader([line], skipinitialspace=True))]
+
+
+PROCESS_REF = re.compile(r"^(.*) \(\s*(\d+)\)$")
+
+
+def process_ref(text: str) -> tuple[str, int]:
+    match = PROCESS_REF.match(text.strip())
+    if match:
+        return match.group(1).strip(), int(match.group(2))
+    return text.strip(), -1
+
+
+class Etw:
+    """What the kernel trace says, keyed by (pid, start time) since pids are reused."""
+
+    def __init__(self) -> None:
+        self.headers: dict[str, list[str]] = {}
+        self.processes: dict[tuple[int, int], dict] = {}
+        self.live: dict[int, tuple[int, int]] = {}  # pid -> key of the process that has it now
+        self.threads: dict[int, tuple[int, int]] = {}  # tid -> process key
+        self.cpu_samples: Counter = Counter()  # process key -> 1 ms samples
+        self.busy = defaultdict(lambda: defaultdict(int))  # bucket -> cpu -> non-idle samples
+        self.cpus = set()
+        self.wait_us = defaultdict(Counter)  # process key -> wait reason -> us waited (switch out to switch in)
+        self.ready_us = Counter()  # process key -> us between readied and running (CPU contention)
+        self.readied_by = defaultdict(Counter)  # process key -> readying process name -> count
+        self.switched_out: dict[int, tuple[int, str]] = {}  # tid -> (time out, wait reason)
+        self.readied_at: dict[int, int] = {}  # tid -> time readied
+        self.disk = defaultdict(lambda: Counter())  # process key -> {readBytes, writeBytes, ioUs, ios}
+        self.file_io = defaultdict(Counter)  # process key -> op -> count
+        self.file_names = defaultdict(Counter)  # process key -> file -> ops (top files)
+        self.hard_faults = Counter()
+        self.first = None
+        self.last = 0
+        self.unknown_events = Counter()
+
+    def key_for_pid(self, pid: int) -> tuple[int, int] | None:
+        return self.live.get(pid)
+
+    def ensure_process(self, pid: int, name: str, t: int, *, ppid: int = -1, cmd: str = "", started: bool = False) -> tuple[int, int]:
+        key = self.live.get(pid)
+        if key is None or started:
+            key = (pid, t if started else -1)
+            self.processes[key] = {"pid": pid, "ppid": ppid, "name": name, "cmd": cmd, "start": t if started else None, "end": None}
+            self.live[pid] = key
+        return key
+
+    def field(self, event: str, values: list[str], name: str, default: str = "") -> str:
+        header = self.headers.get(event)
+        if not header:
+            return default
+        try:
+            return values[header.index(name)]
+        except (ValueError, IndexError):
+            return default
+
+    def feed(self, line: str) -> None:
+        if not line or line[0] in " \t" and not line.strip():
+            return
+        values = split_fields(line)
+        if len(values) < 2:
+            return
+        event = values[0]
+        if values[1] == "TimeStamp":  # a header: the event's field names
+            self.headers[event] = values
+            return
+        try:
+            t = int(values[1])
+        except ValueError:
+            return
+        if self.first is None:
+            self.first = t
+        self.last = max(self.last, t)
+        get = lambda name, default="": self.field(event, values, name, default)  # noqa: E731
+        if event in ("P-Start", "P-DCStart"):
+            name, pid = process_ref(get("Process Name ( PID)"))
+            ppid = int(get("ParentPID", "-1") or -1)
+            key = self.ensure_process(pid, name, t, ppid=ppid, cmd=get("Command Line"), started=event == "P-Start")
+            if event == "P-DCStart":
+                self.processes[key]["ppid"] = ppid
+                self.processes[key]["cmd"] = get("Command Line")
+        elif event in ("P-End", "P-DCEnd"):
+            name, pid = process_ref(get("Process Name ( PID)"))
+            key = self.live.get(pid)
+            if key is not None and event == "P-End":
+                self.processes[key]["end"] = t
+                exit_status = get("ExitStatus")
+                if exit_status:
+                    self.processes[key]["exit"] = exit_status
+        elif event in ("T-Start", "T-DCStart"):
+            name, pid = process_ref(get("Process Name ( PID)"))
+            tid = int(get("ThreadID", "-1") or -1)
+            key = self.live.get(pid) or self.ensure_process(pid, name, t)
+            self.threads[tid] = key
+        elif event == "SampledProfile":
+            name, pid = process_ref(get("Process Name ( PID)"))
+            cpu = int(get("CPU", "-1") or -1)
+            self.cpus.add(cpu)
+            if pid != 0:  # Idle
+                key = self.live.get(pid) or self.ensure_process(pid, name, t)
+                self.cpu_samples[key] += 1
+                self.busy[t // BUCKET_US][cpu] += 1
+        elif event == "CSwitch":
+            new_name, new_pid = process_ref(get("New Process Name ( PID)"))
+            old_name, old_pid = process_ref(get("Old Process Name ( PID)"))
+            new_tid = int(get("New TID", "-1") or -1)
+            old_tid = int(get("Old TID", "-1") or -1)
+            if old_pid > 0:
+                self.switched_out[old_tid] = (t, get("Wait Reason") or get("OldWaitReason") or "?")
+            if new_pid > 0:
+                key = self.live.get(new_pid) or self.ensure_process(new_pid, new_name, t)
+                out = self.switched_out.pop(new_tid, None)
+                readied = self.readied_at.pop(new_tid, None)
+                if out is not None:
+                    waited_until = readied if readied is not None and readied >= out[0] else t
+                    self.wait_us[key][out[1]] += waited_until - out[0]
+                if readied is not None:
+                    self.ready_us[key] += max(0, t - readied)
+        elif event == "ReadyThread":
+            tid = int(get("Rdy TID", "-1") or get("ReadyThread TID", "-1") or -1)
+            self.readied_at[tid] = t
+            readier_name, _ = process_ref(get("Process Name ( PID)"))
+            target = self.threads.get(tid)
+            if target is not None:
+                self.readied_by[target][readier_name] += 1
+        elif event in ("DiskRead", "DiskWrite"):
+            name, pid = process_ref(get("Process Name ( PID)"))
+            key = self.live.get(pid) or self.ensure_process(pid, name, t)
+            size = int(get("IOSize", "0") or 0, 0) if get("IOSize", "0").startswith("0x") else int(get("IOSize", "0") or 0)
+            stats = self.disk[key]
+            stats["readBytes" if event == "DiskRead" else "writeBytes"] += size
+            stats["ios"] += 1
+            try:
+                stats["ioUs"] += int(get("ElapsedTime", "0") or 0)
+            except ValueError:
+                pass
+        elif event.startswith("FileIo"):
+            name, pid = process_ref(get("Process Name ( PID)"))
+            if pid > 0:
+                key = self.live.get(pid) or self.ensure_process(pid, name, t)
+                self.file_io[key][event] += 1
+                path = get("FileName")
+                if path and event in ("FileIoCreate", "FileIoRead", "FileIoWrite"):
+                    self.file_names[key][path] += 1
+        elif event == "HardFault":
+            name, pid = process_ref(get("Process Name ( PID)"))
+            key = self.live.get(pid) or self.ensure_process(pid, name, t)
+            self.hard_faults[key] += 1
+        else:
+            self.unknown_events[event] += 1
+
+
+def read_etw(dump: Path) -> Etw:
+    etw = Etw()
+    with open(dump, encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            try:
+                etw.feed(line.rstrip("\n"))
+            except Exception as error:  # one odd line must not lose the trace
+                etw.unknown_events[f"parse error: {type(error).__name__}"] += 1
+    return etw
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Build log, ninja logs, typeperf
+
+
+def read_build_log(run: Path) -> list[tuple[int, str]]:
+    lines = []
+    path = run / "build.log"
+    if not path.exists():
+        return lines
+    for raw in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        match = re.match(r"^(\d{13}) (.*)$", raw)
+        if match:
+            lines.append((int(match.group(1)), match.group(2)))
+    return lines
+
+
+def read_ninja_logs(run: Path) -> list[dict]:
+    """Every .ninja_log under trees/: one entry per output, with start/end ms relative to that ninja run's start.
+    A log holds several runs; a run starts again where start times drop back."""
+    edges = []
+    for log in (run / "trees").rglob(".ninja_log"):
+        tree = str(log.parent.relative_to(run / "trees")).replace("\\", "/")
+        run_index, previous_start = 0, -1
+        for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
+            if line.startswith("#"):
+                continue
+            parts = line.split("\t")
+            if len(parts) < 4:
+                continue
+            start, end = int(parts[0]), int(parts[1])
+            if start < previous_start - 1000:
+                run_index += 1
+            previous_start = start
+            edges.append({"tree": tree, "run": run_index, "start": start, "end": end, "output": parts[3]})
+    return edges
+
+
+def read_typeperf(run: Path) -> list[tuple[int, list[float]]]:
+    path = run / "cpu.csv"
+    rows = []
+    if not path.exists():
+        return rows
+    from datetime import datetime
+    with open(path, encoding="utf-8", errors="replace") as handle:
+        reader = csv.reader(handle)
+        header = next(reader, None)
+        if not header:
+            return rows
+        cores = [i for i, h in enumerate(header) if re.search(r"Processor\((\d+)\)", h)]
+        for row in reader:
+            try:
+                stamp = datetime.strptime(row[0], "%m/%d/%Y %H:%M:%S.%f").timestamp() * 1000
+                rows.append((int(stamp), [float(row[i]) if row[i].strip() else 0.0 for i in cores]))
+            except (ValueError, IndexError):
+                continue
+    return rows
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Classification
+
+
+def classify(process: dict) -> str:
+    """The build stage a process belongs to, from its own command line (children inherit their parent's stage)."""
+    name = process["name"].lower()
+    cmd = (process.get("cmd") or "").replace("\\", "/").lower()
+    if "bootstrap.cmake" in cmd:
+        return "bootstrap"
+    if name.startswith("cmake") and "--preset" in cmd and "--build" in cmd:
+        return "haxeon native build"
+    if name.startswith("cmake") and "--preset" in cmd:
+        return "haxeon native configure"
+    if name.startswith("python") and "scripts/build.py" in cmd:
+        return "app builds"
+    if name.startswith("hl") and "haxeon-cli.hl" in cmd and " build " in f" {cmd} ":
+        match = re.search(r"--project\s+\"?([^\"]+?)/haxeon\.json", cmd)
+        if match:
+            parts = match.group(1).rstrip("/").split("/")
+            project = "/".join(parts[-2:]) if parts[-1] == "terminal-host" else parts[-1]
+            return f"app: {project}"
+    return ""
+
+
+def kind_of(process: dict) -> str:
+    """What sort of work a process is, for the report's breakdowns."""
+    name = process["name"].lower()
+    cmd = (process.get("cmd") or "").replace("\\", "/").lower()
+    if name == "haxe.exe":
+        return "stock Haxe compile"
+    if name == "hl.exe" and "bootstrap/compiler.hl" in cmd:
+        return "haxeon compiler (self-hosted)"
+    if name == "hl.exe" and "haxeon-cli.hl" in cmd:
+        return "haxeon CLI"
+    if name == "hl.exe":
+        return "HashLink program"
+    if name in ("cl.exe", "clang-cl.exe"):
+        return "C/C++ compile"
+    if name in ("link.exe", "lib.exe"):
+        return "link / archive"
+    if name == "ccache.exe":
+        return "ccache"
+    if name == "ninja.exe":
+        return "ninja"
+    if name == "cmake.exe" and "--build" in cmd:
+        return "cmake --build"
+    if name == "cmake.exe" and " -p " in f" {cmd} ":
+        return "cmake script"
+    if name == "cmake.exe":
+        return "cmake configure"
+    if name in ("msmpeng.exe", "mpdefendercoreservice.exe", "searchindexer.exe", "searchprotocolhost.exe"):
+        return "background: " + name
+    return name
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Analysis
+
+
+def analyze(run: Path, xperf: Path) -> dict:
+    meta = json.loads((run / "meta.json").read_text(encoding="utf-8-sig")) if (run / "meta.json").exists() else {}
+    log = read_build_log(run)
+    edges = read_ninja_logs(run)
+    dump = dump_etl(run, xperf)
+    if dump is None:
+        raise SystemExit("no kernel trace (trace.etl) in the run folder; this analysis needs it")
+    etw = read_etw(dump)
+    processes = etw.processes
+
+    # The build's root: stamped-build's child pwsh running build-windows.ps1.
+    roots = [k for k, p in processes.items() if "build-windows.ps1" in (p.get("cmd") or "") and p["start"] is not None]
+    if not roots:
+        raise SystemExit("the kernel trace holds no build-windows.ps1 process")
+    root = min(roots, key=lambda k: processes[k]["start"])
+    children = defaultdict(list)
+    by_pid = defaultdict(list)
+    for key, process in processes.items():
+        by_pid[process["pid"]].append(key)
+    for key, process in processes.items():
+        if process["start"] is None:
+            continue
+        # The parent is the process with that pid alive when this one started (pids are reused).
+        parent = next((k for k in by_pid.get(process["ppid"], []) if processes[k]["start"] is not None
+                       and processes[k]["start"] <= process["start"]
+                       and (processes[k]["end"] is None or processes[k]["end"] >= process["start"])), None) \
+            if process["ppid"] >= 0 else None
+        process["parent"] = parent
+        if parent is not None:
+            children[parent].append(key)
+
+    # Everything under the root is the build.
+    build = set()
+    stack = [root]
+    while stack:
+        key = stack.pop()
+        build.add(key)
+        stack.extend(children.get(key, []))
+    t0 = processes[root]["start"]
+    t_end = processes[root]["end"] or etw.last
+
+    # Alignment of the build log (unix ms) to the trace (us): the root starts right after stamped-build's "#start".
+    log_start = next((t for t, text in log if text == "#start"), None)
+    unix_at_t0 = log_start  # ms; within a few ms (process creation)
+
+    # Stages: a process takes its own stage, else its parent's.
+    def stage_of(key):
+        while key is not None:
+            stage = classify(processes[key])
+            if stage:
+                return stage
+            key = processes[key].get("parent")
+        return "build-windows.ps1"
+
+    rows = []
+    for key in build:
+        p = processes[key]
+        end = p["end"] if p["end"] is not None else t_end
+        waits = etw.wait_us.get(key, Counter())
+        rows.append({
+            "key": f"{key[0]}@{key[1]}", "pid": p["pid"], "name": p["name"], "cmd": p.get("cmd", ""),
+            "start_ms": (p["start"] - t0) / 1000, "end_ms": (end - t0) / 1000, "wall_ms": (end - p["start"]) / 1000,
+            "cpu_ms": etw.cpu_samples.get(key, 0), "stage": stage_of(key), "kind": kind_of(p),
+            "parent": f"{p['parent'][0]}@{p['parent'][1]}" if p.get("parent") else None,
+            "waits_ms": {reason: round(us / 1000, 1) for reason, us in waits.most_common()},
+            "ready_ms": round(etw.ready_us.get(key, 0) / 1000, 1),
+            "readied_by": dict(etw.readied_by.get(key, Counter()).most_common(5)),
+            "disk": dict(etw.disk.get(key, Counter())), "file_io": dict(etw.file_io.get(key, Counter())),
+            "top_files": etw.file_names.get(key, Counter()).most_common(8),
+            "hard_faults": etw.hard_faults.get(key, 0), "exit": p.get("exit"),
+        })
+    rows.sort(key=lambda r: r["start_ms"])
+    by_key = {r["key"]: r for r in rows}
+
+    # Stage spans and CPU.
+    stages = {}
+    for r in rows:
+        s = stages.setdefault(r["stage"], {"start_ms": r["start_ms"], "end_ms": r["end_ms"], "cpu_ms": 0, "processes": 0, "kinds": Counter()})
+        s["start_ms"] = min(s["start_ms"], r["start_ms"])
+        s["end_ms"] = max(s["end_ms"], r["end_ms"])
+        s["cpu_ms"] += r["cpu_ms"]
+        s["processes"] += 1
+        s["kinds"][r["kind"]] += r["cpu_ms"]
+    for s in stages.values():
+        s["wall_ms"] = s["end_ms"] - s["start_ms"]
+        s["avg_cores"] = round(s["cpu_ms"] / s["wall_ms"], 2) if s["wall_ms"] > 0 else 0
+        s["kinds"] = dict(s["kinds"].most_common())
+
+    # Kinds overall: CPU, process count, wall time summed.
+    kinds = defaultdict(lambda: {"cpu_ms": 0, "count": 0, "wall_ms_sum": 0.0})
+    for r in rows:
+        k = kinds[r["kind"]]
+        k["cpu_ms"] += r["cpu_ms"]
+        k["count"] += 1
+        k["wall_ms_sum"] += r["wall_ms"]
+
+    # Critical path: from the root, repeatedly follow the child that ended last (what the parent waited on), noting the
+    # parent's own time before that child started (its own work, or waiting on something that is not a process).
+    critical = []
+    key = root
+    while True:
+        r = by_key[f"{key[0]}@{key[1]}"]
+        kids = [k for k in children.get(key, []) if k in build]
+        if not kids:
+            critical.append({"process": r["name"], "cmd": r["cmd"][:200], "start_ms": r["start_ms"], "end_ms": r["end_ms"],
+                             "wall_ms": r["wall_ms"], "cpu_ms": r["cpu_ms"], "waits_ms": r["waits_ms"], "leaf": True})
+            break
+        last = max(kids, key=lambda k: processes[k]["end"] or t_end)
+        critical.append({"process": r["name"], "cmd": r["cmd"][:200], "start_ms": r["start_ms"], "end_ms": r["end_ms"],
+                         "wall_ms": r["wall_ms"], "cpu_ms": r["cpu_ms"], "waits_ms": r["waits_ms"], "leaf": False,
+                         "next_child": by_key[f"{last[0]}@{last[1]}"]["name"]})
+        key = last
+
+    # Serial chain of the whole build: at each moment, the processes alive; sum the stretches where only one
+    # build process does CPU work.
+    buckets = sorted(etw.busy)
+    lo, hi = t0 // BUCKET_US, t_end // BUCKET_US
+    cores = max(len(etw.cpus), 1)
+    timeline = []
+    for b in range(lo, hi + 1):
+        per_cpu = etw.busy.get(b, {})
+        busy = sum(per_cpu.values()) / (BUCKET_US / 1000)  # samples are 1 ms: busy cores averaged over the bucket
+        timeline.append({"t_ms": (b * BUCKET_US - t0) / 1000, "busy_cores": round(busy, 2)})
+    busy_values = [x["busy_cores"] for x in timeline]
+    wall_ms = (t_end - t0) / 1000
+    total_cpu_ms = sum(r["cpu_ms"] for r in rows)
+    utilization = {
+        "cores": cores, "wall_ms": wall_ms, "build_cpu_ms": total_cpu_ms,
+        "avg_busy_cores_all": round(sum(busy_values) / len(busy_values), 2) if busy_values else 0,
+        "avg_build_cores": round(total_cpu_ms / wall_ms, 2) if wall_ms else 0,
+        "ms_with_le_1_core": sum(100 for v in busy_values if v <= 1.25),
+        "ms_with_le_2_cores": sum(100 for v in busy_values if v <= 2.25),
+        "ms_with_ge_half": sum(100 for v in busy_values if v >= cores / 2),
+    }
+    # Non-build CPU in the build's window (Defender, indexer, the user's own programs).
+    outside = Counter()
+    for key, samples in etw.cpu_samples.items():
+        if key not in build:
+            outside[processes[key]["name"]] += samples
+    # ninja edges aligned: each tree's run starts with the ninja.exe whose parent cmake --build names the tree.
+    ninja_procs = [r for r in rows if r["name"].lower() == "ninja.exe"]
+    aligned = []
+    for tree in sorted({e["tree"] for e in edges}):
+        tree_runs = sorted({e["run"] for e in edges if e["tree"] == tree})
+        candidates = []
+        for n in ninja_procs:
+            parent = by_key.get(n["parent"]) if n["parent"] else None
+            hay = ((parent or {}).get("cmd", "") + " " + n["cmd"]).replace("\\", "/").lower()
+            if tree.lower() in hay or ("--preset" in hay and "windows-msvc" in tree.lower()):
+                candidates.append(n)
+        candidates.sort(key=lambda n: n["start_ms"])
+        for index, run_index in enumerate(tree_runs):
+            base = candidates[index]["start_ms"] if index < len(candidates) else None
+            for e in edges:
+                if e["tree"] == tree and e["run"] == run_index:
+                    aligned.append({**e, "abs_start_ms": None if base is None else base + e["start"],
+                                    "abs_end_ms": None if base is None else base + e["end"]})
+
+    return {
+        "meta": meta, "t0_unix_ms": unix_at_t0, "wall_ms": wall_ms, "processes": rows, "stages": stages,
+        "kinds": dict(sorted(kinds.items(), key=lambda kv: -kv[1]["cpu_ms"])), "critical_path": critical,
+        "utilization": utilization, "timeline": timeline, "outside_build_cpu_ms": dict(outside.most_common(15)),
+        "ninja_edges": aligned, "log": [((t - unix_at_t0) if unix_at_t0 else None, text) for t, text in log],
+        "etw_unknown_events": dict(etw.unknown_events.most_common(20)), "cpus": cores,
+    }
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# Outputs
+
+
+def perfetto(result: dict) -> dict:
+    """Chrome trace JSON (Perfetto opens it): one track per process under its stage, ninja edges per tree, busy cores,
+    and every build-log line as an instant on a log track."""
+    events = []
+    stage_pids = {}
+
+    def stage_pid(stage):
+        if stage not in stage_pids:
+            stage_pids[stage] = 1000 + len(stage_pids)
+            events.append({"ph": "M", "name": "process_name", "pid": stage_pids[stage], "args": {"name": stage}})
+            events.append({"ph": "M", "name": "process_sort_index", "pid": stage_pids[stage], "args": {"sort_index": stage_pids[stage]}})
+        return stage_pids[stage]
+
+    # Lanes: pack processes of a stage into the fewest lanes that never overlap.
+    lanes = defaultdict(list)
+    for r in result["processes"]:
+        pid = stage_pid(r["stage"])
+        lane = next((i for i, end in enumerate(lanes[pid]) if end <= r["start_ms"]), None)
+        if lane is None:
+            lane = len(lanes[pid])
+            lanes[pid].append(0)
+        lanes[pid][lane] = r["end_ms"]
+        events.append({"ph": "X", "pid": pid, "tid": lane, "ts": r["start_ms"] * 1000, "dur": max(r["wall_ms"], 0.001) * 1000,
+                       "name": f"{r['kind']}: {r['name']}", "cat": r["kind"],
+                       "args": {"cmd": r["cmd"][:2000], "pid": r["pid"], "cpu_ms": r["cpu_ms"], "waits_ms": r["waits_ms"],
+                                "ready_ms": r["ready_ms"], "readied_by": r["readied_by"], "disk": r["disk"],
+                                "file_io": r["file_io"], "hard_faults": r["hard_faults"], "exit": r["exit"]}})
+    ninja_pid = 900
+    events.append({"ph": "M", "name": "process_name", "pid": ninja_pid, "args": {"name": "ninja edges (from .ninja_log)"}})
+    tree_tids = {}
+    for e in result["ninja_edges"]:
+        if e["abs_start_ms"] is None:
+            continue
+        tid = tree_tids.setdefault(e["tree"], len(tree_tids))
+        events.append({"ph": "X", "pid": ninja_pid, "tid": tid, "ts": e["abs_start_ms"] * 1000,
+                       "dur": max(e["end"] - e["start"], 0.001) * 1000, "name": Path(e["output"]).name,
+                       "args": {"output": e["output"], "tree": e["tree"]}})
+    for tree, tid in tree_tids.items():
+        events.append({"ph": "M", "name": "thread_name", "pid": ninja_pid, "tid": tid, "args": {"name": tree}})
+    counter_pid = 800
+    events.append({"ph": "M", "name": "process_name", "pid": counter_pid, "args": {"name": f"CPU ({result['cpus']} logical)"}})
+    for point in result["timeline"]:
+        events.append({"ph": "C", "pid": counter_pid, "name": "busy cores (all processes)", "ts": point["t_ms"] * 1000,
+                       "args": {"busy": point["busy_cores"]}})
+    log_pid = 700
+    events.append({"ph": "M", "name": "process_name", "pid": log_pid, "args": {"name": "build output"}})
+    for t, text in result["log"]:
+        if t is None:
+            continue
+        events.append({"ph": "i", "s": "t", "pid": log_pid, "tid": 0, "ts": t * 1000, "name": text[:160]})
+    return {"traceEvents": events, "displayTimeUnit": "ms"}
+
+
+def report(result: dict) -> str:
+    u = result["utilization"]
+    lines = [f"# Cold end-to-end build: {result['meta'].get('name', '')}", ""]
+    m = result["meta"]
+    lines += [f"- exosuit `{str(m.get('exosuitCommit', ''))[:10]}`, haxeon `{str(m.get('haxeonCommit', ''))[:10]}`, self-hosted: {m.get('selfHosted')}",
+              f"- machine: {m.get('machine', {}).get('cpu')} ({u['cores']} logical), Defender: {m.get('defender')}",
+              f"- exit code: {m.get('exitCode')}", "",
+              f"**Wall clock: {u['wall_ms'] / 1000:.1f} s.** Build CPU {u['build_cpu_ms'] / 1000:.1f} s = "
+              f"{u['avg_build_cores']} cores on average out of {u['cores']}. "
+              f"{u['ms_with_le_1_core'] / 1000:.1f} s with at most one core busy, {u['ms_with_le_2_cores'] / 1000:.1f} s with at most two, "
+              f"{u['ms_with_ge_half'] / 1000:.1f} s with half the machine or more.", ""]
+    lines += ["## Stages", "", "| stage | start s | wall s | CPU s | avg cores | processes | CPU by kind |", "|---|---:|---:|---:|---:|---:|---|"]
+    for name, s in sorted(result["stages"].items(), key=lambda kv: kv[1]["start_ms"]):
+        kinds = ", ".join(f"{k} {v / 1000:.1f}" for k, v in list(s["kinds"].items())[:4])
+        lines.append(f"| {name} | {s['start_ms'] / 1000:.1f} | {s['wall_ms'] / 1000:.1f} | {s['cpu_ms'] / 1000:.1f} | {s['avg_cores']} | {s['processes']} | {kinds} |")
+    lines += ["", "## Critical path", "", "Each step is the process its parent waited on last.", "",
+              "| process | start s | wall s | CPU s | top waits (ms) |", "|---|---:|---:|---:|---|"]
+    for step in result["critical_path"]:
+        waits = ", ".join(f"{k} {v:.0f}" for k, v in list(step["waits_ms"].items())[:3])
+        lines.append(f"| {step['process']} `{step['cmd'][:90]}` | {step['start_ms'] / 1000:.1f} | {step['wall_ms'] / 1000:.1f} | {step['cpu_ms'] / 1000:.1f} | {waits} |")
+    lines += ["", "## Where the CPU went, by kind of process", "", "| kind | processes | CPU s | summed wall s |", "|---|---:|---:|---:|"]
+    for name, k in list(result["kinds"].items())[:25]:
+        lines.append(f"| {name} | {k['count']} | {k['cpu_ms'] / 1000:.1f} | {k['wall_ms_sum'] / 1000:.1f} |")
+    lines += ["", "## Longest processes", "", "| process | stage | wall s | CPU s | CPU/wall | waits (ms) | readied by | disk |", "|---|---|---:|---:|---:|---|---|---|"]
+    for r in sorted(result["processes"], key=lambda r: -r["wall_ms"])[:30]:
+        ratio = r["cpu_ms"] / r["wall_ms"] if r["wall_ms"] else 0
+        waits = ", ".join(f"{k} {v:.0f}" for k, v in list(r["waits_ms"].items())[:3])
+        readied = ", ".join(f"{k} {v}" for k, v in list(r["readied_by"].items())[:3])
+        disk = f"r {r['disk'].get('readBytes', 0) // 1024} KB, w {r['disk'].get('writeBytes', 0) // 1024} KB" if r["disk"] else ""
+        lines.append(f"| {r['name']} `{r['cmd'][:80]}` | {r['stage']} | {r['wall_ms'] / 1000:.1f} | {r['cpu_ms'] / 1000:.1f} | {ratio:.2f} | {waits} | {readied} | {disk} |")
+    lines += ["", "## CPU outside the build during it", "", "| process | CPU s |", "|---|---:|"]
+    for name, ms in result["outside_build_cpu_ms"].items():
+        lines.append(f"| {name} | {ms / 1000:.1f} |")
+    lines += ["", f"Unparsed trace events: {result['etw_unknown_events']}", ""]
+    return "\n".join(lines)
+
+
+def main() -> int:
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return 2
+    run = Path(sys.argv[1]).resolve()
+    xperf = Path(sys.argv[sys.argv.index("--xperf") + 1]) if "--xperf" in sys.argv else XPERF
+    result = analyze(run, xperf)
+    (run / "report.json").write_text(json.dumps(result, indent=1, default=str), encoding="utf-8")
+    (run / "trace.json").write_text(json.dumps(perfetto(result)), encoding="utf-8")
+    (run / "report.md").write_text(report(result), encoding="utf-8")
+    print(f"wrote {run / 'report.md'}, {run / 'trace.json'} (open in https://ui.perfetto.dev), {run / 'report.json'}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
