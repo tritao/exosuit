@@ -179,7 +179,9 @@ try {
 	Start-Sleep -Seconds 3
 } finally {
 	# Compiler processes the build left behind (a resident worker keeps running until its idle timeout).
-	$left = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'hl.exe' -and ([string]$_.CommandLine).Contains($caches) })
+	# Command lines use forward slashes, the folder backslashes: compare both normalised.
+	$cachesKey = $caches.Replace('\', '/').ToLowerInvariant()
+	$left = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'hl.exe' -and ([string]$_.CommandLine).Replace('\', '/').ToLowerInvariant().Contains($cachesKey) })
 	foreach ($process in $left) { Log "stopping leftover $($process.ProcessId) $($process.CommandLine)"; Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue }
 	$meta.leftoverProcesses = $left.Count
 	if ($etwName) {
