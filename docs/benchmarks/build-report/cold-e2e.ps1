@@ -9,8 +9,9 @@ every file is new and nothing ignored or built exists. -ReuseClone resets an ear
 unchanged since its earlier runs keep their file-cache and Defender state); meta.json records which (cloneReused). Every
 per-user cache the build reads is pointed at a new, empty place inside the run folder (ccache, Haxeon's artifact,
 digest, source and script caches, the compiler session folder), and every HAXEON_* and EXOSUIT_* variable the session
-inherited is cleared first (recorded in meta.json), so nothing of another checkout leaks in. The user's own caches are
-not touched. Downloaded SDKs outside the checkout (Visual Studio, Windows SDK) are kept.
+inherited is cleared first (their names recorded in meta.json, values only where they cannot be secrets), so nothing
+of another checkout leaks in. The user's own caches are not touched. Downloaded SDKs outside the checkout (Visual
+Studio, Windows SDK) are kept.
 
 -InPlace builds this checkout (or -Root) instead, after deleting every git-ignored path in it and in all its
 submodules (app build folders, haxeon/out, haxeon/.tools, local env files, scratch state, anything else ignored), except
@@ -84,10 +85,11 @@ if (Test-Path $Out) { throw "run folder $Out already exists" }
 # --- Environment: what a first-time user has. -------------------------------------------------------------------------
 # Every HAXEON_* and EXOSUIT_* variable this session inherited goes before anything runs (a worktree session inherits
 # another checkout's HAXEON_ROOT, HAXEON_HOME, HAXEON_BIN, HAXEON_NATIVE_CACHE, HAXEON_CCACHE, ...). The run sets only
-# its own caches below. What was cleared is recorded in meta.json.
+# its own caches below. What was cleared is recorded in meta.json: every name, and the value only when the name cannot
+# be a credential (EXOSUIT_EXOHOST_LOGIN_KEY and the like are masked; a report is shared).
 $inherited = [ordered]@{}
 foreach ($item in @(Get-ChildItem Env: | Where-Object { $_.Name -match '^(HAXEON|EXOSUIT)_' } | Sort-Object Name)) {
-	$inherited[$item.Name] = $item.Value
+	$inherited[$item.Name] = if ($item.Name -match 'KEY|TOKEN|SECRET|PASSWORD|CREDENTIAL') { '<masked>' } else { $item.Value }
 	Remove-Item "Env:$($item.Name)"
 }
 
