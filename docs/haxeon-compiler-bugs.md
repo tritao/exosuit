@@ -583,6 +583,58 @@ Standard Haxe APIs haxeon's standard library does not have yet. Each one forced 
 - **No `sys.io.File.copy`.** Workaround: `File.saveBytes(to, File.getBytes(from))`, which reads the whole file into
   memory. Added in haxeon `6562434f6` (it copies through memory the same way).
 
+## Standard library: sys.io.Process built wrong Windows command lines
+
+- **Symptom:** a CLI built by the self-hosted compiler (`HAXEON_SELF_HOSTED_CLI=ON`, 2026-12-01) printed `haxeon 0.3.0
+  (compiler unknown, HashLink unknown)`, and `haxeon doctor` reported MSVC missing. Its `git -C <path>` child received
+  the path as `^C:\...^`, and `new Process("<dir>\hl.exe", ["--version"])` failed with "Could not start process".
+  The CLI built by stock Haxe was fine, because stock Haxe compiles its own `sys.io.Process`.
+- **Repro:** `haxeon/tests/programs/stdlib-process.hx` on Windows (it skipped Windows before): the program runs itself
+  as a child with arguments containing spaces, quotes, `^ & | < > ( ) % !`, backslashes and trailing backslashes, and
+  compares what the child received. Exit 22 before the fix.
+- **Cause:** on Windows the runtime (`native/runtime/processes.c`) hands one command line to `CreateProcess`, with no
+  cmd.exe in between. `stdlib/sys/io/Process.hx` built that line with `SysTools.quoteWinArg(part, true)`, the variant
+  that escapes cmd.exe's meta characters with `^` for `Sys.command`. With no cmd.exe to remove them, the carets reached
+  the child: `"C:\x"` became `^"C:\x^"`, and a quoted program path was no longer a program name. Without arguments,
+  the line went to `CreateProcess` too, so a shell line (`a > log 2>&1`, as `WatchRun` and `ProfileCapture` pass) was
+  not run by a shell at all. Haxe's own HashLink `Process` builds `"cmd" args...` with C-runtime quoting only, and
+  `"%COMSPEC%" /C "line"` for the shell form.
+- **Fix:** haxeon `7a7a99e05` builds the line as Haxe's HashLink `Process` does: `"%COMSPEC%" /C "cmd"` without
+  arguments; `"cmd"` and `quoteWinArg(argument, false)` for each argument otherwise. Other platforms pass the argument
+  array to the runtime unchanged and are not affected.
+- **Status:** fixed. `stdlib-process` passes on Windows (exit 42).
+
+## Standard library: Sys.command on Windows did not escape cmd.exe's meta characters
+
+- **Symptom:** `Sys.command(program, args)` on Windows with an argument holding `^ & | < > ( ) % !` (seen 2026-12-01
+  while reviewing the `sys.io.Process` fix) ran the part after `&` or `|` as a command of its own, or redirected to a
+  file, instead of passing the text to the program.
+- **Repro:** `haxeon/tests/programs/stdlib-process.hx` on Windows: `Sys.command` runs the program itself with such
+  arguments, and the child writes what it received to a file. Exit 27 before the fix.
+- **Cause:** the runtime's `__sys_command` runs the line through cmd.exe (`system`). `stdlib/Sys.hx` quoted each argument
+  as `"..."` with `\"` only, which cmd.exe does not treat as quoting for its own operators, and it did not replace `/` in
+  the program name. Haxe's HashLink `Sys.command` builds the line with `SysTools.quoteWinArg(part, true)`, which also
+  escapes the meta characters with `^` (cmd.exe removes them), after turning `/` in the program into `\`.
+- **Fix:** `Sys.command` builds the Windows line as Haxe does. Other platforms are unchanged.
+- **Status:** fixed. `stdlib-process` passes on Windows (exit 42), compiled with `bootstrap/compiler.hl`.
+
+## Self-hosted compiler: exits 1 when the output folder does not exist
+
+- **Symptom:** `hl bootstrap/compiler.hl ... --output=<dir>/program.hl` with `<dir>` missing compiles the whole program,
+  then exits 1. It prints only `Uncaught exception: Could not open output file` and a stack, naming no path; a caller
+  that hides the compiler's output on success or folds it into its own error (seen 2026-12-01 while moving the Windows
+  tools off stock Haxe) shows just "exit 1". Stock Haxe creates the folder.
+- **Repro:** any entry, e.g. a one-class `Hello` with `--root=src --root=stdlib --sources-file=... --output=nested\deeper\program.hl`
+  in a folder without `nested` (0.7 s, exit 1); the same with `--output=program.hl` passes.
+- **Cause:** `CompilerDriver.compile` writes `request.output` and its side files with `File.saveBytes`/`saveContent`,
+  which do not create folders.
+- **Workaround:** create the folder first (CompilerClient and ToolArtifacts build into a temporary folder they create).
+- **Fix:** haxeon `f62a93ba8` (branch `exosuit-windows-build`): the driver creates the parent folder of every output it
+  will write (`--output`, the published output, `--xml`, `--ir-output`, `--inputs-output`, the FFI header, the entry id
+  and baseline outputs) before writing, and names the folder if it cannot.
+- **Status:** fixed in the sources; `bootstrap/compiler.hl` keeps the bug until it is next regenerated. A compiler built
+  from the fixed sources by `bootstrap/compiler.hl` writes `nested\deeper\program.hl` (exit 0).
+
 ## Unclear: bug or deliberate
 
 These are stricter than stock Haxe. Each needs a decision, and a better message if it is deliberate.
