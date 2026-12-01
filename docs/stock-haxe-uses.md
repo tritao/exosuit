@@ -10,8 +10,14 @@ downloads, together with `common.hxml`, `haxe --run` and `haxe -hl`. Haxeon's ow
 self-hosting stage).
 
 Update 2026-12-01 (haxeon `86f47e1cf`): on Windows the CLI bytecode (A2) is now built by `bootstrap/compiler.hl`; the
-`windows-msvc` preset sets `HAXEON_SELF_HOSTED_CLI=ON`. The pinned Haxe is still downloaded by the bootstrap, because A1
-and A3 still need it on the default path; see "Still needed on the Windows default path" below.
+`windows-msvc` preset sets `HAXEON_SELF_HOSTED_CLI=ON`.
+
+Update 2026-12-01 (haxeon `3c06a9899`, exosuit `f39f1c5b`): the resident compiler worker (A3) is built by
+`bootstrap/compiler.hl` too, on every platform, and on Windows the bootstrap no longer downloads the pinned Haxe (A1). A
+fresh Windows clone builds with `scripts/build-windows.ps1` and has no `haxeon/.tools/haxe` afterwards. The pinned Haxe is
+fetched on demand, for the uses below that still run it, with `cmake -DHAXEON_BOOTSTRAP_STEP=haxe -P haxeon/cmake/Bootstrap.cmake`
+(or the whole bootstrap with `-DHAXEON_BOOTSTRAP_HAXE=ON`). See "The Windows default path without stock Haxe" below; the
+language server (A4) is the one run-time use left on Windows.
 
 The main point: Exosuit's own code is never compiled by stock Haxe. Haxeon's compiler compiles every Exosuit module. But
 in a default checkout, stock Haxe builds that compiler: the resident worker's bytecode, the CLI's bytecode and the
@@ -37,9 +43,9 @@ Haxe.
 | # | Use | Where | When it happens | Haxeon-built path that exists today |
 |---|---|---|---|---|
 | **On the default cold build and run path** | | | | |
-| A1 | Download the pinned Haxe; treat it as a required tool | `haxeon/cmake/Bootstrap.cmake:66-102,194`; `scripts/build-windows.ps1:103`; `scripts/run.py:58-61`; `scripts/toolchain_repair.py:20-43`; `haxeon/src/tools/HaxeonCli.hx:537-540` | Every cold build. Every Windows `run.py` checks it is there | None. Every item below needs it |
+| A1 | Download the pinned Haxe; treat it as a required tool | `haxeon/cmake/Bootstrap.cmake:117-124,219-225` | **Windows: no longer** (only with `-DHAXEON_BOOTSTRAP_HAXE=ON`, or the `haxe` step alone). Linux and macOS: every cold build | Windows: done. `haxeon doctor` reports it as optional; `toolchain_repair.py` no longer counts it |
 | A2 | Compile the CLI bytecode `haxeon-cli.hl` with `haxe common.hxml -main tools.HaxeonCli -hl` | `haxeon/CMakeLists.txt:404-490` (stock command at 470) | **Windows: no longer** (the `windows-msvc` preset builds it with `bootstrap/compiler.hl`, `:458`). Linux and macOS: every cold native build, and whenever a file under `haxeon/src` or `haxeon/lib` changes | `HAXEON_SELF_HOSTED_CLI=ON` (default on Windows); `haxeon-aot`, which the launcher prefers |
-| A3 | Compile the resident compiler worker's bytecode with `haxe -hl ... -main compiler.tools.CompilerServer` | `haxeon/src/build/execution/CompilerClient.hx:105-108,303-323`, command chosen at `haxeon/src/build/provider/CompilerProvider.hx:146` | The first compile after each change to the compiler's sources, the stdlib or the VM. Output goes to `%LOCALAPPDATA%\haxeon\compiler\<version>.hl` | `--self-hosted` (bootstrap/compiler.hl, which has no worker), or a current `haxeon-aot serve` |
+| A3 | Compile the resident compiler worker's bytecode | `haxeon/src/build/execution/CompilerClient.hx:307-355`, `haxeon/src/build/CompilerSources.hx:39-75` | **No longer with stock Haxe** (all platforms): `bootstrap/compiler.hl` builds it. Stock Haxe only when a checkout has no `bootstrap/compiler.hl` | Done |
 | A4 | Compile the language server `LspMain` with `haxe common.hxml -main LspMain -hl` | `src/config/LanguageServerCommand.hx:56-64` leads to `haxeon/src/tools/HaxeonCli.hx:774-791`, then `haxeon/src/tools/dev/ToolArtifacts.hx:59-66,125-140` | The first `haxeon lsp` after each change to the sources. The editor starts it at run time. Cached as `haxeon/out/tools/LspMain-<key>.hl` | A current `haxeon-aot lsp`. The self-hosting check builds `LspMain` |
 | **Tests** | | | | |
 | B1 | The Wasm RPC test gets the compiler through `dev tool-path compiler.tools.HaxeonCompiler` | `scripts/test-workspace-rpc-wasm.sh:6-7,16` and `haxeon/scripts/lib/haxeon-compiler.sh:19-23` | When that suite runs | `HAXEON_COMPILER_HL` may point at any compiler. `bootstrap/compiler.hl` would work |
@@ -58,30 +64,47 @@ Haxe.
 | C8 | Bootstrap refresh and the self-hosting check seed with `haxe --run` | `haxeon/src/build/HaxeonBuild.hx:82-84,221-222`; `haxeon/src/tools/dev/DevCommand.hx:171-185`; `haxeon/scripts/bootstrap-compiler.sh:4,18`; `haxeon/scripts/check-self-hosting.hx:23-26,44-46` | When the bootstrap is refreshed and when the merge gate runs | `bootstrap-self` (`HaxeonBuild.hx:70-79`) only checks the result; it does not refresh |
 | C9 | `haxeon lint`, `dev format` and Haxeon's pre-push hook build `LintMain` with stock Haxe | `haxeon/src/tools/HaxeonCli.hx:205,774-786`; `haxeon/scripts/hooks/pre-push:31,40-41` | Formatting and pushes in the haxeon repo | A current `haxeon-aot lint` |
 
-Counts: 4 on the default path (3 on Windows since A2 moved), 5 in tests, 9 in dev tools and fallbacks.
+Counts: 4 on the default path when this was written; on Windows only A4 (the language server, at run time) is left, and on
+Linux and macOS A1 and A2 (and A4). 5 in tests, 9 in dev tools and fallbacks.
 
-## Still needed on the Windows default path
+## The Windows default path without stock Haxe
 
-As of 2026-12-01 the default Windows path (`scripts/build-windows.ps1` → `Bootstrap.cmake` → the `windows-msvc` build →
-`scripts/build.py`) still needs the pinned Haxe, so `Bootstrap.cmake` still downloads it and checks `haxe --version`:
+Since haxeon `3c06a9899` the default Windows path (`scripts/build-windows.ps1` → `Bootstrap.cmake` → the `windows-msvc` build
+→ `scripts/build.py`) needs no pinned Haxe:
 
-- **A3:** `build.py` leaves `HAXEON_SELF_HOSTED` at `0`, so each project compile goes through the resident worker, whose
-  bytecode `CompilerClient.ensureArtifact` builds with `.tools/haxe/haxe` (`CompilerProvider.hx:146`). With
-  `HAXEON_SELF_HOSTED=1` the compile uses `bootstrap/compiler.hl` instead, without a resident worker.
-- **A1:** `haxeon doctor` reports the pinned Haxe as required (`HaxeonCli.hx:539`), and `scripts/run.py`'s
-  `toolchain_repair.ensure` re-runs the bootstrap when `haxe.exe` is missing (`scripts/toolchain_repair.py:42-43`).
-- `scripts/haxeon_cli.py:62-67` still lists `haxe.exe` and `common.hxml` among the CLI's inputs (harmless: a missing file is
-  skipped) and not `stdlib/` or `bootstrap/compiler.hl`, which the self-hosted CLI rule depends on. The CMake rule itself
-  lists them, so only `run_cli`'s quick up-to-date check misses a change there.
+- **A2:** the CLI is built by `bootstrap/compiler.hl` (`HAXEON_SELF_HOSTED_CLI`, since `86f47e1cf`).
+- **A3:** `build.py` still leaves `HAXEON_SELF_HOSTED` at `0`, so each project compile goes through the resident worker. Its
+  bytecode is now built by `CompilerClient.ensureArtifact` with `hl bootstrap/compiler.hl --build-mode=release
+  --entry=compiler.tools.CompilerServer --root=src --root=stdlib --root=lib/haxeon-io --sources-file=...`, run in the
+  checkout, the same command as the CLI rule (`CompilerSources.selfHostedArguments`). The one-shot compiler
+  (`compiler.tools.HaxeonCompiler`) is built the same way, so Windows now has the HashLink one-shot fallback too. A checkout's
+  compile action names the VM instead of `haxe.exe`, and `bootstrap/compiler.hl` is an input of the action and of the worker's
+  version (`compiler-session-v11`), so a refreshed bootstrap builds a new worker.
+- **A1:** `Bootstrap.cmake` downloads Haxe on Windows only when asked (`HAXEON_BOOTSTRAP_HAXE`); `haxeon doctor` requires
+  `bootstrap/compiler.hl` and reports the pinned Haxe as optional; `scripts/toolchain_repair.py` no longer counts a missing
+  `haxe.exe`, so `run.py` does not run the bootstrap for it.
+- `scripts/haxeon_cli.py` lists the self-hosted rule's inputs (`bootstrap/compiler.hl`, `stdlib`, `lib/haxeon-io`).
 
-The download can be skipped on the default path once the worker artifact is built by Haxeon (step 3 below) and doctor and
-`toolchain_repair` stop requiring `haxe.exe`. The tests and dev tools in B and C would then fetch it on demand.
+Checked in a fresh clone with empty caches: `build-windows.ps1` succeeded and left no `.tools/haxe`; `agent/terminal-host`
+and `exohost` rebuilt twice after edits in the same resident worker; two `--patchable` compiles gave a patch
+(`patchAvailable`, same module identity); and both projects' `main.hl` were byte-identical whether the worker was built by
+`bootstrap/compiler.hl` (6.25 MB, about 6 s) or by stock Haxe (4.5 MB, about 10 s).
+
+Still needing the pinned Haxe, fetched on demand with `cmake -DHAXEON_BOOTSTRAP_STEP=haxe -P haxeon/cmake/Bootstrap.cmake`:
+
+- **A4, the language server.** `haxeon lsp` builds `LspMain` through `ToolArtifacts` with stock Haxe. In a fresh Windows clone
+  it fails ("Missing pinned Haxe compiler") until the pinned Haxe is fetched, so the editor runs without language features.
+  This is the next item to move: `ToolArtifacts.build` can use `CompilerSources.selfHostedArguments` (step 2 below).
+- Every test, dev tool and fallback in B and C, including `scripts/devtools.py:41` (C3), `haxeon lint` (C9) and the
+  interpreted fallback (C1), which now runs only when the pinned Haxe is there.
+- `scripts/test-toolchain-repair.py` now checks that a missing `haxe` is not counted (B4).
 
 ## Details
 
 ### A1: the pinned Haxe is a hard prerequisite
 
-`scripts/build-windows.ps1:103` runs `cmake -P haxeon/cmake/Bootstrap.cmake`. That script downloads and checks Haxe 4.3.7
+Superseded on Windows by the section above. As it was: `scripts/build-windows.ps1:103` runs `cmake -P
+haxeon/cmake/Bootstrap.cmake`. That script downloads and checks Haxe 4.3.7
 (`Bootstrap.cmake:5,66-102`), runs the native preset (`:190-193`) and finally runs `haxe --version` (`:194`). On Windows,
 `scripts/run.py:58-61` calls `toolchain_repair.ensure` before every run. That function counts a missing
 `haxeon/.tools/haxe/haxe.exe` as broken (`scripts/toolchain_repair.py:20-21,42-43`) and runs the bootstrap again. In a
@@ -126,6 +149,8 @@ bootstrap/compiler.hl --entry=tools.HaxeonCli ...` instead. This checkout has no
 `haxeon/out`.
 
 ### A3: the resident compiler worker
+
+Superseded by the section above: the worker is now built by `bootstrap/compiler.hl`. As it was:
 
 `build.py` (`:19,50-55`) and `run.py` (`:53-56,89-93`) leave `HAXEON_SELF_HOSTED` at `0`, so `--self-hosted` is not passed.
 In that case `CompilerProvider.action` sets `command` to `<checkout>/.tools/haxe/haxe` whenever the SDK is a checkout
@@ -198,8 +223,8 @@ gate (`check-self-hosting`) depends on them.
 
 ### B4: the toolchain repair test
 
-`scripts/test-toolchain-repair.py:23-38` hides `haxe.exe` and checks that `run.py`'s repair notices and restores it. If A1 goes
-away, this test goes with it.
+`scripts/test-toolchain-repair.py:23-38` hides `haxe.exe` and checks that `run.py`'s repair notices and restores it. Since A1 went
+away on Windows, it checks the opposite: a missing `haxe` is not counted, and a missing ccache still is.
 
 ### B5: Haxeon's CI
 
@@ -293,16 +318,16 @@ and `test-self-build.sh` when compiler sources change (`:40-41`). These run only
    <compiler> --entry=<main> --root=src --root=lib/haxeon-io --build-mode=<tool mode> ...`, the way `check-self-hosting.hx`
    builds its entry points. The compiler would be the bootstrap, or a cached self-built stage. That one change covers A4,
    B1 to B3 (mostly), C4 to C7 and C9, because all of them go through `ToolArtifacts`/`tool-path`/`runCompilerRole`.
-3. **Make the worker artifact compile with Haxeon.** `CompilerClient.ensureArtifact` (`:303-323`) should use the same route as
-   step 2, so the worker keeps its residency. A3 is then gone. Then remove the interpreted fallback (C1), or make it run
-   `hl <stage>.hl`, and let Windows use the HashLink one-shot as Linux and macOS do (`:382`).
+3. **Make the worker artifact compile with Haxeon.** Done 2026-12-01 (haxeon `3c06a9899`): `ensureArtifact` builds with
+   `bootstrap/compiler.hl`, and Windows uses the HashLink one-shot. The interpreted fallback (C1) remains, used only when the
+   pinned Haxe is present.
 4. **Replace the CMake rule for `haxeon-cli.hl`.** Done for Windows on 2026-12-01 (`HAXEON_SELF_HOSTED_CLI`, on in the
    `windows-msvc` preset); Linux and macOS still use the stock rule. `CMakeLists.txt:469-472` should run `hl bootstrap/compiler.hl
    --entry=tools.HaxeonCli ...`, or a stage built from it. The `if(EXISTS HAXEON_PINNED_HAXE)` guard (`:387`) should go. Then
    update the inputs in `scripts/haxeon_cli.py:62-67`, which name `haxe.exe`. After this, a cold build needs no stock Haxe.
 5. **Remove the direct call in exosuit.** In `scripts/devtools.py:41-42`, build `devtools/bridge` as a Haxeon project.
-6. **Drop the prerequisite.** Stop downloading Haxe in `Bootstrap.cmake:66-102,194`. Remove it from `toolchain_repair.py` and
-   from `test-toolchain-repair.py`. Change `haxeon doctor` (`HaxeonCli.hx:537-540`) to check the bootstrap compiler. In Haxeon,
+6. **Drop the prerequisite.** Done on Windows 2026-12-01: `Bootstrap.cmake` skips the download, `toolchain_repair.py` and
+   its test no longer count Haxe, and `haxeon doctor` requires the bootstrap compiler. In Haxeon,
    move the test driver's `hxmlCase` compiles (`TestRunner.hx:480-486`), the CI steps (B5) and the integration scripts to the
    Haxeon compiler. Keep stock Haxe only as the differential oracle (`tests/differential/run.sh:71`) and the
    `check-self-hosting` seed, and download it only for those.
