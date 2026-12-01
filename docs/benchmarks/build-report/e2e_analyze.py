@@ -301,11 +301,12 @@ def read_build_log(run: Path) -> list[tuple[int, str]]:
 
 def read_ninja_logs(run: Path) -> list[dict]:
     """Every .ninja_log under trees/: one entry per output, with start/end ms relative to that ninja run's start.
-    A log holds several runs; a run starts again where start times drop back."""
+    A log holds several runs. Ninja appends an entry when an edge finishes, so within a run end times never decrease;
+    a new run starts where they drop back."""
     edges = []
     for log in (run / "trees").rglob(".ninja_log"):
         tree = str(log.parent.relative_to(run / "trees")).replace("\\", "/")
-        run_index, previous_start = 0, -1
+        run_index, previous_end = 0, -1
         for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
             if line.startswith("#"):
                 continue
@@ -313,9 +314,9 @@ def read_ninja_logs(run: Path) -> list[dict]:
             if len(parts) < 4:
                 continue
             start, end = int(parts[0]), int(parts[1])
-            if start < previous_start - 1000:
+            if end < previous_end:
                 run_index += 1
-            previous_start = start
+            previous_end = end
             edges.append({"tree": tree, "run": run_index, "start": start, "end": end, "output": parts[3]})
     return edges
 
@@ -586,6 +587,9 @@ def analyze(run: Path, xperf: Path) -> dict:
         for n in ninja_procs:
             parent = by_key.get(n["parent"]) if n["parent"] else None
             hay = ((parent or {}).get("cmd", "") + " " + n["cmd"]).replace("\\", "/").lower()
+            # Only a build's ninja writes this log; a configure also runs ninja, for its try_compile checks.
+            if "--build" not in (parent or {}).get("cmd", ""):
+                continue
             if tree.lower() in hay or ("--preset" in hay and "windows-msvc" in tree.lower()):
                 candidates.append(n)
         candidates.sort(key=lambda n: n["start_ms"])
