@@ -618,6 +618,23 @@ Standard Haxe APIs haxeon's standard library does not have yet. Each one forced 
 - **Fix:** `Sys.command` builds the Windows line as Haxe does. Other platforms are unchanged.
 - **Status:** fixed. `stdlib-process` passes on Windows (exit 42), compiled with `bootstrap/compiler.hl`.
 
+## Self-hosted compiler: exits 1 when the output folder does not exist
+
+- **Symptom:** `hl bootstrap/compiler.hl ... --output=<dir>/program.hl` with `<dir>` missing compiles the whole program,
+  then exits 1. It prints only `Uncaught exception: Could not open output file` and a stack, naming no path; a caller
+  that hides the compiler's output on success or folds it into its own error (seen 2026-12-01 while moving the Windows
+  tools off stock Haxe) shows just "exit 1". Stock Haxe creates the folder.
+- **Repro:** any entry, e.g. a one-class `Hello` with `--root=src --root=stdlib --sources-file=... --output=nested\deeper\program.hl`
+  in a folder without `nested` (0.7 s, exit 1); the same with `--output=program.hl` passes.
+- **Cause:** `CompilerDriver.compile` writes `request.output` and its side files with `File.saveBytes`/`saveContent`,
+  which do not create folders.
+- **Workaround:** create the folder first (CompilerClient and ToolArtifacts build into a temporary folder they create).
+- **Fix:** haxeon `2d1235c12` (branch `exosuit-windows-build`): the driver creates the parent folder of every output it
+  will write (`--output`, the published output, `--xml`, `--ir-output`, `--inputs-output`, the FFI header, the entry id
+  and baseline outputs) before writing, and names the folder if it cannot.
+- **Status:** fixed in the sources; `bootstrap/compiler.hl` keeps the bug until it is next regenerated. A compiler built
+  from the fixed sources by `bootstrap/compiler.hl` writes `nested\deeper\program.hl` (exit 0).
+
 ## Unclear: bug or deliberate
 
 These are stricter than stock Haxe. Each needs a decision, and a better message if it is deliberate.
