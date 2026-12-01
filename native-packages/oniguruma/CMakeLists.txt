@@ -20,7 +20,25 @@ set(ENABLE_POSIX_API OFF CACHE BOOL "" FORCE)
 # Oniguruma's configure checks (headers, type sizes, alloca, clock_gettime) cost one try_compile each, most of this
 # tree's configure. With MSVC for x64 their results are known, so they are given here as the checks would cache them;
 # other compilers and targets still run the checks.
-if(CMAKE_C_COMPILER_ID STREQUAL "MSVC" AND CMAKE_C_COMPILER_ARCHITECTURE_ID STREQUAL "x64")
+# The results were taken from Oniguruma 6.9.10 (submodule revision f95747b46241). They are used only while the vendored
+# copy still reports that version in src/oniguruma.h; after a submodule bump the real checks run instead.
+set(_textmate_seed_version "6.9.10")
+set(_textmate_onig_version "")
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/vendor/oniguruma/src/oniguruma.h")
+    file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/vendor/oniguruma/src/oniguruma.h" _textmate_version_lines
+        REGEX "^#define ONIGURUMA_VERSION_(MAJOR|MINOR|TEENY) +[0-9]+")
+    set(_textmate_version_parts "")
+    foreach(_textmate_part IN ITEMS MAJOR MINOR TEENY)
+        foreach(_textmate_line IN LISTS _textmate_version_lines)
+            if(_textmate_line MATCHES "^#define ONIGURUMA_VERSION_${_textmate_part} +([0-9]+)")
+                list(APPEND _textmate_version_parts "${CMAKE_MATCH_1}")
+            endif()
+        endforeach()
+    endforeach()
+    string(REPLACE ";" "." _textmate_onig_version "${_textmate_version_parts}")
+endif()
+if(CMAKE_C_COMPILER_ID STREQUAL "MSVC" AND CMAKE_C_COMPILER_ARCHITECTURE_ID STREQUAL "x64"
+        AND _textmate_onig_version STREQUAL _textmate_seed_version)
     foreach(_textmate_check IN ITEMS
             HAVE_ALLOCA_H= HAVE_STDINT_H=1 HAVE_SYS_TIMES_H= HAVE_SYS_TIME_H= HAVE_TIME_H=1 HAVE_SYS_TYPES_H=1
             HAVE_UNISTD_H= HAVE_INTTYPES_H=1 HAVE_STDDEF_H=1
