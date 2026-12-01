@@ -1,0 +1,909 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Build Anatomy</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f7; --surface: #fcfcfb; --ink: #0b0b0b; --ink2: #52514e; --muted: #898781;
+  --grid: #e1e0d9; --axis: #c3c2b7; --border: rgba(11,11,11,0.10); --wash: rgba(11,11,11,0.04);
+  --s1: #2a78d6; --s2: #eb6834; --s3: #1baf7a; --s4: #eda100; --s5: #e87ba4; --s6: #008300; --s7: #6250d6; --s8: #e34948;
+  --gap: #c3c2b7; --critical: #d03b3b; --good: #006300;
+  --heat: #cde2fb,#9ec5f4,#6da7ec,#3987e5,#256abf,#184f95,#0d366b;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
+    --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10); --wash: rgba(255,255,255,0.05);
+    --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #0ca30c; --s7: #9085e9; --s8: #e66767;
+    --gap: #52514e; --critical: #e66767; --good: #0ca30c;
+    --heat: #104281,#184f95,#256abf,#2a78d6,#5598e7,#86b6ef,#cde2fb;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d0d0d; --surface: #1a1a19; --ink: #f0efec; --ink2: #c3c2b7; --muted: #898781;
+  --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10); --wash: rgba(255,255,255,0.05);
+  --s1: #3987e5; --s2: #d95926; --s3: #199e70; --s4: #c98500; --s5: #d55181; --s6: #0ca30c; --s7: #9085e9; --s8: #e66767;
+  --gap: #52514e; --critical: #e66767; --good: #0ca30c;
+  --heat: #104281,#184f95,#256abf,#2a78d6,#5598e7,#86b6ef,#cde2fb;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+main { max-width: 1600px; margin: 0 auto; padding: 24px 16px 80px; }
+h1 { font-size: 22px; margin: 0 0 4px; font-weight: 600; }
+h2 { font-size: 17px; margin: 36px 0 6px; font-weight: 600; }
+h3 { font-size: 14px; margin: 18px 0 6px; font-weight: 600; }
+p.lead, .sub { color: var(--ink2); margin: 0 0 12px; max-width: 980px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 16px 0; }
+.tile .label { color: var(--ink2); font-size: 13px; }
+.tile .value { font-size: 24px; font-weight: 600; }
+.tile .note { color: var(--muted); font-size: 12px; }
+.hero { font-size: 56px; font-weight: 600; line-height: 1; }
+.hero small { font-size: 18px; color: var(--ink2); font-weight: 400; margin-left: 8px; }
+.row { display: flex; gap: 16px; flex-wrap: wrap; align-items: baseline; }
+button, select, input[type=text] { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; }
+button { cursor: pointer; }
+button:hover { background: var(--wash); }
+button[aria-pressed=true] { border-color: var(--ink2); font-weight: 600; }
+.controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--ink2); margin: 6px 0; }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--c); margin-right: 6px; vertical-align: -1px; }
+.legend span.line::before { height: 2px; width: 14px; vertical-align: 3px; }
+#timeline-wrap { position: relative; }
+#tl-top, #tl-body { display: block; width: 100%; }
+#tl-scroll { max-height: 70vh; overflow-y: auto; border-top: 1px solid var(--border); }
+#tip { position: fixed; pointer-events: none; z-index: 10; background: var(--surface); color: var(--ink); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px; font-size: 12px; max-width: 520px; box-shadow: 0 4px 16px rgba(0,0,0,.12); display: none; }
+#tip .v { font-weight: 600; font-size: 13px; }
+#tip .k { color: var(--ink2); }
+#tip .key { display: inline-block; width: 12px; height: 2px; background: var(--c); vertical-align: 3px; margin-right: 6px; }
+#tip pre { white-space: pre-wrap; word-break: break-all; margin: 4px 0 0; color: var(--ink2); font-size: 11px; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+th { color: var(--ink2); font-weight: 600; cursor: pointer; user-select: none; white-space: nowrap; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr.click { cursor: pointer; }
+tr.click:hover { background: var(--wash); }
+tr.sel { background: var(--wash); }
+.mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+pre.cmd { white-space: pre-wrap; word-break: break-all; background: var(--wash); padding: 8px; border-radius: 6px; margin: 6px 0; }
+.bars { display: grid; grid-template-columns: minmax(140px, 320px) 1fr; gap: 3px 10px; align-items: center; font-size: 13px; }
+.bars .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+.bars .track { position: relative; height: 18px; }
+.bars .bar { position: absolute; top: 3px; height: 12px; border-radius: 0 4px 4px 0; background: var(--c, var(--s1)); }
+.bars .val { position: absolute; top: 0; font-size: 12px; color: var(--ink2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.seg { display: flex; height: 28px; gap: 2px; margin: 6px 0; }
+.seg div { border-radius: 4px; min-width: 0; color: #fff; font-size: 12px; padding: 5px 6px; white-space: nowrap; overflow: hidden; position: relative; }
+.seg div.dark-label { color: #0b0b0b; }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0; }
+.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+.chain { font-size: 13px; }
+.chain .node { display: grid; grid-template-columns: 1fr 320px; gap: 8px; padding: 2px 0; cursor: pointer; border-radius: 4px; }
+.chain .node:hover { background: var(--wash); }
+.chain .node .t { position: relative; height: 14px; margin-top: 3px; background: var(--wash); border-radius: 2px; }
+.chain .node .t i { position: absolute; top: 0; height: 14px; border-radius: 2px; }
+.chain .gapnode { color: var(--ink2); font-style: italic; }
+.findings li { margin: 6px 0; max-width: 1100px; }
+.findings b { font-weight: 600; }
+.muted { color: var(--muted); }
+.flame { position: relative; overflow: hidden; background: var(--wash); border-radius: 6px; }
+.flame div { position: absolute; height: 15px; font-size: 11px; color: #fff; overflow: hidden; white-space: nowrap; padding: 0 3px; border-radius: 2px; line-height: 15px; }
+@media (max-width: 700px) { .bars { grid-template-columns: 120px 1fr; } .chain .node { grid-template-columns: 1fr 140px; } .hero { font-size: 48px; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="row" style="justify-content: space-between">
+    <div>
+      <h1>Cold Windows build, end to end</h1>
+      <div class="sub" id="subtitle"></div>
+    </div>
+    <button id="theme" type="button">Theme</button>
+  </div>
+
+  <div class="card">
+    <div class="row"><div class="hero" id="hero"></div><div class="sub" id="hero-note"></div></div>
+    <div class="tiles" id="tiles"></div>
+  </div>
+  <div class="card" id="notes-wrap"><div class="sub">About this run's records</div><ul id="notes" class="sub"></ul></div>
+
+  <h2>What the measurements say</h2>
+  <p class="lead">Each point below is computed from the trace or a drill-down replay on this page; nothing is copied from notes.</p>
+  <ol class="findings card" id="findings"></ol>
+
+  <h2>Timeline</h2>
+  <p class="lead">The whole build on one time axis. Scroll the mouse wheel over a chart to zoom around the pointer, drag to pan,
+    double-click to see the whole build. Hover anything for its numbers; click a process to open it below.</p>
+  <div class="controls" id="tl-controls"></div>
+  <div class="legend" id="tl-legend"></div>
+  <div class="card" id="timeline-wrap" style="padding: 8px">
+    <canvas id="tl-top"></canvas>
+    <div id="tl-scroll"><canvas id="tl-body"></canvas></div>
+  </div>
+
+  <h2>Selected process</h2>
+  <div class="card" id="detail"><span class="muted">Click a process in the timeline, the critical chain or the table.</span></div>
+
+  <h2 id="chain-title">Critical chain</h2>
+  <p class="lead">Walking back from the end of the build: in each process, the child that finished last before that point, then the one
+    before it. <i>Own time</i> is a stretch where no child of that process was running on the chain: the process's own work, or
+    waiting on something that is not a process (a lock, a file, a pipe). Click a row to open it.</p>
+  <div class="card chain" id="chain"></div>
+
+  <h2>Stages</h2>
+  <div class="card"><table id="stages"></table></div>
+
+  <h2 id="inside">Inside the tasks</h2>
+  <p class="lead">Each long task replayed alone on a quiet machine with its own instrumentation, from the exact command line the
+    build ran: the haxeon compiler's phase report, stock Haxe <span class="mono">--times</span>, CMake
+    <span class="mono">--profiling-format=google-trace</span>, MSVC <span class="mono">/Bt+ /d1reportTime /d2cgsummary</span>.
+    "In the build" is the same task's wall time inside the measured run.</p>
+  <div class="tabs" id="drill-tabs"></div>
+  <div class="card" id="drill"></div>
+
+  <h2>All processes</h2>
+  <div class="controls">
+    <input type="text" id="filter" placeholder="Filter by name, kind, step or command" style="min-width: 320px">
+    <label><input type="checkbox" id="only-critical"> Only on the critical chain</label>
+    <span class="muted" id="count"></span>
+  </div>
+  <div class="card" style="overflow-x: auto"><table id="procs"></table></div>
+
+  <h2>Build log</h2>
+  <div class="card" style="max-height: 360px; overflow-y: auto"><table id="log"></table></div>
+</main>
+<div id="tip"></div>
+<script>
+const DATA = /*__DATA__*/null;
+(() => {
+"use strict";
+const D = DATA;
+const P = D.procs;
+const $ = (id) => document.getElementById(id);
+const el = (tag, attrs, ...kids) => {
+  const e = document.createElement(tag);
+  if (attrs) for (const [k, v] of Object.entries(attrs)) {
+    if (k === "style" && typeof v === "object") { for (const [sk, sv] of Object.entries(v)) sk.startsWith("--") ? e.style.setProperty(sk, sv) : (e.style[sk] = sv); }
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (k === "text") e.textContent = v;
+    else e.setAttribute(k, v);
+  }
+  for (const kid of kids) if (kid != null) e.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  return e;
+};
+const css = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const fmtMs = (ms) => ms == null ? "" : Math.abs(ms) >= 1000 ? (ms / 1000).toFixed(ms >= 10000 ? 1 : 2) + " s" : Math.round(ms) + " ms";
+const fmtS = (s) => s.toFixed(s >= 10 ? 1 : 2) + " s";
+const fmtNum = (n) => Math.round(n).toLocaleString("en-US");
+const groupColor = (g) => css("--s" + (g + 1));
+const GROUPS = D.groups;
+
+// ---------- theme ----------
+$("theme").addEventListener("click", () => {
+  const root = document.documentElement;
+  const dark = root.dataset.theme ? root.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  root.dataset.theme = dark ? "light" : "dark";
+  try { localStorage.setItem("anatomy-theme", root.dataset.theme); } catch (e) {}
+  drawAll();
+});
+try { const t = localStorage.getItem("anatomy-theme"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+
+// ---------- header ----------
+const m = D.meta;
+// Logical CPUs as recorded (or seen in the trace); performance CPUs when known. Rows list P-cores first, then E-cores.
+const CPU_IDS = (D.cpuIds && D.cpuIds.length ? D.cpuIds : Object.keys(D.perCore).map(Number)).slice().sort((a, b) => a - b);
+const PERF = new Set(D.perf || []);
+const HYBRID = D.perf != null && PERF.size > 0 && PERF.size < CPU_IDS.length;
+const CPU_ROWS = HYBRID ? [...CPU_IDS.filter(c => PERF.has(c)), ...CPU_IDS.filter(c => !PERF.has(c))] : CPU_IDS;
+const N_PERF = HYBRID ? PERF.size : CPU_ROWS.length;
+const N_CPUS = Math.max(CPU_IDS.length, D.util.cores || 0, 1);
+const cpuRowY = (k) => k * LAYOUT.cpuRow +(HYBRID && k >= N_PERF ? 4 : 0);
+const cpuSplit = D.perf == null ? "P/E split unknown" : HYBRID ? `${PERF.size} on P-cores, ${CPU_IDS.length - PERF.size} on E-cores` : "one core type";
+$("subtitle").textContent = `${m.name} · exosuit ${m.exosuit} · haxeon ${m.haxeon} · ${m.machine.cpu || ""}, ${CPU_IDS.length} logical CPUs (${cpuSplit}) · ${m.machine.memoryGB || ""} GB · ${m.selfHosted ? "self-hosted haxeon compiler" : "resident compiler"} · Defender real-time ${m.defender && m.defender.realtime ? "on" : "off"} · exit ${m.exit}${m.mode ? " · " + m.mode + (m.ref ? " at " + m.ref : "") : ""}`;
+$("hero").append(fmtS(D.wall / 1000), el("small", { text: "wall clock, cold, end to end" }));
+const S = D.summary || {};
+const heroNotes = [];
+if (S.exit_wait_ms > 0) heroNotes.push(`Of it, ${fmtS(S.exit_wait_ms / 1000)} is the exit wait: build.py waited after its last haxeon CLI exited at ${fmtS(S.last_cli_exit_ms / 1000)}.`);
+if (D.budgetMs) heroNotes.push(`Budget ${fmtS(D.budgetMs / 1000)}: ${D.wall <= D.budgetMs ? "met" : "missed"} with ${fmtS(Math.abs(D.budgetMs - D.wall) / 1000)} ${D.wall <= D.budgetMs ? "to spare" : "over"}.`);
+$("hero-note").textContent = heroNotes.join(" ");
+for (const note of D.notes || []) $("notes").append(el("li", { text: note }));
+if (!(D.notes || []).length) $("notes-wrap").remove();
+const background = Object.entries(D.outside).filter(([n]) => /MsMpEng|SearchIndexer|SearchProtocol|Everything/i.test(n)).reduce((a, [, v]) => a + v, 0);
+const tiles = [
+  ...(S.last_cli_exit_ms != null ? [["Last haxeon CLI exit", fmtS(S.last_cli_exit_ms / 1000), `bootstrap ${fmtS((S.bootstrap_ms || 0) / 1000)}, app builds ${fmtS((S.app_builds_ms || 0) / 1000)}`],
+    ["Exit wait", fmtS((S.exit_wait_ms || 0) / 1000), "build.py after its last child exited"]] : []),
+  ["Build CPU time", fmtS(D.util.build_cpu_ms / 1000), "summed over every build process"],
+  ["Busy cores, average", D.util.avg_build_cores.toFixed(1) + " of " + D.util.cores, "build processes only"],
+  ["Time at ≤ 2 busy cores", fmtS(D.util.ms_with_le_2_cores / 1000), "of the wall clock"],
+  ["Time at ≥ half the cores", fmtS(D.util.ms_with_ge_half / 1000), "of the wall clock"],
+  ["Processes", fmtNum(P.length), fmtNum(P.filter(p => p.cr).length) + " on the critical chain"],
+  ["Ninja steps", fmtNum(D.edges.length), "across " + new Set(D.edges.map(e => e.t)).size + " build trees"],
+  ["Defender and indexers", fmtS(background / 1000), "CPU while the build ran"],
+];
+for (const [label, value, note] of tiles) $("tiles").append(el("div", { class: "tile" }, el("div", { class: "label", text: label }), el("div", { class: "value", text: value }), el("div", { class: "note", text: note })));
+
+// ---------- process helpers ----------
+const children = P.map(() => []);
+P.forEach((p, i) => { if (p.par >= 0) children[p.par].push(i); });
+const topWait = (w) => { const e = Object.entries(w || {}).sort((a, b) => b[1] - a[1]); return e.length && e[0][1] > 0 ? e[0] : null; };
+const short = (s, n) => s.length > n ? s.slice(0, n - 1) + "…" : s;
+// A path relative to the run's checkout root (meta.json's root, any slash style or case), or null.
+const ROOT = (m.root || "").replace(/\\/g, "/").replace(/\/+$/, "") + "/";
+const fromRoot = (path) => ROOT.length > 1 && path.toLowerCase().startsWith(ROOT.toLowerCase()) ? path.slice(ROOT.length) : null;
+function label(i) {
+  const p = P[i], c = p.cmd.replace(/\\/g, "/");
+  let extra = "";
+  let mm, rel;
+  if (p.k === "haxeon compiler worker (resident)") extra = "resident compiler worker" + (p.sp && p.sp !== p.st ? ` (${p.sp})` : "");
+  else if ((mm = c.match(/--output="?([^"\s]+?)\/build\//)) && (rel = fromRoot(mm[1]) || mm[1].split("/").pop())) extra = rel + " compile";
+  else if ((mm = c.match(/--project[ =]"?([^"\s]+?)\/haxeon\.json/i)) && (rel = fromRoot(mm[1]) || mm[1].split("/").pop())) extra = "build " + rel;
+  else if ((mm = c.match(/ -S \S*\/([^/\s]+(?:\/native)?)\s/))) extra = "configure " + mm[1];
+  else if ((mm = c.match(/[\\/]([^\\/\s"]+\.(?:c|cc|cpp|cxx))\b/i)) && /cl\.exe|ccache/i.test(p.n)) extra = mm[1];
+  else if ((mm = c.match(/--build\s+"?(\S+)/))) extra = "build " + mm[1].split("/").slice(-2).join("/");
+  return extra ? `${p.n} · ${extra}` : p.n;
+}
+
+// ---------- findings ----------
+(function findings() {
+  const out = $("findings");
+  const add = (...parts) => out.append(el("li", null, ...parts));
+  const st = D.stages;
+  const top = Object.entries(st).filter(([n]) => n !== "build-windows.ps1").sort((a, b) => a[1].start_ms - b[1].start_ms);
+  const steps = Object.entries(D.steps).filter(([, s]) => s.wall_ms >= 2000).sort((a, b) => a[1].start_ms - b[1].start_ms);
+  add(el("b", { text: "Where the wall clock went: " }), steps.map(([n, s]) => `${n} ${fmtS(s.start_ms / 1000)}–${fmtS(s.end_ms / 1000)} (${fmtMs(s.wall_ms)}, avg ${(s.cpu_ms / s.wall_ms).toFixed(1)} busy cores)`).join(" · ") + ". Steps overlap where they ran in parallel.");
+  const hb = D.inBuild.haxeon, dr = D.drill.haxeon_compiles || {};
+  for (const app of Object.keys(hb)) {
+    const p = P[hb[app]], d = dr[app];
+    if (!d || !d.driver) continue;
+    const replay = (d.driver.prepare || 0) + (d.driver.compile || 0) + (d.driver.encode || 0) + (d.driver.write || 0);
+    const mt = p.m || {};
+    add(el("b", { text: `${app}: haxeon compile ${fmtMs(p.e - p.s)} in the build, ${fmtMs(replay)} alone. ` }),
+      `In the build its main thread ran ${fmtMs(mt.pc)} on P-cores and ${fmtMs(mt.ec)} on E-cores and waited ${fmtMs(mt.r)} for a CPU. ` +
+      `Alone, compile ${fmtMs(d.driver.compile)} of which ` + (d.phases || []).filter(x => x.ms > 200).map(x => `${x.name} ${fmtMs(x.ms)}`).join(", ") +
+      (d.allocation ? `; it allocates ${(d.allocation.bytes / 1e9).toFixed(1)} GB with ${fmtMs(d.allocation.gc_ms)} of GC.` : "."));
+  }
+  // Stock Haxe: what this run's trace shows, not what earlier builds did.
+  const stock = P.map((p, i) => [p, i]).filter(([p]) => p.k === "stock Haxe compile");
+  if (stock.length) {
+    const longest = stock.reduce((a, b) => (b[0].e - b[0].s) > (a[0].e - a[0].s) ? b : a);
+    const sum = stock.reduce((a, [p]) => a + p.c, 0), p = longest[0];
+    add(el("b", { text: `Stock Haxe ran ${stock.length} time${stock.length > 1 ? "s" : ""} in this build (${fmtS(sum / 1000)} CPU); ` }),
+      `the longest: ${label(longest[1])}, ${fmtMs(p.e - p.s)} in ${p.sp || p.st}` + (p.pc != null ? `, ${fmtMs(p.pc)} on P-cores` : "") + ".");
+  } else add(el("b", { text: "No stock Haxe process ran in this build." }));
+  const cm = D.drill.cmake || {};
+  const cms = Object.entries(D.inBuild.cmake).map(([n, i]) => [n, P[i].e - P[i].s, cm[n]]).filter(x => x[2]).sort((a, b) => b[1] - a[1]);
+  if (cms.length) add(el("b", { text: "Configures took longer in the build than alone: " }),
+    cms.slice(0, 5).map(([n, w, c]) => `${n.replace(/-[0-9a-f]{10}$/, "")} ${fmtMs(w)} vs ${fmtS(c.replay_s)} (${c.try_compiles} try_compile, ${fmtMs(c.self_by_command_ms.try_compile || 0)} in them)`).join(" · ") +
+    ". The difference is time spent waiting for a shared native tree's lock or for CPU while the other builds compiled.");
+  const dup = D.duplicates, dupMs = dup.reduce((a, [, v]) => a + v.reduce((b, x) => b + x.ms, 0) - Math.max(...v.map(x => x.ms)), 0);
+  if (dup.length) add(el("b", { text: `${dup.length} sources were compiled in more than one tree, ` }),
+    `${fmtS(dupMs / 1000)} of compile time beyond the first copy of each; the biggest: ` + dup.slice(0, 4).map(([s, v]) => `${s} (${v.map(x => `${x.tree} ${fmtMs(x.ms)}`).join(", ")})`).join("; ") + ".");
+  const ms = (D.drill.msvc || []).slice().sort((a, b) => (b.replay_s || 0) - (a.replay_s || 0));
+  if (ms.length) add(el("b", { text: "The slowest C/C++ files, alone without ccache: " }),
+    ms.slice(0, 4).map(x => `${x.source} ${fmtS(x.replay_s)} (front end ${fmtS(x.front_end_s)}, code generation ${fmtS(x.back_end_s)}${D.inBuild.msvc[x.source] ? `; ${fmtMs(D.inBuild.msvc[x.source])} in the build` : ""})`).join(" · ") + ".");
+  const outside = Object.entries(D.outside).sort((a, b) => b[1] - a[1]).slice(0, 4);
+  add(el("b", { text: "Other programs used CPU during the build: " }), outside.map(([n, v]) => `${n} ${fmtS(v / 1000)}`).join(", ") + ".");
+})();
+
+// ---------- timeline ----------
+const view = { t0: 0, t1: D.wall };
+const GUTTER = 190;
+const topCanvas = $("tl-top"), bodyCanvas = $("tl-body");
+let selected = -1;
+const tip = $("tip");
+
+// Process lanes, packed per step (or stage) in order of first start.
+const sections = new Map();
+P.forEach((p, i) => {
+  if (p.e - p.s <= 0) return;
+  const key = p.sp || p.st || "other";
+  if (!sections.has(key)) sections.set(key, { name: key, items: [], first: p.s });
+  const s = sections.get(key); s.items.push(i); s.first = Math.min(s.first, p.s);
+});
+const procSections = [...sections.values()].sort((a, b) => a.first - b.first);
+for (const s of procSections) {
+  s.items.sort((a, b) => P[a].s - P[b].s || P[b].e - P[a].e);
+  const lanes = []; s.lane = {};
+  for (const i of s.items) {
+    let l = lanes.findIndex(end => end <= P[i].s + 0.5);
+    if (l < 0) { l = lanes.length; lanes.push(0); }
+    lanes[l] = P[i].e; s.lane[i] = l;
+  }
+  s.lanes = lanes.length;
+}
+const edgeKind = (o) => /\.(obj|o|res)$/i.test(o) ? 0 : /\.(exe|dll|lib|pdb|hdll)$/i.test(o) ? 2 : 4;
+const treeSections = new Map();
+D.edges.forEach((e, i) => {
+  if (!treeSections.has(e.t)) treeSections.set(e.t, { name: e.t, items: [], first: e.s });
+  const s = treeSections.get(e.t); s.items.push(i); s.first = Math.min(s.first, e.s);
+});
+const ninjaSections = [...treeSections.values()].sort((a, b) => a.first - b.first);
+for (const s of ninjaSections) {
+  s.items.sort((a, b) => D.edges[a].s - D.edges[b].s);
+  const lanes = []; s.lane = {};
+  for (const i of s.items) {
+    const e = D.edges[i];
+    let l = lanes.findIndex(end => end <= e.s + 0.5);
+    if (l < 0) { l = lanes.length; lanes.push(0); }
+    lanes[l] = e.e; s.lane[i] = l;
+  }
+  s.lanes = lanes.length;
+}
+
+// Critical chain as rows by nesting depth.
+const chainBars = [];
+(function walk(steps, depth, parent) {
+  for (const s of steps) {
+    chainBars.push({ depth, s: s.start, e: s.end, i: s.gap ? -1 : s.i, gap: !!s.gap, wait: s.wait || null, parent });
+    if (s.steps) walk(s.steps, depth + 1, s.i);
+  }
+})(D.critical, 0, -1);
+const chainDepth = Math.max(...chainBars.map(b => b.depth)) + 1;
+
+const descendants = (i) => { const out = new Set([i]); const st = [i]; while (st.length) for (const c of children[st.pop()]) { out.add(c); st.push(c); } return out; };
+let selectedSet = new Set();
+
+function heatColors() { return css("--heat").split(",").map(s => s.trim()); }
+function setupCanvas(c, h) {
+  const dpr = window.devicePixelRatio || 1, w = c.parentElement.clientWidth - (c === bodyCanvas ? 0 : 0);
+  c.width = Math.floor(w * dpr); c.height = Math.floor(h * dpr);
+  c.style.height = h + "px";
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return [g, w];
+}
+const LAYOUT = { axis: 22, cores: 130, chainRow: 15, cpuRow: 5 };
+let hitTop = [], hitBody = [], topW = 0;
+const xOf = (t, w) => GUTTER + (t - view.t0) / (view.t1 - view.t0) * (w - GUTTER - 8);
+const tOf = (x, w) => view.t0 + (x - GUTTER) / (w - GUTTER - 8) * (view.t1 - view.t0);
+
+function niceStep(span) {
+  const raw = span / 10, pow = Math.pow(10, Math.floor(Math.log10(raw)));
+  for (const k of [1, 2, 5, 10]) if (raw <= k * pow) return k * pow;
+  return 10 * pow;
+}
+function drawAxis(g, w, y, h) {
+  const step = niceStep(view.t1 - view.t0);
+  g.fillStyle = css("--muted"); g.font = "11px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+  for (let t = Math.ceil(view.t0 / step) * step; t <= view.t1; t += step) {
+    const x = xOf(t, w);
+    g.fillText(step >= 1000 ? (t / 1000).toFixed(step >= 10000 ? 0 : step >= 1000 ? 0 : 1) + " s" : (t / 1000).toFixed(step >= 100 ? 1 : 2) + " s", x, y + 10);
+    g.fillStyle = css("--grid"); g.fillRect(Math.round(x), y + 20, 1, h); g.fillStyle = css("--muted");
+  }
+}
+function sectionLabel(g, text, y, sub) {
+  g.fillStyle = css("--ink"); g.font = "600 12px system-ui, sans-serif"; g.textAlign = "left"; g.textBaseline = "top";
+  g.fillText(short(text, 28), 6, y);
+  if (sub) { g.fillStyle = css("--muted"); g.font = "11px system-ui, sans-serif"; g.fillText(sub, 6, y + 14); }
+}
+
+function drawTop() {
+  const coresH = LAYOUT.cores, chainH = chainDepth * LAYOUT.chainRow, cpuH = CPU_ROWS.length * LAYOUT.cpuRow + (HYBRID ? 4 : 0);
+  const H = LAYOUT.axis + coresH + 14 + chainH + 14 + cpuH + 8;
+  const [g, w] = setupCanvas(topCanvas, H); topW = w; hitTop = [];
+  g.fillStyle = css("--surface"); g.fillRect(0, 0, w, H);
+  drawAxis(g, w, 0, H - 20);
+  // Busy cores, stacked by group.
+  let y0 = LAYOUT.axis;
+  sectionLabel(g, "Busy cores", y0, "stacked by kind of work");
+  const maxC = N_CPUS, yC = (v) => y0 + coresH - v / maxC * coresH;
+  g.fillStyle = css("--muted"); g.font = "10px system-ui, sans-serif"; g.textAlign = "right"; g.textBaseline = "middle";
+  for (const v of [1, 2, 3, 4].map(k => Math.round(maxC * k / 4))) { g.fillText(String(v), GUTTER - 6, yC(v)); g.fillStyle = css("--grid"); g.fillRect(GUTTER, Math.round(yC(v)), w - GUTTER - 8, 1); g.fillStyle = css("--muted"); }
+  g.fillStyle = css("--axis"); g.fillRect(GUTTER, y0 + coresH, w - GUTTER - 8, 1);
+  const B = D.bucket, n = D.cpuByGroup[GROUPS[0].id].length, tStart = -61 /* first bucket */;
+  const tb = (j) => D.timelineStart + j * B;
+  const base = new Array(n).fill(0);
+  GROUPS.forEach((grp, gi) => {
+    const series = D.cpuByGroup[grp.id];
+    g.fillStyle = groupColor(gi);
+    g.beginPath();
+    for (let j = 0; j < n; j++) { const x = xOf(tb(j), w); const y = yC(base[j] + series[j]); j ? g.lineTo(x, y) : g.moveTo(x, y); }
+    for (let j = n - 1; j >= 0; j--) g.lineTo(xOf(tb(j), w), yC(base[j]));
+    g.closePath(); g.fill();
+    for (let j = 0; j < n; j++) base[j] += series[j];
+  });
+  hitTop.push({ x0: GUTTER, x1: w - 8, y0, y1: y0 + coresH, kind: "cores" });
+  // Critical chain.
+  y0 += coresH + 14;
+  sectionLabel(g, "Critical chain", y0, "nested by process");
+  for (const b of chainBars) {
+    const x0 = Math.max(GUTTER, xOf(b.s, w)), x1 = Math.min(w - 8, xOf(b.e, w));
+    if (x1 < GUTTER || x0 > w - 8) continue;
+    const y = y0 + b.depth * LAYOUT.chainRow;
+    g.fillStyle = b.gap ? css("--gap") : groupColor(P[b.i].g);
+    g.globalAlpha = b.gap ? 0.6 : (selected >= 0 && !selectedSet.has(b.i) ? 0.45 : 1);
+    g.fillRect(x0, y + 1, Math.max(1, x1 - x0 - 1), LAYOUT.chainRow - 3);
+    g.globalAlpha = 1;
+    if (x1 - x0 > 50) {
+      g.fillStyle = b.gap ? css("--ink") : "#fff"; g.font = "11px system-ui, sans-serif"; g.textAlign = "left"; g.textBaseline = "middle";
+      g.save(); g.beginPath(); g.rect(x0, y, x1 - x0 - 2, LAYOUT.chainRow); g.clip();
+      g.fillText((b.gap ? (b.wait || "own time") : label(b.i)) + "  " + fmtMs(b.e - b.s), x0 + 3, y + LAYOUT.chainRow / 2);
+      g.restore();
+    }
+    hitTop.push({ x0, x1, y0: y, y1: y + LAYOUT.chainRow, kind: b.gap ? "gap" : "proc", ref: b.gap ? b : b.i });
+  }
+  // Logical CPUs.
+  y0 += chainH + 14;
+  sectionLabel(g, "Logical CPUs", y0, "share of each 100 ms busy");
+  const heat = heatColors();
+  g.font = "9px system-ui, sans-serif"; g.textAlign = "right"; g.textBaseline = "middle";
+  CPU_ROWS.forEach((cpu, k) => {
+    const series = D.perCore[String(cpu)] || [];
+    const y = y0 + cpuRowY(k);
+    if (k % 4 === 0) { g.fillStyle = css("--muted"); g.fillText((HYBRID ? (PERF.has(cpu) ? "P" : "E") : "CPU ") + cpu, GUTTER - 6, y + 2); }
+    for (let j = 0; j < series.length; j++) {
+      const v = series[j]; if (v < 0.02) continue;
+      const x0 = xOf(tb(j), w), x1 = xOf(tb(j) + B, w);
+      if (x1 < GUTTER || x0 > w - 8) continue;
+      g.fillStyle = heat[Math.min(heat.length - 1, Math.floor(v * heat.length))];
+      g.fillRect(Math.max(GUTTER, x0), y, Math.max(1, x1 - Math.max(GUTTER, x0)), LAYOUT.cpuRow - 1);
+    }
+  });
+  g.fillStyle = css("--muted"); g.textAlign = "left"; g.font = "10px system-ui, sans-serif";
+  if (HYBRID) { g.fillText("P-cores", 120, y0 + 30); g.fillText("E-cores", 120, y0 + cpuRowY(N_PERF) + 30); }
+  hitTop.push({ x0: GUTTER, x1: w - 8, y0, y1: y0 + cpuH, kind: "cpu", y: y0 });
+  drawPointer(g, w, H, topPointer);
+}
+
+function drawBody() {
+  const LANE = 7;
+  let H = 6;
+  for (const s of procSections) H += Math.max(30, s.lanes * LANE) + 10;
+  H += 30;
+  for (const s of ninjaSections) H += Math.max(30, s.lanes * LANE) + 10;
+  const [g, w] = setupCanvas(bodyCanvas, H); hitBody = [];
+  g.fillStyle = css("--surface"); g.fillRect(0, 0, w, H);
+  const step = niceStep(view.t1 - view.t0);
+  g.fillStyle = css("--grid");
+  for (let t = Math.ceil(view.t0 / step) * step; t <= view.t1; t += step) g.fillRect(Math.round(xOf(t, w)), 0, 1, H);
+  let y = 6;
+  const drawSection = (s, title, sub, items, get, color) => {
+    const h = Math.max(30, s.lanes * LANE);
+    sectionLabel(g, title, y, sub);
+    g.fillStyle = css("--grid"); g.fillRect(0, y + h + 4, w, 1);
+    for (const i of items) {
+      const r = get(i); const x0 = Math.max(GUTTER, xOf(r.s, w)), x1 = Math.min(w - 8, xOf(r.e, w));
+      if (x1 < GUTTER || x0 > w - 8) continue;
+      const yy = y + s.lane[i] * LANE;
+      g.fillStyle = color(i);
+      g.globalAlpha = r.dim ? 0.35 : 1;
+      g.fillRect(x0, yy, Math.max(1, x1 - x0 - (x1 - x0 > 3 ? 1 : 0)), LANE - 2);
+      g.globalAlpha = 1;
+      if (r.sel) { g.strokeStyle = css("--ink"); g.lineWidth = 1.5; g.strokeRect(x0 - 1, yy - 1, Math.max(2, x1 - x0) + 1, LANE); }
+      hitBody.push({ x0: x0 - 2, x1: Math.max(x1, x0 + 2) + 2, y0: yy - 1, y1: yy + LANE, kind: r.kind, ref: i });
+    }
+    y += h + 10;
+  };
+  for (const s of procSections) {
+    const cpu = s.items.reduce((a, i) => a + P[i].c, 0);
+    drawSection(s, s.name, `${s.items.length} processes · ${fmtS(cpu / 1000)} CPU`, s.items,
+      (i) => ({ s: P[i].s, e: P[i].e, kind: "proc", dim: selected >= 0 && !selectedSet.has(i), sel: i === selected }),
+      (i) => groupColor(P[i].g));
+  }
+  g.fillStyle = css("--ink"); g.font = "600 13px system-ui, sans-serif"; g.textAlign = "left"; g.textBaseline = "top";
+  g.fillText("Ninja steps, by build tree (from .ninja_log)", 6, y + 8); y += 30;
+  for (const s of ninjaSections) {
+    const sum = s.items.reduce((a, i) => a + D.edges[i].e - D.edges[i].s, 0);
+    drawSection(s, s.name, `${s.items.length} steps · ${fmtS(sum / 1000)} summed`, s.items,
+      (i) => ({ s: D.edges[i].s, e: D.edges[i].e, kind: "edge" }),
+      (i) => css("--s" + (edgeKind(D.edges[i].o) + 1)));
+  }
+  drawPointer(g, w, H, bodyPointer);
+}
+let topPointer = null, bodyPointer = null;
+function drawPointer(g, w, H, x) {
+  if (x == null || x < GUTTER || x > w - 8) return;
+  g.fillStyle = css("--ink2"); g.globalAlpha = 0.5; g.fillRect(Math.round(x), 0, 1, H); g.globalAlpha = 1;
+}
+function drawAll() { drawTop(); drawBody(); }
+D.timelineStart = D.timelineStart != null ? D.timelineStart : 0;
+
+// Legend.
+GROUPS.forEach((grp, gi) => $("tl-legend").append(el("span", { style: { "--c": `var(--s${gi + 1})` }, text: grp.label })));
+$("tl-legend").append(el("span", { style: { "--c": "var(--gap)" }, text: "Own time or exit wait (critical chain)" }));
+$("tl-legend").append(el("span", { class: "muted", text: "· Ninja steps: blue compile, aqua link/archive, magenta other" }));
+
+// Zoom presets.
+const zoomTo = (a, b) => { const pad = (b - a) * 0.03; view.t0 = Math.max(-200, a - pad); view.t1 = Math.min(D.wall + 200, b + pad); drawAll(); };
+$("tl-controls").append(el("button", { type: "button", onclick: () => zoomTo(0, D.wall), text: "Whole build" }));
+for (const [n, s] of Object.entries(D.stages).filter(([n]) => n !== "build-windows.ps1").sort((a, b) => a[1].start_ms - b[1].start_ms))
+  $("tl-controls").append(el("button", { type: "button", onclick: () => zoomTo(s.start_ms, s.end_ms), text: n }));
+
+function attach(canvas, which) {
+  let drag = null;
+  canvas.addEventListener("wheel", (ev) => {
+    const r = canvas.getBoundingClientRect(), x = ev.clientX - r.left, w = r.width;
+    if (x < GUTTER) return;
+    ev.preventDefault();
+    const t = tOf(x, w), k = Math.exp(ev.deltaY * 0.0015);
+    let a = t - (t - view.t0) * k, b = t + (view.t1 - t) * k;
+    if (b - a < 5) return;
+    view.t0 = Math.max(-1000, a); view.t1 = Math.min(D.wall + 1000, b); drawAll();
+  }, { passive: false });
+  canvas.addEventListener("pointerdown", (ev) => { drag = { x: ev.clientX, t0: view.t0, t1: view.t1, moved: false }; });
+  window.addEventListener("pointerup", () => { setTimeout(() => drag = null, 0); });
+  canvas.addEventListener("pointermove", (ev) => {
+    const r = canvas.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+    if (drag && (ev.buttons & 1)) {
+      const dx = ev.clientX - drag.x; if (Math.abs(dx) > 3) drag.moved = true;
+      const dt = dx / (r.width - GUTTER - 8) * (drag.t1 - drag.t0);
+      view.t0 = drag.t0 - dt; view.t1 = drag.t1 - dt; hideTip(); drawAll(); return;
+    }
+    if (which === "top") { topPointer = x; bodyPointer = x; } else { bodyPointer = x; topPointer = x; }
+    drawAll();
+    hover(which === "top" ? hitTop : hitBody, x, y, ev, r.width);
+  });
+  canvas.addEventListener("pointerleave", () => { topPointer = bodyPointer = null; hideTip(); drawAll(); });
+  canvas.addEventListener("dblclick", () => zoomTo(0, D.wall));
+  canvas.addEventListener("click", (ev) => {
+    if (drag && drag.moved) return;
+    const r = canvas.getBoundingClientRect(), x = ev.clientX - r.left, y = ev.clientY - r.top;
+    const h = find(which === "top" ? hitTop : hitBody, x, y);
+    if (h && h.kind === "proc") select(h.ref);
+  });
+}
+function find(hits, x, y) {
+  let best = null;
+  for (let k = hits.length - 1; k >= 0; k--) {
+    const h = hits[k];
+    if (x >= h.x0 && x <= h.x1 && y >= h.y0 && y <= h.y1) { if (h.kind === "proc" || h.kind === "edge" || h.kind === "gap") return h; best = best || h; }
+  }
+  return best;
+}
+function showTip(ev, nodes) {
+  tip.replaceChildren(...nodes); tip.style.display = "block";
+  const pad = 14, r = tip.getBoundingClientRect();
+  let left = ev.clientX + pad, top = ev.clientY + pad;
+  if (left + r.width > innerWidth - 8) left = ev.clientX - r.width - pad;
+  if (top + r.height > innerHeight - 8) top = Math.max(8, ev.clientY - r.height - pad);
+  tip.style.left = left + "px"; tip.style.top = top + "px";
+}
+function hideTip() { tip.style.display = "none"; }
+function procTip(i) {
+  const p = P[i], nodes = [el("div", { class: "v", text: label(i) }),
+    el("div", { class: "k", text: `${fmtMs(p.e - p.s)} wall · ${fmtMs(p.c)} CPU (P ${fmtMs(p.pc)}, E ${fmtMs(p.ec)}) · ${p.th} threads` }),
+    el("div", { class: "k", text: `${fmtS(p.s / 1000)} → ${fmtS(p.e / 1000)} · ${p.k} · ${p.sp || p.st}${p.cr ? " · critical chain" : ""}${p.x ? " · detached" : ""}` })];
+  if (p.m) {
+    const w = topWait(p.m.w);
+    nodes.push(el("div", { class: "k", text: `main thread: ran ${fmtMs(p.m.c)}, waited for a CPU ${fmtMs(p.m.r)}${w ? `, longest wait ${w[0]} ${fmtMs(w[1])}` : ""}` }));
+  }
+  nodes.push(el("pre", { text: short(p.cmd, 400) }));
+  return nodes;
+}
+function hover(hits, x, y, ev, w) {
+  const h = find(hits, x, y);
+  if (!h) return hideTip();
+  if (h.kind === "proc") return showTip(ev, procTip(h.ref));
+  if (h.kind === "gap") {
+    const b = h.ref, par = b.parent >= 0 ? label(b.parent) : "build-windows.ps1";
+    return showTip(ev, [el("div", { class: "v", text: (b.wait || "own time") + " " + fmtMs(b.e - b.s) }), el("div", { class: "k", text: `${par}: no child on the chain ran from ${fmtS(b.s / 1000)} to ${fmtS(b.e / 1000)}` + (b.wait ? "; it waited to exit, using next to no CPU" : "") })]);
+  }
+  if (h.kind === "edge") {
+    const e = D.edges[h.ref];
+    return showTip(ev, [el("div", { class: "v", text: fmtMs(e.e - e.s) }), el("div", { class: "k", text: `${e.t} · ${fmtS(e.s / 1000)} → ${fmtS(e.e / 1000)}` }), el("pre", { text: e.o })]);
+  }
+  const t = tOf(x, w), j = Math.floor((t - D.timelineStart) / D.bucket);
+  if (j < 0 || j >= D.cpuByGroup[GROUPS[0].id].length) return hideTip();
+  if (h.kind === "cores") {
+    const rows = GROUPS.map((grp, gi) => [gi, grp.label, D.cpuByGroup[grp.id][j]]).filter(r => r[2] >= 0.05).sort((a, b) => b[2] - a[2]);
+    const total = GROUPS.reduce((a, grp) => a + D.cpuByGroup[grp.id][j], 0);
+    return showTip(ev, [el("div", { class: "v", text: `${total.toFixed(1)} busy cores` }), el("div", { class: "k", text: `at ${fmtS(t / 1000)}` }),
+      ...rows.map(([gi, name, v]) => el("div", null, el("span", { class: "key", style: { "--c": `var(--s${gi + 1})` } }), el("b", { text: v.toFixed(1) + " " }), el("span", { class: "k", text: name })))]);
+  }
+  if (h.kind === "cpu") {
+    let cpu = -1;
+    CPU_ROWS.forEach((c, k) => { const yy = h.y + cpuRowY(k); if (y >= yy && y < yy + LAYOUT.cpuRow) cpu = c; });
+    if (cpu < 0) return hideTip();
+    const v = (D.perCore[String(cpu)] || [])[j] || 0;
+    return showTip(ev, [el("div", { class: "v", text: Math.round(v * 100) + "% busy" }), el("div", { class: "k", text: `CPU ${cpu}${HYBRID ? (PERF.has(cpu) ? " (P-core)" : " (E-core)") : ""} · ${fmtS(t / 1000)}` })]);
+  }
+  hideTip();
+}
+attach(topCanvas, "top"); attach(bodyCanvas, "body");
+addEventListener("resize", drawAll);
+
+// ---------- selected process ----------
+function select(i) {
+  selected = i; selectedSet = descendants(i);
+  drawAll(); renderDetail(i); renderTable();
+  $("detail").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+function segBar(parts, total) {
+  const bar = el("div", { class: "seg", role: "img", "aria-label": parts.map(p => `${p.name} ${fmtMs(p.ms)}`).join(", ") });
+  for (const p of parts) {
+    if (p.ms <= 0) continue;
+    const d = el("div", { style: { flex: `${p.ms} 1 0`, background: p.color }, title: `${p.name}: ${fmtMs(p.ms)}` });
+    if (p.ms / total > 0.08) d.textContent = `${p.name} ${fmtMs(p.ms)}`;
+    if (p.dark) d.classList.add("dark-label");
+    bar.append(d);
+  }
+  return bar;
+}
+function legendOf(parts) { return el("div", { class: "legend" }, ...parts.filter(p => p.ms > 0).map(p => el("span", { style: { "--c": p.color }, text: `${p.name} ${fmtMs(p.ms)}` }))); }
+function barList(rows, opts = {}) {
+  const max = Math.max(...rows.map(r => r.v), 1e-9), box = el("div", { class: "bars" });
+  for (const r of rows) {
+    const pct = r.v / max * 78;
+    box.append(el("div", { class: "name", title: r.title || r.name, style: r.indent ? { paddingLeft: r.indent * 14 + "px" } : {} , text: r.name }));
+    const track = el("div", { class: "track", title: r.title || "" });
+    track.append(el("div", { class: "bar", style: { width: pct + "%", "--c": r.color || "var(--s1)" } }));
+    track.append(el("div", { class: "val", style: { left: `calc(${pct}% + 6px)` }, text: r.label != null ? r.label : String(r.v) }));
+    if (r.onclick) { track.style.cursor = "pointer"; track.addEventListener("click", r.onclick); }
+    box.append(track);
+  }
+  return box;
+}
+function renderDetail(i) {
+  const p = P[i], box = $("detail"); box.replaceChildren();
+  box.append(el("h3", { style: { marginTop: 0 }, text: label(i) }));
+  box.append(el("div", { class: "sub", text: `pid ${p.pid} · ${p.k} · ${p.st}${p.sp && p.sp !== p.st ? " / " + p.sp : ""} · ${fmtS(p.s / 1000)} → ${fmtS(p.e / 1000)} · exit ${p.ex}${p.cr ? " · on the critical chain" : ""}${p.x ? " · detached (outlives what started it)" : ""}` }));
+  const t = el("div", { class: "tiles" });
+  for (const [a, b, c] of [["Wall", fmtMs(p.e - p.s), ""], ["CPU", fmtMs(p.c), `${p.th} threads`], ["On P-cores", fmtMs(p.pc), ""], ["On E-cores", fmtMs(p.ec), ""],
+    ["File I/O events", fmtNum(p.f), `${p.hf} hard faults`]]) t.append(el("div", { class: "tile" }, el("div", { class: "label", text: a }), el("div", { class: "value", text: b }), el("div", { class: "note", text: c })));
+  box.append(t);
+  if (p.m) {
+    const waits = Object.entries(p.m.w).filter(([, v]) => v > 0.5).sort((a, b) => b[1] - a[1]);
+    const colors = ["var(--s3)", "var(--s4)", "var(--s5)", "var(--s6)", "var(--s7)"];
+    const parts = [{ name: "running, P-core", ms: p.m.pc, color: "var(--s1)" }, { name: "running, E-core", ms: p.m.ec, color: "var(--s2)" },
+      { name: "ready, no CPU free", ms: p.m.r, color: "var(--s8)" },
+      ...waits.slice(0, 5).map(([k, v], n) => ({ name: "blocked: " + k, ms: v, color: colors[n], dark: n === 1 }))];
+    const rest = waits.slice(5).reduce((a, [, v]) => a + v, 0);
+    if (rest > 0) parts.push({ name: "blocked: other", ms: rest, color: "var(--gap)" });
+    const total = parts.reduce((a, q) => a + q.ms, 0);
+    box.append(el("h3", { text: "Its busiest thread, where the time went" }));
+    box.append(el("div", { class: "sub", text: "Blocked reasons are the kernel's wait reasons: UserRequest is a wait the program asked for (a child process, an event, a pipe); Executive is a kernel wait (often file or lock); WrQueue is an idle thread-pool worker." }));
+    box.append(segBar(parts, total), legendOf(parts));
+  }
+  const woke = Object.entries(p.rb || {}).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  if (woke.length) {
+    box.append(el("h3", { text: "Who woke its threads" }));
+    box.append(barList(woke.map(([k, v]) => ({ name: k, v, label: fmtNum(v) + " times" }))));
+  }
+  const kids = children[i].slice().sort((a, b) => (P[b].e - P[b].s) - (P[a].e - P[a].s));
+  if (kids.length) {
+    const sumCpu = [...descendants(i)].filter(k => k !== i).reduce((a, k) => a + P[k].c, 0);
+    box.append(el("h3", { text: `Children: ${kids.length} direct, ${selectedSet.size - 1} in all, ${fmtS(sumCpu / 1000)} CPU` }));
+    box.append(barList(kids.slice(0, 20).map(k => ({ name: label(k), v: P[k].e - P[k].s, label: `${fmtMs(P[k].e - P[k].s)} · ${fmtS(P[k].s / 1000)}`, color: `var(--s${P[k].g + 1})`, onclick: () => select(k) }))));
+  }
+  box.append(el("h3", { text: "Command line" + (p.cmd.length >= 700 ? " (trimmed; the kernel trace keeps at most 1,024 characters)" : "") }));
+  box.append(el("pre", { class: "cmd mono", text: p.cmd }));
+  if (p.par >= 0) box.append(el("button", { type: "button", onclick: () => select(p.par), text: "Open its parent: " + label(p.par) }));
+}
+
+// ---------- critical chain list ----------
+(function renderChain() {
+  const box = $("chain");
+  const scale = (t) => (t / D.wall * 100).toFixed(3) + "%";
+  const add = (steps, depth, parent) => {
+    // Steps under 250 ms fold into one line per level, so the long ones stay readable.
+    const small = steps.filter(s => s.end - s.start < 250);
+    if (small.length) {
+      const sum = small.reduce((a, s) => a + s.end - s.start, 0);
+      box.append(el("div", { class: "node gapnode", style: { cursor: "default" } },
+        el("div", { style: { paddingLeft: depth * 16 + "px" }, text: `${fmtMs(sum)} in ${small.length} short steps under 250 ms (each in the timeline)` }), el("div")));
+    }
+    for (const s of steps) {
+      if (s.end - s.start < 250) continue;
+      const row = el("div", { class: "node" + (s.gap ? " gapnode" : "") });
+      const name = s.gap ? `${s.wait || "own time"} of ${parent >= 0 ? label(parent) : "build-windows.ps1"}` : label(s.i);
+      row.append(el("div", { style: { paddingLeft: depth * 16 + "px" } }, el("span", { text: `${fmtMs(s.end - s.start)} ` , style: { fontWeight: 600 } }), name));
+      const tr = el("div", { class: "t" });
+      tr.append(el("i", { style: { left: scale(s.start), width: `max(1px, ${scale(s.end - s.start)})`, background: s.gap ? "var(--gap)" : `var(--s${P[s.i].g + 1})` } }));
+      row.append(tr);
+      if (!s.gap) row.addEventListener("click", () => select(s.i));
+      box.append(row);
+      if (s.steps && depth < 6) add(s.steps, depth + 1, s.i);
+    }
+  };
+  add(D.critical, 0, -1);
+})();
+
+// ---------- stages ----------
+(function renderStages() {
+  const t = $("stages");
+  t.append(el("tr", null, ...["Stage / step", "Start", "End", "Wall", "CPU", "Avg cores", "Processes", ""].map((h, k) => el("th", { class: k && k < 7 ? "n" : "", text: h }))));
+  const rows = [...Object.entries(D.stages).map(([n, s]) => [n, s, 0]), ...Object.entries(D.steps).map(([n, s]) => [n, s, 1])]
+    .sort((a, b) => a[1].start_ms - b[1].start_ms || a[2] - b[2]);
+  for (const [n, s, lvl] of rows) {
+    const bar = el("div", { style: { position: "relative", height: "10px", minWidth: "220px", background: "var(--wash)", borderRadius: "2px" } },
+      el("i", { style: { position: "absolute", left: (s.start_ms / D.wall * 100) + "%", width: `max(1px, ${(s.wall_ms / D.wall * 100)}%)`, top: 0, height: "10px", background: lvl ? "var(--s7)" : "var(--s1)", borderRadius: "2px" } }));
+    const tr = el("tr", { class: "click", onclick: () => zoomTo(s.start_ms, s.end_ms), title: "Zoom the timeline to this" },
+      el("td", { style: { paddingLeft: 8 + lvl * 18 + "px", fontWeight: lvl ? 400 : 600 }, text: n }),
+      el("td", { class: "n", text: fmtS(s.start_ms / 1000) }), el("td", { class: "n", text: fmtS(s.end_ms / 1000) }),
+      el("td", { class: "n", text: fmtMs(s.wall_ms) }), el("td", { class: "n", text: fmtMs(s.cpu_ms) }),
+      el("td", { class: "n", text: s.avg_cores != null ? s.avg_cores.toFixed(1) : (s.cpu_ms / s.wall_ms).toFixed(1) }), el("td", { class: "n", text: fmtNum(s.processes) }),
+      el("td", null, bar));
+    t.append(tr);
+  }
+})();
+
+// ---------- drill-downs ----------
+const DR = D.drill || {};
+const tabs = [
+  ["haxeon compiler", renderHaxeon], ["Stock Haxe (CLI)", renderStock], ["CMake configures", renderCmake],
+  ["MSVC compiles", renderMsvc], ["Duplicate compiles", renderDuplicates], ["Outside the build", renderOutside],
+];
+let tabButtons = [];
+tabs.forEach(([name, fn], k) => {
+  const b = el("button", { type: "button", "aria-pressed": "false", onclick: () => openTab(k), text: name });
+  tabButtons.push(b); $("drill-tabs").append(b);
+});
+function openTab(k) { tabButtons.forEach((b, n) => b.setAttribute("aria-pressed", String(n === k))); $("drill").replaceChildren(); tabs[k][1]($("drill")); }
+function tilesOf(list) { const t = el("div", { class: "tiles" }); for (const [a, b, c] of list) t.append(el("div", { class: "tile" }, el("div", { class: "label", text: a }), el("div", { class: "value", text: b }), el("div", { class: "note", text: c || "" }))); return t; }
+
+function renderHaxeon(box) {
+  const apps = Object.keys(DR.haxeon_compiles || {});
+  if (!apps.length) return box.append("No replays.");
+  const pick = el("div", { class: "tabs" }), body = el("div");
+  box.append(pick, body);
+  const show = (app) => {
+    [...pick.children].forEach(b => b.setAttribute("aria-pressed", String(b.textContent === app)));
+    body.replaceChildren();
+    const d = DR.haxeon_compiles[app], ib = D.inBuild.haxeon[app], p = ib != null ? P[ib] : null;
+    if (!d.driver) return body.append("This replay produced no phase report.");
+    const replay = ["prepare", "compile", "encode", "write"].reduce((a, k) => a + (d.driver[k] || 0), 0);
+    body.append(tilesOf([
+      ["In the build", p ? fmtMs(p.e - p.s) : "–", p ? `main thread P ${fmtMs(p.m.pc)}, E ${fmtMs(p.m.ec)}, ready ${fmtMs(p.m.r)}` : ""],
+      ["Replayed alone", fmtMs(replay), "same command line, quiet machine"],
+      ["Allocated", d.allocation ? (d.allocation.bytes / 1e9).toFixed(1) + " GB" : "–", d.allocation ? `${d.allocation.gcs} collections, ${fmtMs(d.allocation.gc_ms)} GC` : ""],
+    ]));
+    if (p) body.append(el("button", { type: "button", onclick: () => select(ib), text: "Open this compile in the timeline" }));
+    body.append(el("h3", { text: "Driver phases (replay)" }));
+    const dp = ["prepare", "compile", "encode", "write"].map((k, n) => ({ name: k, ms: d.driver[k] || 0, color: `var(--s${[1, 2, 3, 7][n]})` }));
+    body.append(segBar(dp, replay), legendOf(dp));
+    body.append(el("h3", { text: "Compiler phases, nested" }));
+    const rows = [];
+    const walk = (nodes, depth) => { for (const n of nodes) { if (/bytes$/.test(n.name)) continue; if (n.ms >= 5) rows.push({ name: n.name, v: n.ms, label: fmtMs(n.ms), indent: depth, color: depth ? "var(--s7)" : "var(--s1)" }); walk(n.children || [], depth + 1); } };
+    walk(d.phases || [], 0);
+    body.append(barList(rows));
+    const grid = el("div", { class: "grid2" }); body.append(grid);
+    if (d.ir_passes) {
+      const c = el("div"); grid.append(c);
+      const total = d.ir_passes.reduce((a, x) => a + x.ms, 0);
+      c.append(el("h3", { text: `IR passes: ${d.ir_passes.length} passes, ${fmtMs(total)} together (top 20)` }));
+      c.append(barList(d.ir_passes.slice().sort((a, b) => b.ms - a.ms).slice(0, 20).map(x => ({ name: x.name, v: x.ms, label: `${fmtMs(x.ms)} · ${x.mb} MB` }))));
+    }
+    if (d.frontend_stages) {
+      const c = el("div"); grid.append(c);
+      c.append(el("h3", { text: "Frontend stages" }));
+      c.append(barList(d.frontend_stages.map(x => ({ name: x.name, v: x.ms, label: `${fmtMs(x.ms)} · ${x.mb} MB · ${x.gcs} GC (${fmtMs(x.gc_ms)})` }))));
+    }
+  };
+  apps.forEach(a => pick.append(el("button", { type: "button", onclick: () => show(a), text: a })));
+  show(apps.includes("graphical") ? "graphical" : apps[0]);
+}
+function renderStock(box) {
+  const rows = DR.stock_haxe_cli || [];
+  const ib = D.inBuild.stock, p = ib != null ? P[ib] : null;
+  box.append(el("p", { class: "sub", text: (p ? `In this build stock Haxe ran ${label(ib)} (its longest stock Haxe process). ` : "No stock Haxe process ran in this build. ") +
+    (rows.length ? "Below: the drill-down's replay of the haxeon CLI compile with stock Haxe --times, run alone, from the drill folder this page was made with." : "The drill folder this page was made with has no stock Haxe replay.") }));
+  const total = rows.filter(r => r.depth === 0).reduce((a, r) => a + r.seconds, 0);
+  box.append(tilesOf([["In the build", p ? fmtMs(p.e - p.s) : "–", p ? `CPU ${fmtMs(p.c)}, P ${fmtMs(p.pc)}, E ${fmtMs(p.ec)}` : ""], ["Alone (--times total)", fmtS(total), ""]]));
+  if (p) box.append(el("button", { type: "button", onclick: () => select(ib), text: "Open this compile in the timeline" }));
+  box.append(el("h3", { text: "Stock Haxe --times" }));
+  box.append(barList(rows.map(r => ({ name: r.name, v: r.seconds, label: `${fmtS(r.seconds)} · ${fmtNum(r.count)} calls`, indent: r.depth, color: r.depth ? "var(--s7)" : "var(--s6)" }))));
+}
+function renderCmake(box) {
+  const cm = DR.cmake || {};
+  const names = Object.keys(cm).sort((a, b) => (cm[b].replay_s || 0) - (cm[a].replay_s || 0));
+  box.append(el("p", { class: "sub", text: "Every native tree's configure, replayed into an empty folder with the same source, generator and -D variables, in the build's Visual Studio environment. try_compile is a whole MSBuild/Ninja project built to answer one question (a type's size, whether a function exists)." }));
+  const table = el("table"), detail = el("div");
+  table.append(el("tr", null, ...["Configure", "In the build", "Alone", "try_compile", "in try_compile", "execute_process", "find_program", "split of the replay"].map((h, k) => el("th", { class: k && k < 7 ? "n" : "", text: h }))));
+  for (const n of names) {
+    const c = cm[n], ib = D.inBuild.cmake[n], self = c.self_by_command_ms;
+    const tc = self.try_compile || 0, ep = self.execute_process || 0, fp = self.find_program || 0, rest = Math.max(0, c.total_ms - tc - ep - fp);
+    const parts = [{ name: "try_compile", ms: tc, color: "var(--s1)" }, { name: "execute_process", ms: ep, color: "var(--s2)" }, { name: "find_program", ms: fp, color: "var(--s3)" }, { name: "everything else", ms: rest, color: "var(--gap)" }];
+    const seg = el("div", { style: { display: "flex", gap: "2px", height: "8px", minWidth: "200px", width: (c.total_ms / 7000 * 100) + "%" } },
+      ...parts.filter(q => q.ms > 0).map(q => el("div", { style: { flex: `${q.ms} 1 0`, background: q.color, borderRadius: "4px" }, title: `${q.name} ${fmtMs(q.ms)}` })));
+    const tr = el("tr", { class: "click", onclick: () => { [...table.querySelectorAll("tr")].forEach(r => r.classList.remove("sel")); tr.classList.add("sel"); showConfigure(n, detail); } },
+      el("td", { text: n.replace(/-[0-9a-f]{10}$/, "") }), el("td", { class: "n", text: ib != null ? fmtMs(P[ib].e - P[ib].s) : "–" }),
+      el("td", { class: "n", text: fmtMs(c.total_ms) }), el("td", { class: "n", text: c.try_compiles }), el("td", { class: "n", text: fmtMs(tc) }),
+      el("td", { class: "n", text: fmtMs(ep) }), el("td", { class: "n", text: fmtMs(fp) }), el("td", null, seg));
+    table.append(tr);
+  }
+  box.append(table, legendOf([{ name: "try_compile", ms: 1, color: "var(--s1)" }, { name: "execute_process", ms: 1, color: "var(--s2)" }, { name: "find_program", ms: 1, color: "var(--s3)" }, { name: "everything else", ms: 1, color: "var(--gap)" }].map(x => ({ ...x, ms: 1 }))).cloneNode(true), detail);
+  [...box.querySelectorAll(".legend span")].forEach(s => s.textContent = s.textContent.replace(/ \d+ ms$/, ""));
+  if (names.length) showConfigure(names[0], detail);
+}
+function showConfigure(n, box) {
+  const c = DR.cmake[n]; box.replaceChildren();
+  const ib = D.inBuild.cmake[n];
+  box.append(el("h3", { text: `${n}: where the ${fmtMs(c.total_ms)} went` }));
+  if (ib != null) box.append(el("button", { type: "button", onclick: () => select(ib), text: "Open this configure in the timeline" }));
+  // Flame of the profile (spans of at least 20 ms, depth ≤ 6).
+  const tl = c.timeline || [], maxDepth = Math.max(0, ...tl.map(s => s.depth)) + 1;
+  const flame = el("div", { class: "flame", style: { height: maxDepth * 17 + 4 + "px", marginTop: "8px" } });
+  const colorOf = (name) => /try_compile|check_/.test(name) ? "var(--s1)" : /execute_process/.test(name) ? "var(--s2)" : /find_/.test(name) ? "var(--s3)" : /add_subdirectory|include|project/.test(name) ? "var(--s7)" : "var(--s5)";
+  for (const s of tl) {
+    const d = el("div", { style: { left: (s.start_ms / c.total_ms * 100) + "%", width: `calc(${s.ms / c.total_ms * 100}% - 1px)`, top: s.depth * 17 + 2 + "px", background: colorOf(s.name) },
+      title: `${s.name} ${s.args}\n${fmtMs(s.ms)} at ${fmtMs(s.start_ms)}` });
+    if (s.ms / c.total_ms > 0.06) d.textContent = `${s.name} ${s.args}`;
+    flame.append(d);
+  }
+  box.append(flame, legendOf([{ name: "checks and try_compile", ms: 1, color: "var(--s1)" }, { name: "execute_process", ms: 1, color: "var(--s2)" }, { name: "find_*", ms: 1, color: "var(--s3)" }, { name: "project / include / add_subdirectory", ms: 1, color: "var(--s7)" }, { name: "other commands", ms: 1, color: "var(--s5)" }]));
+  [...box.querySelectorAll(".legend span")].forEach(s => s.textContent = s.textContent.replace(/ \d+ ms$/, ""));
+  box.append(el("h3", { text: "Slowest calls (nested calls count inside their callers)" }));
+  box.append(barList(c.slowest.slice(0, 20).map(s => ({ name: `${s.name} ${s.args}`, v: s.ms, label: `${fmtMs(s.ms)} · ${s.location}`, indent: Math.min(s.depth, 6), color: colorOf(s.name), title: `${s.name} ${s.args} @ ${s.location}` }))));
+}
+function renderMsvc(box) {
+  const ms = (DR.msvc || []).slice().sort((a, b) => (b.replay_s || 0) - (a.replay_s || 0));
+  box.append(el("p", { class: "sub", text: "The slowest object files, recompiled alone without ccache from ninja's own command line. The front end (c1xx) parses and instantiates; code generation (c2) optimises. Code generation runs on several threads, so its summed time can exceed its wall time." }));
+  const table = el("table"), detail = el("div");
+  table.append(el("tr", null, ...["Source", "Tree", "In the build", "Alone", "Front end", "Code gen", "Headers", "Functions generated", ""].map((h, k) => el("th", { class: k > 1 && k < 8 ? "n" : "", text: h }))));
+  const max = Math.max(...ms.map(x => x.front_end_s + x.back_end_s));
+  for (const x of ms) {
+    const seg = el("div", { style: { display: "flex", gap: "2px", height: "8px", width: ((x.front_end_s + x.back_end_s) / max * 100) + "%", minWidth: "4px" } },
+      el("div", { style: { flex: `${x.front_end_s} 1 0`, background: "var(--s1)", borderRadius: "4px" }, title: `front end ${fmtS(x.front_end_s)}` }),
+      el("div", { style: { flex: `${x.back_end_s} 1 0`, background: "var(--s2)", borderRadius: "4px" }, title: `code generation ${fmtS(x.back_end_s)}` }));
+    const tr = el("tr", { class: "click", onclick: () => { [...table.querySelectorAll("tr")].forEach(r => r.classList.remove("sel")); tr.classList.add("sel"); showMsvc(x, detail); } },
+      el("td", { class: "mono", text: x.source }), el("td", { text: (x.tree || "").replace(/-[0-9a-f]{10}$/, "") }),
+      el("td", { class: "n", text: D.inBuild.msvc[x.source] ? fmtMs(D.inBuild.msvc[x.source]) : "–" }), el("td", { class: "n", text: fmtS(x.replay_s || 0) }),
+      el("td", { class: "n", text: fmtS(x.front_end_s) }), el("td", { class: "n", text: fmtS(x.back_end_s) }),
+      el("td", { class: "n", text: fmtNum(x.headers_count) }), el("td", { class: "n", text: x.codegen ? fmtNum(x.codegen.functions) : "–" }), el("td", { style: { minWidth: "160px" } }, seg));
+    table.append(tr);
+  }
+  box.append(table, el("div", { class: "legend" }, el("span", { style: { "--c": "var(--s1)" }, text: "front end (c1xx)" }), el("span", { style: { "--c": "var(--s2)" }, text: "code generation (c2)" })), detail);
+  if (ms.length) showMsvc(ms[0], detail);
+}
+function showMsvc(x, box) {
+  box.replaceChildren(el("h3", { text: `${x.source}: inside the compile` }));
+  box.append(tilesOf([["Front end", fmtS(x.front_end_s), `${fmtNum(x.headers_count)} headers, ${fmtNum(x.classes_count)} classes, ${fmtNum(x.functions_count)} function bodies parsed`],
+    ["Code generation", fmtS(x.back_end_s), x.codegen ? `${fmtNum(x.codegen.functions)} functions, ${fmtS(x.codegen.total_s)} summed over threads` : ""]]));
+  const grid = el("div", { class: "grid2" }); box.append(grid);
+  const a = el("div"), b = el("div"); grid.append(a, b);
+  a.append(el("h3", { text: "Slowest top-level includes (front end)" }));
+  a.append(barList((x.headers_top || []).map(h => ({ name: h.name.replace(/\\/g, "/").split("/").slice(-2).join("/"), v: h.s, label: fmtS(h.s), title: h.name }))));
+  b.append(el("h3", { text: "Slowest functions in code generation" }));
+  b.append(barList((x.codegen_slowest || []).map(f => ({ name: f.function, v: f.s, label: `${fmtS(f.s)} · ${fmtNum(f.instrs)} instrs`, color: "var(--s2)", title: f.function }))));
+}
+function renderDuplicates(box) {
+  const dup = D.duplicates;
+  const extra = dup.reduce((a, [, v]) => a + v.reduce((b, x) => b + x.ms, 0) - Math.max(...v.map(x => x.ms)), 0);
+  box.append(el("p", { class: "sub", text: `${dup.length} sources were compiled in more than one build tree. Beyond the first copy of each, that is ${fmtS(extra / 1000)} of compile time. Times are from .ninja_log and include ccache.` }));
+  const t = el("table"); t.append(el("tr", null, el("th", { text: "Source" }), el("th", { class: "n", text: "Copies" }), el("th", { class: "n", text: "Summed" }), el("th", { text: "Trees and times" })));
+  for (const [s, v] of dup.slice(0, 80)) t.append(el("tr", null, el("td", { class: "mono", text: s }), el("td", { class: "n", text: v.length }),
+    el("td", { class: "n", text: fmtMs(v.reduce((a, x) => a + x.ms, 0)) }), el("td", { text: v.map(x => `${x.tree} ${fmtMs(x.ms)}`).join(" · ") })));
+  box.append(t);
+}
+function renderOutside(box) {
+  const rows = Object.entries(D.outside).sort((a, b) => b[1] - a[1]).slice(0, 20);
+  box.append(el("p", { class: "sub", text: "CPU used by programs that were not part of the build, during the build's wall clock." }));
+  box.append(barList(rows.map(([n, v]) => ({ name: n, v, label: fmtS(v / 1000), color: /MsMpEng|Search|Everything/i.test(n) ? "var(--s7)" : "var(--s8)" }))));
+}
+openTab(0);
+
+// ---------- process table ----------
+let sortKey = "wall", sortDir = -1;
+const cols = [["name", "Process"], ["kind", "Kind"], ["step", "Step"], ["start", "Start"], ["wall", "Wall"], ["cpu", "CPU"], ["p", "P-core"], ["e", "E-core"], ["ready", "Ready"], ["wait", "Longest wait"]];
+const value = (i, k) => { const p = P[i]; return { name: label(i), kind: p.k, step: p.sp || p.st, start: p.s, wall: p.e - p.s, cpu: p.c, p: p.pc, e: p.ec, ready: p.m ? p.m.r : 0, wait: p.m && topWait(p.m.w) ? topWait(p.m.w)[1] : 0 }[k]; };
+function renderTable() {
+  const t = $("procs"), q = $("filter").value.toLowerCase(), only = $("only-critical").checked;
+  let idx = P.map((_, i) => i).filter(i => (!only || P[i].cr) && (!q || (label(i) + " " + P[i].k + " " + (P[i].sp || P[i].st) + " " + P[i].cmd).toLowerCase().includes(q)));
+  idx.sort((a, b) => { const x = value(a, sortKey), y = value(b, sortKey); return (x < y ? -1 : x > y ? 1 : 0) * sortDir; });
+  $("count").textContent = `${idx.length} match${idx.length > 300 ? ", showing 300" : ""}`;
+  t.replaceChildren(el("tr", null, ...cols.map(([k, h], n) => el("th", { class: n >= 3 ? "n" : "", onclick: () => { sortDir = sortKey === k ? -sortDir : -1; sortKey = k; renderTable(); }, text: h + (sortKey === k ? (sortDir < 0 ? " ↓" : " ↑") : "") }))));
+  for (const i of idx.slice(0, 300)) {
+    const p = P[i], w = p.m ? topWait(p.m.w) : null;
+    t.append(el("tr", { class: "click" + (i === selected ? " sel" : ""), onclick: () => select(i) },
+      el("td", null, el("span", { style: { display: "inline-block", width: "8px", height: "8px", borderRadius: "2px", background: `var(--s${p.g + 1})`, marginRight: "6px" } }), label(i)),
+      el("td", { text: p.k }), el("td", { text: p.sp || p.st }), el("td", { class: "n", text: fmtS(p.s / 1000) }), el("td", { class: "n", text: fmtMs(p.e - p.s) }),
+      el("td", { class: "n", text: fmtMs(p.c) }), el("td", { class: "n", text: fmtMs(p.pc) }), el("td", { class: "n", text: fmtMs(p.ec) }),
+      el("td", { class: "n", text: p.m ? fmtMs(p.m.r) : "" }), el("td", { class: "n", text: w ? `${w[0]} ${fmtMs(w[1])}` : "" })));
+  }
+}
+$("filter").addEventListener("input", renderTable); $("only-critical").addEventListener("change", renderTable);
+renderTable();
+
+// ---------- log ----------
+for (const [t, line] of D.log) $("log").append(el("tr", { class: "click", onclick: () => zoomTo(Math.max(0, t - 2000), Math.min(D.wall, t + 2000)) }, el("td", { class: "n", text: fmtS(t / 1000) }), el("td", { class: "mono", text: line })));
+
+drawAll();
+if (location.hash) { const target = document.getElementById(location.hash.slice(1)); if (target) target.scrollIntoView(); }
+})();
+</script>
+</body>
+</html>
