@@ -5,9 +5,9 @@ Builds Exosuit on Windows with the Visual Studio 2026 toolchain.
 .DESCRIPTION
 Loads the x64 environment of the newest Visual Studio 2026 (18.x) install, puts its
 bundled CMake first on PATH, and pins the default CMake generator to Visual Studio 2026.
-Then it runs the Haxeon toolchain bootstrap (pinned Haxe, libffi, ccache), builds Haxeon's
-native preset (the HashLink VM with the Haxeon runtime in it, haxeon.exe and haxeon-cli.hl, in
-haxeon/out/cmake/windows-msvc/hashlink-runtime) and builds the agent, exohost and the graphical app.
+Then it runs the Haxeon toolchain bootstrap (pinned Haxe, ccache), which also builds Haxeon's
+native preset (the HashLink VM with the Haxeon runtime and libffi in it, haxeon.exe and haxeon-cli.hl,
+in haxeon/out/sdk/bin), and builds the agent, exohost and the graphical app.
 
 The apps' native packages build with Ninja in this environment, through ccache
 (Haxeon's NativeCMakeProvider). A build started without it, such as scripts/run.py
@@ -100,14 +100,7 @@ if ($Clean) {
     Remove-BuildOutputs
 }
 if (-not $SkipBootstrap) {
+    # It configures and builds the windows-msvc preset's haxeon-native too, so nothing here runs the preset again.
     Invoke-Step "Haxeon toolchain bootstrap" { cmake -P (Join-Path $HaxeonDir "cmake/Bootstrap.cmake") }
-    # The bootstrap no longer builds the VM: the windows-msvc preset does (Release; about 10 minutes cold).
-    Push-Location $HaxeonDir
-    try {
-        Invoke-Step "Haxeon native configure" { cmake --preset windows-msvc }
-        Invoke-Step "Haxeon native build" { cmake --build --preset windows-msvc }
-    } finally {
-        Pop-Location
-    }
 }
 Invoke-Step "Exosuit build" { python (Join-Path $RootDir "scripts/build.py") @BuildArguments }
