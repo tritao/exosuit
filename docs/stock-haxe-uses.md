@@ -103,8 +103,8 @@ Still needing the pinned Haxe, fetched on demand with `cmake -DHAXEON_BOOTSTRAP_
   "Missing pinned Haxe compiler" without it, for a request with extra class paths or defines.
 - **Haxeon's CI (B5)** is the one workflow that runs stock Haxe on Windows: `ci.yml` calls `./.tools/haxe/haxe.exe` at `:95`,
   `:126`, `:133`, `:159` and `:165`, and `aot-msvc.yml:48` does too. The bootstrap no longer downloads it there, so those jobs
-  need `HAXEON_BOOTSTRAP_HAXE=1` in their environment (`Bootstrap.cmake:222` reads it). Another change is adding it; in the
-  haxeon tree this was written against, neither workflow set it yet.
+  need `HAXEON_BOOTSTRAP_HAXE=1` in their environment (`Bootstrap.cmake:222` reads it). The shared setup step sets it:
+  `haxeon/.github/actions/setup-host/action.yml:35` (haxeon `e31346c8c`), which both workflows use.
 - Every other test, dev tool and fallback in B and C, including `haxeon lint` (C9) and the interpreted fallback (C1), which
   now runs only when the pinned Haxe is there.
 - `scripts/test-toolchain-repair.py` checks that a missing `haxe` is not counted (B4).
@@ -245,7 +245,8 @@ silent past the hour limit. `:165` exports `HAXEON_HAXE`. `aot-msvc.yml:48` buil
 no CI configuration of its own; it has no `.github` directory.
 
 Since the Windows bootstrap stopped fetching the pinned Haxe, these steps find no `.tools/haxe/haxe.exe` unless the job sets
-`HAXEON_BOOTSTRAP_HAXE=1` (`Bootstrap.cmake:222`). That variable is the CI's stock-Haxe switch on Windows.
+`HAXEON_BOOTSTRAP_HAXE=1` (`Bootstrap.cmake:222`). That variable is the CI's stock-Haxe switch on Windows, and the
+Windows setup step in `haxeon/.github/actions/setup-host/action.yml:35` sets it (haxeon `e31346c8c`).
 
 ### C1 and C2: the compile fallbacks
 
