@@ -110,6 +110,7 @@ pre.cmd { white-space: pre-wrap; word-break: break-all; background: var(--wash);
     <div class="row"><div class="hero" id="hero"></div><div class="sub" id="hero-note"></div></div>
     <div class="tiles" id="tiles"></div>
   </div>
+  <div class="card" id="notes-wrap"><div class="sub">About this run's records</div><ul id="notes" class="sub"></ul></div>
 
   <h2>What the measurements say</h2>
   <p class="lead">Each point below is computed from the trace or a drill-down replay on this page; nothing is copied from notes.</p>
@@ -194,11 +195,28 @@ try { const t = localStorage.getItem("anatomy-theme"); if (t) document.documentE
 
 // ---------- header ----------
 const m = D.meta;
-$("subtitle").textContent = `${m.name} · exosuit ${m.exosuit} · haxeon ${m.haxeon} · ${m.machine.cpu || ""}, ${m.machine.logical || ""} logical CPUs (P-cores ${D.perf.length / 2}×2, E-cores ${(m.machine.logical || 32) - D.perf.length}) · ${m.machine.memoryGB || ""} GB · ${m.selfHosted ? "self-hosted haxeon compiler" : "resident compiler"} · Defender real-time ${m.defender && m.defender.realtime ? "on" : "off"} · exit ${m.exit}`;
+// Logical CPUs as recorded (or seen in the trace); performance CPUs when known. Rows list P-cores first, then E-cores.
+const CPU_IDS = (D.cpuIds && D.cpuIds.length ? D.cpuIds : Object.keys(D.perCore).map(Number)).slice().sort((a, b) => a - b);
+const PERF = new Set(D.perf || []);
+const HYBRID = D.perf != null && PERF.size > 0 && PERF.size < CPU_IDS.length;
+const CPU_ROWS = HYBRID ? [...CPU_IDS.filter(c => PERF.has(c)), ...CPU_IDS.filter(c => !PERF.has(c))] : CPU_IDS;
+const N_PERF = HYBRID ? PERF.size : CPU_ROWS.length;
+const N_CPUS = Math.max(CPU_IDS.length, D.util.cores || 0, 1);
+const cpuRowY = (k) => k * LAYOUT.cpuRow +(HYBRID && k >= N_PERF ? 4 : 0);
+const cpuSplit = D.perf == null ? "P/E split unknown" : HYBRID ? `${PERF.size} on P-cores, ${CPU_IDS.length - PERF.size} on E-cores` : "one core type";
+$("subtitle").textContent = `${m.name} · exosuit ${m.exosuit} · haxeon ${m.haxeon} · ${m.machine.cpu || ""}, ${CPU_IDS.length} logical CPUs (${cpuSplit}) · ${m.machine.memoryGB || ""} GB · ${m.selfHosted ? "self-hosted haxeon compiler" : "resident compiler"} · Defender real-time ${m.defender && m.defender.realtime ? "on" : "off"} · exit ${m.exit}${m.mode ? " · " + m.mode + (m.ref ? " at " + m.ref : "") : ""}`;
 $("hero").append(fmtS(D.wall / 1000), el("small", { text: "wall clock, cold, end to end" }));
-$("hero-note").textContent = `Budget 120 s: ${D.wall <= 120000 ? "met" : "missed"} with ${fmtS(Math.abs(120000 - D.wall) / 1000)} ${D.wall <= 120000 ? "to spare" : "over"}.`;
+const S = D.summary || {};
+const heroNotes = [];
+if (S.exit_wait_ms > 0) heroNotes.push(`Of it, ${fmtS(S.exit_wait_ms / 1000)} is the exit wait: build.py waited after its last haxeon CLI exited at ${fmtS(S.last_cli_exit_ms / 1000)}.`);
+if (D.budgetMs) heroNotes.push(`Budget ${fmtS(D.budgetMs / 1000)}: ${D.wall <= D.budgetMs ? "met" : "missed"} with ${fmtS(Math.abs(D.budgetMs - D.wall) / 1000)} ${D.wall <= D.budgetMs ? "to spare" : "over"}.`);
+$("hero-note").textContent = heroNotes.join(" ");
+for (const note of D.notes || []) $("notes").append(el("li", { text: note }));
+if (!(D.notes || []).length) $("notes-wrap").remove();
 const background = Object.entries(D.outside).filter(([n]) => /MsMpEng|SearchIndexer|SearchProtocol|Everything/i.test(n)).reduce((a, [, v]) => a + v, 0);
 const tiles = [
+  ...(S.last_cli_exit_ms != null ? [["Last haxeon CLI exit", fmtS(S.last_cli_exit_ms / 1000), `bootstrap ${fmtS((S.bootstrap_ms || 0) / 1000)}, app builds ${fmtS((S.app_builds_ms || 0) / 1000)}`],
+    ["Exit wait", fmtS((S.exit_wait_ms || 0) / 1000), "build.py after its last child exited"]] : []),
   ["Build CPU time", fmtS(D.util.build_cpu_ms / 1000), "summed over every build process"],
   ["Busy cores, average", D.util.avg_build_cores.toFixed(1) + " of " + D.util.cores, "build processes only"],
   ["Time at ≤ 2 busy cores", fmtS(D.util.ms_with_le_2_cores / 1000), "of the wall clock"],
@@ -214,12 +232,16 @@ const children = P.map(() => []);
 P.forEach((p, i) => { if (p.par >= 0) children[p.par].push(i); });
 const topWait = (w) => { const e = Object.entries(w || {}).sort((a, b) => b[1] - a[1]); return e.length && e[0][1] > 0 ? e[0] : null; };
 const short = (s, n) => s.length > n ? s.slice(0, n - 1) + "…" : s;
+// A path relative to the run's checkout root (meta.json's root, any slash style or case), or null.
+const ROOT = (m.root || "").replace(/\\/g, "/").replace(/\/+$/, "") + "/";
+const fromRoot = (path) => ROOT.length > 1 && path.toLowerCase().startsWith(ROOT.toLowerCase()) ? path.slice(ROOT.length) : null;
 function label(i) {
   const p = P[i], c = p.cmd.replace(/\\/g, "/");
   let extra = "";
-  let mm;
-  if ((mm = c.match(/--output=[^"]*?\/exosuit\/(.+?)\/build\//))) extra = mm[1] + " compile";
-  else if ((mm = c.match(/--project[ =]"?[^"]*?\/exosuit\/(.+?)\/haxeon\.json/i)) || (mm = c.match(/--project[ =]"?[^"\s]*[\\/]([^\\/"\s]+)[\\/]haxeon\.json/i))) extra = "build " + mm[1];
+  let mm, rel;
+  if (p.k === "haxeon compiler worker (resident)") extra = "resident compiler worker" + (p.sp && p.sp !== p.st ? ` (${p.sp})` : "");
+  else if ((mm = c.match(/--output="?([^"\s]+?)\/build\//)) && (rel = fromRoot(mm[1]) || mm[1].split("/").pop())) extra = rel + " compile";
+  else if ((mm = c.match(/--project[ =]"?([^"\s]+?)\/haxeon\.json/i)) && (rel = fromRoot(mm[1]) || mm[1].split("/").pop())) extra = "build " + rel;
   else if ((mm = c.match(/ -S \S*\/([^/\s]+(?:\/native)?)\s/))) extra = "configure " + mm[1];
   else if ((mm = c.match(/[\\/]([^\\/\s"]+\.(?:c|cc|cpp|cxx))\b/i)) && /cl\.exe|ccache/i.test(p.n)) extra = mm[1];
   else if ((mm = c.match(/--build\s+"?(\S+)/))) extra = "build " + mm[1].split("/").slice(-2).join("/");
@@ -245,11 +267,14 @@ function label(i) {
       `Alone, compile ${fmtMs(d.driver.compile)} of which ` + (d.phases || []).filter(x => x.ms > 200).map(x => `${x.name} ${fmtMs(x.ms)}`).join(", ") +
       (d.allocation ? `; it allocates ${(d.allocation.bytes / 1e9).toFixed(1)} GB with ${fmtMs(d.allocation.gc_ms)} of GC.` : "."));
   }
-  if (D.inBuild.stock != null && D.drill.stock_haxe_cli) {
-    const p = P[D.inBuild.stock], rows = D.drill.stock_haxe_cli.filter(r => r.depth === 0);
-    add(el("b", { text: `Stock Haxe still builds the haxeon CLI: ${fmtMs(p.e - p.s)} in the build, single-threaded, ` }),
-      `${fmtMs(p.pc)} on P-cores. Alone (--times): ` + rows.map(r => `${r.name} ${fmtS(r.seconds)}`).join(", ") + ".");
-  }
+  // Stock Haxe: what this run's trace shows, not what earlier builds did.
+  const stock = P.map((p, i) => [p, i]).filter(([p]) => p.k === "stock Haxe compile");
+  if (stock.length) {
+    const longest = stock.reduce((a, b) => (b[0].e - b[0].s) > (a[0].e - a[0].s) ? b : a);
+    const sum = stock.reduce((a, [p]) => a + p.c, 0), p = longest[0];
+    add(el("b", { text: `Stock Haxe ran ${stock.length} time${stock.length > 1 ? "s" : ""} in this build (${fmtS(sum / 1000)} CPU); ` }),
+      `the longest: ${label(longest[1])}, ${fmtMs(p.e - p.s)} in ${p.sp || p.st}` + (p.pc != null ? `, ${fmtMs(p.pc)} on P-cores` : "") + ".");
+  } else add(el("b", { text: "No stock Haxe process ran in this build." }));
   const cm = D.drill.cmake || {};
   const cms = Object.entries(D.inBuild.cmake).map(([n, i]) => [n, P[i].e - P[i].s, cm[n]]).filter(x => x[2]).sort((a, b) => b[1] - a[1]);
   if (cms.length) add(el("b", { text: "Configures took longer in the build than alone: " }),
@@ -314,7 +339,7 @@ for (const s of ninjaSections) {
 const chainBars = [];
 (function walk(steps, depth, parent) {
   for (const s of steps) {
-    chainBars.push({ depth, s: s.start, e: s.end, i: s.gap ? -1 : s.i, gap: !!s.gap, parent });
+    chainBars.push({ depth, s: s.start, e: s.end, i: s.gap ? -1 : s.i, gap: !!s.gap, wait: s.wait || null, parent });
     if (s.steps) walk(s.steps, depth + 1, s.i);
   }
 })(D.critical, 0, -1);
@@ -357,7 +382,7 @@ function sectionLabel(g, text, y, sub) {
 }
 
 function drawTop() {
-  const coresH = LAYOUT.cores, chainH = chainDepth * LAYOUT.chainRow, cpuH = 32 * LAYOUT.cpuRow + 4;
+  const coresH = LAYOUT.cores, chainH = chainDepth * LAYOUT.chainRow, cpuH = CPU_ROWS.length * LAYOUT.cpuRow + (HYBRID ? 4 : 0);
   const H = LAYOUT.axis + coresH + 14 + chainH + 14 + cpuH + 8;
   const [g, w] = setupCanvas(topCanvas, H); topW = w; hitTop = [];
   g.fillStyle = css("--surface"); g.fillRect(0, 0, w, H);
@@ -365,9 +390,9 @@ function drawTop() {
   // Busy cores, stacked by group.
   let y0 = LAYOUT.axis;
   sectionLabel(g, "Busy cores", y0, "stacked by kind of work");
-  const maxC = 32, yC = (v) => y0 + coresH - v / maxC * coresH;
+  const maxC = N_CPUS, yC = (v) => y0 + coresH - v / maxC * coresH;
   g.fillStyle = css("--muted"); g.font = "10px system-ui, sans-serif"; g.textAlign = "right"; g.textBaseline = "middle";
-  for (const v of [8, 16, 24, 32]) { g.fillText(String(v), GUTTER - 6, yC(v)); g.fillStyle = css("--grid"); g.fillRect(GUTTER, Math.round(yC(v)), w - GUTTER - 8, 1); g.fillStyle = css("--muted"); }
+  for (const v of [1, 2, 3, 4].map(k => Math.round(maxC * k / 4))) { g.fillText(String(v), GUTTER - 6, yC(v)); g.fillStyle = css("--grid"); g.fillRect(GUTTER, Math.round(yC(v)), w - GUTTER - 8, 1); g.fillStyle = css("--muted"); }
   g.fillStyle = css("--axis"); g.fillRect(GUTTER, y0 + coresH, w - GUTTER - 8, 1);
   const B = D.bucket, n = D.cpuByGroup[GROUPS[0].id].length, tStart = -61 /* first bucket */;
   const tb = (j) => D.timelineStart + j * B;
@@ -396,7 +421,7 @@ function drawTop() {
     if (x1 - x0 > 50) {
       g.fillStyle = b.gap ? css("--ink") : "#fff"; g.font = "11px system-ui, sans-serif"; g.textAlign = "left"; g.textBaseline = "middle";
       g.save(); g.beginPath(); g.rect(x0, y, x1 - x0 - 2, LAYOUT.chainRow); g.clip();
-      g.fillText((b.gap ? "own time" : label(b.i)) + "  " + fmtMs(b.e - b.s), x0 + 3, y + LAYOUT.chainRow / 2);
+      g.fillText((b.gap ? (b.wait || "own time") : label(b.i)) + "  " + fmtMs(b.e - b.s), x0 + 3, y + LAYOUT.chainRow / 2);
       g.restore();
     }
     hitTop.push({ x0, x1, y0: y, y1: y + LAYOUT.chainRow, kind: b.gap ? "gap" : "proc", ref: b.gap ? b : b.i });
@@ -404,12 +429,12 @@ function drawTop() {
   // Logical CPUs.
   y0 += chainH + 14;
   sectionLabel(g, "Logical CPUs", y0, "share of each 100 ms busy");
-  const heat = heatColors(), perf = new Set(D.perf);
+  const heat = heatColors();
   g.font = "9px system-ui, sans-serif"; g.textAlign = "right"; g.textBaseline = "middle";
-  for (let cpu = 0; cpu < 32; cpu++) {
+  CPU_ROWS.forEach((cpu, k) => {
     const series = D.perCore[String(cpu)] || [];
-    const y = y0 + cpu * LAYOUT.cpuRow + (perf.has(cpu) ? 0 : 4);
-    if (cpu % 4 === 0) { g.fillStyle = css("--muted"); g.fillText((perf.has(cpu) ? "P" : "E") + cpu, GUTTER - 6, y + 2); }
+    const y = y0 + cpuRowY(k);
+    if (k % 4 === 0) { g.fillStyle = css("--muted"); g.fillText((HYBRID ? (PERF.has(cpu) ? "P" : "E") : "CPU ") + cpu, GUTTER - 6, y + 2); }
     for (let j = 0; j < series.length; j++) {
       const v = series[j]; if (v < 0.02) continue;
       const x0 = xOf(tb(j), w), x1 = xOf(tb(j) + B, w);
@@ -417,9 +442,9 @@ function drawTop() {
       g.fillStyle = heat[Math.min(heat.length - 1, Math.floor(v * heat.length))];
       g.fillRect(Math.max(GUTTER, x0), y, Math.max(1, x1 - Math.max(GUTTER, x0)), LAYOUT.cpuRow - 1);
     }
-  }
+  });
   g.fillStyle = css("--muted"); g.textAlign = "left"; g.font = "10px system-ui, sans-serif";
-  g.fillText("P-cores", 120, y0 + 30); g.fillText("E-cores", 120, y0 + 16 * LAYOUT.cpuRow + 34);
+  if (HYBRID) { g.fillText("P-cores", 120, y0 + 30); g.fillText("E-cores", 120, y0 + cpuRowY(N_PERF) + 30); }
   hitTop.push({ x0: GUTTER, x1: w - 8, y0, y1: y0 + cpuH, kind: "cpu", y: y0 });
   drawPointer(g, w, H, topPointer);
 }
@@ -479,7 +504,7 @@ D.timelineStart = D.timelineStart != null ? D.timelineStart : 0;
 
 // Legend.
 GROUPS.forEach((grp, gi) => $("tl-legend").append(el("span", { style: { "--c": `var(--s${gi + 1})` }, text: grp.label })));
-$("tl-legend").append(el("span", { style: { "--c": "var(--gap)" }, text: "Own time (critical chain)" }));
+$("tl-legend").append(el("span", { style: { "--c": "var(--gap)" }, text: "Own time or exit wait (critical chain)" }));
 $("tl-legend").append(el("span", { class: "muted", text: "· Ninja steps: blue compile, aqua link/archive, magenta other" }));
 
 // Zoom presets.
@@ -555,7 +580,7 @@ function hover(hits, x, y, ev, w) {
   if (h.kind === "proc") return showTip(ev, procTip(h.ref));
   if (h.kind === "gap") {
     const b = h.ref, par = b.parent >= 0 ? label(b.parent) : "build-windows.ps1";
-    return showTip(ev, [el("div", { class: "v", text: "own time " + fmtMs(b.e - b.s) }), el("div", { class: "k", text: `${par}: no child on the chain ran from ${fmtS(b.s / 1000)} to ${fmtS(b.e / 1000)}` })]);
+    return showTip(ev, [el("div", { class: "v", text: (b.wait || "own time") + " " + fmtMs(b.e - b.s) }), el("div", { class: "k", text: `${par}: no child on the chain ran from ${fmtS(b.s / 1000)} to ${fmtS(b.e / 1000)}` + (b.wait ? "; it waited to exit, using next to no CPU" : "") })]);
   }
   if (h.kind === "edge") {
     const e = D.edges[h.ref];
@@ -570,12 +595,11 @@ function hover(hits, x, y, ev, w) {
       ...rows.map(([gi, name, v]) => el("div", null, el("span", { class: "key", style: { "--c": `var(--s${gi + 1})` } }), el("b", { text: v.toFixed(1) + " " }), el("span", { class: "k", text: name })))]);
   }
   if (h.kind === "cpu") {
-    const perf = new Set(D.perf);
     let cpu = -1;
-    for (let c = 0; c < 32; c++) { const yy = h.y + c * LAYOUT.cpuRow + (perf.has(c) ? 0 : 4); if (y >= yy && y < yy + LAYOUT.cpuRow) cpu = c; }
+    CPU_ROWS.forEach((c, k) => { const yy = h.y + cpuRowY(k); if (y >= yy && y < yy + LAYOUT.cpuRow) cpu = c; });
     if (cpu < 0) return hideTip();
     const v = (D.perCore[String(cpu)] || [])[j] || 0;
-    return showTip(ev, [el("div", { class: "v", text: Math.round(v * 100) + "% busy" }), el("div", { class: "k", text: `CPU ${cpu} (${perf.has(cpu) ? "P-core" : "E-core"}) · ${fmtS(t / 1000)}` })]);
+    return showTip(ev, [el("div", { class: "v", text: Math.round(v * 100) + "% busy" }), el("div", { class: "k", text: `CPU ${cpu}${HYBRID ? (PERF.has(cpu) ? " (P-core)" : " (E-core)") : ""} · ${fmtS(t / 1000)}` })]);
   }
   hideTip();
 }
@@ -665,7 +689,7 @@ function renderDetail(i) {
     for (const s of steps) {
       if (s.end - s.start < 250) continue;
       const row = el("div", { class: "node" + (s.gap ? " gapnode" : "") });
-      const name = s.gap ? `own time of ${parent >= 0 ? label(parent) : "build-windows.ps1"}` : label(s.i);
+      const name = s.gap ? `${s.wait || "own time"} of ${parent >= 0 ? label(parent) : "build-windows.ps1"}` : label(s.i);
       row.append(el("div", { style: { paddingLeft: depth * 16 + "px" } }, el("span", { text: `${fmtMs(s.end - s.start)} ` , style: { fontWeight: 600 } }), name));
       const tr = el("div", { class: "t" });
       tr.append(el("i", { style: { left: scale(s.start), width: `max(1px, ${scale(s.end - s.start)})`, background: s.gap ? "var(--gap)" : `var(--s${P[s.i].g + 1})` } }));
@@ -755,7 +779,8 @@ function renderHaxeon(box) {
 function renderStock(box) {
   const rows = DR.stock_haxe_cli || [];
   const ib = D.inBuild.stock, p = ib != null ? P[ib] : null;
-  box.append(el("p", { class: "sub", text: "The haxeon CLI (haxeon-cli.hl) is compiled by stock Haxe during the bootstrap (haxeon/CMakeLists.txt). This is that compile with --times, run alone." }));
+  box.append(el("p", { class: "sub", text: (p ? `In this build stock Haxe ran ${label(ib)} (its longest stock Haxe process). ` : "No stock Haxe process ran in this build. ") +
+    (rows.length ? "Below: the drill-down's replay of the haxeon CLI compile with stock Haxe --times, run alone, from the drill folder this page was made with." : "The drill folder this page was made with has no stock Haxe replay.") }));
   const total = rows.filter(r => r.depth === 0).reduce((a, r) => a + r.seconds, 0);
   box.append(tilesOf([["In the build", p ? fmtMs(p.e - p.s) : "–", p ? `CPU ${fmtMs(p.c)}, P ${fmtMs(p.pc)}, E ${fmtMs(p.ec)}` : ""], ["Alone (--times total)", fmtS(total), ""]]));
   if (p) box.append(el("button", { type: "button", onclick: () => select(ib), text: "Open this compile in the timeline" }));

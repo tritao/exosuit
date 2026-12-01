@@ -3,7 +3,10 @@
 zoomable timeline (CPU by kind of work, every logical CPU, every process and ninja step), the critical chain, and the
 drill-downs (haxeon compiler phases, stock Haxe --times, CMake configure profiles, MSVC compile timing).
 
-Usage: build_anatomy.py <run folder> [--drill <drill folder>] [--out <html>]
+Usage: build_anatomy.py <run folder> [--drill <drill folder>] [--out <html>] [--budget <seconds>]
+
+The drill folder defaults to the one meta.json names ("drill", relative to the run folder); without either the page has
+no drill-downs. --budget sets the wall-clock budget the page compares the build with (none by default).
 """
 
 from __future__ import annotations
@@ -58,10 +61,35 @@ def short_tree(tree: str) -> str:
     return parts[-1]
 
 
-def build_data(run: Path, drill: Path | None) -> dict:
+def drill_folder(run: Path, given: str | None, notes: list[str]) -> Path | None:
+    """The drill-down folder of a run: the one given, else the one its meta.json names (relative to the run folder),
+    else none. Drill-downs replay one run's tasks, so another run's are never picked up by default."""
+    meta_path = run / "meta.json"
+    meta = json.loads(meta_path.read_text(encoding="utf-8-sig")) if meta_path.exists() else {}
+    folder = Path(given) if given else (run / meta["drill"] if meta.get("drill") else None)
+    if folder is None:
+        notes.append("No drill-down data: none given (--drill) and meta.json names none.")
+        return None
+    if not (folder / "drill.json").exists():
+        notes.append(f"No drill-down data: {folder} holds no drill.json.")
+        return None
+    return folder.resolve()
+
+
+def relative_to_root(path: str, root: str) -> str | None:
+    """A path from a command line relative to the run's checkout root (both in any slash style or case), or None."""
+    norm = path.replace("\\", "/").strip('"')
+    base = root.replace("\\", "/").rstrip("/") + "/"
+    return norm[len(base):] if root and norm.lower().startswith(base.lower()) else None
+
+
+def build_data(run: Path, drill: Path | None, notes: list[str] | None = None, budget_s: float | None = None) -> dict:
     """Everything the anatomy page shows for one run (and the comparison page shows for two)."""
+    notes = list(notes or [])
     rep = json.loads((run / "report.json").read_text(encoding="utf-8"))
     drilled = json.loads((drill / "drill.json").read_text(encoding="utf-8")) if drill and (drill / "drill.json").exists() else {}
+    root_dir = str(rep["meta"].get("root") or "")
+    exit_waits = {s["process"]: s for s in rep["stages"].values() if s.get("exit_wait")}
 
     procs = rep["processes"]
     index = {p["key"]: i for i, p in enumerate(procs)}
@@ -96,7 +124,10 @@ def build_data(run: Path, drill: Path | None) -> dict:
                 break
             c = max(candidates, key=lambda c: procs[c]["end_ms"])
             if t - procs[c]["end_ms"] > 50:
-                steps.append({"gap": True, "start": procs[c]["end_ms"], "end": t})
+                gap = {"gap": True, "start": procs[c]["end_ms"], "end": t}
+                if t == p["end_ms"] and p["key"] in exit_waits:
+                    gap["wait"] = "exit wait"
+                steps.append(gap)
             node = {"i": c, "start": procs[c]["start_ms"], "end": procs[c]["end_ms"]}
             if level < 7 and procs[c]["wall_ms"] >= 400 and children[c]:
                 node["steps"] = chain(c, level + 1)
@@ -162,9 +193,12 @@ def build_data(run: Path, drill: Path | None) -> dict:
     in_build: dict = {"haxeon": {}, "cmake": {}, "msvc": {}, "stock": None}
     for i, p in enumerate(procs):
         cmd = p["cmd"].replace("\\", "/")
-        m = re.search(r"--output=[^\"]*?/exosuit/(.+?)/build/(?:(terminal-host)/)?host/main\.hl", cmd)
-        if p["name"] == "hl.exe" and "bootstrap/compiler.hl" in cmd and m:
-            in_build["haxeon"][m.group(2) or m.group(1)] = i
+        # The app is the output's folder relative to the checkout root (meta.json's root), wherever the checkout is.
+        m = re.search(r"--output=\"?([^\"\s]+/host/main\.hl)", cmd)
+        rel = relative_to_root(m.group(1), root_dir) if m else None
+        app = re.match(r"(.+?)/build/(?:(terminal-host)/)?host/main\.hl$", rel) if rel else None
+        if p["name"] == "hl.exe" and "bootstrap/compiler.hl" in cmd and app:
+            in_build["haxeon"][app.group(2) or app.group(1)] = i
         if p["kind"] == "stock Haxe compile" and (in_build["stock"] is None or p["wall_ms"] > procs[in_build["stock"]]["wall_ms"]):
             in_build["stock"] = i
         m = re.search(r" -B \S*/native-cache/host/([^/]+)/", cmd)
@@ -179,15 +213,21 @@ def build_data(run: Path, drill: Path | None) -> dict:
             in_build["msvc"][entry["source"]] = round(hits[0]["abs_end_ms"] - hits[0]["abs_start_ms"], 1)
 
     meta = rep["meta"]
+    if "logical_cpus" not in rep:
+        notes.append("report.json predates the recorded CPU sets: re-run e2e_analyze.py; CPUs are taken from the trace.")
+    cpu_ids = rep.get("logical_cpus") or sorted(int(c) for c in rep["per_core"])
     data = {
         "inBuild": in_build,
         "meta": {
             "name": meta.get("name"), "exosuit": str(meta.get("exosuitCommit", ""))[:10], "haxeon": str(meta.get("haxeonCommit", ""))[:10],
             "machine": meta.get("machine", {}), "defender": meta.get("defender"), "started": meta.get("started"),
-            "selfHosted": meta.get("selfHosted"), "exit": meta.get("exitCode"),
+            "selfHosted": meta.get("selfHosted"), "exit": meta.get("exitCode"), "root": root_dir,
+            "mode": meta.get("mode"), "ref": meta.get("ref"),
         },
+        "notes": rep.get("notes", []) + notes, "summary": rep.get("summary"), "budgetMs": budget_s * 1000 if budget_s else None,
+        "cpuIds": cpu_ids, "perfSource": rep.get("performance_cpus_source"),
         "timelineStart": rep["timeline"][0]["t_ms"] if rep["timeline"] else 0,
-        "wall": rep["wall_ms"], "util": rep["utilization"], "bucket": rep["bucket_ms"], "perf": rep["performance_cpus"],
+        "wall": rep["wall_ms"], "util": rep["utilization"], "bucket": rep["bucket_ms"], "perf": rep.get("performance_cpus"),
         "groups": [{"id": g, "label": label} for g, label in GROUPS],
         "procs": rows, "edges": edges, "critical": critical,
         "cpuByGroup": cpu_by_group, "perCore": rep["per_core"],
@@ -201,6 +241,11 @@ def build_data(run: Path, drill: Path | None) -> dict:
 def label_of(p: dict) -> str:
     """A name for a process that is stable across runs (pids and times are not): program plus what it works on."""
     c = p["cmd"].replace("\\", "/")
+    # The CLI and the resident worker are both hl.exe with nothing below to tell them apart.
+    if p.get("k") == "haxeon compiler worker (resident)":
+        return f"{p['n']} · resident compiler worker"
+    if p.get("k") == "haxeon CLI":
+        return (f"{p['n']} · haxeon CLI " + ("build" if " build " in f" {c} " else "")).strip()
     for pattern, fmt in (
         (r"--output=[^\"]*?/(?:(agent)/build/(terminal-host)|([^/]+)/build)/host/main\.hl", "haxeon compile {}"),
         (r" -S \S*?/([^/\s]+(?:/native)?)\s", "configure {}"),
@@ -216,10 +261,18 @@ def label_of(p: dict) -> str:
 
 
 def main() -> int:
+    if len(sys.argv) < 2:
+        print(__doc__)
+        return 2
     run = Path(sys.argv[1]).resolve()
-    drill = Path(sys.argv[sys.argv.index("--drill") + 1]) if "--drill" in sys.argv else run.parent / "drill"
-    out = Path(sys.argv[sys.argv.index("--out") + 1]) if "--out" in sys.argv else run / "build-anatomy.html"
-    data = build_data(run, drill)
+    arg = lambda name: sys.argv[sys.argv.index(name) + 1] if name in sys.argv else None
+    notes: list[str] = []
+    drill = drill_folder(run, arg("--drill"), notes)
+    out = Path(arg("--out")) if arg("--out") else run / "build-anatomy.html"
+    budget = float(arg("--budget")) if arg("--budget") else None
+    data = build_data(run, drill, notes, budget)
+    for note in data["notes"]:
+        print(f"note: {note}")
     rows = data["procs"]
     template = (HERE / "build_anatomy.template.html").read_text(encoding="utf-8")
     payload = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")

@@ -6,6 +6,9 @@ task matched across the runs by what it works on (configures, haxeon compiles, n
 a change shows up as the tasks it made faster, slower, new or gone.
 
 Usage: build_compare.py <before run> <after run> [--out <html>] [--title <text>]
+                        [--drill-before <folder>] [--drill-after <folder>]
+
+Each run's drill folder is the one given, else the one its meta.json names, else none.
 """
 
 from __future__ import annotations
@@ -25,22 +28,29 @@ def strip_hash(text: str) -> str:
     return re.sub(r"-[0-9a-f]{10}(?=/|$)", "", text)
 
 
-def summarise(run: Path) -> dict:
-    drill = run.parent / "drill" if run.name == "cold-20261130b" else (run / "drill")
-    data = build_anatomy.build_data(run, drill if drill.exists() else None)
+def summarise(run: Path, drill_arg: str | None = None) -> dict:
+    notes: list[str] = []
+    drill = build_anatomy.drill_folder(run, drill_arg, notes)
+    data = build_anatomy.build_data(run, drill, notes)
     procs = data["procs"]
+    rep = json.loads((run / "report.json").read_text(encoding="utf-8"))
+    cpu_in_build = [r.get("cpu_in_build_ms", r["cpu_ms"]) for r in rep["processes"]]
 
-    # Tasks across runs: processes keyed by (step, stable label), ninja outputs keyed by (tree, output).
+    # Tasks across runs: processes keyed by (step, stable label), ninja outputs keyed by (tree, output). Detached
+    # processes count too (the resident compiler worker does the compile work of a default build), with their time
+    # clipped to the build's end: wall up to the root's end, CPU inside the build's window. Visual Studio's PDB server
+    # and telemetry stay out: their lifetime is not work for any task (their CPU is in the CPU by kind).
     tasks: dict = defaultdict(lambda: {"count": 0, "wall": 0.0, "cpu": 0.0, "max": 0.0, "kind": ""})
-    for p in procs:
-        if p["x"] or p["e"] <= p["s"]:
+    for i, p in enumerate(procs):
+        end = min(p["e"], data["wall"])
+        if end <= p["s"] or (p["x"] and p["n"].lower() in ("mspdbsrv.exe", "vctip.exe")):
             continue
         label = build_anatomy.label_of(p)
         if label == p["n"] and p["n"].lower() in ("cl.exe", "ccache.exe", "cmd.exe", "conhost.exe", "link.exe", "lib.exe",
                                                   "rc.exe", "mt.exe", "cvtres.exe", "ninja.exe", "cmake.exe"):
             label = p["n"] + " (all)"
         t = tasks[f"{p['sp'] or p['st']}|{label}"]
-        t["count"] += 1; t["wall"] += p["e"] - p["s"]; t["cpu"] += p["c"]; t["max"] = max(t["max"], p["e"] - p["s"]); t["kind"] = p["k"]
+        t["count"] += 1; t["wall"] += end - p["s"]; t["cpu"] += cpu_in_build[i]; t["max"] = max(t["max"], end - p["s"]); t["kind"] = p["k"]
     outputs: dict = defaultdict(float)
     for e in data["edges"]:
         outputs[f"{e['t']}|{strip_hash(e['o'])}"] += e["e"] - e["s"]
@@ -49,7 +59,7 @@ def summarise(run: Path) -> dict:
 
     def walk(steps, depth, parent):
         for s in steps:
-            name = "own time" if s.get("gap") else build_anatomy.label_of(procs[s["i"]])
+            name = (s.get("wait") or "own time") if s.get("gap") else build_anatomy.label_of(procs[s["i"]])
             group = -1 if s.get("gap") else procs[s["i"]]["g"]
             if s["end"] - s["start"] >= 50:
                 chain.append({"d": depth, "s": round(s["start"], 1), "e": round(s["end"], 1), "n": name, "g": group, "p": parent})
@@ -57,9 +67,10 @@ def summarise(run: Path) -> dict:
                 walk(s["steps"], depth + 1, name)
     walk(data["critical"], 0, "build")
 
-    by_group = {g["id"]: round(sum(p["c"] for p in procs if p["g"] == i) / 1000, 2) for i, g in enumerate(data["groups"])}
+    by_group = {g["id"]: round(sum(cpu_in_build[k] for k, p in enumerate(procs) if p["g"] == i) / 1000, 2) for i, g in enumerate(data["groups"])}
     dup_ms = sum(sum(x["ms"] for x in v) - max(x["ms"] for x in v) for _, v in data["duplicates"])
     return {
+        "summary": data.get("summary"), "notes": data["notes"], "drill": str(drill) if drill else None,
         "name": data["meta"]["name"], "exosuit": data["meta"]["exosuit"], "haxeon": data["meta"]["haxeon"],
         "started": data["meta"]["started"], "wall": data["wall"], "util": data["util"], "bucket": data["bucket"],
         "timelineStart": data["timelineStart"], "cpuByGroup": data["cpuByGroup"], "groups": data["groups"],
@@ -94,8 +105,23 @@ def markdown(payload: dict) -> str:
              f"| Avg busy cores | {b['util']['avg_build_cores']:.1f} | {a['util']['avg_build_cores']:.1f} | {a['util']['avg_build_cores'] - b['util']['avg_build_cores']:+.1f} |",
              f"| Processes | {b['processes']} | {a['processes']} | {a['processes'] - b['processes']:+d} |",
              f"| Ninja steps | {b['edges']} | {a['edges']} | {a['edges'] - b['edges']:+d} |",
-             f"| Duplicate compile time | {s(b['duplicateMs'])} | {s(a['duplicateMs'])} | {d(b['duplicateMs'], a['duplicateMs'])} |", "",
-             "## Stages and steps", "", "| Stage / step | Before | After | Change |", "|---|---:|---:|---:|"]
+             f"| Duplicate compile time | {s(b['duplicateMs'])} | {s(a['duplicateMs'])} | {d(b['duplicateMs'], a['duplicateMs'])} |"]
+    sb, sa = b.get("summary") or {}, a.get("summary") or {}
+    if sb and sa:
+        for label, key in (("Bootstrap", "bootstrap_ms"), ("App builds (exit wait excluded)", "app_builds_ms"),
+                           ("Last haxeon CLI exit (time into the build)", "last_cli_exit_ms"), ("Exit wait after the last CLI", "exit_wait_ms")):
+            if sb.get(key) is not None and sa.get(key) is not None:
+                lines.append(f"| {label} | {s(sb[key])} | {s(sa[key])} | {d(sb[key], sa[key])} |")
+        for app in sorted(set(sb.get("apps", {})) | set(sa.get("apps", {}))):
+            x, y = sb.get("apps", {}).get(app, {}).get("wall_ms"), sa.get("apps", {}).get(app, {}).get("wall_ms")
+            if x is not None and y is not None:
+                lines.append(f"| App {app} (its haxeon CLI) | {s(x)} | {s(y)} | {d(x, y)} |")
+    lines += [""]
+    for side, run in (("Before", b), ("After", a)):
+        if run.get("notes"):
+            lines += [f"Notes on the {side.lower()} run's records:", ""] + [f"- {n}" for n in run["notes"]] + [""]
+    lines += ["## Stages and steps", "", "A stage ends with its last process other than detached helpers (the resident compiler "
+              "worker among them); an exit wait is its own row.", "", "| Stage / step | Before | After | Change |", "|---|---:|---:|---:|"]
     for key in sorted(set(b["stages"]) | set(b["steps"]) | set(a["stages"]) | set(a["steps"]),
                       key=lambda k: (b["stages"].get(k) or b["steps"].get(k) or a["stages"].get(k) or a["steps"].get(k))["start_ms"]):
         x = (b["stages"].get(key) or b["steps"].get(key) or {}).get("wall_ms", 0.0)
@@ -105,10 +131,14 @@ def markdown(payload: dict) -> str:
         lines += ["", f"## {title}", ""]
         lines += [f"{'  ' * c['d']}- {s(c['e'] - c['s'])} {c['n']} ({c['s'] / 1000:.1f}–{c['e'] / 1000:.1f} s)" for c in rows if c["e"] - c["s"] >= 500]
     task = lambda r: {k: v["wall"] for k, v in r["tasks"].items()}
-    lines += ["", "## Tasks that changed most (summed wall per task, ≥ 100 ms change)", "", "| Step | Task | Before | After | Change |", "|---|---|---:|---:|---:|"]
-    for key, x, y in deltas(task(b), task(a))[:40] + deltas(task(b), task(a))[-10:]:
+    cpu = lambda r, k: r["tasks"].get(k, {}).get("cpu", 0.0)
+    lines += ["", "## Tasks that changed most (summed wall per task, ≥ 100 ms change)", "",
+              "Detached processes count with their wall clipped to the build's end and their CPU inside the build.", "",
+              "| Step | Task | Before | After | Change | CPU before | CPU after |", "|---|---|---:|---:|---:|---:|---:|"]
+    changed = deltas(task(b), task(a))
+    for key, x, y in changed[:40] + (changed[-10:] if len(changed) > 40 else []):
         step, label = key.split("|", 1)
-        lines.append(f"| {step} | {label} | {s(x)} | {s(y)} | {d(x, y)} |")
+        lines.append(f"| {step} | {label} | {s(x)} | {s(y)} | {d(x, y)} | {s(cpu(b, key))} | {s(cpu(a, key))} |")
     lines += ["", "## Ninja outputs that changed most", "", "| Tree | Output | Before | After | Change |", "|---|---|---:|---:|---:|"]
     for key, x, y in deltas(b["outputs"], a["outputs"], 200)[:30]:
         tree, output = key.split("|", 1)
@@ -121,10 +151,17 @@ def markdown(payload: dict) -> str:
 
 
 def main() -> int:
+    if len(sys.argv) < 3:
+        print(__doc__)
+        return 2
     before, after = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
-    out = Path(sys.argv[sys.argv.index("--out") + 1]) if "--out" in sys.argv else after / "build-compare.html"
-    title = sys.argv[sys.argv.index("--title") + 1] if "--title" in sys.argv else "Cold build: before and after"
-    payload = {"title": title, "before": summarise(before), "after": summarise(after)}
+    arg = lambda name: sys.argv[sys.argv.index(name) + 1] if name in sys.argv else None
+    out = Path(arg("--out")) if arg("--out") else after / "build-compare.html"
+    title = arg("--title") or "Cold build: before and after"
+    payload = {"title": title, "before": summarise(before, arg("--drill-before")), "after": summarise(after, arg("--drill-after"))}
+    for side in ("before", "after"):
+        for note in payload[side]["notes"]:
+            print(f"note ({side}): {note}")
     template = (HERE / "build_compare.template.html").read_text(encoding="utf-8")
     text = template.replace("/*__DATA__*/null", json.dumps(payload, separators=(",", ":")).replace("</", "<\\/"))
     out.write_text(text, encoding="utf-8")

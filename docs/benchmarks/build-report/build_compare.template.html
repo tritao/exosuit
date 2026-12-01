@@ -78,6 +78,7 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space:
     <div class="hero" id="hero"></div>
     <div class="tiles" id="tiles"></div>
   </div>
+  <div class="card" id="notes-wrap"><div class="sub">About these runs' records</div><ul id="notes" class="sub"></ul></div>
 
   <h2>Both builds on one time axis</h2>
   <p class="sub">Busy cores by kind of work, then each build's critical chain (three levels deep), on the same scale, so the
@@ -86,7 +87,7 @@ td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space:
   <div class="card"><canvas id="axis-canvas"></canvas></div>
 
   <h2>Stages and steps</h2>
-  <p class="sub">Wall clock of each stage and step. Bars grow left (blue) when the step got faster, right (red) when it got slower.</p>
+  <p class="sub">Wall clock of each stage and step. A stage ends with its last process other than detached helpers (the resident compiler worker among them); a stage's exit wait is a row of its own. Bars grow left (blue) when the step got faster, right (red) when it got slower.</p>
   <div class="card" style="overflow-x:auto"><table id="stages"></table></div>
 
   <h2>Tasks that changed</h2>
@@ -144,13 +145,20 @@ tile("Busy cores, average", B.util.avg_build_cores, A.util.avg_build_cores, n1, 
 tile("Processes", B.processes, A.processes, n0, (A.processes - B.processes >= 0 ? "+" : "") + (A.processes - B.processes));
 tile("Ninja steps", B.edges, A.edges, n0, (A.edges - B.edges >= 0 ? "+" : "") + (A.edges - B.edges));
 tile("Compile time duplicated across trees", B.duplicateMs, A.duplicateMs, fs, `${B.duplicates} → ${A.duplicates} sources`);
+const SB = B.summary || {}, SA = A.summary || {};
+if (SB.last_cli_exit_ms != null && SA.last_cli_exit_ms != null) {
+  tile("Last haxeon CLI exit", SB.last_cli_exit_ms, SA.last_cli_exit_ms, fs, `${fd(SA.last_cli_exit_ms - SB.last_cli_exit_ms)} · time into the build`);
+  tile("Exit wait after the last CLI", SB.exit_wait_ms || 0, SA.exit_wait_ms || 0, fs, "build.py waiting to exit");
+}
+const notes = [...(B.notes || []).map(n => "Before: " + n), ...(A.notes || []).map(n => "After: " + n)];
+if (notes.length) $("notes").append(...notes.map(n => el("li", { text: n }))); else $("notes-wrap").remove();
 
 // ---------- shared time axis ----------
 GROUPS.forEach((g, i) => $("legend").append(el("span", { style: { "--c": `var(--s${i + 1})` }, text: g.label })));
-$("legend").append(el("span", { style: { "--c": "var(--gap)" }, text: "Own time (critical chain)" }));
+$("legend").append(el("span", { style: { "--c": "var(--gap)" }, text: "Own time or exit wait (critical chain)" }));
 const canvas = $("axis-canvas"), tip = $("tip");
 let hits = [];
-const GUT = 150, CORES_H = 110, ROW = 15, DEPTH = 3;
+const GUT = 150, CORES_H = 110, ROW = 15, DEPTH = 3, MAX_CORES = Math.max(B.util.cores || 0, A.util.cores || 0, 1);
 function draw() {
   const dpr = devicePixelRatio || 1, w = canvas.parentElement.clientWidth - 32;
   const T = Math.max(B.wall, A.wall) * 1.02;
@@ -170,9 +178,9 @@ function draw() {
     g.fillText(`${name}: ${fs(R.wall)}`, 6, y + 4);
     g.fillStyle = css("--muted"); g.font = "11px system-ui, sans-serif"; g.fillText(R.name, 6, y + 20);
     y += 26;
-    const yc = (v) => y + CORES_H - v / 32 * CORES_H;
+    const yc = (v) => y + CORES_H - v / MAX_CORES * CORES_H;
     g.textAlign = "right"; g.textBaseline = "middle";
-    for (const v of [16, 32]) { g.fillStyle = css("--muted"); g.fillText(String(v), GUT - 6, yc(v)); g.fillStyle = css("--grid"); g.fillRect(GUT, Math.round(yc(v)), w - GUT - 8, 1); }
+    for (const v of [Math.round(MAX_CORES / 2), MAX_CORES]) { g.fillStyle = css("--muted"); g.fillText(String(v), GUT - 6, yc(v)); g.fillStyle = css("--grid"); g.fillRect(GUT, Math.round(yc(v)), w - GUT - 8, 1); }
     g.fillStyle = css("--axis"); g.fillRect(GUT, y + CORES_H, w - GUT - 8, 1);
     const n = R.cpuByGroup[GROUPS[0].id].length, base = new Array(n).fill(0), tb = (j) => R.timelineStart + j * R.bucket;
     GROUPS.forEach((grp, gi) => {
