@@ -41,7 +41,7 @@ if(WIN32)
 endif()
 
 add_library(exosuit_clipboard SHARED clipboard.cpp thumbnail.cpp)
-target_include_directories(exosuit_clipboard PRIVATE "${EXOSUIT_HAXEON_ROOT}/packages/ui/vendor/nanovg/src")
+target_include_directories(exosuit_clipboard PRIVATE "${EXOSUIT_HAXEON_ROOT}/packages/ui/native/vendor/nanovg/src")
 if(WIN32)
     target_link_libraries(exosuit_clipboard PRIVATE windowscodecs ole32 gdi32 user32)
 endif()
@@ -83,12 +83,12 @@ add_custom_target(exosuit_ui_native
 
 if(WIN32)
     add_executable(exosuit_clipboard_smoke EXCLUDE_FROM_ALL clipboard_smoke.cpp thumbnail.cpp)
-    target_include_directories(exosuit_clipboard_smoke PRIVATE "${EXOSUIT_HAXEON_ROOT}/packages/ui/vendor/nanovg/src")
+    target_include_directories(exosuit_clipboard_smoke PRIVATE "${EXOSUIT_HAXEON_ROOT}/packages/ui/native/vendor/nanovg/src")
     target_link_libraries(exosuit_clipboard_smoke PRIVATE windowscodecs ole32 gdi32 user32)
 endif()
 
 if(WIN32)
     add_executable(exosuit_clipboard_isolation_smoke EXCLUDE_FROM_ALL clipboard_isolation_smoke.cpp thumbnail.cpp)
-    target_include_directories(exosuit_clipboard_isolation_smoke PRIVATE "${EXOSUIT_HAXEON_ROOT}/packages/ui/vendor/nanovg/src")
+    target_include_directories(exosuit_clipboard_isolation_smoke PRIVATE "${EXOSUIT_HAXEON_ROOT}/packages/ui/native/vendor/nanovg/src")
     target_link_libraries(exosuit_clipboard_isolation_smoke PRIVATE windowscodecs ole32 gdi32 user32)
 endif()

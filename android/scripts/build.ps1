@@ -24,7 +24,7 @@ function Build-HaxeModule {
     Invoke-HaxeCompile $out $assets
     New-Item -ItemType Directory -Force (Join-Path $assets 'fonts') | Out-Null
     foreach ($font in 'IBMPlexSans-Regular.ttf', 'IBMPlexMono-Regular.ttf') {
-        Copy-Item (Join-Path $HaxeonRoot "packages/ui/vendor/skribidi/example/data/$font") (Join-Path $assets 'fonts')
+        Copy-Item (Join-Path $HaxeonRoot "packages/ui/native/vendor/skribidi/example/data/$font") (Join-Path $assets 'fonts')
     }
 }
 
