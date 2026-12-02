@@ -2,7 +2,7 @@ package exohost.remote;
 
 import haxe.Json;
 import sys.FileSystem;
-import sys.io.AtomicFile;
+import core.LocalFiles;
 import sys.io.File;
 import exohost.ExohostRecord.ExohostRecords;
 
@@ -46,7 +46,7 @@ class MachineRelayIds {
 		var object:Dynamic = {};
 		for (key in keys)
 			Reflect.setField(object, key, relays.get(key));
-		AtomicFile.write(file, Json.stringify({version: VERSION, relays: object}) + "\n");
+		core.LocalFiles.writeAtomic(file, Json.stringify({version: VERSION, relays: object}) + "\n");
 	}
 
 	/**
@@ -80,7 +80,7 @@ class MachineRelayIds {
 		if (!FileSystem.exists(file))
 			return result;
 		try {
-			var info = FileSystem.metadata(file);
+			var info = core.LocalFiles.metadata(file);
 			if (info == null || info.size > MAX_BYTES)
 				return result;
 			var value:Dynamic = Json.parse(File.getContent(file));

@@ -615,10 +615,10 @@ class DocumentTestMain {
 			formatted.insert(formattedSelection, "third\n");
 			require(formatted.save() && File.getContent(arguments[0]) == "﻿first\r\nsecond\r\nthird\r\n", "BOM/CRLF format was not preserved");
 			var invalidWriteFailed = false;
-			try sys.io.AtomicFile.write(arguments[0] + "/missing/file.txt", "bad") catch (error:Dynamic) invalidWriteFailed = true;
+			try core.LocalFiles.writeAtomic(arguments[0] + "/missing/file.txt", "bad") catch (error:Dynamic) invalidWriteFailed = true;
 			require(invalidWriteFailed, "invalid atomic destination was accepted");
 			var exclusiveCreateFailed = false;
-			try sys.io.AtomicFile.create(arguments[0], "overwrite") catch (error:Dynamic) exclusiveCreateFailed = true;
+			try core.LocalFiles.create(arguments[0], "overwrite") catch (error:Dynamic) exclusiveCreateFailed = true;
 			require(exclusiveCreateFailed && File.getContent(arguments[0]) == "﻿first\r\nsecond\r\nthird\r\n",
 				"exclusive file creation overwrote an existing file");
 			var binaryPath = arguments[0] + ".binary";
@@ -627,7 +627,7 @@ class DocumentTestMain {
 			binary.set(0, 65);
 			binary.set(1, 0);
 			binary.set(2, 66);
-			sys.io.AtomicFile.createBytes(binaryPath, binary);
+			core.LocalFiles.createBytes(binaryPath, binary);
 			var loaded = File.getBytes(binaryPath);
 			require(loaded.length == 3 && loaded.get(0) == 65 && loaded.get(1) == 0 && loaded.get(2) == 66,
 				"atomic byte publication did not preserve embedded NUL data");

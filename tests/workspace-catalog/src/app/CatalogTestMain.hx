@@ -400,9 +400,9 @@ class CatalogTestMain {
 		var later = Sys.time() + 1000;
 		var watch = new AgentIdentityWatch(path, function() return AgentStateIdentity.forFolder("/x"), function() return later);
 		check(folders(watch) == "/aa", "identity: read at start");
-		sys.io.AtomicFile.write(path, "{\"version\":2,\"workspace\":\"" + id + "\",\"fol");
+		core.LocalFiles.writeAtomic(path, "{\"version\":2,\"workspace\":\"" + id + "\",\"fol");
 		check(folders(watch) == "/aa", "identity: a torn file keeps the last good identity");
-		sys.io.AtomicFile.write(path, "garbage that is not json at all");
+		core.LocalFiles.writeAtomic(path, "garbage that is not json at all");
 		check(folders(watch) == "/aa", "identity: so does garbage");
 		write("/bb");
 		check(folders(watch) == "/bb", "identity: the next good file is read, the failed one having been tried again");

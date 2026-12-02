@@ -3,7 +3,7 @@ package exohost.remote;
 import haxe.Json;
 import haxe.io.Bytes;
 import sys.FileSystem;
-import sys.io.AtomicFile;
+import core.LocalFiles;
 import sys.io.File;
 import workspace.runtime.WorkspaceCredentialStore;
 
@@ -46,7 +46,7 @@ class RelayCredentialMigration {
 				return NeedsReenable;
 		for (account in accounts)
 			tried.push(account);
-		AtomicFile.write(marker, Json.stringify({version: 1, attempted: tried}) + "\n");
+		core.LocalFiles.writeAtomic(marker, Json.stringify({version: 1, attempted: tried}) + "\n");
 		var found:Array<{account:String, secret:Bytes}> = [];
 		var asked = false;
 		for (account in accounts) {
@@ -78,7 +78,7 @@ class RelayCredentialMigration {
 		try {
 			if (!FileSystem.exists(marker))
 				return result;
-			var info = FileSystem.metadata(marker);
+			var info = core.LocalFiles.metadata(marker);
 			if (info == null || info.size > MAX_BYTES)
 				return result;
 			var list:Dynamic = Reflect.field(Json.parse(File.getContent(marker)), "attempted");

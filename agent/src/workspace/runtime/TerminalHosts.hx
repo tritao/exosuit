@@ -7,7 +7,7 @@ import haxe.io.Path;
 import haxeon.platform.event.EventPump;
 import haxeon.rpc.MessageTransport;
 import sys.FileSystem;
-import sys.io.AtomicFile;
+import core.LocalFiles;
 import sys.io.File;
 import terminalsession.TerminalProfile;
 import workspace.transport.NativeRpcHub;
@@ -57,7 +57,7 @@ class TerminalHostRuntime {
 	public static function age(path:String):Float {
 		// `modified` is in seconds since 1970.
 		try {
-			var metadata = FileSystem.metadata(path);
+			var metadata = core.LocalFiles.metadata(path);
 			return metadata == null ? 0 : Sys.time() - metadata.modified;
 		} catch (_:Dynamic) return 0;
 	}
@@ -204,7 +204,7 @@ class TerminalHostRuntime {
 			}
 		var lines:Array<String> = [];
 		for (file in files) {
-			var metadata = FileSystem.metadata(file.from);
+			var metadata = core.LocalFiles.metadata(file.from);
 			if (metadata == null) throw "Terminal host runtime file is missing: " + file.from;
 			lines.push(file.to + "|" + metadata.size + "|" + metadata.modified);
 		}
@@ -430,7 +430,7 @@ class TerminalHosts {
 		var pipe = Sys.systemName() == "Windows" ? "\\\\.\\pipe\\exosuit-term-" + app.AgentNative.randomToken().substr(0, 32)
 			: socketPath(directory);
 		var specPath = Path.join([directory, "spec.bin"]);
-		AtomicFile.writeBytes(specPath, TerminalHostProtocol.encodeSpec({
+		core.LocalFiles.writeAtomicBytes(specPath, TerminalHostProtocol.encodeSpec({
 			token: token,
 			pipe: pipe,
 			columns: columns,

@@ -166,7 +166,7 @@ class ExohostDaemon {
 		runtime.events.listen(onEvent);
 		inventory = new ExohostInventory(true, directory.editors());
 		refreshedAt = Sys.time();
-		sys.io.AtomicFile.write(Path.join([ExohostPaths.home(), "daemon.json"]),
+		core.LocalFiles.writeAtomic(Path.join([ExohostPaths.home(), "daemon.json"]),
 			Json.stringify({version: 1, pid: Sys.getPid(), endpoint: ExohostPaths.endpoint()}) + "\n");
 		ExohostLogin.refresh();
 		if ((Sys.systemName() == "Windows" || Sys.systemName() == "Mac") && Sys.getEnv("EXOSUIT_EXOHOST_TRAY") != "0") {

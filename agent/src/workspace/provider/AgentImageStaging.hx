@@ -48,14 +48,14 @@ class AgentImageStaging {
       ext:item.path.substr(item.path.lastIndexOf(".") + 1),updated:item.updated,pinned:item.pinned,removed:item.removed,thread:item.thread,turn:item.turn,item:item.item});
     var path = manifestPath();
     var content=haxe.Json.stringify({version:1, entries:records});
-    AgentJournalPublisher.write(path,content,Sys.systemName()=="Windows",sys.io.AtomicFile.write,Sys.sleep);
+    AgentJournalPublisher.write(path,content,Sys.systemName()=="Windows",core.LocalFiles.writeAtomic,Sys.sleep);
     if (!secureFile(path)) throw "Image lease journal is not private";
   }
   function load():Void {
     var path = manifestPath();
     if (!FileSystem.exists(path)) return;
     if (!secureFile(path)) throw "Image lease journal is not private";
-    var journalMetadata = FileSystem.metadata(path);
+    var journalMetadata = core.LocalFiles.metadata(path);
     if (journalMetadata == null || journalMetadata.size < 0 || journalMetadata.size > 65536) throw "Image lease journal is too large";
     var data:Dynamic = haxe.Json.parse(File.getContent(path));
     var records:Dynamic = Reflect.field(data,"entries");
@@ -77,7 +77,7 @@ class AgentImageStaging {
       if (!FileSystem.exists(file)) {
         if (!pinned) { dirty = true; continue; }
       } else {
-        var metadata = FileSystem.metadata(file);
+        var metadata = core.LocalFiles.metadata(file);
         if (!secureFile(file) || metadata == null) throw "Staged image is unavailable";
         if (metadata.size != size) {
           if (pinned) throw "Staged image is unavailable";
@@ -136,7 +136,7 @@ class AgentImageStaging {
       if (FileSystem.exists(path)) throw "Image identity already exists";
       // The private directory and journal own this exact path. Created from a temporary the process makes mode 0600
       // (a plain write takes the umask, 0644, which secureFile refuses on macOS and Linux) and never replaces a file.
-      sys.io.AtomicFile.createBytes(path,data);
+      core.LocalFiles.createBytes(path,data);
       if (!secureFile(path)) throw "Could not protect staged image";
       entry.bytes = new BytesBuffer();
     } catch (_:Dynamic) { try if (FileSystem.exists(path)) FileSystem.deleteFile(path) catch (_:Dynamic) {} discard(entry); throw "Could not stage image"; }
@@ -199,7 +199,7 @@ class AgentImageStaging {
         if(entry.removed || clock()-entry.updated>TTL) return null;
       } else if(!entry.pinned || entry.turn!=turn || entry.item!=item) return null;
       try {
-        var metadata=FileSystem.metadata(entry.path);
+        var metadata=core.LocalFiles.metadata(entry.path);
         if(metadata==null || metadata.size!=entry.size || !secureFile(entry.path)) return null;
         var bytes=File.getBytes(entry.path), ext=imageExtension(bytes);
         if(bytes.length!=entry.size || ext==null) return null;
@@ -237,7 +237,7 @@ class AgentImageStaging {
     var entry=entries.get(id);
     if (entry == null || entry.session != session || entry.turn != turn || entry.item != itemId || entry.path == null) return null;
     try {
-      var metadata=FileSystem.metadata(entry.path);
+      var metadata=core.LocalFiles.metadata(entry.path);
       if (metadata == null || metadata.size != entry.size || !secureFile(entry.path)) return null;
       var bytes=File.getBytes(entry.path);
       // Validate the complete encoded image at the start of a read. Repeating

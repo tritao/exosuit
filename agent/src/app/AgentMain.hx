@@ -4,7 +4,7 @@ import haxeon.platform.Runtime;
 import nativekit.ffi.NativeKit;
 import haxe.io.Path;
 import sys.FileSystem;
-import sys.io.AtomicFile;
+import core.LocalFiles;
 import workspace.transport.NativeRpcHub;
 import workspace.transport.NativeRpcTransport;
 import workspace.transport.WorkspaceRpcServer;
@@ -222,7 +222,7 @@ class AgentMain {
 			stableBundle = FileSystem.fullPath(stableBundle);
 			if (!FileSystem.isDirectory(stableBundle)) throw "Stable workspace-agent snapshot is missing";
 			stableLease = Path.join([stableBundle, ".running-daemon-" + Sys.getPid()]);
-			AtomicFile.create(stableLease, Std.string(Sys.getPid()) + "\n");
+			core.LocalFiles.create(stableLease, Std.string(Sys.getPid()) + "\n");
 		}
 		// Listen, open the catalog and report before the rest starts: exohost answers the editor that waits on this start,
 		// and its connection (and Hello) waits in the pipe while the terminals and agents come up. The server takes the

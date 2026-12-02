@@ -17,6 +17,20 @@ class LocalFiles {
 			case Err(error): throw 'Could not atomically write "$path": ${error.describe()}';
 		}
 
+	/** Replaces the file `path`, or creates it, with `content` in one step. Throws when it cannot. */
+	public static function writeAtomicBytes(path:String, content:Bytes):Void
+		switch Files.writeAtomic(path, content) {
+			case Ok(_):
+			case Err(error): throw 'Could not atomically write "$path": ${error.describe()}';
+		}
+
+	/** Creates the file `path` holding `content` unless something is there. Throws when it cannot, or when one is. */
+	public static function createBytes(path:String, content:Bytes):Void
+		switch Files.create(path, content) {
+			case Ok(_):
+			case Err(error): throw 'Could not create "$path": ${error.describe()}';
+		}
+
 	/** Creates the file `path` holding `content`'s UTF-8 bytes unless something is there. Throws when it cannot, or when one is. */
 	public static function create(path:String, content:String):Void
 		switch Files.create(path, Bytes.ofString(content)) {

@@ -9,7 +9,7 @@ import haxeon.rpc.RpcConnectResult;
 import exohost.ExohostServices;
 import noisekit.NoiseSession;
 import sys.FileSystem;
-import sys.io.AtomicFile;
+import core.LocalFiles;
 import sys.io.File;
 import exohost.MachineCatalog;
 import exohost.ExohostClient;
@@ -123,7 +123,7 @@ class MachineRemote implements MachineSessionHost {
 	function load():Void {
 		if (storeError != null)
 			throw storeError;
-		var info = FileSystem.metadata(configFile());
+		var info = core.LocalFiles.metadata(configFile());
 		if (info == null || info.size > 4096)
 			throw "machine-relay.json is not valid";
 		var value:Dynamic = Json.parse(File.getContent(configFile()));
@@ -284,7 +284,7 @@ class MachineRemote implements MachineSessionHost {
 			wipe(token);
 		} else
 			wipe(existing);
-		AtomicFile.write(configFile(), Json.stringify({version: 1, origin: target.origin, machineId: target.machineId}) + "\n");
+		core.LocalFiles.writeAtomic(configFile(), Json.stringify({version: 1, origin: target.origin, machineId: target.machineId}) + "\n");
 		load();
 	}
 

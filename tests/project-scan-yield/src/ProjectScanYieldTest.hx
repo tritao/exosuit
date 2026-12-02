@@ -1,7 +1,7 @@
 import jobs.JobScheduler;
 import workspace.FileSystemService;
 import workspace.Project;
-import sys.FileSystem.FileSystemEntry;
+import core.LocalFiles.DirectoryEntry;
 
 private class ScanFileSystem extends FileSystemService {
 	public var checks:Int = 0;
@@ -19,8 +19,8 @@ private class ScanFileSystem extends FileSystemService {
 		if (path == "/fixture") result.push("nested");
 		return result;
 	}
-	override public function scanDirectory(path:String):{identity:String, entries:Array<FileSystemEntry>} {
-		return {identity: path, entries: [for (name in entries(path)) new FileSystemEntry(name, isDirectory(join(path, name)))]};
+	override public function scanDirectory(path:String):{identity:String, entries:Array<DirectoryEntry>} {
+		return {identity: path, entries: [for (name in entries(path)) new DirectoryEntry(name, isDirectory(join(path, name)))]};
 	}
 }
 

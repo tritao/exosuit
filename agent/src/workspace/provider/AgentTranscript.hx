@@ -46,7 +46,7 @@ class AgentTranscript {
   var omitted = false, from = 0;
   try {
    path = LongPath.of(path);
-   var metadata = FileSystem.metadata(path);
+   var metadata = core.LocalFiles.metadata(path);
    if (metadata == null || metadata.size > MAX_FILE_BYTES) return null;
    bytes = sys.io.File.getBytes(path);
    if (bytes.length > MAX_READ_BYTES) { from = bytes.length - MAX_READ_BYTES; omitted = true; }

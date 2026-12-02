@@ -35,7 +35,7 @@ class AgentIdentityWatch {
 	}
 
 	function stamp():String {
-		var metadata = FileSystem.exists(path) ? FileSystem.metadata(path) : null;
+		var metadata = FileSystem.exists(path) ? core.LocalFiles.metadata(path) : null;
 		return metadata == null ? "" : metadata.size + ":" + metadata.modified;
 	}
 
@@ -44,7 +44,7 @@ class AgentIdentityWatch {
 		var now = stamp();
 		var young = false;
 		if (now != "") {
-			var metadata = FileSystem.metadata(path);
+			var metadata = core.LocalFiles.metadata(path);
 			young = metadata != null && clock() - metadata.modified < YOUNG_SECONDS;
 		}
 		if (now == stamped && !young) return identity;

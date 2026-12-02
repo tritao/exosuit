@@ -131,7 +131,7 @@ class AgentTabs {
    if (current == null || current.thread != initial.thread || current.cwd != initial.cwd) { done(null, null, "Session changed while choosing an image"); return; }
    var path = paths[0];
    try {
-    var metadata = sys.FileSystem.metadata(path);
+    var metadata = core.LocalFiles.metadata(path);
     if (metadata == null || metadata.size <= 0 || metadata.size > 2 * 1024 * 1024 || sys.FileSystem.isDirectory(path)) {
      done(null, null, "Choose an image of at most 2 MiB"); return;
     }
@@ -180,7 +180,7 @@ class AgentTabs {
    if (!fs.exists(path) || fs.isDirectory(path)) { done(null, "File is unavailable"); return; }
    path = fs.normalize(path);
    if (!workspace.client.SessionFileScope.allows(root, record.cwd, path, true, app.sourceControl.scmRelativePath)) { done(null, "File is outside this workspace"); return; }
-   var metadata = sys.FileSystem.metadata(path);
+   var metadata = core.LocalFiles.metadata(path);
    if (metadata == null || metadata.size < 0 || metadata.size > 4096) { done(null, "Choose a text file of at most 4096 bytes"); return; }
    var bytes = sys.io.File.getBytes(path);
    if (bytes.length > 4096) { done(null, "File is too large"); return; }
@@ -387,7 +387,7 @@ class AgentTabs {
    if (!app.application.workspace.fileSystem.exists(path) || app.application.workspace.fileSystem.isDirectory(path)) return null;
    path = app.application.workspace.fileSystem.normalize(path);
    if (!workspace.client.SessionFileScope.allows(root, record.cwd, path, true, app.sourceControl.scmRelativePath)) return null;
-   var metadata = sys.FileSystem.metadata(path);
+   var metadata = core.LocalFiles.metadata(path);
    return metadata != null && metadata.size <= 4 * 1024 * 1024 ? path : null;
   } catch (_:Dynamic) return null;
  }

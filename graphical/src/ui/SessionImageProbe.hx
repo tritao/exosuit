@@ -46,7 +46,7 @@ class SessionImageProbe {
   } catch (_:Dynamic) return null;
  }
  public static function readBounded(path:String):Null<Bytes> {
-  var metadata = sys.FileSystem.metadata(path);
+  var metadata = core.LocalFiles.metadata(path);
   if (metadata == null || metadata.size <= 0 || metadata.size > MAX_BYTES) return null;
   // Haxeon's file API supplies whole-file reads. Check both before and after
   // reading; the native decoder is never asked to decode oversized input.

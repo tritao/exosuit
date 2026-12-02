@@ -2,7 +2,7 @@ package workspace.runtime;
 
 import haxe.io.Path;
 import sys.FileSystem;
-import sys.io.AtomicFile;
+import core.LocalFiles;
 import workspace.service.WorkspaceCatalogProtocol;
 import workspace.service.WorkspaceCatalogProtocol.WorkspaceRef;
 
@@ -54,7 +54,7 @@ class CatalogSnapshotFile {
 		try {
 			var page = catalog.whole(ref);
 			var bytes = WorkspaceCatalogProtocol.encodeSnapshot(page);
-			if (FileSystem.exists(path)) AtomicFile.writeBytes(path, bytes) else AtomicFile.createBytes(path, bytes);
+			if (FileSystem.exists(path)) core.LocalFiles.writeAtomicBytes(path, bytes) else core.LocalFiles.createBytes(path, bytes);
 			written = catalog.notice();
 			changedAt = -1;
 		} catch (error:Dynamic) {

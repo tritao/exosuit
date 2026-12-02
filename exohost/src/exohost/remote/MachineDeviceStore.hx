@@ -4,7 +4,7 @@ import haxe.Json;
 import haxe.io.Bytes;
 import haxe.io.Path;
 import sys.FileSystem;
-import sys.io.AtomicFile;
+import core.LocalFiles;
 import sys.io.File;
 import exohost.ExohostRecord.ExohostRecords;
 import workspace.service.WorkspaceDevicePersistence;
@@ -40,7 +40,7 @@ class MachineDeviceStore implements WorkspaceDevicePersistence {
 		unreadable = !readFile;
 		if (!readFile || !FileSystem.exists(path))
 			return;
-		var info = FileSystem.metadata(path);
+		var info = core.LocalFiles.metadata(path);
 		if (info == null || info.size > FILE_LIMIT)
 			throw "machine-devices.json is too large";
 		var value:Dynamic = Json.parse(File.getContent(path));
@@ -114,7 +114,7 @@ class MachineDeviceStore implements WorkspaceDevicePersistence {
 			}
 			Reflect.setField(entries, entry.workspace, entry.grants);
 		}
-		AtomicFile.write(path, Json.stringify({version: VERSION, devices: listed, workspaces: granted}) + "\n");
+		core.LocalFiles.writeAtomic(path, Json.stringify({version: VERSION, devices: listed, workspaces: granted}) + "\n");
 	}
 
 	public function loadDevices():Array<WorkspaceDeviceRecord> {

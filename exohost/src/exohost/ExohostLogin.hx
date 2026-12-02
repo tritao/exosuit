@@ -3,7 +3,7 @@ package exohost;
 import haxe.crypto.Sha256;
 import haxe.io.Path;
 import sys.FileSystem;
-import sys.io.AtomicFile;
+import core.LocalFiles;
 
 /**
 	"Start at login", opt-in and off by default.
@@ -211,7 +211,7 @@ class ExohostLogin {
 		if (!ExohostPaths.prepare())
 			throw "exohost's home is not a private directory of this user";
 		FileSystem.createDirectory(Path.directory(scriptPath()));
-		AtomicFile.write(scriptPath(), script(launcher));
+		core.LocalFiles.writeAtomic(scriptPath(), script(launcher));
 	}
 
 	static function removeScript():Void
@@ -219,7 +219,7 @@ class ExohostLogin {
 
 	static function writeDesktopEntry():Void {
 		FileSystem.createDirectory(Path.directory(desktopPath()));
-		AtomicFile.write(desktopPath(), [
+		core.LocalFiles.writeAtomic(desktopPath(), [
 			"[Desktop Entry]", "Type=Application", "Name=Exosuit exohost", "Comment=Exosuit background processes and remote access",
 			"Exec=/bin/sh \"" + scriptPath() + "\"", "X-GNOME-Autostart-enabled=true", ""
 		].join("\n"));

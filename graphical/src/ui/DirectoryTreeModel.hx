@@ -600,7 +600,7 @@ class DirectoryTreeModel implements ExplorerTreeModel {
 			// readDirectoryEntries validates the path while enumerating it. Avoid
 			// separate exists/isDirectory queries, which can each block on redirected
 			// or network folders before enumeration even starts.
-			var rawEntries = FileSystem.readDirectoryEntries(directory);
+			var rawEntries = core.LocalFiles.readDirectoryEntries(directory);
 			var directories:Array<String> = [], files:Array<String> = [];
 			for (entry in rawEntries) {
 				var name = entry.name;

@@ -17,7 +17,7 @@
       "path": "../haxeon/packages/credentials"
     },
     "haxeon-filesystem": {
-      "path": "../haxeon/packages/filesystem"
+      "path": "../native-packages/filesystem"
     },
     "haxeon-gpu": {
       "path": "../haxeon/packages/gpu"

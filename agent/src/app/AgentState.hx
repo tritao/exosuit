@@ -122,7 +122,7 @@ class AgentState {
 
 	public static function readPrivateJson(path:String, limit:Int):Dynamic {
 		if (!AgentNative.privateFile(path)) throw 'Expected a private owned file: $path';
-		var info = FileSystem.metadata(path);
+		var info = core.LocalFiles.metadata(path);
 		if (info == null || info.size > limit) throw 'Invalid private file: $path';
 		try return Json.parse(File.getContent(path)) catch (_:Dynamic) throw 'Invalid JSON file: $path';
 	}

@@ -31,7 +31,7 @@ class UiImageTab extends view.View {
 			this.image = remoteImage;
 			return;
 		}
-		var metadata = sys.FileSystem.metadata(path);
+		var metadata = core.LocalFiles.metadata(path);
 		if (metadata == null) throw "Could not read image file metadata";
 		this.sizeBytes = metadata.size;
 		// Decode bytes directly through UIKit, never through the text filesystem API.

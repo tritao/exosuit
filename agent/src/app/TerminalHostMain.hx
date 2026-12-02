@@ -5,7 +5,7 @@ import haxe.io.Bytes;
 import haxe.io.Path;
 import haxeon.platform.Runtime;
 import sys.FileSystem;
-import sys.io.AtomicFile;
+import core.LocalFiles;
 import sys.io.File;
 import terminalkit.Emulator;
 import terminalsession.LocalPtyBackend;
@@ -133,7 +133,7 @@ class TerminalHostMain {
 		var listener = listen();
 		var hostPath = Path.join([directory, "host.json"]);
 		var instance = TerminalHostProtocol.instanceOf(spec.token);
-		AtomicFile.write(hostPath, Json.stringify({
+		core.LocalFiles.writeAtomic(hostPath, Json.stringify({
 			version: 1,
 			protocol: TerminalHostProtocol.VERSION,
 			pid: Sys.getPid(),
@@ -193,7 +193,7 @@ class TerminalHostMain {
 				var last:Array<Bytes> = [];
 				current(last);
 				var encoded = TerminalHostProtocol.encodeScreen(last);
-				AtomicFile.writeBytes(screenPath, encoded);
+				core.LocalFiles.writeAtomicBytes(screenPath, encoded);
 				screenSaveAt = Sys.time() + Math.max(TerminalHostProtocol.SCREEN_SAVE_SECONDS, encoded.length / 1048576.0);
 				// The export is native memory HashLink's collector does not count (docs/haxeon-compiler-bugs.md): without a
 				// collection a host that saves a long history every half minute grows until other allocation starts one.

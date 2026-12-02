@@ -91,7 +91,7 @@ class AgentTerminalIdentity {
    var log = Path.join([folder, "sessions.log"]);
    if (!FileSystem.exists(log)) return null;
    // A report is a few hundred bytes per conversation start or turn; a log far larger than that is not one.
-   var metadata = FileSystem.metadata(log);
+   var metadata = core.LocalFiles.metadata(log);
    if (metadata == null || metadata.size > MAX_LOG_BYTES) return null;
    var bytes = sys.io.File.getBytes(log);
    var from = bytes.length > READ_BYTES ? bytes.length - READ_BYTES : 0;

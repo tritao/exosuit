@@ -361,7 +361,7 @@ class ExohostServices {
 		return Path.join([MachineCatalog.agentStateBase(), "workspaces", workspace, "service.log"]);
 
 	static function logLength(workspace:String):Int {
-		var metadata = FileSystem.metadata(logOf(workspace));
+		var metadata = core.LocalFiles.metadata(logOf(workspace));
 		return metadata == null ? 0 : metadata.size;
 	}
 

@@ -139,9 +139,9 @@ class PragticalPipes {
 				started_at: Std.int(pipe.editor.started), project_roots: roots, protocol_version: 1
 			});
 			if (FileSystem.exists(path))
-				sys.io.AtomicFile.writeBytes(path, content);
+				core.LocalFiles.writeAtomicBytes(path, content);
 			else
-				sys.io.AtomicFile.createBytes(path, content);
+				core.LocalFiles.createBytes(path, content);
 		} catch (_:Dynamic) {}
 	}
 

@@ -2,7 +2,7 @@ package app;
 
 import haxe.Json;
 import sys.FileSystem;
-import sys.io.AtomicFile;
+import core.LocalFiles;
 
 /**
 	A state folder's `workspace.json`: whose state it holds.
@@ -86,7 +86,7 @@ class AgentStateIdentity {
 
 	public function write(path:String):Void {
 		var content = Json.stringify(json()) + "\n";
-		if (FileSystem.exists(path)) AtomicFile.write(path, content) else AtomicFile.create(path, content);
+		if (FileSystem.exists(path)) core.LocalFiles.writeAtomic(path, content) else core.LocalFiles.create(path, content);
 	}
 
 	function json():Dynamic {
