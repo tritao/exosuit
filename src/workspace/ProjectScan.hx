@@ -1,11 +1,11 @@
 package workspace;
 
 import jobs.JobTask;
-import sys.FileSystem.FileSystemEntry;
+import core.LocalFiles.DirectoryEntry;
 import sys.thread.Lock;
 import sys.thread.Mutex;
 
-private typedef DirectoryRead = {result:Null<{identity:String, entries:Array<FileSystemEntry>}>, error:Null<String>};
+private typedef DirectoryRead = {result:Null<{identity:String, entries:Array<DirectoryEntry>}>, error:Null<String>};
 
 class ProjectScan implements JobTask {
 	/** Directories the reader thread may list ahead of the one being merged. */
@@ -26,7 +26,7 @@ class ProjectScan implements JobTask {
 	var cursor:Int = 0;
 	var cancelled:Bool = false;
 	var pendingDirectory:Null<ProjectNode>;
-	var pendingEntries:Array<FileSystemEntry> = [];
+	var pendingEntries:Array<DirectoryEntry> = [];
 	var entryCursor:Int = 0;
 	var directoryReadPending:Bool = false;
 	// Directories are queued for the reader thread in scan order; the reader lists each once and leaves the result for

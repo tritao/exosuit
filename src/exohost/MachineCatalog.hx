@@ -199,7 +199,7 @@ class MachineCatalog {
 		if (marker != null)
 			try {
 				createDirectories(Path.directory(marker));
-				sys.io.AtomicFile.write(marker, Json.stringify({version: 1, workspace: id, removedAt: Sys.time()}) + "\n");
+				core.LocalFiles.writeAtomic(marker, Json.stringify({version: 1, workspace: id, removedAt: Sys.time()}) + "\n");
 			} catch (_:Dynamic) {}
 	}
 
@@ -266,7 +266,7 @@ class MachineCatalog {
 	function save():Void {
 		createDirectories(Path.directory(path));
 		var content = Json.stringify({version: VERSION, id: state.id, name: state.name, workspaces: state.workspaces}, null, "\t") + "\n";
-		if (FileSystem.exists(path)) sys.io.AtomicFile.write(path, content) else sys.io.AtomicFile.create(path, content);
+		if (FileSystem.exists(path)) core.LocalFiles.writeAtomic(path, content) else core.LocalFiles.create(path, content);
 	}
 
 	/** Creates `directory` and any missing parents; throws `Could not create <directory>` when that fails. */

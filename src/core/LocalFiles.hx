@@ -1,0 +1,76 @@
+package core;
+
+import haxe.io.Bytes;
+import std.fs.Files;
+import sys.FileSystem;
+
+/**
+	What Exosuit read and wrote through haxeon's additions to `sys.FileSystem` and `sys.io.AtomicFile`, which haxeon took
+	out of Haxe's names (its ADR 0007): the same calls, on `std.fs` and Haxe's own `FileSystem.stat`. Each throws where
+	those did, and `metadata` answers null where it did.
+**/
+class LocalFiles {
+	/** Replaces the file `path`, or creates it, with `content`'s UTF-8 bytes in one step. Throws when it cannot. */
+	public static function writeAtomic(path:String, content:String):Void
+		switch Files.writeAtomic(path, Bytes.ofString(content)) {
+			case Ok(_):
+			case Err(error): throw 'Could not atomically write "$path": ${error.describe()}';
+		}
+
+	/** Creates the file `path` holding `content`'s UTF-8 bytes unless something is there. Throws when it cannot, or when one is. */
+	public static function create(path:String, content:String):Void
+		switch Files.create(path, Bytes.ofString(content)) {
+			case Ok(_):
+			case Err(error): throw 'Could not create "$path": ${error.describe()}';
+		}
+
+	/** Size and change times of `path`, enough to tell whether a file changed, or null when it is unavailable. */
+	public static function metadata(path:String):Null<FileMetadata> {
+		var stat = try FileSystem.stat(path) catch (_:Dynamic) null;
+		return stat == null ? null : new FileMetadata(stat.size, Std.int(stat.mtime.getTime() / 1000),
+			Std.int(stat.ctime.getTime() / 1000));
+	}
+
+	/** The entries of the directory `path` and whether each is a directory, following a symbolic link. Throws when it cannot be read. */
+	public static function readDirectoryEntries(path:String):Array<DirectoryEntry>
+		return switch Files.list(path) {
+			case Ok(entries): [for (entry in entries) new DirectoryEntry(entry.name, switch entry.kind {
+					case Directory: true;
+					case SymbolicLink: FileSystem.isDirectory(path + "/" + entry.name);
+					case _: false;
+				})];
+			case Err(error): throw 'Could not read directory "$path": ${error.describe()}';
+		}
+}
+
+/** What `LocalFiles.metadata` reads: enough to tell whether a file changed. */
+class FileMetadata {
+	/** The size, in bytes. */
+	public final size:Int;
+
+	/** Last modification time in Unix seconds. */
+	public final modified:Int;
+
+	/** Last metadata change time in Unix seconds. */
+	public final changed:Int;
+
+	public function new(size:Int, modified:Int, changed:Int) {
+		this.size = size;
+		this.modified = modified;
+		this.changed = changed;
+	}
+}
+
+/** One entry of a directory, as `LocalFiles.readDirectoryEntries` lists it. */
+class DirectoryEntry {
+	/** The entry's name, without the directory's path. */
+	public final name:String;
+
+	/** Whether the entry is a directory. */
+	public final isDirectory:Bool;
+
+	public function new(name:String, isDirectory:Bool) {
+		this.name = name;
+		this.isDirectory = isDirectory;
+	}
+}

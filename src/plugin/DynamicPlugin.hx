@@ -225,7 +225,7 @@ class DynamicPlugin implements Plugin {
 	}
 
 	static function sourceStamp(path:String):String {
-		var metadata = FileSystem.metadata(path);
+		var metadata = core.LocalFiles.metadata(path);
 		return metadata == null ? "missing" : Std.string(metadata.size) + ":" + Std.string(metadata.modified);
 	}
 

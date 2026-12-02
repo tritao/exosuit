@@ -2,7 +2,7 @@ package scm;
 
 import haxe.Json;
 import sys.FileSystem;
-import sys.io.AtomicFile;
+import core.LocalFiles;
 import sys.io.File;
 
 /** Local-only persistent trust decisions for Git worktree roots. */
@@ -52,7 +52,7 @@ class ScmTrustStore {
 		roots.sort(Reflect.compare);
 		var separator = path.lastIndexOf("/");
 		if (separator > 0) FileSystem.createDirectory(path.substring(0, separator));
-		AtomicFile.write(path, Json.stringify({version: 1, roots: roots}));
+		LocalFiles.writeAtomic(path, Json.stringify({version: 1, roots: roots}));
 	}
 
 	/** Drops the remembered path resolutions, for when a path may lead somewhere else now. */

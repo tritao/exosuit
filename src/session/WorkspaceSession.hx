@@ -271,7 +271,7 @@ class WorkspaceSession {
 	public function save(path:String):Bool {
 		if (path.length == 0 || !ensureParent(path)) return false;
 		try {
-			sys.io.AtomicFile.write(path, encode());
+			core.LocalFiles.writeAtomic(path, encode());
 			return true;
 		} catch (error:Dynamic) {
 			return false;

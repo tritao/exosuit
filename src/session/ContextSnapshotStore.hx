@@ -37,7 +37,7 @@ private class SyncJob {
 				if (!FileSystem.exists(folder)) FileSystem.createDirectory(folder);
 				var text = haxe.Json.stringify({version: ContextSnapshotStore.VERSION, key: entry.key, written: Date.now().getTime(), layout: entry.lines});
 				if (text.length > ContextSnapshotStore.MAX_FILE_CHARS) throw "the layout is larger than " + ContextSnapshotStore.MAX_FILE_CHARS + " characters";
-				sys.io.AtomicFile.write(folder + "/" + ContextSnapshotStore.fileName(entry.key), text);
+				core.LocalFiles.writeAtomic(folder + "/" + ContextSnapshotStore.fileName(entry.key), text);
 				wrote.push({key: entry.key, text: ContextSnapshotStore.encodeLines(entry.lines)});
 			} catch (error:Dynamic) {
 				errors.set(entry.key, Std.string(error));
@@ -206,7 +206,7 @@ class ContextSnapshotStore {
 	public static function readFile(path:String):Null<ContextSnapshot> {
 		try {
 			if (FileSystem.isDirectory(path)) return null;
-			var metadata = FileSystem.metadata(path);
+			var metadata = core.LocalFiles.metadata(path);
 			if (metadata == null || metadata.size > MAX_FILE_CHARS) return null;
 			var data:Dynamic = haxe.Json.parse(File.getContent(path));
 			if (data == null || data.version != VERSION || !Std.isOfType(data.key, String) || !Std.isOfType(data.layout, Array)) return null;

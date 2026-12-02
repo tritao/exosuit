@@ -50,7 +50,7 @@ class RecentProjects {
 		var separator = path.lastIndexOf("/"), parent = separator < 0 ? "" : path.substring(0, separator);
 		try {
 			if (parent.length > 0) FileSystem.createDirectory(parent);
-			sys.io.AtomicFile.write(path, "version=" + VERSION + "\n" + paths.join("\n") + (paths.length == 0 ? "" : "\n"));
+			core.LocalFiles.writeAtomic(path, "version=" + VERSION + "\n" + paths.join("\n") + (paths.length == 0 ? "" : "\n"));
 		} catch (error:Dynamic) {}
 	}
 }

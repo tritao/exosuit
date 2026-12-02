@@ -201,7 +201,7 @@ class Application {
 		callers that need the view at once use open.
 	**/
 	public function openInBackground(path:String, preview:Bool = false, focusEditor:Bool = true):Void {
-		var metadata = FileSystem.metadata(path), direct = opensDirectly;
+		var metadata = core.LocalFiles.metadata(path), direct = opensDirectly;
 		if (metadata == null || metadata.size < BACKGROUND_OPEN_BYTES || FileSystem.isDirectory(path) || direct != null && direct(path)) {
 			open(path, preview, focusEditor);
 			return;

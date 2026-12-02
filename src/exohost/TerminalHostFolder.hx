@@ -39,14 +39,14 @@ class TerminalHostFolder {
 
 	/** Called by the service before it starts the host. */
 	public static function writeTerminal(directory:String, terminal:String, name:Null<String>, workspace:Null<String>, root:Null<String>):Void
-		sys.io.AtomicFile.write(Path.join([directory, TERMINAL_FILE]),
+		core.LocalFiles.writeAtomic(Path.join([directory, TERMINAL_FILE]),
 			Json.stringify({version: 1, terminal: terminal, name: name, workspace: workspace, root: root}) + "\n");
 
 	static function parse(path:String):Dynamic {
 		try {
 			if (!FileSystem.exists(path))
 				return null;
-			var metadata = FileSystem.metadata(path);
+			var metadata = core.LocalFiles.metadata(path);
 			if (metadata == null || metadata.size > MAX_BYTES)
 				return null;
 			return Json.parse(File.getContent(path));

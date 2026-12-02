@@ -68,7 +68,7 @@ class InspectionClient {
 	}
 
 	public function loadCapture(path:String):Void {
-		var metadata = sys.FileSystem.metadata(path);
+		var metadata = core.LocalFiles.metadata(path);
 		if (metadata == null || metadata.size > 4 * 1024 * 1024) throw "Inspection capture missing or exceeds 4 MiB";
 		var value:Dynamic = haxe.Json.parse(sys.io.File.getContent(path));
 		if (value.kind != "haxeon-ui-capture" || value.version != InspectionModel.VERSION) throw "Unsupported inspection capture";

@@ -85,14 +85,14 @@ class ExohostRecords {
 			owner: record.owner,
 			adopted: record.adopted
 		};
-		sys.io.AtomicFile.write(path(directory, record.pid), Json.stringify(document) + "\n");
+		core.LocalFiles.writeAtomic(path(directory, record.pid), Json.stringify(document) + "\n");
 	}
 
 	/** The record at `path`, or null when it is unreadable or malformed. */
 	public static function read(path:String):Null<ExohostRecord> {
 		var document:Dynamic = null;
 		try {
-			var info = FileSystem.metadata(path);
+			var info = core.LocalFiles.metadata(path);
 			if (info == null || info.size > MAX_BYTES)
 				return null;
 			document = Json.parse(File.getContent(path));

@@ -14,7 +14,7 @@ import scm.ScmRepositoryHandle;
 import scm.ScmRepositoryKind;
 import scm.ScmTrustStore;
 import sys.FileSystem;
-import sys.FileSystem.FileSystemEntry;
+import core.LocalFiles.DirectoryEntry;
 import sys.thread.Lock;
 import sys.thread.Mutex;
 import config.ConfigurationPaths;
@@ -374,7 +374,7 @@ private class GitDetectTask implements JobTask {
 			var result:Null<GitScanResult> = null, error:Null<String> = null;
 			try {
 				var identity = normalizeScannedPath(FileSystem.fullPath(path));
-				var filesystemEntries:Array<FileSystemEntry> = FileSystem.readDirectoryEntries(path);
+				var filesystemEntries:Array<DirectoryEntry> = core.LocalFiles.readDirectoryEntries(path);
 				filesystemEntries.sort(function(left, right) return Reflect.compare(left.name, right.name));
 				var entries:Array<GitScanEntry> = [], hasGitMarker = false;
 				for (entry in filesystemEntries) {

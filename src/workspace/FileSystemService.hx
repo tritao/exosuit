@@ -2,7 +2,7 @@ package workspace;
 
 import haxe.io.Bytes;
 import sys.FileSystem;
-import sys.FileSystem.FileSystemEntry;
+import core.LocalFiles.DirectoryEntry;
 import sys.io.File;
 
 class FileSystemService implements EditorFileSystem {
@@ -34,9 +34,9 @@ class FileSystemService implements EditorFileSystem {
 	}
 
 	/** Resolves directory identity and child kinds in one enumeration. */
-	public function scanDirectory(path:String):{identity:String, entries:Array<FileSystemEntry>} {
+	public function scanDirectory(path:String):{identity:String, entries:Array<DirectoryEntry>} {
 		var identity = normalize(path);
-		var entries = FileSystem.readDirectoryEntries(path);
+		var entries = core.LocalFiles.readDirectoryEntries(path);
 		entries.sort(function(left, right) return Reflect.compare(left.name, right.name));
 		return {identity: identity, entries: entries};
 	}
@@ -48,7 +48,7 @@ class FileSystemService implements EditorFileSystem {
 		return TextFileContent.decode(File.getBytes(path), path);
 
 	public function stamp(path:String):Null<FileStamp> {
-		var metadata = FileSystem.metadata(path);
+		var metadata = core.LocalFiles.metadata(path);
 		return metadata == null ? null : new FileStamp(metadata.size, metadata.modified, metadata.changed);
 	}
 
@@ -57,7 +57,7 @@ class FileSystemService implements EditorFileSystem {
 
 	public function writeAtomic(path:String, content:String):Bool {
 		try {
-			sys.io.AtomicFile.write(path, content);
+			core.LocalFiles.writeAtomic(path, content);
 			return true;
 		} catch (error:Dynamic) {
 			return false;
@@ -66,7 +66,7 @@ class FileSystemService implements EditorFileSystem {
 
 	public function createFile(path:String):Bool {
 		try {
-			sys.io.AtomicFile.create(path, "");
+			core.LocalFiles.create(path, "");
 			return true;
 		} catch (error:Dynamic) {
 			return false;

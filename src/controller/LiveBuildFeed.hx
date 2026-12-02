@@ -115,7 +115,7 @@ class LiveBuildFeed {
 	public function update(now:Float):Bool {
 		if (now < nextPoll) return false;
 		nextPoll = now + POLL_SECONDS;
-		var metadata = FileSystem.metadata(path);
+		var metadata = core.LocalFiles.metadata(path);
 		if (metadata == null || metadata.size == size) return false;
 		// Smaller than what was read: a new watch emptied it, or a long one moved it aside.
 		if (metadata.size < offset) offset = 0;

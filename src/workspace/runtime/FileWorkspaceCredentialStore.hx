@@ -45,7 +45,7 @@ class FileWorkspaceCredentialStore implements WorkspaceCredentialStore {
 	public function write(account:String, secret:Bytes):Void {
 		if (secret == null || secret.length == 0)
 			throw "credential secret must contain at least one byte";
-		sys.io.AtomicFile.write(pathFor(account), toHex(secret) +"\n");
+		core.LocalFiles.writeAtomic(pathFor(account), toHex(secret) +"\n");
 	}
 
 	function pathFor(account:String):String
