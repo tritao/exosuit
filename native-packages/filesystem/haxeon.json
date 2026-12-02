@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "package": {
+    "name": "haxeon-filesystem"
+  },
+  "sourceRoots": [
+    "src"
+  ],
+  "scopeSourceRoots": false,
+  "ffi": {
+    "interfaces": [
+      "bindings/nativekit-filesystem.hxi"
+    ],
+    "projections": [
+      "bindings/nativekit-filesystem.hxmap"
+    ]
+  },
+  "target": "host",
+  "native": {
+    "cmake": {
+      "source": "native",
+      "target": "nativekit_filesystem",
+      "library": "nativekit_filesystem"
+    }
+  },
+  "dependencies": {
+    "haxeon-platform": {
+      "path": "../../haxeon/packages/platform"
+    },
+    "haxeon-nativekit": {
+      "path": "../../haxeon/packages/nativekit"
+    }
+  }
+}
