@@ -52,7 +52,7 @@ class SavedWorkspaceController {
 			for (project in app.workspace.projects.copy()) app.workspace.removeProject(project);
 			// The window moves to the record's identity; the workspace it leaves keeps its contexts under its own id.
 			current = null;
-			for (root in record.roots) if (available(root)) app.attachFolder(root);
+			for (root in record.roots) if (availableNow(root)) app.attachFolder(root);
 			current = record.copy();
 			app.activeContext.updateWorkspace(record.id, record.name, record.roots);
 		} catch (error:Dynamic) {
@@ -85,11 +85,14 @@ class SavedWorkspaceController {
 		var now = Sys.time();
 		var known = availableAt.get(root);
 		if (known != null && now - known.at < AVAILABLE_SECONDS) return known.value;
-		var value = FileSystem.exists(root) && FileSystem.isDirectory(root);
+		var value = availableNow(root);
 		if (Lambda.count(availableAt) > 256) availableAt.clear();
 		availableAt.set(root, {at: now, value: value});
 		return value;
 	}
+	/** Asks the disk, for a decision taken once (restoring a workspace's folders): a cached answer may be a second old. */
+	static function availableNow(root:String):Bool
+		return FileSystem.exists(root) && FileSystem.isDirectory(root);
 	static inline final AVAILABLE_SECONDS = 1.0;
 	static final availableAt:Map<String, {at:Float, value:Bool}> = [];
 	function prompt(label:String, action:String->Bool):Void {
