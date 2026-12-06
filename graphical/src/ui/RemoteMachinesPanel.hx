@@ -71,7 +71,7 @@ class RemoteMachinesPanel implements View {
 			var address = new TextField("phone-pairing-url", pairingUrl, function(value) {
 				pairingUrl = value;
 				requestFrame();
-			}, addressStyle(), label:"One-time pairing URL", placeholder:"wss://…/v1/machines/…/pair/…?secret=…", ellipsizeWhenUnfocused:true);
+			}, TextFieldStyles.singleLine(LayoutAxis.grow()), label:"One-time pairing URL", placeholder:"wss://…/v1/machines/…/pair/…?secret=…", ellipsizeWhenUnfocused:true);
 			rows.push(new KeyedView("url-label", new Text(remote.machines.length == 0 ? "Pair this device with a machine" : "Pair another machine", null, tokens.textSecondary)));
 			// The field has no paste menu on a phone; this reads the host clipboard the way the terminal's Paste key does.
 			var paste = new Button("Paste", null, function() {
@@ -164,12 +164,5 @@ class RemoteMachinesPanel implements View {
 		var groupIds = [for (group in mirror.groupList()) group.id];
 		for (session in sessions) if (session.group == "" || groupIds.indexOf(session.group) < 0) add("session:" + key + ":" + session.id, "• " + session.name + " · " + session.state);
 		if (total > shown) rows.push(new KeyedView("more:" + key, new Text("and " + (total - shown) + " more")));
-	}
-
-	/** The pairing field fills the row beside its Paste button; the field's style is fixed once it is made. */
-	static function addressStyle():LayoutStyle {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		return style;
 	}
 }

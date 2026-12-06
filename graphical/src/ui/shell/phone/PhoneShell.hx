@@ -454,18 +454,11 @@ class PhoneShell implements Shell implements PhoneHost {
 		}
 	}
 
-	/** A text field's style is final: its width goes in at construction. */
-	static function stretchWidth():haxeon.ui.LayoutStyle {
-		var style = new haxeon.ui.LayoutStyle();
-		style.width = haxeon.ui.LayoutAxis.stretch();
-		return style;
-	}
-
 	function renameSheet(entry:SessionEntry):View {
 		var field = new TextField("rename-field", renameText, function(value) {
 			renameText = value;
 			app.requestFrame();
-		}, stretchWidth(), "Name");
+		}, ui.TextFieldStyles.singleLine(LayoutAxis.stretch()), "Name");
 		var save = new Button("Save", null, function() {
 			closeSheet(false);
 			notice(phoneCore.rename(entry, renameText) ? "Renamed" : "Could not rename.");

@@ -178,15 +178,9 @@ class RemoteAccessPanel implements View {
 		return checked.origin;
 	}
 
-	static function relayStyle():haxeon.ui.LayoutStyle {
-		var style = new haxeon.ui.LayoutStyle();
-		style.width = LayoutAxis.stretch();
-		return style;
-	}
-
 	function relayField():TextField {
 		var address = new TextField("remote-relay-origin", currentRelayText(), function(value) { relayOrigin = value; relayEdited = true; requestFrame(); },
-			relayStyle(), label:"Relay URL", placeholder:config.RelayUrl.DEFAULT, ellipsizeWhenUnfocused:true);
+			TextFieldStyles.singleLine(LayoutAxis.stretch()), label:"Relay URL", placeholder:config.RelayUrl.DEFAULT, ellipsizeWhenUnfocused:true);
 		return address;
 	}
 
