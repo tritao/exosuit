@@ -32,8 +32,9 @@ class SettingsTab {
 				app.host.activateEditorTab(UiSettingsTab.KEY, pane.id); app.requestFrame(); return;
 			}
 		}
-		app.settingsPanel = new ExosuitSettingsPanel(app.application.settings.store, function() return settingsModels, app.requestFrame, app.desktop, settingsModelPickerState);
-		var tab = new UiSettingsTab(app.settingsPanel);
+		var panel = new ExosuitSettingsPanel(app.application.settings.store, function() return settingsModels, app.requestFrame, app.desktop, settingsModelPickerState);
+		app.settingsPanel = panel;
+		var tab = new UiSettingsTab(panel);
 		tab.content = function(paneId) {
 			app.settingsPanel = tab.panel;
 			return new SettingsTabView(tab, app.requestFrame, function(bounds, id) app.host.editorResolved(paneId, bounds, id));

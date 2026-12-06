@@ -23,7 +23,7 @@ class Preferences {
 		path = projectPath == null ? userPath : projectPath;
 		registry = PreferencesRegistry.create(parent != null);
 		current = parent == null ? new Settings() : parent.current.copy();
-		store = new SettingsStore(registry, path);
+		store = new PreferencesStore(registry, path);
 		attach();
 		refresh();
 		signature = diskSignature();
@@ -58,7 +58,7 @@ class Preferences {
 		nextPoll = now + 0.5;
 		var next = diskSignature();
 		if (!force && next == signature) return parentChanged;
-		var candidate = new SettingsStore(registry, path);
+		var candidate = new PreferencesStore(registry, path);
 		if (candidate.lastError != null) {
 			diagnostics.resize(0); diagnostics.push(candidate.lastError);
 			signature = next;

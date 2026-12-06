@@ -1,9 +1,9 @@
 package ui;
 
-import haxeon.platform.NativeKitError;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.FileWatch;
 import haxeon.platform.FileWatchEvent;
+import std.fs.FileError;
 import scm.ScmService;
 
 /**
@@ -29,8 +29,9 @@ class ScmDirectoryWatch {
 	}
 
 	/**
-		Watches `paths` for one project root, leaving out `excluded`. SCM relies on the watch only while every directory
-		in it is registered; until then, and when a watch cannot be armed, it polls.
+		Watches `paths` for one project root, leaving out `excluded`. SCM relies on the watch while it has a
+		directory registered (a registration is complete when `FileWatch.add` returns); when a watch cannot be armed, it
+		polls.
 	**/
 	public function update(root:String, paths:Array<String>, ?excluded:Array<String>):Void {
 		if (disposed) return;
@@ -49,23 +50,39 @@ class ScmDirectoryWatch {
 		if (current != null) detach(rootKey, root, current);
 		var shared = watches.get(key);
 		if (shared == null) {
-			shared = new SharedScmWatch(key);
-			try {
-				var created = shared;
-				shared.watch = FileWatch.create(events, event -> onEvent(created, event));
-				for (path in exclusions) shared.watch.exclude(path);
-				for (path in selected) shared.watch.add(path, true);
-			} catch (error:NativeKitError) {
-				lastError = error.message;
-				if (shared.watch != null) shared.watch.dispose();
+			var created = new SharedScmWatch(key);
+			var error = arm(created, selected, exclusions);
+			if (error != null) {
+				lastError = error.describe();
+				if (created.watch != null) created.watch.dispose();
 				scm.setWatchAvailable(root, false);
 				return;
 			}
+			shared = created;
 			watches.set(key, shared);
 		}
 		shared.roots.set(rootKey, root);
 		rootWatches.set(rootKey, shared);
 		syncAvailability(shared);
+	}
+
+	/** Creates `shared`'s watch, leaves out `exclusions` and adds `paths`: the first failure, or null. */
+	function arm(shared:SharedScmWatch, paths:Array<String>, exclusions:Array<String>):Null<FileError> {
+		switch FileWatch.create(events, event -> onEvent(shared, event)) {
+			case Ok(watch): shared.watch = watch;
+			case Err(error): return error;
+		}
+		for (path in exclusions)
+			switch shared.watch.exclude(path) {
+				case Ok(_):
+				case Err(error): return error;
+			}
+		for (path in paths)
+			switch shared.watch.add(path, true) {
+				case Ok(_):
+				case Err(error): return error;
+			}
+		return null;
 	}
 
 	public function isWatching(root:String):Bool {
@@ -88,19 +105,20 @@ class ScmDirectoryWatch {
 	function onEvent(shared:SharedScmWatch, event:FileWatchEvent):Void {
 		var roots = [for (root in shared.roots) root];
 		switch event {
-			case Changed(change): for (root in roots) scm.notifyChanged(root, false, null, change.path);
-			case Overflow | Lost(_): for (root in roots) scm.notifyChanged(root, true);
+			case Changed(path, _): for (root in roots) scm.notifyChanged(root, false, null, path);
+			case Rescan | Lost(_): for (root in roots) scm.notifyChanged(root, true);
 			case Failed(error):
-				lastError = "The SCM watch for " + roots.join(", ") + " stopped: " + error.message;
+				lastError = "The SCM watch for " + roots.join(", ") + " stopped: " + error.describe();
 				close(shared);
 				return;
-			case Ready:
 		}
 		syncAvailability(shared);
 	}
 
 	function syncAvailability(shared:SharedScmWatch):Void {
-		var available = !shared.watch.isDisposed() && shared.watch.directories().length > 0 && shared.watch.ready;
+		// Nothing is pending in a watch: `add` returns once its directory is watched, and after lost changes the watch
+		// registers its directories again before it reports Rescan.
+		var available = !shared.watch.isDisposed() && shared.watch.directories().length > 0;
 		for (root in shared.roots) scm.setWatchAvailable(root, available);
 	}
 

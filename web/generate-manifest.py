@@ -9,7 +9,8 @@ excluded = {"NativeDesktopServices.hx", "plugin/DynamicPlugin.hx",
             "plugin/DynamicCompileCompletion.hx", "plugin/NativeSourcePluginLoader.hx"}
 sources = ["src/app/WebMain.hx"]
 for directory in ("src", "graphical/src"):
-    for source in sorted((root / directory).rglob("*.hx")):
+    # Sorted by path segments, case-sensitively, as on POSIX: the same order on every platform.
+    for source in sorted((root / directory).rglob("*.hx"), key=lambda path: path.relative_to(root).parts):
         relative = source.relative_to(root / directory).as_posix()
         if relative.startswith("app/") or relative in excluded:
             continue

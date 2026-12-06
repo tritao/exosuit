@@ -53,20 +53,36 @@ class ExosuitSettingsPanel extends SettingsPanel {
 		}
 	}
 
-	override public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.RenderNode {
-		var node = super.build(context);
-		if (selectedCategory == "editor/fonts") {
+	/**
+		The settings panel, with what Exosuit adds below it: a note while a list editor holds edits not applied yet, and
+		the font preview on the editor fonts page. The panel's root is UIKit's own (`ViewRoot` takes no children), so
+		these sit beside it in a column of the same gap, after its last row.
+	**/
+	override public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
+		var unsaved = hasUnsavedChanges(), fonts = selectedCategory == "editor/fonts";
+		if (!unsaved && !fonts) return super.body(context);
+		var children = [new haxeon.ui.widgets.KeyedView("panel", new SettingsPanelBody(panelBody))];
+		// UIKit's status row no longer says this itself (it dropped the panel's unsaved-changes members).
+		if (unsaved)
+			children.push(new haxeon.ui.widgets.KeyedView("unsaved", new haxeon.ui.widgets.text.Text("Unsaved list changes · Apply each list to save")));
+		if (fonts) {
 			var style = new haxeon.ui.LayoutStyle();
 			style.width = haxeon.ui.LayoutAxis.grow(); style.height = haxeon.ui.LayoutAxis.fit();
 			var path = pathEditor.previewPath.value;
-			node.add(new haxeon.ui.widgets.layout.Column("settings-preview", [
+			children.push(new haxeon.ui.widgets.KeyedView("preview", new haxeon.ui.widgets.layout.Column("settings-preview", [
 				new haxeon.ui.widgets.KeyedView("label", new haxeon.ui.widgets.text.Text("Font preview · " + catalog.store.getInt("editor/fonts/font_size") + " px")),
 				new haxeon.ui.widgets.KeyedView("sample", new SettingsFontPreview(path == null ? catalog.store.getString("editor/fonts/font_path") : path,
 					catalog.store.getInt("editor/fonts/font_size")))
-			], style).build(context));
+			], style)));
 		}
-		return node;
+		var frame = new haxeon.ui.LayoutStyle();
+		frame.width = haxeon.ui.LayoutAxis.grow(); frame.height = haxeon.ui.LayoutAxis.grow();
+		frame.direction = haxeon.ui.LayoutStyle.LayoutDirection.TopToBottom; frame.childGap = 8.0;
+		return new haxeon.ui.widgets.layout.Column("exosuit-settings:with-extras", children, frame).build(context);
 	}
+
+	function panelBody(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot
+		return super.body(context);
 
 	function trackDrafts(editor:haxeon.ui.properties.StructuredPropertyEditor):Void {
 		editor.retainDrafts = true;
@@ -74,12 +90,14 @@ class ExosuitSettingsPanel extends SettingsPanel {
 		listEditors.push(editor);
 	}
 
-	override public function hasUnsavedChanges():Bool {
+	/** Whether a list editor holds edits not applied yet. */
+	public function hasUnsavedChanges():Bool {
 		for (editor in listEditors) if (editor.hasDrafts()) return true;
 		return false;
 	}
 
-	override public function discardUnsavedChanges():Void {
+	/** Drops the list editors' edits not applied yet. */
+	public function discardUnsavedChanges():Void {
 		for (editor in listEditors) editor.discardDrafts();
 	}
 
@@ -110,7 +128,7 @@ class ExosuitSettingsPanel extends SettingsPanel {
 			options.structure = haxeon.ui.properties.PropertyValue.PropertyStructure.List(
 				haxeon.ui.properties.PropertyValue.PropertyStructure.Value(PropertyType.Text), null, null, path == "editor/fonts/font_fallback_paths" ? "Font" : path == "files/explorer/excluded_names" ? "Name" : "Command part");
 		options.validator = function(_, value) return switch value {
-			case Custom(_, data): definition.validate(encode(data));
+			case Custom(_, data): config.PreferencesRegistry.validate(definition, encode(data));
 			default: "Invalid setting value";
 		};
 		catalog.setDescriptor(path, new PropertyDescriptor(path, definition.label, PropertyType.Custom(typeId),
@@ -162,4 +180,15 @@ class ExosuitSettingsPanel extends SettingsPanel {
 		invalidateInspector();
 		return super.currentInspector();
 	}
+}
+
+/** A view whose body is another view's, so a subclass can place its parent's body among other views. */
+private class SettingsPanelBody implements haxeon.ui.core.View {
+	final render:haxeon.ui.core.BuildContext->haxeon.ui.core.ViewRoot;
+
+	public function new(render:haxeon.ui.core.BuildContext->haxeon.ui.core.ViewRoot)
+		this.render = render;
+
+	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot
+		return render(context);
 }

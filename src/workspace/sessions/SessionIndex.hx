@@ -85,7 +85,9 @@ class SessionIndex {
 		switch q.sectioning {
 			case None:
 				return found.length == 0 ? [] : [{id: "all", title: ["All"], entries: found}];
-			case Workspace:
+			// TODO(M1): qualified, as haxeon resolves a bare `Workspace` here to module workspace.Workspace and makes it
+			// (with config.Preferences and the UI package) reachable from every program that uses the session index.
+			case SessionSectioning.Workspace:
 				return byWorkspace(found);
 			case Group:
 				return byGroup(found);
