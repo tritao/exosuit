@@ -263,7 +263,7 @@ private class ActivityBarDrag {
 				clear(); suppressClick = true; event.preventDefault(); repaint();
 				return;
 			}
-			if (menu == null || !UiKey.isContextMenuRequest(event.key, event.modifiers)) return;
+			if (menu == null || !event.isContextMenuRequest()) return;
 			var focused = root.find(event.target);
 			var key = focused == null ? null : focused.styleKey;
 			var prefix = ActivityBar.BUTTON_KEY_PREFIX;

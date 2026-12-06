@@ -102,9 +102,10 @@ class DevToolsApp implements UiApplication implements UiDiagnosticsProvider {
 			canvas.fillRectIfPositive(new Rect(0, budgetY, geometry.width, 1), Color.fromBytes(220, 110, 100));
 		}, style(120), "Frame CPU duration history");
 		chart.on("pointerDown", function(event) {
-			var geometry = ui.root == null ? null : ui.root.find(event.currentTarget);
-			if (frames.length > 0 && geometry != null && geometry.resolved != null) {
-				var index = Std.int(event.localX / geometry.resolved.width * frames.length);
+			var node = ui.root == null ? null : ui.root.find(event.currentTarget);
+			var geometry = node == null ? null : node.resolved;
+			if (frames.length > 0 && geometry != null) {
+				var index = Std.int(event.localX / geometry.width * frames.length);
 				if (index >= 0 && index < frames.length) { selectedFrame = frames[index]; client.frameId = selectedFrame.id; }
 				host.requestFrame();
 			}

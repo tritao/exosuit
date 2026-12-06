@@ -530,7 +530,7 @@ class EditorPane implements View {
 			if (event.button == 1) requestMenu(event);
 		});
 		node.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, function(event) {
-			if (haxeon.ui.core.UiKey.isContextMenuRequest(event.key, event.modifiers)) requestMenu(event);
+			if (event.isContextMenuRequest()) requestMenu(event);
 		});
 		container.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, function(event) {
 			var handler = onNavigationKey;
