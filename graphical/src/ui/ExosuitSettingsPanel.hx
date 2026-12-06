@@ -46,9 +46,7 @@ class ExosuitSettingsPanel extends SettingsPanel {
 		editorRegistry.register(pathEditor);
 		var fonts = new FontListEditor();
 		var chooser = dialogs;
-		// TODO(H-CHOOSE): haxeon declares chooseItems' handler borrowed, yet a host chooser answers after the call; the
-		// cast keeps it until haxeon marks it @:escaping (HAXEON-REQUESTS.md H-CHOOSE).
-		if (chooser != null) fonts.list.chooseItems = cast function(@:escaping handler:Array<String>->Void) {
+		if (chooser != null) fonts.list.chooseItems = function(handler:Array<String>->Void) {
 			chooser.openFile(function(accepted, paths) { if (accepted) handler(paths); }, "Choose fallback fonts", null, true);
 		};
 		trackDrafts(fonts.list);
