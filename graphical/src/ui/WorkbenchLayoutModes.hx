@@ -1,7 +1,6 @@
 package ui;
 
 import haxeon.ui.docking.DockNode;
-import haxeon.ui.docking.DockNodeTools;
 import haxeon.ui.docking.DockWorkspaceModel;
 import haxeon.ui.sidebar.SidebarModel;
 
@@ -61,7 +60,7 @@ class WorkbenchLayoutModes {
 		};
 	}
 	static function onlyTools(node:DockNode):Bool {
-		var ids = DockNodeTools.panelIds(node); if (ids.length == 0) return false;
+		var ids = node.panelIds(); if (ids.length == 0) return false;
 		for (id in ids) if (["problems", "build", "terminal"].indexOf(id) < 0) return false;
 		return true;
 	}
@@ -167,7 +166,7 @@ class WorkbenchLayoutModes {
 			// With nothing left on the rail for the sidebar, e.g. Agents before its Workbench exists, the sidebar stays closed.
 			var left = current.left && selected != null;
 			sidebar.setVisible(left);
-			if (left && !dock.isOpen("explorer")) dock.dock("explorer", DockNodeTools.firstPanel(dock.root), haxeon.ui.docking.DockNode.DockDropZone.Left);
+			if (left && !dock.isOpen("explorer")) dock.dock("explorer", dock.root.firstPanel(), haxeon.ui.docking.DockNode.DockDropZone.Left);
 			else if (!left && dock.isOpen("explorer")) dock.close("explorer");
 		}
 		computeRail();

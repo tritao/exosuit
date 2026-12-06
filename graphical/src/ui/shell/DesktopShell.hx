@@ -1,7 +1,6 @@
 package ui.shell;
 
 import haxeon.ui.core.View;
-import haxeon.ui.docking.DockNodeTools;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.docking.DockWorkspace.DockPanelContent;
 import haxeon.ui.docking.DockWorkspace;

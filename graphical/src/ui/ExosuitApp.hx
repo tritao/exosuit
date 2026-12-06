@@ -517,9 +517,9 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		};
 		layoutModes.afterApply = function() {
 			if (!phoneModeApplying) return;
-			desktopDockRoot = haxeon.ui.docking.DockNodeTools.clone(dock.root);
+			desktopDockRoot = dock.root.clone();
 			desktopDockActivePanel = dock.activePanelId;
-			phoneContentRoot = haxeon.ui.docking.DockNodeTools.remove(haxeon.ui.docking.DockNodeTools.remove(dock.root, "explorer"), "context-panel");
+			phoneContentRoot = dock.root.remove("explorer").remove("context-panel");
 			phoneLayoutActive = true; phoneModeApplying = false; responsive.syncPhoneDockRoot();
 		};
 		host.afterContextRestore = function() { layoutModes.resume(); layoutModes.refreshContext(); };
@@ -944,7 +944,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			case Panel("explorer"): return;
 			default:
 		}
-		var content = haxeon.ui.docking.DockNodeTools.remove(dock.root, "explorer");
+		var content = dock.root.remove("explorer");
 		// The split's ratio is of the whole width: the dock's dividers are hairlines laid over the split and take no room
 		// (DockWorkspace, dividerHairline). A divider taken off here made the side bar ~0.66 % wider at each show.
 		var width = Math.max(1.0, workbenchAvailableWidth());
@@ -2038,7 +2038,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	static function panelWidth(node:DockNode, available:Float, id:String):Float {
 		return switch node {
 			case Split(axis, ratio, first, second):
-				var inFirst = haxeon.ui.docking.DockNodeTools.contains(first, id);
+				var inFirst = first.contains(id);
 				var share = axis == DockSplitAxis.Horizontal ? (inFirst ? ratio : 1 - ratio) : 1.0;
 				panelWidth(inFirst ? first : second, available * share, id);
 			case _: available;

@@ -34,7 +34,6 @@ import haxeon.ui.docking.DockWorkspaceModel;
 import haxeon.ui.docking.DockNode.DockPanelDescriptor;
 import haxeon.ui.docking.DockNode.DockDropZone;
 import haxeon.ui.docking.DockNode;
-import haxeon.ui.docking.DockNodeTools;
 import haxeon.ui.core.WidgetId;
 import workspace.ContextKey;
 import workspace.Workspace;
@@ -242,7 +241,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 		this.requestFrame = requestFrame;
 		commandView.onChanged = requestFrame;
 		this.dockActions = dockActions;
-		defaultDockLayout = DockNodeTools.clone(dockActions.model.defaultRoot);
+		defaultDockLayout = dockActions.model.defaultRoot.clone();
 		activePane = new UiEditorPane("editor");
 		panes.push(activePane);
 		notifiedActiveIdentity = activeTabIdentity();
