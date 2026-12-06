@@ -2,7 +2,7 @@ package workspace.runtime;
 
 import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcError;
-import haxeon.wire.MessagePack;
+import std.wire.MessagePack;
 import workspace.service.WorkspaceAgentProtocol;
 import workspace.service.WorkspaceAgentProtocol.AgentRecord;
 import workspace.service.WorkspaceCatalogProtocol;

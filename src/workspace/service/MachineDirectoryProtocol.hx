@@ -2,7 +2,7 @@ package workspace.service;
 
 import haxe.io.Bytes;
 import haxeon.rpc.RpcMethod;
-import haxeon.wire.MessagePack;
+import std.wire.MessagePack;
 import workspace.service.WorkspaceCatalogProtocol.WorkspaceRef;
 
 /** Asks for the machine's directory; `machine`, when set, must be this machine's id or the call fails with `machine_mismatch`. */

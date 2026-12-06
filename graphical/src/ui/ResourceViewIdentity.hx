@@ -1,7 +1,7 @@
 package ui;
 
 import haxe.crypto.Sha256;
-import haxeon.wire.JsonWire;
+import std.wire.JsonWire;
 
 @:wire typedef ResourceReference = {
 	@:id(1) var resource:String;

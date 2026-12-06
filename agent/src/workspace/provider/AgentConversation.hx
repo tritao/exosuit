@@ -143,7 +143,7 @@ class AgentConversation {
    id:e.id,turn:e.turn,kind:e.kind,title:e.title,text:e.text.substring(0,384),detail:e.detail.substring(0,128),state:e.state,
    contentDigest:e.contentDigest,truncated:e.truncated || e.text.length > 384 || e.detail.length > 128,files:retainedFiles(e,128),images:e.images
   }];
-  while (saved.length > 0 && haxeon.wire.MessagePack.encode(saved).length > 6144) saved.shift();
+  while (saved.length > 0 && std.wire.MessagePack.encode(saved).length > 6144) saved.shift();
   return saved;
  }
 }

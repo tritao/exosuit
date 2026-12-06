@@ -3,7 +3,7 @@ package workspace.service;
 import haxe.io.Bytes;
 import haxe.Int64;
 import haxeon.rpc.RpcMethod;
-import haxeon.wire.MessagePack;
+import std.wire.MessagePack;
 
 @:wire typedef TerminalTheme = {
 @:id(1) var foreground:Int;

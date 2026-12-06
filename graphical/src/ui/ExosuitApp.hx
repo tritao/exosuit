@@ -238,7 +238,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		The root build's own invalidation: `view` reads it first, `requestFrame` and the change detector bump it. Exosuit's
 		state is mostly plain fields that a build cannot track, so a change to it asks for a full build through this signal.
 	**/
-	final frameTick = new haxeon.reactive.Signal<Int>(0);
+	final frameTick = new std.reactive.Signal<Int>(0);
 	/** The plain values the root build shows, compared before each frame (see submit). */
 	final rootChanges = new RootChangeDetector();
 	/** `view` as one closure for every frame: the cached submission reuses an idle frame only with the same build callback. */
@@ -250,7 +250,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	/** The cache key of every root submission: what invalidates the root is `frameTick` and the tracked reads of its build. */
 	static inline final ROOT_KEY = "exosuit-root";
 	/** The title bar's frames-per-second reading, written once a second by pollBackground and read by the toolbar. */
-	final frameRateLabel = new haxeon.reactive.Signal<String>("");
+	final frameRateLabel = new std.reactive.Signal<String>("");
 	var nextBackgroundPoll:Float = 0.0;
 	/** A shell's timed change (a snackbar running out) redraws at this time; 0 is none. */
 	public var shellRedrawAt:Float = 0.0;

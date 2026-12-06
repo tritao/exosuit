@@ -6,7 +6,7 @@ import workspace.service.WorkspaceAgentContentPersistence;
 import workspace.TextFileContent;
 import sqlitekit.Database;
 import sqlitekit.Statement;
-import haxeon.wire.MessagePack;
+import std.wire.MessagePack;
 import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspacePersistence;
 import workspace.service.WorkspaceService;
@@ -252,7 +252,7 @@ class WorkspaceSqliteStore implements WorkspacePersistence implements WorkspaceT
   statement("SELECT id,payload,length(payload),length(CAST(id AS BLOB)) FROM workspace_terminals ORDER BY id LIMIT 257",function(row) {
    while(row.step()) {
     if(integer(row.columnInt64(3))>512) throw "Oversized terminal identity";
-    var record:TerminalRecord=haxeon.wire.MessagePack.decode(blob(row,1,integer(row.columnInt64(2)),16384));
+    var record:TerminalRecord=std.wire.MessagePack.decode(blob(row,1,integer(row.columnInt64(2)),16384));
     if(record.id!=row.columnText(0)) throw "Terminal identity mismatch";
     result.push(record);
    }

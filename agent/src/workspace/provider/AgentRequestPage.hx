@@ -1,6 +1,6 @@
 package workspace.provider;
 
-import haxeon.wire.MessagePack;
+import std.wire.MessagePack;
 import workspace.service.WorkspaceAgentProtocol.AgentRequest;
 
 /** Keep pending decisions inside relay-sized snapshots without losing their queue. */

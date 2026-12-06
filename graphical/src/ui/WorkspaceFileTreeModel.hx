@@ -1,7 +1,7 @@
 package ui;
 
-import haxeon.reactive.ReactiveRuntime;
-import haxeon.reactive.Signal;
+import std.reactive.ReactiveRuntime;
+import std.reactive.Signal;
 import haxeon.ui.LayoutAlignmentY;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;

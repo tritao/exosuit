@@ -1,6 +1,6 @@
 package workspace.client;
 
-import haxeon.wire.MessagePack;
+import std.wire.MessagePack;
 import workspace.service.WorkspaceAgentProtocol.AgentView;
 import workspace.service.WorkspaceAgentProtocol.AgentActivityItem;
 

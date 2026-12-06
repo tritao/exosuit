@@ -50,7 +50,7 @@ class WorkspaceScmTestMain {
 			id:"legacy", provider:"git", root:"/repo", kind:"worktree", trusted:true,
 			staging:true, partialStaging:true, amend:true, branches:true, remotes:true, stash:false
 		};
-		var decoded:workspace.service.WorkspaceScmProtocol.WorkspaceScmRepository = haxeon.wire.MessagePack.decode(haxeon.wire.MessagePack.encode(legacy));
+		var decoded:workspace.service.WorkspaceScmProtocol.WorkspaceScmRepository = std.wire.MessagePack.decode(std.wire.MessagePack.encode(legacy));
 		require(decoded.worktrees != true, "Legacy repository unexpectedly advertised worktree creation");
 		var oldRequest = WorkspaceScmProtocol.SNAPSHOT.decodeRequest(bytes("8301a17702a17263928101a17892c301"));
 		require(oldRequest.workspace == "w" && oldRequest.repository == "r",

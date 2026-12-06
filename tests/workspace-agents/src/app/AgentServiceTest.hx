@@ -32,7 +32,7 @@ class AgentServiceTest {
   for (i in 0...16) pending.push({id:"request-"+i,method:"item/tool/requestUserInput",detail:StringTools.rpad("", "界", 1800),reviewable:true});
   var page=workspace.provider.AgentRequestPage.project(pending);
   require(page.requests.length>0 && page.omitted==pending.length-page.requests.length
-   && haxeon.wire.MessagePack.encode(page.requests).length <= workspace.provider.AgentRequestPage.MAX_BYTES,
+   && std.wire.MessagePack.encode(page.requests).length <= workspace.provider.AgentRequestPage.MAX_BYTES,
    "Pending request page exceeded its relay budget");
   pending.shift();
   var next=workspace.provider.AgentRequestPage.project(pending);

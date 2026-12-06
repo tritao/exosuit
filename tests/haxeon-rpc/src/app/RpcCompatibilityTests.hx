@@ -2,8 +2,8 @@ package app;
 
 import haxe.io.Bytes;
 import haxeon.rpc.*;
-import haxeon.wire.MessagePack;
-import haxeon.wire.MessagePackFrame;
+import std.wire.MessagePack;
+import std.wire.MessagePackFrame;
 import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.service.WorkspaceAgentProtocol;
@@ -158,13 +158,13 @@ class RpcCompatibilityTests {
 		// M19 Phase 5: a search match names its root (field 8) and a root descriptor its folder (field 4); older peers skip both.
 		var rootedMatch:FileSearchMatch = {path: "a.txt", kind: "file", revision: "rev", line: 2, column: 5, length: 6, preview: "needle", root: "r"};
 		var rootedMatchBytes = bytes("8801a5612e74787402a466696c6503a372657604020505060607a66e6565646c6508a172");
-		var decodedMatch:FileSearchMatch = haxeon.wire.MessagePack.decode(rootedMatchBytes);
-		require(haxeon.wire.MessagePack.encode(rootedMatch).compare(rootedMatchBytes) == 0 && decodedMatch.root == "r",
+		var decodedMatch:FileSearchMatch = std.wire.MessagePack.decode(rootedMatchBytes);
+		require(std.wire.MessagePack.encode(rootedMatch).compare(rootedMatchBytes) == 0 && decodedMatch.root == "r",
 			"Search match root field vector changed");
 		var rootDescriptor:FileRootDescriptor = {id: "r", name: "n", capabilities: ["stat"], path: "/p"};
 		var rootDescriptorBytes = bytes("8401a17202a16e0391a47374617404a22f70");
-		var decodedDescriptor:FileRootDescriptor = haxeon.wire.MessagePack.decode(rootDescriptorBytes);
-		require(haxeon.wire.MessagePack.encode(rootDescriptor).compare(rootDescriptorBytes) == 0 && decodedDescriptor.path == "/p",
+		var decodedDescriptor:FileRootDescriptor = std.wire.MessagePack.decode(rootDescriptorBytes);
+		require(std.wire.MessagePack.encode(rootDescriptor).compare(rootDescriptorBytes) == 0 && decodedDescriptor.path == "/p",
 			"Root descriptor path field vector changed");
 		require(WorkspaceFoldersProtocol.SET.id == 153 && WorkspaceFoldersProtocol.CAPABILITY == "workspace.folders.manage",
 			"Workspace folders method id or capability changed");

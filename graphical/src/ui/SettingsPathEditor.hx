@@ -18,7 +18,7 @@ import platform.HostFileDialogs;
 class SettingsPathEditor extends StructuredPropertyEditor {
 	public static inline var TYPE = "exosuit.font-path";
 	/** Text typed into the path field since the saved path last changed (ExosuitSettingsPanel clears it); the font preview shows it. */
-	public final previewPath = new haxeon.reactive.Signal<Null<String>>(null);
+	public final previewPath = new std.reactive.Signal<Null<String>>(null);
 	final dialogs:Null<HostFileDialogs>;
 	public function new(dialogs:Null<HostFileDialogs>) { super(TYPE); this.dialogs = dialogs; }
 	override public function display(value:Dynamic):String return Std.string(value);

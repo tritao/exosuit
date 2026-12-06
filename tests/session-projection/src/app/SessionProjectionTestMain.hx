@@ -3,7 +3,7 @@ package app;
 import workspace.provider.CodexConversation;
 import workspace.service.WorkspaceAgentProtocol.AgentActivityItem;
 import workspace.service.WorkspaceAgentProtocol.AgentFileChange;
-import haxeon.wire.MessagePack;
+import std.wire.MessagePack;
 
 class SessionProjectionTestMain {
   static function require(value:Bool, message:String):Void { if (!value) throw message; }

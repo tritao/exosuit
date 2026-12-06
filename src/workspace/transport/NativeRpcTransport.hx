@@ -2,10 +2,10 @@ package workspace.transport;
 
 import haxe.io.Bytes;
 import haxeon.rpc.MessageTransport;
-import haxeon.wire.MessagePackFrame;
+import std.wire.MessagePackFrame;
 // HAXEON-BUG: MessagePackFrame defaults a parameter from MessagePackReader, which the compiler resolves in the importing module (C-handoffs.md).
-import haxeon.wire.MessagePackReader;
-import haxeon.wire.MessagePackFrameReader;
+import std.wire.MessagePackReader;
+import std.wire.MessagePackFrameReader;
 import nativekit.ffi.NativeKitTypes;
 
 /** NativeKit exposes byte streams on local sockets and browser/native WebSockets.

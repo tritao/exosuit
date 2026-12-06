@@ -2,7 +2,7 @@ package workspace.provider;
 
 import haxe.Json;
 import haxe.io.Path;
-import haxeon.wire.MessagePack;
+import std.wire.MessagePack;
 import sys.FileSystem;
 import sys.io.File;
 import haxeon.rpc.RpcContext;

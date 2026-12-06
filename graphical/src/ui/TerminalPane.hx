@@ -13,7 +13,7 @@ import haxeon.ui.TextColorRange;
 import haxeon.ui.TextStyle;
 import haxeon.ui.TextWrap;
 import haxe.io.Bytes;
-import haxeon.reactive.Signal;
+import std.reactive.Signal;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
 import haxeon.platform.input.TextEdit;

@@ -78,7 +78,7 @@ class ScmPanelController {
 		frame tick may not be bumped from inside a build.
 	**/
 	function discovered(_:scm.ScmJobResult<Array<scm.ScmRepository>>):Void
-		if (!haxeon.reactive.ReactiveRuntime.isTracking()) app.requestFrame();
+		if (!std.reactive.ReactiveRuntime.isTracking()) app.requestFrame();
 	/**
 		The source behind the editor's change markers and hunk actions. It never narrows to the Agents group's folder: a
 		file opened from anywhere keeps its markers. While the Source Control source narrows, this one covers the active

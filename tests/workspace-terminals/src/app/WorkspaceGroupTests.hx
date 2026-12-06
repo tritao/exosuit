@@ -295,7 +295,7 @@ class WorkspaceGroupTests {
 			revision: 1,
 			workspaceRoot: wideRoot
 		};
-		require(haxeon.wire.MessagePack.encode(wide).length > 8192, "Unicode metadata fixture did not exercise expanded blob budget");
+		require(std.wire.MessagePack.encode(wide).length > 8192, "Unicode metadata fixture did not exercise expanded blob budget");
 		var wideStore = new WorkspaceSqliteStore(root + "/wide-metadata.sqlite", "w", seed.snapshot());
 		wideStore.saveTerminal(wide);
 		var wideRead = wideStore.loadTerminals();

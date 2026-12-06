@@ -2,7 +2,7 @@ package workspace.service;
 
 import haxe.io.Bytes;
 import haxeon.rpc.RpcMethod;
-import haxeon.wire.MessagePack;
+import std.wire.MessagePack;
 
 /** Durable intent written before changing a native tool's title. */
 @:wire typedef AgentRenameIntent = {

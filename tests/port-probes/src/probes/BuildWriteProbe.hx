@@ -1,7 +1,7 @@
 package probes;
 
-import haxeon.reactive.ReactiveRuntime;
-import haxeon.reactive.Signal;
+import std.reactive.ReactiveRuntime;
+import std.reactive.Signal;
 import haxeon.ui.FontCollection;
 import haxeon.ui.core.State;
 import haxeon.ui.widgets.text.Text;

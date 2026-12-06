@@ -3,7 +3,7 @@ package app;
 import haxe.io.Bytes;
 import haxeon.platform.Runtime;
 import haxeon.rpc.*;
-import haxeon.wire.MessagePack;
+import std.wire.MessagePack;
 import workspace.service.*;
 import workspace.service.WorkspaceProtocol;
 import workspace.transport.*;

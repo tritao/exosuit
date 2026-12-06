@@ -29,12 +29,12 @@ class AgentImageStagingTest {
   var stage = new AgentImageStaging(base, root, random, function() return now, secureDir, function(_) return true, function(_) return true, function() {});
   function request(session:String, operation:String, upload:Null<String>, size:Int, offset:Int, bytes:Null<Bytes>):AgentImageUpload
    return {workspace:"workspace",instance:"instance",session:session,operation:operation,upload:upload,size:size,offset:offset,bytes:bytes};
-  var frame = haxeon.wire.MessagePack.encode(request("one", "chunk", StringTools.lpad("1", "0", 64),
+  var frame = std.wire.MessagePack.encode(request("one", "chunk", StringTools.lpad("1", "0", 64),
    AgentImageStaging.MAX_IMAGE, 0, Bytes.alloc(AgentImageStaging.MAX_CHUNK)));
   require(frame.length < workspace.transport.NoiseMessageTransport.MAX_PLAINTEXT_BYTES, "Maximum upload chunk exceeds the secure relay frame");
   var legacy:workspace.service.WorkspaceAgentProtocol.AgentView = {record:{id:"one",name:"One",group:"work",cwd:"/repo",thread:"thread",
    state:"idle",turn:null,workspaceRoot:"/repo"},activity:"",requests:[],error:null};
-  var legacyDecoded:workspace.service.WorkspaceAgentProtocol.AgentView = haxeon.wire.MessagePack.decode(haxeon.wire.MessagePack.encode(legacy));
+  var legacyDecoded:workspace.service.WorkspaceAgentProtocol.AgentView = std.wire.MessagePack.decode(std.wire.MessagePack.encode(legacy));
   require(legacyDecoded.supportsImageUpload == null, "Legacy provider unexpectedly advertised image upload");
   var imageOnly = workspace.provider.CodexProvider.turnInput("", ["host-private-image.png"]);
   require(imageOnly.length == 1 && Reflect.field(imageOnly[0], "type") == "localImage"
@@ -113,7 +113,7 @@ class AgentImageStagingTest {
   while(pos<large.length) {var chunk:workspace.service.WorkspaceAgentProtocol.AgentContentChunk=cast restored.readArchive("one","turn2","user2",largeUpload.upload,pos);
    require(chunk!=null && chunk.offset==pos && chunk.total==large.length && chunk.bytes.length<=24*1024,
     "Archived image returned an invalid chunk");
-   require(haxeon.wire.MessagePack.encode(chunk).length<workspace.transport.NoiseMessageTransport.MAX_PLAINTEXT_BYTES,
+   require(std.wire.MessagePack.encode(chunk).length<workspace.transport.NoiseMessageTransport.MAX_PLAINTEXT_BYTES,
     "Archived image chunk exceeded relay bounds");
    assembled.blit(pos,chunk.bytes,0,chunk.bytes.length);pos+=chunk.bytes.length;}
   require(assembled.compare(large)==0,"Chunked archived image changed bytes");

@@ -8,7 +8,7 @@ import haxe.io.Bytes;
 */
 class RelaySocketLink {
 	public static inline final MAX_WORKER_FRAME_BYTES:Int = 64 * 1024;
-	public static inline final MAX_MESSAGE_BYTES:Int = MAX_WORKER_FRAME_BYTES - RelayFrameCodec.ENVELOPE_BYTES - haxeon.wire.MessagePackFrame.HEADER_BYTES;
+	public static inline final MAX_MESSAGE_BYTES:Int = MAX_WORKER_FRAME_BYTES - RelayFrameCodec.ENVELOPE_BYTES - std.wire.MessagePackFrame.HEADER_BYTES;
 	public static inline final MAX_CHANNELS:Int = 8;
 	public static inline final MAX_CHANNEL_QUEUE_BYTES:Int = 1048576;
 	public static inline final MAX_CHANNEL_QUEUE_MESSAGES:Int = 32;

@@ -3,7 +3,7 @@ package workspace.service;
 import haxe.Int64;
 import haxe.io.Bytes;
 import haxeon.rpc.RpcMethod;
-import haxeon.wire.MessagePack;
+import std.wire.MessagePack;
 import workspace.service.WorkspaceProtocol.WorkspaceRepositoryRequest;
 import workspace.service.WorkspaceProtocol.WorkspaceRootRequest;
 import workspace.service.WorkspaceProtocol.WorkspaceRootWatchRequest;

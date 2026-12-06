@@ -4,9 +4,9 @@ import haxe.io.Bytes;
 import haxeon.rpc.RpcEnvelope;
 import haxeon.rpc.RpcProtocol;
 import haxeon.rpc.MemoryTransport;
-import haxeon.wire.JsonWire;
-import haxeon.wire.MessagePackFrame;
-import haxeon.wire.MessagePackFrameReader;
+import std.wire.JsonWire;
+import std.wire.MessagePackFrame;
+import std.wire.MessagePackFrameReader;
 import haxeon.rpc.RpcMethodKey;
 
 class RpcTestMain {

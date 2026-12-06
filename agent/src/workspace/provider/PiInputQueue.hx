@@ -2,7 +2,7 @@ package workspace.provider;
 
 import haxe.crypto.Sha256;
 import haxe.io.Bytes;
-import haxeon.wire.MessagePack;
+import std.wire.MessagePack;
 import workspace.service.WorkspaceAgentProtocol;
 
 /** A bounded durable outbox. The serial rejects expired tokens even after their receipts are pruned. */

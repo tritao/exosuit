@@ -1,13 +1,13 @@
 package app;
 
 import haxe.io.Bytes;
-import haxeon.async.Future;
+import std.async.Future;
 import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcContext;
 import haxeon.rpc.RpcError;
 import haxeon.rpc.RpcMethod;
-import haxeon.wire.MessagePack;
+import std.wire.MessagePack;
 
 @:wire typedef Query = {@:id(1) var name:String;}
 @:wire typedef Answer = {@:id(1) var text:String;}

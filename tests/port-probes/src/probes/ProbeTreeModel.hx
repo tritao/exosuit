@@ -1,6 +1,6 @@
 package probes;
 
-import haxeon.reactive.Signal;
+import std.reactive.Signal;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.collections.TreeRootMetadata;
 import haxeon.ui.widgets.collections.TreeViewModel;
