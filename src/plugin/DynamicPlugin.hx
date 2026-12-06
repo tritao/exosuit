@@ -6,6 +6,9 @@ import compiler.Compiler;
 import compiler.Compiler.CompileResult;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.core.Diagnostic.CompileError;
+import compiler.core.Source.SourceFile;
+import compiler.syntax.Lexer;
+import compiler.syntax.Parser;
 import config.LanguageServerCommand;
 import runtime.LoadedModule;
 import runtime.PatchSet;
@@ -253,11 +256,36 @@ class DynamicPlugin implements Plugin {
 
 	function compilePlugin():CompileResult {
 		try {
+			compiler.setExportedFunctions(exportedFunctions());
 			return compiler.compile(manifest.entry);
 		} catch (error:CompileError) {
 			var diagnostic = error.diagnostic;
 			throw '${diagnostic.span.file.path}:${diagnostic.span.start}: ${diagnostic.code}: ${diagnostic.message}';
 		}
+	}
+
+	/**
+		The functions the host calls by name: every module-level function of the entry module, and every static function of
+		the class named like it, as `<entry>.<name>`. A HashLink build keeps only what its roots reach (`main`, initializers
+		and the exports), and nothing in a plugin calls `activate`, its commands or the callbacks it registers by name, so
+		each is an export, which is also the name the loaded module gives it.
+	**/
+	function exportedFunctions():Array<String> {
+		var names:Array<String> = [];
+		for (index in 0...manifest.sources.length) {
+			var path = modulePath(manifest.sources[index]);
+			if (path != manifest.entry + ".hx")
+				continue;
+			var program = new Parser(new Lexer(new SourceFile(path, contents[index])).tokenize()).parseProgram();
+			for (fn in program.functions)
+				names.push(manifest.entry + "." + fn.name);
+			for (declaration in program.classes)
+				if (declaration.name == manifest.entry)
+					for (method in declaration.methods)
+						if (method.isStatic)
+							names.push(manifest.entry + "." + method.name);
+		}
+		return names;
 	}
 
 	function reload(build:CompileResult):Void {
