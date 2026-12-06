@@ -199,7 +199,7 @@ class DeviceMachine {
 		}
 		openStream({machine: machine, workspace: id}, start, function(stream, opened, error) {
 			if (stream == null || opened == null) {
-				done(null, error == null ? "The machine is not connected" : describe(error.code));
+				done(null, error == null ? "The machine is not connected" : describe(error.code()));
 				return;
 			}
 			var generation = opened.generation, root = opened.root;
@@ -301,12 +301,12 @@ class DeviceMachine {
 				return;
 			reading = false;
 			refreshAt = clock() + REFRESH_MS;
-			error = failure.code;
+			error = failure.code();
 			revision++;
 			// The relay keeps a device's socket when the machine behind it goes away and comes back (the desktop restarting), and nothing
 			// tells the device: the old Noise session is dead and every request times out. Closing the connection makes the client dial
 			// again, with a fresh handshake the new machine process accepts.
-			if (failure.code == "timeout")
+			if (failure.code() == "timeout")
 				connection.close("directory_timeout");
 		});
 	}
@@ -347,18 +347,18 @@ class DeviceMachine {
 	public function openStream(ref:WorkspaceRef, start:Bool, done:(Null<MessageTransport>, Null<WorkspaceStream>, Null<RpcError>) -> Void):Void {
 		var connection = machineConnection, link = mux;
 		if (disposed || connection == null || link == null || !connected() || !link.isOpen()) {
-			done(null, null, new RpcError("disconnected", "The machine is not connected", false));
+			done(null, null, Remote("disconnected", "The machine is not connected", false));
 			return;
 		}
 		RpcCalls.call(connection, MachineDirectoryProtocol.OPEN, {ref: ref, start: start}, OPEN_TIMEOUT, function(opened:WorkspaceStream) {
 			if (machineConnection != connection || mux != link) {
 				// The channel changed while the machine was answering: the stream died with it. Tell the machine anyway.
-				done(null, null, new RpcError("disconnected", "The machine connection changed", false));
+				done(null, null, Remote("disconnected", "The machine connection changed", false));
 				return;
 			}
 			var stream = link.open(opened.stream);
 			if (stream == null || !sameRef(opened.ref, ref)) {
-				done(null, null, new RpcError("invalid_response", "The machine opened an unusable stream", false));
+				done(null, null, Remote("invalid_response", "The machine opened an unusable stream", false));
 				if (stream != null)
 					stream.close();
 				else

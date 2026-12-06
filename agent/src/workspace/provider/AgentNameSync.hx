@@ -5,7 +5,7 @@ import workspace.service.WorkspaceAgentProtocol;
 import workspace.service.AgentNames;
 
 typedef NativeNameReadDone = (Null<String>, Null<RpcError>)->Void;
-typedef NativeNameRead = NativeNameReadDone->Void;
+typedef NativeNameRead = ((Null<String>, Null<RpcError>)->Void)->Void;
 typedef NativeNameWrite = (String, Null<String>, Null<RpcError>->Void)->Void;
 
 /** Native title is authoritative only after opt-in. A saved intent reconciles partial failures without repeating writes. */
@@ -23,7 +23,7 @@ class AgentNameSync {
   this.record=record;this.save=save;this.read=read;this.write=write;this.clock=clock;
  }
  public function dispose():Void disposed=true;
- static function error(code:String,message:String,ambiguous:Bool=false):RpcError return new RpcError(code, message, ambiguous);
+ static function error(code:String,message:String,ambiguous:Bool=false):RpcError return Remote(code, message, ambiguous);
  function update(name:String,metadata:AgentNameMetadata):Void {
   var previous=record.name,old=record.nameMetadata;
   record.name=name;record.nameMetadata=metadata;

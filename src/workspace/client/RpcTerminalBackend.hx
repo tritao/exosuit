@@ -8,6 +8,7 @@ import haxe.Int64;
 import haxeon.rpc.RpcConnection;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.transport.RpcCalls;
+import workspace.transport.RpcFailures;
 
 /** Client attachment only: close/detach never kills a service-owned shell. */
 class RpcTerminalBackend implements TerminalBackend {
@@ -279,8 +280,8 @@ class RpcTerminalBackend implements TerminalBackend {
       controlPending = false;
       // Another viewer may have restarted it first. Refresh rather than retry input.
       replayDirty = true; nextRead = 0;
-      if (error.code != "terminal_running") restartError = WorkspaceTerminalRestart.message(error);
-      if (error.code == "unknown_method" || error.code == "unsupported") restartable = false;
+      if (error.code() != "terminal_running") restartError = WorkspaceTerminalRestart.message(error);
+      if (error.code() == "unknown_method" || error.code() == "unsupported") restartable = false;
     });
   }
   function setControl(claim:Bool, takeover:Bool = false):Void {
@@ -304,8 +305,8 @@ class RpcTerminalBackend implements TerminalBackend {
     }, function(error) {
       if (current(c, epoch)) controlPending = false;
       if (!closed && current(c, epoch)) {
-        if (error.code == "unknown_method") controlUnavailable = true;
-        else if (error.code != "disconnected" && error.code != "timeout") fail(error.code);
+        if (error.code() == "unknown_method") controlUnavailable = true;
+        else if (error.code() != "disconnected" && error.code() != "timeout") fail(error.code());
       }
     });
   }
@@ -434,8 +435,8 @@ class RpcTerminalBackend implements TerminalBackend {
     }, function(e) {
       if (current(c, epoch)) {
         writing = false;
-        if (e.code == "terminal_controlled") loseControl();
-        else fail((e.ambiguous ? "Terminal input delivery uncertain: " : "Terminal input refused: ") + e.code);
+        if (e.code() == "terminal_controlled") loseControl();
+        else fail((e.mayHaveRun() ? "Terminal input delivery uncertain: " : "Terminal input refused: ") + e.code());
       }
     }
     );
@@ -492,8 +493,8 @@ class RpcTerminalBackend implements TerminalBackend {
       {workspace: "workspace", instance: instance, id: terminalId}, 2000, function(_) {
     }, function(e) {
       if (!closed && current(c, epoch)) {
-        if (e.code == "terminal_controlled") loseControl();
-        else fail(e.code);
+        if (e.code() == "terminal_controlled") loseControl();
+        else fail(e.code());
       }
     }
     );
@@ -634,7 +635,7 @@ class RpcTerminalBackend implements TerminalBackend {
         }, function(e) {
           if (!closed && current(c, epoch)) {
             pending = false;
-            if (!retryable(e.code)) fail(e.message == null || StringTools.trim(e.message) == "" ? e.code : e.message);
+            if (!retryable(e.code())) fail(StringTools.trim(RpcFailures.message(e)) == "" ? e.code() : RpcFailures.message(e));
           }
         }
         );
@@ -666,9 +667,9 @@ class RpcTerminalBackend implements TerminalBackend {
         }, function(e) {
           if (current(c, epoch)) {
             pending = false;
-            if (e.code == "terminal_controlled") loseControl();
-            else if (retryable(e.code)) { resizePending = true; themePending = theme != null; }
-            else fail(e.code);
+            if (e.code() == "terminal_controlled") loseControl();
+            else if (retryable(e.code())) { resizePending = true; themePending = theme != null; }
+            else fail(e.code());
           }
         }
         );
@@ -773,13 +774,13 @@ class RpcTerminalBackend implements TerminalBackend {
       if (closed || !current(c, epoch)) return;
       pending = false;
       replayDirty = true;
-      if (error.code == "unknown_method") {
+      if (error.code() == "unknown_method") {
         // Older daemons have no ordered geometry history. Their atomic snapshots
         // are safe; combining current dimensions with historical bytes is not.
         snapshotOnly = true;
         snapshotPending = true;
-      } else if (error.code == "replay_gap") { snapshotPending = true; historyWanted = true; }
-      else if (!retryable(error.code)) fail(error.code);
+      } else if (error.code() == "replay_gap") { snapshotPending = true; historyWanted = true; }
+      else if (!retryable(error.code())) fail(error.code());
     });
   }
   function requestScreenSnapshot(c:RpcConnection):Void {
@@ -907,7 +908,7 @@ class RpcTerminalBackend implements TerminalBackend {
       pending = false;
       replayDirty = true;
       if (closed) return;
-      if (error.code == "snapshot_expired") {
+      if (error.code() == "snapshot_expired") {
         // The service dropped the rest before it was read: take a new one, waiting longer each time
         // so many views do not keep pushing out each other's snapshots.
         snapshotExpiries += 1;
@@ -917,8 +918,8 @@ class RpcTerminalBackend implements TerminalBackend {
         }
         snapshotRetryAt = Sys.time() + 0.1 * Math.pow(2, snapshotExpiries - 1) * (1 + Math.random());
         nextRead = snapshotRetryAt;
-      } else if (!retryable(error.code)) fail(error.code == "snapshot_unavailable"
-        ? "Terminal screen snapshot is unavailable" : error.code);
+      } else if (!retryable(error.code())) fail(error.code() == "snapshot_unavailable"
+        ? "Terminal screen snapshot is unavailable" : error.code());
   }
   /** The viewer shows the service's screen as of the snapshot, then replays from the cursor it was taken at. */
   function applyScreenSnapshot(value:WorkspaceTerminalProtocol.TerminalScreenSnapshot, data:Bytes):Void {
