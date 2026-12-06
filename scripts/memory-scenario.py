@@ -252,9 +252,21 @@ def service_stats(run: Path, pid: int) -> dict | None:
     return json.loads(path.read_text()) if path.is_file() else None
 
 
-def checkout_processes(state: Path) -> list[dict]:
-    """Every process running from this checkout or the run's state (terminal hosts run from copies there), and the
-    programs the terminal hosts run, with their memory (Windows)."""
+def carries_state(pid: int, state: Path) -> bool:
+    """Whether the process runs with this run's isolated state (EXOSUIT_AGENT_STATE_HOME), which every process the run
+    starts inherits and the user's own Exosuit never has."""
+    try:
+        value = psutil.Process(pid).environ().get("EXOSUIT_AGENT_STATE_HOME")
+    except psutil.Error:
+        return False
+    return bool(value) and os.path.normcase(os.path.normpath(value)) == os.path.normcase(os.path.normpath(str(state)))
+
+
+def checkout_processes(state: Path, launcher: int | None = None) -> list[dict]:
+    """Every process this run started, running from this checkout or the run's state (terminal hosts run from copies
+    there), and the programs the terminal hosts run, with their memory (Windows). A process counts only when it runs
+    from the run's state, carries the run's state in its environment, or descends from the run's launcher: the user's
+    own Exosuit from the same checkout (or a worktree whose path starts with it) is never counted, so never killed."""
     if not WINDOWS:
         return []
     found, hosts = [], []
@@ -269,11 +281,12 @@ def checkout_processes(state: Path) -> list[dict]:
         local = any(exe.lower().startswith(root) for root in roots)
         runtime = any(exe.lower().startswith(root) for root in runtimes)
         if local or runtime:
-            candidates.append((process.info["pid"], process.info["ppid"], exe, arguments, line,
-                               local or mentions(line, ROOT) or mentions(line, state)))
+            pid = process.info["pid"]
+            candidates.append((pid, process.info["ppid"], exe, arguments, line,
+                               exe.lower().startswith(roots[1]) or carries_state(pid, state)))
     # A runtime process the checkout's programs started (a language server) counts too, also through a process that is
     # not one (`haxeon lsp` runs the server as `cmd.exe /c hl.exe LspMain-*.hl`).
-    ours = {pid for pid, _, _, _, _, named in candidates if named}
+    ours = {pid for pid, _, _, _, _, named in candidates if named} | ({launcher} if launcher else set())
 
     def started_by_ours(pid: int) -> bool:
         seen = set()
@@ -490,7 +503,7 @@ def scenario(index: int, out: Path, sockets: Path, settle: float, idle: float, c
         result["window"], result["service"] = window_now, service_now
         if regions:
             snapshot("end")
-        result["processes"] = checkout_processes(state)
+        result["processes"] = checkout_processes(state, launcher.pid)
         if regions:  # every other Exosuit process's regions too (exohost, services, terminal hosts, the launcher)
             for entry in result["processes"]:
                 if entry["pid"] != pid and entry["role"] != "terminal program":
@@ -513,7 +526,7 @@ def scenario(index: int, out: Path, sockets: Path, settle: float, idle: float, c
         log.close()
         if WINDOWS:  # what `exohost quit` left: recorded, then stopped
             time.sleep(2)
-            left = checkout_processes(state)
+            left = checkout_processes(state, launcher.pid if launcher.poll() is None else None)
             if left:
                 result["left_running"] = left
                 for entry in left:
