@@ -270,7 +270,9 @@ class TerminalHostMain {
 			// so the loop runs when there is something to do. The timeout only paces the checks below (the workspace, a stalled
 			// service, saving the screen): output held back for credit looks again after 50 ms, anything else after 250 ms.
 			// Until 12-06 an attached host looked every 10 ms, idle or not: about 10% of a core and 350 wakeups a second.
-			runtime.events.wait(outgoing.length > 0 ? 0.05 : 0.25);
+			// Output the last read left behind raises no new event (the PTY's readable event fires once a read drains it), so
+			// the loop goes on at once while there is more and nothing holds it back.
+			runtime.events.wait(pty.moreOutput && outgoing.length == 0 ? 0.0 : outgoing.length > 0 ? 0.05 : 0.25);
 			for (_ in 0...128)
 				if (!runtime.events.poll())
 					break;

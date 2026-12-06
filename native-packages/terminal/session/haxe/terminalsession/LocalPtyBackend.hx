@@ -70,8 +70,15 @@ class LocalPtyBackend implements TerminalBackend {
         check(NativeKit.nk_pty_resize(pty.borrow(), columns, rows), "resize");
         geometry.push(TerminalEvent.geometry(columns, rows));
     }
+    /**
+        Whether the last pollEvents stopped on its read budget with output still waiting. The PTY's readable event fires
+        only when a read found nothing left, so a caller that waits for events must poll again at once while this is true.
+    **/
+    public var moreOutput(default, null):Bool = false;
+
     public function pollEvents(emit:TerminalEvent->Void):Void {
         ensureOpen();
+        moreOutput = false;
         for (event in geometry) emit(event);
         geometry.resize(0);
         flushWrites();
@@ -85,6 +92,7 @@ class LocalPtyBackend implements TerminalBackend {
             emit(TerminalEvent.output(streamOffset, readBuffer, count));
             streamOffset += count;
         }
+        moreOutput = !drained;
         // Exit status must follow all queued output, including a final burst beyond this poll budget.
         if (!exited && drained) {
             var result = NativeKit.nk_pty_exit_status(pty.borrow());
