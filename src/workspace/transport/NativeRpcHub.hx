@@ -5,7 +5,7 @@ import haxeon.rpc.RpcConnectResult;
 import haxeon.rpc.RpcError;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
-import nativekit.ffi.NativeKitTypes.Result;
+import nativekit.ffi.NativeKitTypes.Result as NativeResult;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.event.EventSubscription;
 import haxeon.platform.event.PlatformEvent;
@@ -80,7 +80,7 @@ class NativeRpcHub {
 		if (disposed || streamsCount() >= maxStreams)
 			throw "RPC transport hub unavailable";
 		var opened = NativeKit.nk_transport_connect(options);
-		if (opened.status != Result.Ok) {
+		if (opened.status != NativeResult.Ok) {
 			done(null, "connect_failed");
 			return new CompletedAttempt();
 		}
