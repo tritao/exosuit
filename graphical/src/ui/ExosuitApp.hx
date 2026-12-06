@@ -267,6 +267,12 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		50 ms a step the chain alone took 0.3 to 0.5 s. Set when a workspace is opened or its status changes, for a few seconds.
 	**/
 	var eagerPollUntil:Float = 0.0;
+	/** When the host last delivered an event (input, transport data, a watch, a wake): see `pollInterval`. */
+	var lastEventAt:Float = 0.0;
+	/** How long after an event the background poll keeps the host's per-frame cadence. */
+	static inline final ACTIVE_POLL_SECONDS = 1.0;
+	/** The background poll's cadence once nothing has happened for ACTIVE_POLL_SECONDS. */
+	static inline final IDLE_POLL_SECONDS = 0.2;
 	var nextExplorerPoll:Float = 0.0;
 	var visibleNotification:Null<feedback.Notification>;
 	var notificationPanel:Null<NotificationPanel>;
@@ -395,6 +401,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				if (scmDirectoryWatch != null) scmDirectoryWatch.update(root, paths, excluded);
 			};
 			scmFocusSubscription = hostContext.events.listen(function(event) {
+				lastEventAt = Sys.time();
 				switch event {
 					case WindowStateChanged(_, flags) if (flags.contains(WindowStateFlags.Active)):
 						application.scm.windowFocused();
@@ -1605,18 +1612,31 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		for (group in catalog.groups) knownGroups.set(group.id, true);
 	}
 
+	/**
+		The host's wait between polls with no event. Every event runs the poll at once (transport data, terminal output,
+		input, file watches), so polling every frame only matters while things move: for ACTIVE_POLL_SECONDS after an
+		event and while a workspace connects. Idle, the window polls IDLE_POLL_SECONDS apart instead of 60 times a second;
+		the timers polled here (SCM 0.5 s, explorer 0.5 s, the frame-rate reading 1 s) keep their cadence within that.
+	**/
+	function pollInterval(now:Float):Void {
+		var context = hostContext;
+		if (context == null) return;
+		context.pollIntervalSeconds = now - lastEventAt < ACTIVE_POLL_SECONDS || now < eagerPollUntil ? 0.0 : IDLE_POLL_SECONDS;
+	}
+
 	/** Drain services without requesting a render merely because they are running. */
 	function pollBackground():Void {
 		// Terminal IO follows the host event pump. Filesystem/catalog maintenance
 		// keeps its slower cadence without delaying asynchronous shell echo.
 		terminalTabs.pollTerminals();
+		var now = Sys.time();
+		pollInterval(now);
 		// The window size, the right panel and the workspace decide what the rail hides.
 		layoutModes.syncRail((phoneLayoutActive ? 1 : 0) | (responsiveRightHidden ? 2 : 0) | (remoteAgentsLayout() ? 4 : 0));
-		var now = Sys.time();
 		var meter = frameRateMeter();
 		if (meter.sample(now)) {
-			// The toolbar reads the label: a new reading rebuilds it, an equal one changes nothing. The frame comes every
-			// second either way, and is counted, so an idle window reads about 1 fps.
+			// The toolbar reads the label: only a changed reading rebuilds it and renders the frame that shows it. An idle
+			// window reads 0 fps once and then renders nothing (FrameRateMeter leaves that frame out of the next reading).
 			frameRateLabel.value = meter.label();
 			scheduleFrame();
 		}
