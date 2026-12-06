@@ -144,14 +144,20 @@ class UiWorkbenchHost implements WorkbenchHost {
         return result;
     }
 
-	public function allTerminalTabs():Array<UiTerminalTab> {
-		var result = panelTerminals.concat(hiddenTerminals);
+	public function allTerminalTabs():Array<UiTerminalTab> return collectTerminalTabs([]);
+
+	/** `allTerminalTabs` written into `result`, emptied first: the terminals are polled on every turn, without new lists. */
+	public function collectTerminalTabs(result:Array<UiTerminalTab>):Array<UiTerminalTab> {
+		result.resize(0);
+		for (terminal in panelTerminals) result.push(terminal);
+		for (terminal in hiddenTerminals) result.push(terminal);
 		for (pane in panes) for (item in pane.items) {
 			var terminal = UiEditorTabs.terminal(item);
 			if (terminal != null) result.push(terminal);
 		}
 		for (state in contextLayouts) {
-			for (terminal in state.panelTerminals.concat(state.hiddenTerminals)) if (result.indexOf(terminal) < 0) result.push(terminal);
+			for (terminal in state.panelTerminals) if (result.indexOf(terminal) < 0) result.push(terminal);
+			for (terminal in state.hiddenTerminals) if (result.indexOf(terminal) < 0) result.push(terminal);
 			for (pane in state.panes) for (item in pane.items) {
 				var terminal = UiEditorTabs.terminal(item);
 				if (terminal != null && result.indexOf(terminal) < 0) result.push(terminal);
@@ -918,6 +924,8 @@ class UiWorkbenchHost implements WorkbenchHost {
 
 	/** Mirrors vertical scrolling so equal line positions stay aligned in paired diff panes. */
 	public function syncSideBySidePanes():Bool {
+		// Every poll: without a side-by-side pair there is nothing to copy or walk.
+		if (sideBySidePairs.length == 0) return false;
 		var changed = false;
 		for (pair in sideBySidePairs.copy()) {
 			var beforeOpen = false, afterOpen = false;

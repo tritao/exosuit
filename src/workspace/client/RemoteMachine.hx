@@ -107,7 +107,7 @@ class RemoteMachine {
 	/** Changes whenever a link comes or goes, or one's catalog or connection does. */
 	public function linksRevision():Int {
 		var total = links.revision * 7919;
-		for (id in links.ids()) {
+		for (id in links.heldIds()) {
 			var link = links.get(id);
 			if (link != null) total += link.catalogRevision() * 31 + (link.catalogLive() ? 1 : 0) + (link.ready ? 2 : 0);
 		}

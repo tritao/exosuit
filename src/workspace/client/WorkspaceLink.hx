@@ -43,6 +43,13 @@ class WorkspaceLink implements WorkspaceAttachment implements WorkspaceRpcEndpoi
 	var client:Null<RpcClient>;
 	var fileApiConnection:Null<RpcConnection>;
 	var fileApiClient:Null<WorkspaceFileClient>;
+	/**
+		The capabilities `client` agreed on in connection `agreedGeneration` (see `agreed`): RpcClient.capabilities()
+		copies them, and terminals and the file client ask on every frame.
+	**/
+	var agreedClient:Null<RpcClient>;
+	var agreedGeneration:Int = -1;
+	var agreedCapabilities:Array<String> = [];
 	/** The service's group epoch, which GROUP changes name; read once per connection, null until then. */
 	var groupEpoch:Null<String>;
 	/** The catalog watch on this client's connection: its CHANGED pushes are what make the lists be read again. */
@@ -191,12 +198,26 @@ class WorkspaceLink implements WorkspaceAttachment implements WorkspaceRpcEndpoi
 	public function supportsWorkspaceGroups():Bool return hasGroupTree();
 	public function workspaceEpoch():Null<String> return groupEpoch;
 	public function hasCapability(capability:String):Bool
-		return client != null && client.capabilities().indexOf(capability) >= 0;
+		return agreed().indexOf(capability) >= 0;
+
+	/** The capabilities of the client's open connection, read once per connection; empty while not connected. */
+	function agreed():Array<String> {
+		var current = client;
+		if (current == null || current.state != RpcClientState.Connected) return NO_CAPABILITIES;
+		if (current != agreedClient || current.generation != agreedGeneration) {
+			agreedClient = current;
+			agreedGeneration = current.generation;
+			agreedCapabilities = current.capabilities();
+		}
+		return agreedCapabilities;
+	}
+
+	static final NO_CAPABILITIES:Array<String> = [];
 
 	/** A typed file API tied to the currently authenticated local workspace connection. */
 	public function fileClient():Null<WorkspaceFileClient> {
 		var connection = rpc();
-		if (connection == null || client == null || client.capabilities().indexOf(WorkspaceFileProtocol.READ) < 0) {
+		if (connection == null || !hasCapability(WorkspaceFileProtocol.READ)) {
 			fileApiConnection = null;
 			fileApiClient = null;
 			return null;
@@ -214,7 +235,7 @@ class WorkspaceLink implements WorkspaceAttachment implements WorkspaceRpcEndpoi
 	/** Local desktop roots use Application.scm; this attachment owns no second SCM source. */
 	public function sourceControlSource():Null<scm.ScmSource> return null;
 
-	public function hasGroupTree():Bool return client != null && client.capabilities().indexOf(WorkspaceProtocol.TREE) >= 0;
+	public function hasGroupTree():Bool return hasCapability(WorkspaceProtocol.TREE);
 	public function canEditGroups():Bool return workbench.canEditGroups();
 
 	public function workspaceConnected():Bool return ready;

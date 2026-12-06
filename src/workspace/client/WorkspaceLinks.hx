@@ -22,6 +22,8 @@ class WorkspaceLinks {
 	final clock:Void->Float;
 	final open:ServiceOpener;
 	final links:Map<String, WorkspaceLink> = [];
+	/** The keys of `links`, kept beside it: the window walks them on every poll, and walking a map allocates. */
+	final linkIds:Array<String> = [];
 	final usedAt:Map<String, Float> = [];
 	final keptAt:Map<String, Float> = [];
 	/** The link of a window with no workspace: it never connects. */
@@ -59,6 +61,7 @@ class WorkspaceLinks {
 			link = new WorkspaceLink(events, clock, open, target);
 			link.revive = function() return keptRecently(id, clock());
 			links.set(id, link);
+			linkIds.push(id);
 			revision++;
 		} else
 			link.follow(target);
@@ -86,7 +89,10 @@ class WorkspaceLinks {
 		if (disposed) return;
 		none.poll();
 		var now = clock();
-		for (id in [for (key in links.keys()) key]) {
+		// Backwards: closing a link removes its id.
+		var index = linkIds.length;
+		while (index > 0) {
+			var id = linkIds[--index];
 			var link = links.get(id), at = usedAt.get(id);
 			if (link.ended || at == null || now - at >= LINGER_MS) {
 				close(id);
@@ -99,6 +105,7 @@ class WorkspaceLinks {
 	function close(id:String):Void {
 		var link = links.get(id);
 		links.remove(id);
+		linkIds.remove(id);
 		usedAt.remove(id);
 		keptAt.remove(id);
 		if (link != null) {
@@ -109,16 +116,23 @@ class WorkspaceLinks {
 
 	/** The links held now, `none` aside. */
 	public function count():Int
-		return Lambda.count(links);
+		return linkIds.length;
 
 	/** The workspaces with a link now. */
 	public function ids():Array<String>
-		return [for (id in links.keys()) id];
+		return linkIds.copy();
+
+	/**
+		The workspaces with a link now, without a copy, for what runs on every poll: read it at once, and neither keep nor
+		change it (`use`, `poll` and `dispose` do).
+	**/
+	public function heldIds():Array<String>
+		return linkIds;
 
 	public function dispose():Void {
 		if (disposed) return;
 		disposed = true;
-		for (id in [for (key in links.keys()) key])
+		for (id in linkIds.copy())
 			close(id);
 		none.dispose();
 	}

@@ -120,7 +120,7 @@ class ExohostWorkbenchMachine implements WorkbenchMachine {
 	function rowsRevision():Int {
 		var saved = app.snapshots;
 		var total = links.revision * 7919 + (saved == null ? 0 : saved.revision);
-		for (id in links.ids()) {
+		for (id in links.heldIds()) {
 			var link = links.get(id);
 			if (link != null) total += link.terminalCatalogRevision() * 31 + link.agentRevision() * 17
 				+ (link.catalogLive() ? 1 : 0) + (link.connecting() ? 2 : 0);

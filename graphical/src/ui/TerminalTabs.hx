@@ -29,6 +29,8 @@ class TerminalTabs {
 
 	var nextTerminalId:Int = 1;
 	final terminalErrors:Map<String, String> = [];
+	/** The terminals `pollTerminals` walks, filled again on each turn. */
+	final polled:Array<UiTerminalTab> = [];
 	function terminalUiAvailable():Bool return app.createTerminal != null || app.createWorkspaceTerminal != null;
 	/**
 		Why no terminal can be made now: in the workspace the window shows, or in the one `other` is the link of. A remote
@@ -436,7 +438,7 @@ class TerminalTabs {
 		app.requestFrame();
 	}
 	function pollTerminals():Void {
-		for (terminal in app.host.allTerminalTabs()) {
+		for (terminal in app.host.collectTerminalTabs(polled)) {
 			if (terminal.disposed) continue;
 			try {
 				if (terminal.poll()) app.requestFrame();

@@ -56,7 +56,7 @@ class ConfigurationController {
 		var preference = settings, value = settings.current, matchedLength = -1;
 		for (project in workspace.projects) {
 			var projectSettings = project.settings;
-			if (projectSettings != null && document.path != null && StringTools.startsWith(document.path, project.root + "/")
+			if (projectSettings != null && document.path != null && within(document.path, project.root)
 				&& project.root.length > matchedLength) {
 				value = projectSettings.current; preference = projectSettings;
 				matchedLength = project.root.length;
@@ -80,12 +80,25 @@ class ConfigurationController {
 		if (preference.explicitlySets("editor/indentation/insert_spaces")) { spaces = value.insertSpaces; styleSource = "Configured settings"; }
 		if (policy.overrideWidth != null) { width = policy.overrideWidth; step = width; widthSource = "Document override"; }
 		if (policy.overrideSpaces != null) { spaces = policy.overrideSpaces; styleSource = "Document override"; }
-		var source = widthSource == styleSource ? widthSource : "Width: " + widthSource + "; style: " + styleSource;
 		var previous = policy.effective;
-		if (policy.base == value && previous != null && previous.tabWidth == width && previous.insertSpaces == spaces && previous.indentSize == step && policy.source == source) return previous;
+		if (policy.base == value && previous != null && previous.tabWidth == width && previous.insertSpaces == spaces && previous.indentSize == step
+			&& sameSource(policy.source, widthSource, styleSource)) return previous;
+		var source = widthSource == styleSource ? widthSource : "Width: " + widthSource + "; style: " + styleSource;
 		var result = value.copy(); result.tabWidth = width; result.insertSpaces = spaces; result.indentSize = step;
 		policy.base = value; policy.effective = result; policy.source = source;
 		return result;
+	}
+
+	/** Whether `path` lies under folder `root`, without making `root + "/"` (asked per project on every poll). */
+	static function within(path:String, root:String):Bool
+		return path.length > root.length && path.charCodeAt(root.length) == "/".code && StringTools.startsWith(path, root);
+
+	/** Whether `source` reads as settingsFor spells it from `width` and `style`, without spelling it. */
+	static function sameSource(source:String, width:String, style:String):Bool {
+		if (width == style) return source == width;
+		var styleAt = 7 + width.length + 9;
+		return source.length == styleAt + style.length && StringTools.startsWith(source, "Width: ") && source.indexOf(width, 7) == 7
+			&& source.indexOf("; style: ", 7 + width.length) == 7 + width.length && source.indexOf(style, styleAt) == styleAt;
 	}
 
 	public function openWhitespaceCommandView():Void {
@@ -281,6 +294,10 @@ class ConfigurationController {
 	}
 
 	function reportDiagnostics():Void {
+		// Every poll: the diagnostics are gathered and joined only when one of the lists changed.
+		var count = settings.diagnostics.length;
+		for (project in workspace.projects) { var local = project.settings; if (local != null) count += local.diagnostics.length; }
+		if (count == 0 && lastDiagnostics == "") return;
 		var values = settings.diagnostics.copy();
 		for (project in workspace.projects) {
 			var projectSettings = project.settings;
