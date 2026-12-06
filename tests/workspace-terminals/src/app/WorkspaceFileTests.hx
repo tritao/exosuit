@@ -163,14 +163,15 @@ class WorkspaceFileTests {
 			wire.largest = 0;
 			files.searchPage("workspace", search.root, search.searchId, 100, function(value) page = value, function(error) throw error.code(), 1000);
 			poll(client, server);
-			if (page == null) throw "A long-preview search page was missing";
+			var received = page;
+			if (received == null) throw "A long-preview search page was missing";
 			require(wire.largest < RELAY_MESSAGE_BYTES, "Search page " + pages + " was " + wire.largest + " bytes");
-			for (match in page.matches) {
+			for (match in received.matches) {
 				var key = match.path + ":" + match.line;
 				seen.set(key, seen.exists(key) ? seen.get(key) + 1 : 1);
 				total++;
 			}
-			complete = page.complete;
+			complete = received.complete;
 		}
 		var distinct = 0;
 		for (count in seen) {
