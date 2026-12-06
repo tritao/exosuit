@@ -4,6 +4,7 @@ import haxe.io.Bytes;
 import haxeon.rpc.*;
 import std.wire.MessagePack;
 import std.wire.MessagePackFrame;
+import std.wire.WireError;
 import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.service.WorkspaceAgentProtocol;
@@ -25,6 +26,17 @@ class RpcCompatibilityTests {
 	static function require(value:Bool, message:String):Void {
 		if (!value)
 			throw message;
+	}
+
+	/**
+	 * Whether a decode refuses its input: an Err, or a throw. Haxeon's generated codecs throw a String, not a WireFailure,
+	 * for a missing required field, so `MessagePack.decode` throws there instead of returning Err (HAXEON-REQUESTS W1).
+	 */
+	static function rejects<T>(decode:() -> Result<T, WireError>):Bool {
+		try
+			return decode().isErr()
+		catch (_:Dynamic)
+			return true;
 	}
 
   public static function bytes(hex:String):Bytes {
@@ -316,7 +328,7 @@ class RpcCompatibilityTests {
 		require(MachineDirectoryProtocol.OPEN.encodeRequest({ref: {machine: "m", workspace: "w"}, start: false}).compare(noStart) == 0,
 			"Open workspace without starting vector changed");
 		require(MachineDirectoryProtocol.OPEN.decodeRequest(noStart).unwrap().start == false, "Open workspace without starting decode changed");
-		require(MachineDirectoryProtocol.OPEN.decodeRequest(bytes("80")).isErr(), "Open without a workspace ref accepted");
+		require(rejects(() -> MachineDirectoryProtocol.OPEN.decodeRequest(bytes("80"))), "Open without a workspace ref accepted");
 		// Fields 4 and 5, the service's generation and root, were added with Step 8 (the device opens a WorkspaceLink on the stream).
 		var stream = bytes("85018201a16d02a17702050391ae776f726b73706163652e7265616404c005c0");
 		require(MachineDirectoryProtocol.OPEN.encodeResponse({ref: {machine: "m", workspace: "w"}, stream: 5, grants: ["workspace.read"]}).compare(stream) == 0,
@@ -362,7 +374,7 @@ class RpcCompatibilityTests {
 		require(WorkspaceCatalogProtocol.CATALOG.encodeRequest(query).compare(queryBytes) == 0, "Catalog query vector changed");
 		var decodedQuery = WorkspaceCatalogProtocol.CATALOG.decodeRequest(queryBytes).unwrap();
 		require(decodedQuery.resume == null && decodedQuery.watch && decodedQuery.ref.workspace == "w", "Catalog query decode changed");
-		require(WorkspaceCatalogProtocol.CATALOG.decodeRequest(bytes("8202c003c3")).isErr(), "Catalog query without a workspace ref accepted");
+		require(rejects(() -> WorkspaceCatalogProtocol.CATALOG.decodeRequest(bytes("8202c003c3"))), "Catalog query without a workspace ref accepted");
 		var change:CatalogChange = {ref: ref, token: "t"};
 		var changeBytes = bytes("82018201a16d02a17702a174");
 		require(WorkspaceCatalogProtocol.encodeChange(change).compare(changeBytes) == 0
