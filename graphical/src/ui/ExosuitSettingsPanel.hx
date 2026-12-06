@@ -53,20 +53,31 @@ class ExosuitSettingsPanel extends SettingsPanel {
 		}
 	}
 
-	override public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.RenderNode {
-		var node = super.build(context);
-		if (selectedCategory == "editor/fonts") {
-			var style = new haxeon.ui.LayoutStyle();
-			style.width = haxeon.ui.LayoutAxis.grow(); style.height = haxeon.ui.LayoutAxis.fit();
-			var path = pathEditor.previewPath.value;
-			node.add(new haxeon.ui.widgets.layout.Column("settings-preview", [
-				new haxeon.ui.widgets.KeyedView("label", new haxeon.ui.widgets.text.Text("Font preview · " + catalog.store.getInt("editor/fonts/font_size") + " px")),
-				new haxeon.ui.widgets.KeyedView("sample", new SettingsFontPreview(path == null ? catalog.store.getString("editor/fonts/font_path") : path,
-					catalog.store.getInt("editor/fonts/font_size")))
-			], style).build(context));
-		}
-		return node;
+	/**
+		The settings panel, with the font preview below it on the editor fonts page. The panel's root is UIKit's own
+		(`ViewRoot` takes no children), so the preview sits beside it in a column of the same gap, after its last row.
+	**/
+	override public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
+		if (selectedCategory != "editor/fonts") return super.body(context);
+		var style = new haxeon.ui.LayoutStyle();
+		style.width = haxeon.ui.LayoutAxis.grow(); style.height = haxeon.ui.LayoutAxis.fit();
+		var path = pathEditor.previewPath.value;
+		var preview = new haxeon.ui.widgets.layout.Column("settings-preview", [
+			new haxeon.ui.widgets.KeyedView("label", new haxeon.ui.widgets.text.Text("Font preview · " + catalog.store.getInt("editor/fonts/font_size") + " px")),
+			new haxeon.ui.widgets.KeyedView("sample", new SettingsFontPreview(path == null ? catalog.store.getString("editor/fonts/font_path") : path,
+				catalog.store.getInt("editor/fonts/font_size")))
+		], style);
+		var frame = new haxeon.ui.LayoutStyle();
+		frame.width = haxeon.ui.LayoutAxis.grow(); frame.height = haxeon.ui.LayoutAxis.grow();
+		frame.direction = haxeon.ui.LayoutStyle.LayoutDirection.TopToBottom; frame.childGap = 8.0;
+		return new haxeon.ui.widgets.layout.Column("exosuit-settings:with-preview", [
+			new haxeon.ui.widgets.KeyedView("panel", new SettingsPanelBody(panelBody)),
+			new haxeon.ui.widgets.KeyedView("preview", preview)
+		], frame).build(context);
 	}
+
+	function panelBody(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot
+		return super.body(context);
 
 	function trackDrafts(editor:haxeon.ui.properties.StructuredPropertyEditor):Void {
 		editor.retainDrafts = true;
@@ -110,7 +121,7 @@ class ExosuitSettingsPanel extends SettingsPanel {
 			options.structure = haxeon.ui.properties.PropertyValue.PropertyStructure.List(
 				haxeon.ui.properties.PropertyValue.PropertyStructure.Value(PropertyType.Text), null, null, path == "editor/fonts/font_fallback_paths" ? "Font" : path == "files/explorer/excluded_names" ? "Name" : "Command part");
 		options.validator = function(_, value) return switch value {
-			case Custom(_, data): definition.validate(encode(data));
+			case Custom(_, data): config.PreferencesRegistry.validate(definition, encode(data));
 			default: "Invalid setting value";
 		};
 		catalog.setDescriptor(path, new PropertyDescriptor(path, definition.label, PropertyType.Custom(typeId),
@@ -162,4 +173,15 @@ class ExosuitSettingsPanel extends SettingsPanel {
 		invalidateInspector();
 		return super.currentInspector();
 	}
+}
+
+/** A view whose body is another view's, so a subclass can place its parent's body among other views. */
+private class SettingsPanelBody implements haxeon.ui.core.View {
+	final render:haxeon.ui.core.BuildContext->haxeon.ui.core.ViewRoot;
+
+	public function new(render:haxeon.ui.core.BuildContext->haxeon.ui.core.ViewRoot)
+		this.render = render;
+
+	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot
+		return render(context);
 }
