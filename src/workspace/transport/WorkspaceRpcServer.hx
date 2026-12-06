@@ -259,7 +259,7 @@ class WorkspaceRpcServer {
 						});
 					peer.cleanup.push(service.bind(peer.connection, grants));
 					if (terminals != null) terminals.bind(peer.connection, grants, peer.forwarded ? "remote" : "local");
-					if (agents != null) agents.bind(peer.connection, grants);
+					if (agents != null) agents.bind(peer.connection, grants, peer.options.maxMessageBytes);
 					if (files != null) peer.cleanup.push(files.bind(peer.connection, grants));
 					if (scm != null) peer.cleanup.push(scm.bind(peer.connection, grants, !peer.forwarded));
 					var catalog = catalogBinding;
