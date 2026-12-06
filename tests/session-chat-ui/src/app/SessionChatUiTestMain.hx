@@ -127,6 +127,7 @@ class SessionChatUiTestMain {
 		fonts.add(testing.TestFonts.sans());
 		SessionQuestionFormTest.run(fonts);
 		startFailureTab(fonts);
+		viewArrivesAfterLoading(fonts);
 		for (dark in [true, false]) for (width in [320.0, 420.0, 1000.0]) {
 			var height = 900.0, client = new FakeAgent(), menu:Array<haxeon.ui.widgets.overlays.Menu.MenuItem> = null;
 			var opened:String = null, files = 0, changes = 0;
@@ -835,6 +836,30 @@ class SessionChatUiTestMain {
 		require(retried == 1, "Retry did not reach its callback");
 		context.dispose();
 		app.dispose();
+	}
+
+	/**
+		A session tab is built before the client has its view ("Loading Codex session…"); the view arrives and the next
+		window build shows the session and its prompt. The panel's scope must not keep the body it ran with the first time.
+	**/
+	static function viewArrivesAfterLoading(fonts:FontCollection):Void {
+		var client = new FakeAgent();
+		client.loading = true;
+		var context = new UiContext(null, fonts, ui.ExosuitPalette.theme(false));
+		var panel = new CodexSessionPanel(function() return client, "session", "/repo", function() {},
+			new style.Theme(), new syntax.SyntaxRegistry(), function(_, _, _) {}, function(_) {});
+		function build():RenderNode return context.submit(panel, new LayoutFrame(600, 600));
+		var root = build();
+		find(root, "Loading Codex session…");
+		build();
+		client.loading = false;
+		root = build();
+		var loading:Null<RenderNode> = null;
+		root.walk(function(node) if (node.semantics != null && node.semantics.label == "Loading Codex session…") loading = node);
+		require(loading == null, "The session stayed at Loading after its view arrived");
+		find(root, "You"); find(root, "Codex prompt");
+		context.dispose();
+		Sys.println("PASS: a session tab built before its view shows the session once the view arrives");
 	}
 
 	static function sessionScmSources():Void {
