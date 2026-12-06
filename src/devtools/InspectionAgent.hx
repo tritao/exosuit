@@ -96,10 +96,11 @@ class InspectionAgent {
 			var rows:Array<Dynamic> = [];
 			model.selected = null;
 			// Keep the live tree compact; compute detailed styles/effects only for the selected node.
-			if (ui.root != null) ui.root.walk(function(renderNode) {
+			var root = ui.root;
+			if (root != null) root.walk(function(renderNode) {
 				if (renderNode.styleType == "devtools-overlay") return;
-				if (rows.length <= InspectionModel.NODE_LIMIT && renderNode.resolved != null) {
-					var geometry = renderNode.resolved;
+				var geometry = rows.length <= InspectionModel.NODE_LIMIT ? renderNode.resolved : null;
+				if (geometry != null) {
 					var depth = 0; var parent = renderNode.parent;
 					while (parent != null) { depth++; parent = parent.parent; }
 					var label = renderNode.semantics == null ? "" : renderNode.semantics.label;
@@ -110,7 +111,7 @@ class InspectionAgent {
 						focused:ui.focus.focusedId != null && ui.focus.focusedId.equals(renderNode.id)});
 				}
 				if (renderNode.id.value != selectedId) return;
-				var node = haxeon.ui.core.UiInspector.nodeSnapshot(renderNode, ui.focus.focusedId);
+				var node = haxeon.ui.core.UiInspector.nodeSnapshot(root, renderNode, ui.focus.focusedId);
 				if (node.id == selectedId) model.selected = {id:node.id, bounds:node.bounds,
 					clip:node.clipBounds, content:node.contentBounds, enabled:node.enabled, focused:node.focused,
 					hovered:node.hovered, pressed:node.pressed, effects:node.effectDescriptions,

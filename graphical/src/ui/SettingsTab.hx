@@ -62,22 +62,17 @@ class SettingsTab {
 		app.requestFrame();
 	}
 	/**
-		After a settings reload replaced the store, gives each open Settings tab a panel on the new store that shows what
-		the old one showed. Runs before the build (ExosuitApp.submit): the new panel saves its Advanced switch and category
+		After a settings reload replaced the store, or a Settings tab was measured for the other layout (compact is fixed
+		when a panel is made), gives the tab a panel on the current store that shows what the old one showed. Runs before the build (ExosuitApp.submit): the new panel saves its Advanced switch and category
 		into the store and calls requestFrame, and neither is allowed inside a build.
 	**/
 	public function syncStore():Void {
 		var store = app.application.settings.store;
 		for (pane in app.host.panes) for (item in pane.items) {
 			var tab = UiEditorTabs.settings(item);
-			if (tab == null || tab.panel.catalog.store == store) continue;
+			if (tab == null || !tab.panel.needsReplacement(store)) continue;
 			var previous = tab.panel;
-			tab.panel = new ExosuitSettingsPanel(store, function() return settingsModels, app.requestFrame, app.desktop, settingsModelPickerState);
-			tab.panel.setShowAdvanced(previous.showAdvanced);
-			tab.panel.setModifiedOnly(previous.modifiedOnly);
-			if (previous.restartOnly) tab.panel.showRestartChanges();
-			tab.panel.setFilter(previous.filter);
-			if (previous.selectedCategory != null) tab.panel.select(previous.selectedCategory);
+			tab.panel = previous.replacement(store);
 			if (app.settingsPanel == previous) app.settingsPanel = tab.panel;
 			previous.dispose();
 		}

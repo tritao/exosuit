@@ -19,9 +19,22 @@ class ExosuitSettingsPanel extends SettingsPanel {
 	final pathEditor:SettingsPathEditor;
 	final listEditors:Array<haxeon.ui.properties.StructuredPropertyEditor> = [];
 	@:unobservable var unsubscribeFontPath:Null<Void->Void>;
+	final dialogs:Null<platform.HostFileDialogs>;
+	final givenModelState:Null<Void->SettingsModelPickerState>;
+	/**
+		Whether the panel should lay out for a narrow pane, as the Settings tab last measured it. `compact` is fixed when
+		a panel is made, so a different measure makes the tab replace the panel (`needsReplacement`).
+	**/
+	@:unobservable public var wantedCompact:Bool;
 
-	public function new(store:SettingsStore, models:Void->Array<AgentModel>, onChanged:Void->Void, ?dialogs:platform.HostFileDialogs, ?modelState:Void->SettingsModelPickerState) {
-		super("exosuit-settings", store, onChanged);
+	// TODO(H-CTOR): the explicit @:escaping marks only stop haxeon taking this constructor for an override of
+	// SettingsPanel.new, whose arguments at the same positions are borrowed (HAXEON-REQUESTS.md H-CTOR).
+	public function new(store:SettingsStore, @:escaping models:Void->Array<AgentModel>, @:escaping onChanged:Void->Void,
+			?dialogs:platform.HostFileDialogs, ?modelState:Void->SettingsModelPickerState, compact:Bool = false) {
+		super("exosuit-settings", store, onChanged, 260.0, compact);
+		wantedCompact = compact;
+		this.dialogs = dialogs;
+		givenModelState = modelState;
 		this.models = models;
 		this.modelState = modelState == null ? function() return new SettingsModelPickerState(false, null, false,
 			function() {}, function() {}, function() {}) : modelState;
@@ -33,7 +46,9 @@ class ExosuitSettingsPanel extends SettingsPanel {
 		editorRegistry.register(pathEditor);
 		var fonts = new FontListEditor();
 		var chooser = dialogs;
-		if (chooser != null) fonts.list.chooseItems = function(handler) {
+		// TODO(H-CHOOSE): haxeon declares chooseItems' handler borrowed, yet a host chooser answers after the call; the
+		// cast keeps it until haxeon marks it @:escaping (HAXEON-REQUESTS.md H-CHOOSE).
+		if (chooser != null) fonts.list.chooseItems = cast function(@:escaping handler:Array<String>->Void) {
 			chooser.openFile(function(accepted, paths) { if (accepted) handler(paths); }, "Choose fallback fonts", null, true);
 		};
 		trackDrafts(fonts.list);
@@ -43,6 +58,26 @@ class ExosuitSettingsPanel extends SettingsPanel {
 		installEditor("editor/fonts/font_path", SettingsPathEditor.TYPE);
 		// A saved font path replaces whatever was typed over the previous one.
 		unsubscribeFontPath = store.onChanged("editor/fonts/font_path", function(_) pathEditor.previewPath.update(null));
+	}
+
+	/** Whether the Settings tab should replace this panel: its store was reloaded, or it was measured for the other layout. */
+	public function needsReplacement(store:SettingsStore):Bool
+		return catalog.store != store || (wantedCompact != compact && !hasUnsavedChanges());
+
+	/**
+		A panel on `store`, laid out as `wantedCompact` asks, that shows what this one shows: the Advanced and Modified
+		switches, the restart filter, the search text, the category and the tree's width. List edits not applied yet are
+		not carried, so a resize waits for them (`needsReplacement`); the caller disposes this panel.
+	**/
+	public function replacement(store:SettingsStore):ExosuitSettingsPanel {
+		var next = new ExosuitSettingsPanel(store, models, onChanged, dialogs, givenModelState, wantedCompact);
+		next.setShowAdvanced(showAdvanced);
+		next.setModifiedOnly(modifiedOnly);
+		if (restartOnly) next.showRestartChanges();
+		next.setFilter(filter);
+		if (selectedCategory != null) next.select(selectedCategory);
+		next.treeWidth = treeWidth;
+		return next;
 	}
 
 	override public function dispose():Void {
@@ -179,7 +214,8 @@ class ExosuitSettingsPanel extends SettingsPanel {
 				default:
 				}, config);
 		catalog.setDescriptor("workbench/codex/default_model", modelSetting);
-		invalidateInspector();
+		// The model setting changed: rebuild the inspector (haxeon main dropped SettingsPanel.invalidateInspector).
+		inspector = null;
 		return super.currentInspector();
 	}
 }

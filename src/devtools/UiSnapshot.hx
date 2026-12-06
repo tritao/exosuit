@@ -55,7 +55,9 @@ class UiSnapshot {
 		var root = ui.root;
 		if (root != null)
 			root.walk(function(node:RenderNode) {
-				if (found == null && node.id.value == id && node.resolved != null && node.resolved.visible) found = node;
+				if (found != null || node.id.value != id) return;
+				var geometry = node.resolved;
+				if (geometry != null && geometry.visible) found = node;
 			});
 		return found;
 	}
