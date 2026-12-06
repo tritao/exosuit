@@ -1150,7 +1150,13 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 
 	public function submit(frame:LayoutFrame):RenderNode {
 		if (host.commandView.input.readClipboard == null) {
-			host.commandView.input.readClipboard = function(handler) { ui.clipboard.readText(handler); };
+			// A read that fails or is cancelled pastes nothing, as before haxeon answered reads with a Result (c2de68891).
+			host.commandView.input.readClipboard = function(handler) {
+				ui.clipboard.readText(function(answer) switch answer {
+					case Ok(text): handler(text);
+					case Err(_):
+				});
+			};
 			host.commandView.input.writeClipboard = function(value) { ui.clipboard.writeText(value); return true; };
 		}
 		if (hostContext != null && hostContext.repaintOnly && rootSubmitted)
