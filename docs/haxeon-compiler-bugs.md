@@ -34,7 +34,10 @@ entry has the minimal source.
 - **Cause:** the default value expression is typed at the call site, in the caller's import scope.
 - **Workaround:** import the type in the declaring module and use its short name (TabTooltip); for MessagePackFrame,
   import `haxeon.wire.MessagePackReader` in the caller as well (NativeRpcTransport, RelayFrameCodec, RelayFrameReader).
-- **Status:** open.
+- **Status:** the missing-module half is fixed upstream in haxeon `725a77759` ("Load the modules a default argument names, as a
+  body's"): the dependency scan reads default values, with a test over `MessagePackFrame`'s case. Checked from the commit
+  and its test, not re-probed against Exosuit; the three workaround imports (NativeRpcTransport, RelayFrameCodec,
+  RelayFrameReader) stay until it is.
 
 ### A type of a parent package, or a generated module of the same package, is found only if something loaded it
 
@@ -47,7 +50,10 @@ entry has the minimal source.
 - **Cause:** module lookup does not walk up the package path, and does not load a module of the current package by
   name on demand.
 - **Workaround:** explicit imports.
-- **Status:** open.
+- **Status:** fixed upstream in haxeon `36795075a` ("Resolve type names by Haxe's rule ..."), completed by `f488e9216`:
+  a module sees its own package and the packages around it whether or not a build loaded them, so a name no longer
+  depends on load order. Checked from the commit messages and tests, not re-probed against Exosuit; the explicit
+  imports stay until it is.
 
 ### A lambda with an untyped parameter and a declared return type, assigned to `Null<A->B>`: E1020 at an unrelated file
 
@@ -439,6 +445,198 @@ entry has the minimal source.
 - **Status:** fixed upstream in haxeon `6320ca672` ("Parse integers as Haxe does: Null<Int>, decimal unless 0x"),
   which the port pin includes; `graphical/src/app/LaunchForwarding.hx` no longer works around it.
 
+## Found during the port to haxeon main (2026-12-05)
+
+The mainline port (Exosuit branch `ml-1205-*`, haxeon main `9181559ea`) hit the following. The first group are changes
+we made on our haxeon branch (`ml-1205-haxeon-batch2`, on top of main), approved one by one; each is a small patch for
+something Exosuit cannot do from outside. The second group are open bugs Exosuit works around. The third are requests
+we did not take. Nothing here is pushed.
+
+### Changes made on our haxeon branch
+
+#### D1: `RpcConnector.connect`'s completion callback must be `@:escaping`
+
+- **Symptom:** `E1034` in every `RpcConnector` implementation that keeps `complete` to call it later
+  (`src/workspace/transport/DeviceRpcConnector.hx`, `NativeRpcConnector.hx`, `client/DeviceMachine.hx`).
+- **Cause:** the stdlib interface declares `connect(complete:...)` without `@:escaping`, and since `7e2e6307f` and
+  `a04378dce` an implementation in an escaping-by-default package is checked against it. The interface's own doc says
+  completion may be asynchronous; upstream's only implementation (`tests/programs/rpc-lifecycle.hx`) completes
+  synchronously, so nothing there exercised it. E1034 has no level and no `@:noWarning`.
+- **Workaround:** none possible in Exosuit.
+- **Status:** fixed on our branch in `73197a9fa` ("RpcConnector.connect's completion may escape"): one line,
+  `@:escaping` on the parameter. Implementations may still drop the mark. Not on upstream main.
+
+#### D2: `RpcHandshake` public, so a server can handshake on its own transports
+
+- **Symptom:** Exosuit's `WorkspaceRpcServer`, `exohost/.../MachineDeviceSession` and 8 test mains cannot call
+  `RpcHandshake.server`; `RpcConnection` alone does no capability negotiation.
+- **Cause:** `RpcHandshake` and `RpcProtocol` became `internal` in `4e0358845`. Upstream's own fixture calls them as a
+  friend.
+- **Workaround:** vendoring both into Exosuit would duplicate the wire protocol and its version constants; not done.
+- **Status:** fixed on our branch in `5b9bbd921` ("RpcHandshake is public, so a server can handshake on its own
+  transports"), in the approved minimal form: the `client` and `server` entry points are public, no protocol change.
+  Not on upstream main.
+
+#### W1: generated wire decoders throw a String instead of failing with `Malformed`
+
+- **Symptom:** `MessagePack.decode` and RPC method decoders, which promise `Result<T, WireError>`, throw for a missing
+  required field, an unknown enum constructor or a bad enum shape or payload. On a live connection a request missing a
+  field fails as `handler_failed` instead of `invalid_request`, and a response or notification missing one throws out of
+  `RpcConnection.poll`.
+- **Repro:** `WorkspaceCatalogProtocol.CATALOG.decodeRequest(bytes("8202c003c3"))` throws `Missing required MessagePack
+  field "$anon:....ref"` from `WireFailure.settle` (Exosuit `tests/haxeon-rpc`).
+- **Cause:** `src/compiler/types/typing/WireCodecGenerator.hx` emits `TThrow(stringLiteral(...))` at those places;
+  `WireFailure.settle` catches only `WireFailure`.
+- **Workaround:** none sensible: wrapping ~120 generated decoders in a catch-all would hide real bugs. Exosuit's
+  `RpcCompatibilityTests.rejects` accepts either an `Err` or a throw.
+- **Status:** fixed on our branch in `af50a667f` ("Generated wire decoders fail with Malformed, so decode returns its
+  Err"). Not on upstream main.
+
+#### U1: `TextInputBridge.publishCaret`, so a control that is not a `TextField` can place the input method
+
+- **Symptom:** Exosuit's terminal (`graphical/src/ui/TerminalPane.hx`, `syncTextInput`) can no longer tell the platform
+  where its caret is or what text the IME sees; the IME candidate window lands in the wrong place and Android's
+  keyboard state is wrong.
+- **Cause:** `1ffd471a9` made `TextInputBridge.update` and `TextInputWindow` internal. Only `TextField` can publish a
+  caret now. Driving NativeKit's `TextInput` directly would desync the bridge's publish cache.
+- **Workaround:** the port branch publishes nothing from the terminal until the patch is in.
+- **Status:** fixed on our branch in `58c2b85af`: public `TextInputBridge.publishCaret(owner, cursor, inputType)`, which
+  publishes an empty window with that caret and keeps `TextInputWindow` internal. Exosuit's
+  `TerminalPane.syncTextInput` calls it. Not on upstream main.
+
+#### H-UTF8: naming a stack frame whose function name fills the buffer writes past it (0xC0000409)
+
+- **Symptom:** any exception stack, `haxe.CallStack`, or GC census dump that meets a frame name of the buffer's size or
+  more (512 characters on the stack in most callers, 256 in `profile.c`) ends the process with
+  `STATUS_STACK_BUFFER_OVERRUN`. A generic function instantiated over 40 structures has such a name (584 characters).
+  The census dump of Exosuit's window hit it.
+- **Repro:** `tests/programs/long-frame-names.hx`: exits 0xC0000409 on unpatched main, 42 patched.
+- **Cause:** `hl_from_utf8(out, outLen, str)` writes up to `outLen` characters and then a terminator at `out[outLen]`;
+  every other caller allocates `len + 1` and passes `len`. HashLink's `src/module.c` (`module_resolve_symbol_snapshot`)
+  and haxeon's `native/aot/hlc_stack.c` (`hlc_frame_name`) pass the whole room left, so a long name puts the
+  terminator, and then the rest of the frame, past the buffer.
+- **Workaround:** none; Exosuit could only shorten its names. (Stopping `hl_from_utf8` at `outLen - 1` would be wrong:
+  it would cut the last character of every other caller's string.)
+- **Status:** fixed on our branches: hashlink `ml-1205-hashlink-utf8` `8c7bd1c6` (`module.c` passes `size - pos - 1`);
+  haxeon `0274bb93f` (`hlc_stack.c`), `9b60248d9` (the test), `440f1fa6b` (pin to `8c7bd1c6`). Real crash on upstream
+  main too (identical code at tritao hashlink `8c5936b6`). Minor, not fixed: `hl_from_utf8` returns one more than it
+  wrote when it stops before a surrogate pair at the end of the room.
+
+#### FrameworkSmoke: the test names an internal type
+
+- **Symptom:** main's `FrameworkSmoke` (UI test) no longer builds; it names the internal `PaintedRect` directly.
+- **Cause:** the name rule of `36795075a` and the type becoming internal.
+- **Status:** fixed on our branch in `6b2969188` ("Name PaintedRect through its module in the framework smoke test, as
+  the name rule requires"), test only. Not on upstream main.
+
+#### D3: `EmbeddedUiHost`, an embedder API for hosts outside the UI package (Android)
+
+- **Symptom:** the Android activity owns the surface and the frame loop, but `UiHost.run` owns its own window and loop,
+  and `UiHostRuntime`, `UiHostSession` and `UiHostLifecycle` are internal (`f7577d520`, `5588bd995`).
+- **Workaround:** none inside Exosuit (friends are listed in `packages/ui/haxeon.json`). Main has no public embed path.
+- **Status:** prepared, not merged: haxeon branch `ml-1205-haxeon-embed` `2561aaa4e` on `6b2969188` adds a small public
+  `EmbeddedUiHost` (`attach`, `resize`, `frame`, `setSafeArea`, `back`, `dispose`); its `EmbeddedUiHostTests` pass
+  (drawing is not verifiable with a hidden window). It merges after the desktop build is green; the Android build
+  depends on it.
+
+### Open on main, worked around in Exosuit
+
+#### M1: a bare `case Ctor:` resolves to a same-named module of an enclosing package
+
+- **Symptom:** `E2001 Missing module "haxeon.ui.settings.SettingsRegistry"` when type-checking projects that do not
+  depend on the UI (`tests/path-key`, `exohost`, `exohost/tests`, `tests/machine-remote`).
+- **Repro:** `case Workspace:` in `workspace.sessions.SessionIndex` (its own `SessionSectioning.Workspace`) adds module
+  `workspace.Workspace` as a dependency, and `ModuleReachability.finish` then needs everything it imports.
+  `case SessionSectioning.Workspace:` makes it pass.
+- **Cause:** `src/compiler/semantic/ModuleAnalyzer.hx` resolves `scanned.optional` names through
+  `enclosingPackageModule` before `removeLocal` drops the module's own enum constructors.
+- **Workaround:** the pattern is qualified in `SessionIndex.hx` (`TODO(M1)`). Any bare constructor whose name matches a
+  module of an enclosing package does it.
+- **Status:** open, to be reported. Minimal patch: apply the `removeLocal` names to `scanned.optional` first.
+
+#### T1: `errorFromWire` drops a peer's text when its code is one of haxeon's named codes
+
+- **Symptom:** `ctx.fail(Remote("busy", "Wait for this Codex turn to finish ...", false))` arrives at the client as
+  `Busy`; the message is on the wire but lost. About 40 server sites send a named code with their own text
+  (`invalid_request` about 33, `busy` 5, `disconnected` 2), and the client showed the bare code where it showed the
+  server's message.
+- **Cause:** `RpcProtocol.errorFromWire` maps "busy", "timeout", "disconnected", "handler_failed", "cancelled", ... to
+  cases that carry no text.
+- **Workaround:** Exosuit uses codes of its own, in `src/workspace/service/WorkspaceErrorCodes.hx` (for example
+  `agent_busy`), so the error stays `Remote` and the text survives. This changes Exosuit's wire codes.
+- **Status:** open on main; Exosuit side done. Suggestion for upstream: keep the text, as `Remote(code, message,
+  ambiguous)` when the message differs from the code.
+
+#### A1: 62 of 854 program cases fail on Windows on pure main
+
+- **Symptom:** `haxeon scripts/check-self-hosting.hx` passes the fixed point and the 12 entries; the programs step
+  (`dev test-driver N --suite programs --check-reuse`, compile server = the stage-1 build) reports 792 passed, 62
+  failed, the same set on pure main and on our branch. Most are "Malformed section `<case>`: invalid type kind" for the
+  sized-scalar and narrow-struct cases (`sized-scalar-*`, `struct-nested-narrow-*`, `struct-native-*`,
+  `native-type-info-*`, `declared-equality`, ...) in the default and live-warm-edit builds, while their plain builds
+  pass. Also `std-input-files` returns 3, and `std-test`'s expected-failure cases print FAIL lines.
+- **Cause:** not known and not ours. A loader on the compile-server / live path seems not to know ADR 0024's new type
+  kinds.
+- **Workaround:** none; these are compiler paths Exosuit's live mode uses, so watch for it there.
+- **Status:** open; goes into the report to tritao. Logs: `exosuit-wt/ml-1205/A/haxeon-main/out/self-hosting/programs.log`
+  (Windows 11, MSVC 14.51, HashLink pin `8c5936b6`).
+
+#### R1: the regex engine rejects lookaround
+
+- **Symptom:** `EReg` with `(?=a)` gives `RegexError.Unsupported(lookahead)` (`stdlib/std/regex/PatternParser.hx`). The
+  engine's doc says backreferences, lookahead and lookbehind need backtracking and are refused. Deliberate, but a
+  difference from the engine Exosuit used before.
+- **Workaround:** `SearchPattern` reports a pattern the engine refuses as invalid, with a message the user sees, and
+  `document-test` expects that.
+- **Status:** open (a limit, not a bug).
+
+#### C8-W: no wasm32 `nativekit` provider, so the web project cannot be type-checked
+
+- **Symptom:** `haxeon check --project web/haxeon.json` stops at "Package haxeon-nativekit cannot be built for wasm32: no
+  wasm32 provider" before typing anything.
+- **Cause:** `src/tools/HaxeonCli.hx` calls `NativeTargetSupport.validate(project, target, webHost != null)`, and
+  `webHost` exists only for an `[app]` using the SDK web host. Exosuit's web build (`web/build.sh`) links its own
+  Emscripten host with noisekit, terminalkit and textmate_regex and runs the compiler directly, so the web project is a
+  program.
+- **Workaround:** none; Exosuit has no type check of the web graph. The web build itself does not use the CLI, and is
+  outside the gate.
+- **Status:** open. Ask: a manifest or CLI switch saying the host provides the natives (`nativesFromHost`, which
+  `haxeon test` already sets for Wasm).
+
+### Requests we did not take
+
+#### P1: a write to a child's input that answers early when the pipe is full
+
+- **Cause:** `c8814e289` removed `sys.io.ChildProcess`, whose `writeStdin` answered the bytes accepted, 0 when full.
+  `std.process`'s `ChildInput.write` waits until every byte is taken; `ChildNatives` is internal.
+- **Effect:** a child that stops reading (a busy language server, a stuck git) freezes the UI thread; Windows queues 1
+  MB, POSIX pipes 64 KB.
+- **Decision:** denied for now. Exosuit keeps large child writes off the UI thread and writes through one place,
+  `process.ChildProcesses.write`. Revisit with numbers.
+- **Proposed patch if wanted:** `ChildInput.writeWithin(timeoutSeconds, buffer, offset, length):Result<Int, IoError>`,
+  mirroring `ChildOutput.readWithin`.
+
+#### H-UI1: a public way to deliver the mouse as touch (desktop phone form)
+
+- **Cause:** `NativeInputAdapter` became internal, so its static `mouseAsTouch` (added for Exosuit's phone form,
+  `51c538f76`) cannot be set from `graphical/src/app/GraphicalMain.hx` for `EXOSUIT_FORM_FACTOR=phone`.
+- **Decision:** deferred; it only affects a dev-only phone form on desktop. The line is dropped with `TODO(H-UI1)`, so
+  that form gets mouse events, not touches.
+- **Proposed patch:** a host option such as `DesktopWindowOptions.mouseAsTouch`.
+
+#### F-FONTS: Windows font fallback loads every registry font into a family (~200 MB RSS per family)
+
+- **Cause:** `system_font_fallback` (`packages/ui/native/src/prepare/text_engine.cpp`) loads all family-only candidates as
+  a group, and on Windows all 86 registry fonts are family-only; each face's glyph bounds are read, which faults in
+  each whole file. Measured: 402 MB of mapped fonts for 86 files.
+- **Exosuit side (done):** registers Arial and Segoe UI Symbol (and Segoe UI Symbol after Consolas): mapped fonts 402 to
+  6.5 MB, window RSS 857 to 460 MB on the old haxeon. Characters outside those fonts (CJK, Devanagari) still load the
+  whole group per family.
+- **Decision:** not taken. A patch that resolves fallbacks per character through DirectWrite (`IDWriteFontFallback::
+  MapCharacters`; haxeon branch `ml-1205-mem-fonts-haxeon` `bc0904903`, +148/-9 in 3 files) is offered to tritao as a
+  suggestion. Built and checked for compile errors only; behaviour change: Latin without a default-family font draws in
+  Segoe UI, not Arial.
+
 ## Building haxeon's own tools with haxeon (2026-11-11)
 
 Tried with the haxeon-built compiler (`hl bootstrap/compiler.hl --entry=<main> --root=src --root=stdlib
@@ -685,3 +883,6 @@ compile server exits with "A secure random token requires the Haxeon runtime". `
 built by haxeon itself (the self-hosted server this step tests), it throws. So the step cannot pass on Windows.
 Fix in haxeon: bind `__host_secure_random_token` for haxeon-built HashLink too (or use the platform's random source).
 Not a port problem; the gate the port relies on (fixed point and entry points) passes.
+Fixed upstream in haxeon `87c930436` ("Bind the compile server's secure-token native when Haxeon builds it, so haxeon-aot
+can serve on Windows"): `CompilerServer.hx` now binds `__host_secure_random_token` under `#if hl` alone. (A1 above is a
+different failure of the same programs step.)
