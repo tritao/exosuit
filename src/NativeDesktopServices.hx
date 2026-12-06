@@ -1,14 +1,21 @@
 import haxeon.ui.host.UiHostContext.DesktopUiHostContext;
+import haxeon.platform.NativeKitError;
+import haxeon.platform.dialog.FileDialogOptions;
+import haxeon.platform.dialog.MessageDialogOptions;
+import haxeon.platform.resource.Resource;
 import nativekit.ffi.NativeKit;
-import nativekit.ffi.NativeKitTypes;
+import nativekit.ffi.NativeKitTypes.DialogFlags;
+import nativekit.ffi.NativeKitTypes.MessageButtons;
+import nativekit.ffi.NativeKitTypes.MessageKind;
+import nativekit.ffi.NativeKitTypes.MessageResult;
+import nativekit.ffi.NativeKitTypes.Result as NativeResult;
 import std.async.Future;
 import std.async.Outcome;
-import haxeon.platform.event.PlatformEvent;
 import haxe.io.Bytes;
 
 private typedef PendingDialog = {
-	var request:haxe.Int64;
-	var future:Future<PlatformEvent>;
+	/** Cancels the native dialog and settles its future as stopped, so its handler is not called. */
+	var abandon:Void->Void;
 }
 
 /**
@@ -18,8 +25,7 @@ private typedef PendingDialog = {
  * NativeKit itself is owned and pumped by the `DesktopUiHost` the
  * application runs under, so this class does not call `nk_init`/`nk_shutdown`
  * or poll events on its own; it only issues requests through the host's
- * already-live `events.requests` tracker, matching how the shared UIKit
- * reference editor (`app/src/SceneFileDialogs.hx`) uses the same API.
+ * already-live `events.requests`, whose futures carry each dialog's answer.
  */
 class NativeDesktopServices implements platform.HostFileDialogs {
 	final host:DesktopUiHostContext;
@@ -30,15 +36,13 @@ class NativeDesktopServices implements platform.HostFileDialogs {
 	}
 
 	public function confirmSaveChanges(filename:String, handler:String->Void):Void {
-		var options = new MessageDialogOptions();
-		options.set_title("exosuit");
-		options.set_kind(MessageKind.Warning);
-		options.set_buttons(MessageButtons.Save | MessageButtons.DontSave | MessageButtons.Cancel);
-		options.set_message('Do you want to save the changes you made to "' + filename + '"?\n\nYour changes will be lost if you don’t save them.');
-		dialog(NativeKit.nk_dialog_message_checked(parentHandle(), options), function(value) {
+		var options = new MessageDialogOptions('Do you want to save the changes you made to "' + filename + '"?\n\nYour changes will be lost if you don’t save them.');
+		options.title = "exosuit";
+		options.kind = MessageKind.Warning;
+		options.buttons = MessageButtons.Save | MessageButtons.DontSave | MessageButtons.Cancel;
+		dialog(host.events.requests.messageDialog(host.platformWindow, options), function(value) {
 			var answer = switch value {
-				case DialogMessage(_, result, button, _) if (result == Result.Ok):
-					button == MessageResult.Yes ? "save" : button == MessageResult.No ? "discard" : "cancel";
+				case Ok(chosen): chosen.button == MessageResult.Yes ? "save" : chosen.button == MessageResult.No ? "discard" : "cancel";
 				case _: "cancel";
 			};
 			handler(answer);
@@ -47,26 +51,26 @@ class NativeDesktopServices implements platform.HostFileDialogs {
 	}
 
 	public function confirmMoveToTrash(path:String, handler:(Bool, Bool)->Void):Void {
-		var options = new MessageDialogOptions();
-		options.set_title("exosuit");
-		options.set_kind(MessageKind.Question);
-		options.set_yes_label("Move to Trash");
-		options.set_checkbox_label("Do not ask me again");
-		options.set_buttons(MessageButtons.Yes | MessageButtons.Cancel);
 		var name = haxe.io.Path.withoutDirectory(path);
 		var subject = sys.FileSystem.isDirectory(path) ? '"' + name + '" and its contents' : '"' + name + '"';
-		options.set_message('Are you sure you want to delete ' + subject + '?\n\nYou can restore this from the Trash.');
-		dialog(NativeKit.nk_dialog_message_checked(parentHandle(), options), function(value) {
+		var options = new MessageDialogOptions('Are you sure you want to delete ' + subject + '?\n\nYou can restore this from the Trash.');
+		options.title = "exosuit";
+		options.kind = MessageKind.Question;
+		options.yesLabel = "Move to Trash";
+		options.checkboxLabel = "Do not ask me again";
+		options.buttons = MessageButtons.Yes | MessageButtons.Cancel;
+		dialog(host.events.requests.messageDialog(host.platformWindow, options), function(value) {
 			switch value {
-				case DialogMessage(_, result, button, checked):
-					var confirmed = result == Result.Ok && button == MessageResult.Yes;
-					handler(confirmed, confirmed && checked);
+				case Ok(chosen):
+					var confirmed = chosen.button == MessageResult.Yes;
+					handler(confirmed, confirmed && chosen.checkboxChecked);
 				case _: handler(false, false);
 			}
 			host.requestFrame();
 		});
 	}
 
+	/** Requests answer through futures, which expose no request id: these return 0, as `DrivenDialogs` does. */
 	public function openFile(handler:Bool->Array<String>->Void, ?title:String,
 			?initialPath:String, ?allowMultiple:Bool):haxe.Int64
 		return chooseResource(false, title == null ? "Open" : title, null, initialPath,
@@ -80,50 +84,54 @@ class NativeDesktopServices implements platform.HostFileDialogs {
 	public function selectDirectory(handler:Bool->Array<String>->Void, ?title:String,
 			?initialPath:String):haxe.Int64 {
 		var options = new FileDialogOptions();
-		options.set_title(title == null ? "Select Folder" : title);
-		if (initialPath != null) options.set_initial_path(initialPath);
-		var request = NativeKit.nk_dialog_select_resource_directory_checked(parentHandle(), options);
-		track(request, function(paths) handler(paths != null, paths == null ? [] : paths));
-		return request;
+		options.title = title == null ? "Select Folder" : title;
+		if (initialPath != null) options.initialPath = initialPath;
+		track(host.events.requests.selectResourceDirectory(host.platformWindow, options),
+			function(paths) handler(paths != null, paths == null ? [] : paths));
+		return 0;
 	}
 
 	function chooseResource(save:Bool, title:String, suggestedName:Null<String>,
 			initialPath:Null<String>, allowMultiple:Bool, handler:Bool->Array<String>->Void):haxe.Int64 {
 		var options = new FileDialogOptions();
-		options.set_title(title);
+		options.title = title;
 		if (save) {
-			options.set_flags(DialogFlags.ConfirmOverwrite);
-			if (suggestedName != null) options.set_suggested_name(suggestedName);
-		} else if (allowMultiple) options.set_flags(DialogFlags.AllowMultiple);
-		if (initialPath != null) options.set_initial_path(initialPath);
-		var request = save ? NativeKit.nk_dialog_save_resource_checked(parentHandle(), options)
-			: NativeKit.nk_dialog_open_resource_checked(parentHandle(), options);
-		track(request, function(paths) handler(paths != null, paths == null ? [] : paths));
-		return request;
+			options.flags = DialogFlags.ConfirmOverwrite;
+			if (suggestedName != null) options.suggestedName = suggestedName;
+		} else if (allowMultiple) options.flags = DialogFlags.AllowMultiple;
+		if (initialPath != null) options.initialPath = initialPath;
+		var requests = host.events.requests;
+		var future = save ? requests.saveResource(host.platformWindow, options)
+			: requests.openResource(host.platformWindow, options);
+		track(future, function(paths) handler(paths != null, paths == null ? [] : paths));
+		return 0;
 	}
 
 	/**
-		Tracks a native dialog; `done` gets its completion event. A dialog still open at shutdown is cancelled, and `done`
-		is not called for it.
+		Tracks a native dialog; `done` gets its answer, `Err(Cancelled)` when the user dismissed it. A dialog still open at
+		shutdown is cancelled, and `done` is not called for it.
 	**/
-	function dialog(request:haxe.Int64, done:PlatformEvent->Void):Void {
-		var future = host.events.requests.trackNative(request, function(value):Outcome<PlatformEvent> return Success(value));
-		var entry:PendingDialog = {request: request, future: future};
+	function dialog<T>(future:Future<Result<T, NativeKitError>>, @:escaping done:Result<T, NativeKitError>->Void):Void {
+		var entry:PendingDialog = {abandon: function() {
+			future.cancel();
+			future.stopObserving();
+		}};
 		pending.push(entry);
 		future.onComplete(function(outcome) {
 			pending.remove(entry);
 			switch outcome {
 				case Success(value): done(value);
+				case Cancelled: done(Err(NativeKitError.Cancelled));
 				case _:
 			}
 		});
 	}
 
-	function track(request:haxe.Int64, handler:Null<Array<String>>->Void):Void {
-		dialog(request, function(value) {
+	function track(future:Future<Result<Array<Resource>, NativeKitError>>, @:escaping handler:Null<Array<String>>->Void):Void {
+		dialog(future, function(value) {
 			switch value {
-				case Resources(_, _, result, accepted, items):
-					if (result != Result.Ok || !accepted || items.length == 0) { handler(null); return; }
+				case Ok(items):
+					if (items.length == 0) { handler(null); return; }
 					var paths:Array<String> = [];
 					for (item in items) {
 						try paths.push(localPath(item.uri)) catch (_:Dynamic) {}
@@ -134,16 +142,12 @@ class NativeDesktopServices implements platform.HostFileDialogs {
 		});
 	}
 
-	public function readClipboardText(handler:String->Void):haxe.Int64 {
-		var request = NativeKit.nk_clipboard_read_text_checked();
-		host.events.requests.trackNative(request, function(value):Outcome<String> return switch value {
-			case ClipboardText(_, result, text): Success(result == Result.Ok ? text : "");
-			case _: Success("");
-		}).onComplete(function(outcome) switch outcome {
-			case Success(text): handler(text);
+	public function readClipboardText(handler:String->Void):Void {
+		host.events.requests.readClipboardText().onComplete(function(outcome) switch outcome {
+			case Success(Ok(text)): handler(text);
+			case Success(_): handler("");
 			case _:
 		});
-		return request;
 	}
 
 	public function writeClipboardText(text:String):Void
@@ -159,18 +163,13 @@ class NativeDesktopServices implements platform.HostFileDialogs {
 		require(NativeKit.nk_shell_reveal_file(path), "reveal file");
 
 	public function shutdown():Void {
-		for (entry in pending.copy()) {
-			entry.future.stopObserving();
-			NativeKit.nk_dialog_cancel(entry.request);
-		}
+		for (entry in pending.copy())
+			entry.abandon();
 		pending.resize(0);
 	}
 
-	function parentHandle():Handle
-		return new Handle(host.window.rawValue);
-
-	static function require(result:Result, operation:String):Void
-		if (result != Result.Ok)
+	static function require(result:NativeResult, operation:String):Void
+		if (result != NativeResult.Ok)
 			throw 'NativeKit could not $operation (${(cast result : Int)}): ${NativeKit.nk_last_error()}';
 
 	/** Converts a `file://` resource URI to a local filesystem path. */
