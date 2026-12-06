@@ -317,7 +317,8 @@ class ConfigurationController {
 	}
 
 	function reportDiagnostics():Void {
-		// Every poll: the diagnostics are gathered and joined only when one of the lists changed.
+		// Every poll: nothing is gathered while there are no diagnostics and none were reported. While some exist they are
+		// gathered and joined each time, to tell whether they changed.
 		var count = settings.diagnostics.length;
 		for (project in workspace.projects) { var local = project.settings; if (local != null) count += local.diagnostics.length; }
 		if (count == 0 && lastDiagnostics == "") return;
