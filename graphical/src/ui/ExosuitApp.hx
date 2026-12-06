@@ -1112,8 +1112,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				var field = new haxeon.ui.widgets.text.TextField("save-as-path", saveAsDestination, function(value) {
 					saveAsDestination = value;
 					requestFrame();
-				}, null, "File path");
-				field.onSubmit = function(_) resolveSaveAs();
+				}, null, "File path", onSubmit:function(_) resolveSaveAs());
 				controls.push(new KeyedView("path", field));
 			}
 			controls.push(new KeyedView("actions", new Row("save-as-actions", [

@@ -103,9 +103,8 @@ class SessionQuestionForm implements View {
      }
      if (question.options.length == 0 || draft.other) {
       var inputStyle=new LayoutStyle(); inputStyle.width=LayoutAxis.grow(); inputStyle.height=LayoutAxis.fixed(36);
-      var input=new TextField("question-"+index+"-answer",draft.custom,function(value) { draft.custom=value; frame(); },inputStyle);
-      input.label="Answer for "+(question.header == "" ? question.question : question.header);
-      input.placeholder="Type your answer"; input.enabled=enabled;
+      var input=new TextField("question-"+index+"-answer",draft.custom,function(value) { draft.custom=value; frame(); },inputStyle,
+       "Answer for "+(question.header == "" ? question.question : question.header),placeholder:"Type your answer",enabled:enabled);
       children.push(new KeyedView("custom",input));
      }
     }

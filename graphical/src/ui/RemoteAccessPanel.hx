@@ -179,11 +179,9 @@ class RemoteAccessPanel implements View {
 	}
 
 	function relayField():TextField {
-		var address = new TextField("remote-relay-origin", currentRelayText(), function(value) { relayOrigin = value; relayEdited = true; requestFrame(); });
+		var address = new TextField("remote-relay-origin", currentRelayText(), function(value) { relayOrigin = value; relayEdited = true; requestFrame(); },
+			label:"Relay URL", placeholder:config.RelayUrl.DEFAULT, ellipsizeWhenUnfocused:true);
 		address.style.width = LayoutAxis.stretch();
-		address.ellipsizeWhenUnfocused = true;
-		address.label = "Relay URL";
-		address.placeholder = config.RelayUrl.DEFAULT;
 		return address;
 	}
 

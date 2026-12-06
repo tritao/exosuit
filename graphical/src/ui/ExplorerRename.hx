@@ -61,10 +61,9 @@ class ExplorerRename implements View {
 			style.background = context.theme.tokens.selectionField;
 			var field = new TextField("name", name, function(value) {
 				name = value; selectName = false; revision++; changed();
-			}, style, "Rename file or folder", new TextStyle(fontSize), context.theme.tokens.textPrimary);
-			if (selectName) field.selectionProvider = function() return new TextSelection(0, selectionEnd);
-			field.onSelectionChange = function(_) selectName = false;
-			field.onSubmit = function(_) submit();
+			}, style, "Rename file or folder", new TextStyle(fontSize), context.theme.tokens.textPrimary,
+				onSubmit:function(_) submit(), onSelectionChange:function(_) selectName = false,
+				selectionProvider:selectName ? function() return new TextSelection(0, selectionEnd) : null);
 			var node = field.build(context);
 			if (focusPending) { context.requestFocusAfterLayout(node.id); focusPending = false; }
 			node.on(UiEventKind.KeyDown, function(event) {

@@ -63,8 +63,8 @@ class AgentAttachPanel implements View {
 			}
 		}
 		var enabled = isCurrent() && service.canControlAgents() && service.agentCreation() == null;
-		var search = new TextField("codex-thread-search", filter, function(value) { filter = value; requestFrame(); });
-		search.label = "Search Codex threads"; search.placeholder = "Search threads in this directory";
+		var search = new TextField("codex-thread-search", filter, function(value) { filter = value; requestFrame(); },
+			label:"Search Codex threads", placeholder:"Search threads in this directory");
 		var results:Array<KeyedView> = [];
 		for (thread in threads) if (filter == "" || thread.title.toLowerCase().indexOf(filter.toLowerCase()) >= 0) {
 			var selected = thread;
@@ -81,8 +81,8 @@ class AgentAttachPanel implements View {
 		}
 		var listStyle = new LayoutStyle(); listStyle.width = LayoutAxis.stretch(); listStyle.childGap = 4;
 		var viewportStyle = new LayoutStyle(); viewportStyle.width = LayoutAxis.stretch(); viewportStyle.height = LayoutAxis.fixed(220);
-		var id = new TextField("workbench-attach-thread", threadId, function(value) { threadId = value; requestFrame(); });
-		id.label = "Existing Codex thread id"; id.placeholder = "Or paste a thread ID";
+		var id = new TextField("workbench-attach-thread", threadId, function(value) { threadId = value; requestFrame(); },
+			label:"Existing Codex thread id", placeholder:"Or paste a thread ID");
 		var attachButton = new Button("Attach Codex thread", null, function() attach(StringTools.trim(threadId)), "workbench-attach-codex",
 			enabled && StringTools.trim(threadId) != "");
 		var rows:Array<KeyedView> = [new KeyedView("scope", new Text("Group: " + group.name)),

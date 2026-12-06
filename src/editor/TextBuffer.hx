@@ -16,7 +16,7 @@ class TextBuffer {
 	public var text(get, never):String;
 	/**
 	 * The single EditorKit document backing this buffer, shared with
-	 * `TextArea.withDocument` so the UIKit editor renders and edits the exact
+	 * a `TextField` given this `document:` so the UIKit editor renders and edits the exact
 	 * same text. Every mutation applied through this buffer's own API (insert,
 	 * replace, undo, redo, ...) mirrors into this document from the single
 	 * `replaceRaw` choke point. A mutation that arrives the other way, as a
@@ -358,7 +358,7 @@ class TextBuffer {
 	}
 
 	/**
-	 * Replays one UIKit `TextArea.withDocument` edit transaction onto this
+	 * Replays one UIKit document-backed `TextField` edit transaction onto this
 	 * buffer as a normal `BufferChange`/undo entry, notifying every buffer
 	 * subscriber (plugins, LSP, search, recovery). The widget's shared
 	 * `document` already holds the post-edit text, so this call does not

@@ -76,7 +76,7 @@ class CommandBridge {
 		return result;
 	}
 
-	/** Navigation history takes precedence over TextArea's Alt+arrow word motion. */
+	/** Navigation history takes precedence over TextField's Alt+arrow word motion. */
 	public static function navigationKey(keymap:Keymap, context:CommandContext, key:Int, modifiers:UiModifier):Bool {
 		for (binding in keymap.effectiveBindings())
 			if ((binding.commands.indexOf("navigation:go-back") >= 0 || binding.commands.indexOf("navigation:go-forward") >= 0) &&

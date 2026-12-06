@@ -70,11 +70,8 @@ class RemoteMachinesPanel implements View {
 			var address = new TextField("phone-pairing-url", pairingUrl, function(value) {
 				pairingUrl = value;
 				requestFrame();
-			});
-			address.label = "One-time pairing URL";
-			address.placeholder = "wss://…/v1/machines/…/pair/…?secret=…";
+			}, label:"One-time pairing URL", placeholder:"wss://…/v1/machines/…/pair/…?secret=…", ellipsizeWhenUnfocused:true);
 			address.style.width = LayoutAxis.grow();
-			address.ellipsizeWhenUnfocused = true;
 			rows.push(new KeyedView("url-label", new Text(remote.machines.length == 0 ? "Pair this device with a machine" : "Pair another machine", null, tokens.textSecondary)));
 			// The field has no paste menu on a phone; this reads the host clipboard the way the terminal's Paste key does.
 			var paste = new Button("Paste", null, function() {

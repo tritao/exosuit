@@ -180,11 +180,8 @@ class MachinesScreen extends PhoneUi implements View {
 				var address = new TextField("phone-pairing-url", pairingUrl, function(value) {
 					pairingUrl = value;
 					host.refresh();
-				});
-				address.label = "One-time pairing URL";
-				address.placeholder = "wss://…/pair/…?secret=…";
+				}, label:"One-time pairing URL", placeholder:"wss://…/pair/…?secret=…", ellipsizeWhenUnfocused:true);
 				address.style.width = LayoutAxis.grow();
-				address.ellipsizeWhenUnfocused = true;
 				var paste = new Button("Paste", null, function() {
 					try context.clipboard.readText(function(pasted) {
 						var trimmed = StringTools.trim(pasted == null ? "" : pasted);

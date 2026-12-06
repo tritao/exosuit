@@ -18,7 +18,7 @@ import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.text.MiddleEllipsisText;
 import haxeon.ui.widgets.text.Text;
-import haxeon.ui.widgets.text.TextArea;
+import haxeon.ui.widgets.text.TextField;
 import haxeon.ui.widgets.text.TextEditorState.TextSelection;
 import style.Theme as EditorTheme;
 
@@ -57,18 +57,16 @@ class WorkspaceFilePreviewView implements View {
 			editorTheme.editorBackground & 255);
 		var label = file.rootName + " / " + file.path + "  ·  Read-only";
 		file.textModel.updateTheme(editorTheme);
-		var contents = TextArea.withDocument("workspace-preview:" + file.id + ":" + file.revision,
-			file.textModel.document(), null, bodyStyle, "Read-only workspace file",
-			new TextStyle(fontSize, FontFamily.Monospace), Color.fromBytes((editorTheme.editorForeground >>> 24) & 255,
-				(editorTheme.editorForeground >>> 16) & 255, (editorTheme.editorForeground >>> 8) & 255,
-				editorTheme.editorForeground & 255));
-		contents.readOnly = true;
-		contents.colorRangeProvider = file.textModel.foregroundProvider;
-		contents.presentationRevision = file.textModel.presentationRevision;
-		if (file.searchSelection != null) {
-			contents.selectionProvider = function():TextSelection return file.searchSelection;
-			contents.onSelectionChange = function(_) file.clearSearchSelection();
-		}
+		var searched = file.searchSelection != null;
+		var contents = new TextField("workspace-preview:" + file.id + ":" + file.revision, "", null, bodyStyle,
+			"Read-only workspace file", new TextStyle(fontSize, FontFamily.Monospace),
+			Color.fromBytes((editorTheme.editorForeground >>> 24) & 255, (editorTheme.editorForeground >>> 16) & 255,
+				(editorTheme.editorForeground >>> 8) & 255, editorTheme.editorForeground & 255),
+			multiline:true, document:file.textModel.document(), readOnly:true,
+			presentationRevision:file.textModel.presentationRevision,
+			onSelectionChange:searched ? function(_) file.clearSearchSelection() : null,
+			selectionProvider:searched ? function():TextSelection return file.searchSelection : null,
+			colorRangeProvider:file.textModel.foregroundProvider);
 		var refreshButton = new Button(file.loading ? "Loading…" : file.loadError != null ? "Retry" : file.refreshing ? "Refreshing…" : "Refresh", null, refresh,
 			"workspace-file-refresh:" + file.id, !file.refreshing && !file.loading, null, null, null, null, null, null, null, null, null, null,
 			"Refresh saved workspace file");

@@ -19,7 +19,7 @@ import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.text.Text;
-import haxeon.ui.widgets.text.TextArea;
+import haxeon.ui.widgets.text.TextField;
 import scm.ScmGroup;
 import scm.ScmRepository;
 import scm.ScmResource;
@@ -171,9 +171,9 @@ class SourceControlPanel implements View {
 			commitStyle.width = LayoutAxis.grow();
 			commitStyle.height = LayoutAxis.fixed(92.0);
 			commitStyle.padding = new Insets(6.0, 8.0, 6.0, 8.0);
-			var editor = new TextArea("scm-commit-message:" + commitRepo.id, message,
-				function(value) changeCommitDraft(commitRepo, value), commitStyle, "Commit message");
-			editor.placeholder = "Commit message";
+			var editor = new TextField("scm-commit-message:" + commitRepo.id, message,
+				function(value) changeCommitDraft(commitRepo, value), commitStyle, "Commit message", multiline:true,
+				placeholder:"Commit message");
 			var subject = message.split("\n")[0];
 			var subjectLabel = new Text("Subject: " + subject.length + "/72", null,
 				subject.length > 72 ? tokens.warning : tokens.textSecondary, TextStyleOverride.text(11.0));

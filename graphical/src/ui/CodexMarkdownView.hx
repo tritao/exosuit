@@ -28,7 +28,7 @@ import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.widgets.text.Text;
-import haxeon.ui.widgets.text.TextArea;
+import haxeon.ui.widgets.text.TextField;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.scroll.ScrollView.ScrollAxis;
 import syntax.SyntaxRegistry;
@@ -146,11 +146,10 @@ class CodexMarkdownView implements View {
         body.width = LayoutAxis.fixed(Math.max(280, longest * 10 + 32));
         body.height = LayoutAxis.fit();
         body.padding = new Insets(0, 4, 0, 4);
-        var field = TextArea.withDocument(key + "-code", model.document(), null, body,
-          "Code block: " + (block.language == "" ? "plain text" : block.language), new TextStyle(15, FontFamily.Monospace), context.theme.tokens.text);
-        field.readOnly = true;
-        field.colorRangeProvider = model.foregroundProvider;
-        field.presentationRevision = model.presentationRevision;
+        var field = new TextField(key + "-code", "", null, body,
+          "Code block: " + (block.language == "" ? "plain text" : block.language), new TextStyle(15, FontFamily.Monospace), context.theme.tokens.text,
+          multiline:true, document:model.document(), readOnly:true, presentationRevision:model.presentationRevision,
+          colorRangeProvider:model.foregroundProvider);
         var code = raw;
         var copyStyle = new LayoutStyle(); copyStyle.height = LayoutAxis.fixed(30); copyStyle.padding = new Insets(8, 4, 8, 4);
         var copy = new Button("", copyStyle, function() context.clipboard.writeText(code), key + "-copy", null, ButtonVariant.Navigation,

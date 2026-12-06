@@ -9,7 +9,7 @@ import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.text.Text;
-import haxeon.ui.widgets.text.TextArea;
+import haxeon.ui.widgets.text.TextField;
 
 /** Explains an unsupported text file and offers bounded, read-only byte inspection. */
 class UnsupportedFileView implements View {
@@ -26,9 +26,9 @@ class UnsupportedFileView implements View {
 		if (tab.showBytes) {
 			var style = new LayoutStyle();
 			style.width = LayoutAxis.stretch(); style.height = LayoutAxis.grow();
-			var text = new TextArea(tab.id + ":bytes", tab.file.bytePreview, null, style,
-				"Read-only file bytes", new haxeon.ui.TextStyle(14, haxeon.ui.FontCollection.FontFamily.Monospace));
-			text.readOnly = true;
+			var text = new TextField(tab.id + ":bytes", tab.file.bytePreview, null, style,
+				"Read-only file bytes", new haxeon.ui.TextStyle(14, haxeon.ui.FontCollection.FontFamily.Monospace), multiline:true,
+				readOnly:true);
 			return new Column(tab.id, [
 				new KeyedView("info", new Text("Read-only byte preview · " + tab.file.previewBytes + " of " + tab.file.sizeBytes + " bytes")),
 				new KeyedView("bytes", text)

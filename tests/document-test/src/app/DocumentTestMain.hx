@@ -422,7 +422,7 @@ class DocumentTestMain {
 			"word deletion undo did not restore text and original carets");
 		require(wordDeletes.redo(wordSelections) && wordDeletes.text == "hello ", "word deletion redo failed");
 		// --- editor.TextBuffer <-> haxeon.editor.TextDocument bridge ---
-		// TextArea.withDocument mutates the shared TextDocument itself (see
+		// A TextField with a document: mutates the shared TextDocument itself (see
 		// TextEditorState.applyTransaction) and hands the resulting
 		// EditTransaction to TextBuffer.applyEditTransaction, which must fold
 		// it into this buffer's own undo history without re-mirroring back
