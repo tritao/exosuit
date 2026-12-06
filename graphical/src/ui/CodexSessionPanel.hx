@@ -230,7 +230,9 @@ class CodexSessionPanel implements View {
     this.openLink = openLink;
     this.workspaceActions = workspaceActions;
     this.autoFocusPrompt = autoFocusPrompt == null ? function() return true : autoFocusPrompt;
-    sessionScroll = new SessionScroll(this.autoFocusPrompt);
+    sessionScroll = new SessionScroll();
+    var focusesPrompt = this.autoFocusPrompt;
+    sessionScroll.touchHost = function() return !focusesPrompt();
     var body = new SessionBody(this);
     session = new TrackedScope("codex-session", function():View {
       changes.value;
@@ -1329,11 +1331,12 @@ private class SessionBody implements View {
  */
 private class SessionScroll extends ScrollController {
   static inline final KEYBOARD_STEP:Float = 120;
-  final touchHost:Void->Bool;
-  public function new(autoFocusPrompt:Void->Bool) {
-    super();
-    touchHost = function() return !autoFocusPrompt();
-  }
+  /**
+   * Whether this is a touch host, set by the panel after construction: a subclass constructor stands for
+   * ScrollController's, which does not let it keep a closure passed in.
+   */
+  public var touchHost:Void->Bool = function() return false;
+  public function new() super();
   override function updateMetrics(viewportWidth:Float, viewportHeight:Float, contentWidth:Float, contentHeight:Float):Void {
     var shrank = hasMetrics && viewportHeight < this.viewportHeight - KEYBOARD_STEP && touchHost();
     super.updateMetrics(viewportWidth, viewportHeight, contentWidth, contentHeight);
