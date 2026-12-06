@@ -34,6 +34,9 @@ class DevToolsMain {
 		if (captureDirectory != null)
 			options.diagnostics.capture = new Capture(captureDirectory, captureSeconds > 0 ? CaptureTrigger.After(captureSeconds)
 				: frameLimit > 0 ? CaptureTrigger.Frames(frameLimit) : null);
+		else if (frameLimit > 0)
+			// It no longer ends the run: only a capture uses it.
+			Sys.stderr().writeString("DevTools: --smoke-frames only times a capture (with --capture-dir); use --frames=N to end the run after N frames\n");
 		if (endpoint.length == 0 && inspectionCapture.length == 0 && profileCapture.length == 0 && profilerPort == 0)
 			throw "DevTools requires an endpoint, profiler port, or capture file";
 		var app:Null<DevToolsApp> = null;
