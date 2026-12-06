@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 import compiler_workers
+from exohost import library_path, library_variable
 from haxeon_cli import cli_command, run_cli
 from prepare_agent_naming import prepare
 import toolchain_repair
@@ -151,6 +152,14 @@ def _launch(plan: dict, environment: dict[str, str]) -> int:
     """Runs the app as `haxeon run` would (HaxeonCli: ProcessRunner.run of the plan's command), with the CLI's
     environment and the plan's additions (the native libraries' search path, HAXEON_INVOKED_FROM)."""
     environment = {**environment, **plan.get("environment", {})}
+    # haxeon main writes the plan's environment from a Map, which its Json.stringify prints as {}: the native libraries'
+    # search path is lost and the app fails at its first native call ("Failed to load library nativekit.dll"). Add it by
+    # the rule exohost's launcher uses (native/* beside the program, the runtime's directory, haxeon's out).
+    variable = library_variable()
+    if variable not in plan.get("environment", {}):
+        haxeon = Path(os.environ.get("HAXEON_ROOT") or Path(__file__).resolve().parent.parent / "haxeon")
+        environment[variable] = library_path(Path(plan["program"]), Path(plan["command"]), haxeon,
+                                             environment.get(variable, os.environ.get(variable, "")))
     command = [plan["command"], *plan["arguments"]]
     print(f"Launching {plan.get('program', plan['command'])}", flush=True)
     if os.name != "nt":
