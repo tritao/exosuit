@@ -10,6 +10,7 @@ import haxeon.rpc.RpcConnection;
 import process.ProcessManager;
 import workspace.transport.RpcCalls;
 import workspace.transport.ClockTimeSource;
+import workspace.transport.RpcFailures;
 
 @:access(workspace.provider.ClaudeProvider)
 @:access(workspace.provider.AgentImageStaging)
@@ -51,13 +52,13 @@ class ClaudeProviderTestMain {
   function create():Void {
    var done=false;code="";
    RpcCalls.call(client, WorkspaceAgentProtocol.CREATE,{workspace:"w",instance:"owner",id:sid,name:"Claude",group:"work",thread:null,provider:"claude"},5000,
-    function(r) {record=r;done=true;},function(e) {code=e.code;done=true;});
+    function(r) {record=r;done=true;},function(e) {code=e.code();done=true;});
    wait(function() return done);require(code=="","Create failed: "+code);
   }
   function action(action:String,text:String="",?request:String,?model:String,?imageIds:Array<String>):Void {
    var done=false;code="";value=null;
    RpcCalls.call(client, WorkspaceAgentProtocol.ACTION,{workspace:"w",instance:"owner",id:sid,action:action,text:text,request:request,model:model,imageIds:imageIds},5000,
-    function(r) {value=r;done=true;},function(e) {code=e.code;done=true;});
+    function(r) {value=r;done=true;},function(e) {code=e.code();done=true;});
    wait(function() return done);
   }
   function until(state:String):Void {
@@ -67,7 +68,7 @@ class ClaudeProviderTestMain {
   until("idle");
   var listed=false;
   RpcCalls.call(client, WorkspaceAgentProtocol.LIST,{workspace:"w",instance:"owner"},5000,function(r) {require(r.records.length==1 && r.records[0].provider=="claude","Mixed catalog lost Claude identity");
-   var supported=r.providers;require(supported != null && supported.contains("claude"),"Catalog omitted Claude support");listed=true;},function(e) throw e.message);
+   var supported=r.providers;require(supported != null && supported.contains("claude"),"Catalog omitted Claude support");listed=true;},function(e) throw RpcFailures.message(e));
   wait(function() return listed);
   action("prompt","hello");require(code=="","Prompt rejected");until("completed");
   require(items().length==2 && items()[1].text=="Hello 界","Streaming/final message was duplicated or corrupted");
@@ -76,7 +77,7 @@ class ClaudeProviderTestMain {
    function call(operation:String,chunk:Null<haxe.io.Bytes>):AgentImageUploadResult {
     var result:Null<AgentImageUploadResult>=null;done=false;
     RpcCalls.call(client, WorkspaceAgentProtocol.IMAGE_UPLOAD,{workspace:"w",instance:"owner",session:"a",operation:operation,upload:uploadId,size:bytes.length,offset:offset,bytes:chunk},5000,
-     function(v) {result=v;done=true;},function(e) throw e.message);
+     function(v) {result=v;done=true;},function(e) throw RpcFailures.message(e));
     wait(function() return done);return cast result;
    }
    uploadId=call("begin",null).upload;
@@ -139,7 +140,7 @@ class ClaudeProviderTestMain {
    "Restart lost uncertain image association");
   var archived:Null<AgentContentChunk>=null,archivedDone=false;
   RpcCalls.call(client, WorkspaceAgentProtocol.MESSAGE_IMAGE,{workspace:"w",instance:"owner",session:"a",turn:uncertainTurn,item:uncertainTurn,token:uncertainImage,offset:0},5000,
-   function(chunk) {archived=chunk;archivedDone=true;},function(e) throw e.message);
+   function(chunk) {archived=chunk;archivedDone=true;},function(e) throw RpcFailures.message(e));
   wait(function() return archivedDone);
   require(archived!=null && archived.bytes.compare(sys.io.File.getBytes("graphical/assets/icons/exosuit-16.png"))==0,"Restart lost uncertain image bytes");
   action("connect");until("idle");require(currentView().record.thread==id,"Resume changed session id");
@@ -163,7 +164,7 @@ class ClaudeProviderTestMain {
   provider=new workspace.provider.WorkspaceAgentService("w", "owner", dirs.root, workspace.provider.AgentProviderFactory.built([claude]), store,"claude-image-fixture");
   provider.bind(server,[WorkspaceAgentProtocol.READ,WorkspaceAgentProtocol.CONTROL]);
   var rows:Array<String>=[],rowsDone=false;
-  RpcCalls.call(client, WorkspaceAgentProtocol.LIST,{workspace:"w",instance:"owner"},5000,function(r) {rows=[for(row in r.records) row.id+":"+row.state];rowsDone=true;},function(e) throw e.message);
+  RpcCalls.call(client, WorkspaceAgentProtocol.LIST,{workspace:"w",instance:"owner"},5000,function(r) {rows=[for(row in r.records) row.id+":"+row.state];rowsDone=true;},function(e) throw RpcFailures.message(e));
   wait(function() return rowsDone);rows.sort(Reflect.compare);
   require(rows.join(",")=="a:disconnected,b:disconnected,c:reconnect-failed,d:disconnected,e:reconnect-failed","A restart lost or mislabelled session rows: "+rows.join(","));
   action("read");
@@ -174,7 +175,7 @@ class ClaudeProviderTestMain {
   while(true) {
    var done=false,page:Null<AgentView>=null;
    RpcCalls.call(client, WorkspaceAgentProtocol.ACTION,{workspace:"w",instance:"owner",id:"a",action:"read",text:"",request:null,after:older},5000,
-    function(r) {page=r;done=true;},function(e) throw e.message);
+    function(r) {page=r;done=true;},function(e) throw RpcFailures.message(e));
    wait(function() return done);
    var got:AgentView=cast page;whole=(cast got.items:Array<AgentActivityItem>).concat(whole);older=got.itemsNext;
    if(older==null) break;
@@ -186,7 +187,7 @@ class ClaudeProviderTestMain {
   require(longReply.length==1 && longReply[0].truncated && longReply[0].text.length==4096 && longReply[0].contentToken!=null,"A long reply was not restored with its content");
   var content:Null<AgentContentChunk>=null,contentDone=false;
   RpcCalls.call(client, WorkspaceAgentProtocol.MESSAGE_CONTENT,{workspace:"w",instance:"owner",session:"a",turn:longReply[0].turn,item:"message-long",token:cast longReply[0].contentToken,offset:0},5000,
-   function(chunk) {content=chunk;contentDone=true;},function(e) throw e.message);
+   function(chunk) {content=chunk;contentDone=true;},function(e) throw RpcFailures.message(e));
   wait(function() return contentDone);
   require(content!=null && (cast content:AgentContentChunk).total>6000,"A long reply's whole text is not served after a restart");
   var stopped=claude.sessions.get("a");
@@ -224,7 +225,7 @@ class ClaudeProviderTestMain {
   // A read-only attachment cannot mutate Claude through the Codex routing boundary.
   var roPair=MemoryTransport.pair(),ro=new RpcConnection(roPair.client,new ClockTimeSource(clock)),roServer=new RpcConnection(roPair.server,new ClockTimeSource(clock)),denied=false;
   provider.bind(roServer,[WorkspaceAgentProtocol.READ]);
-  RpcCalls.call(ro, WorkspaceAgentProtocol.ACTION,{workspace:"w",instance:"owner",id:"a",action:"connect",text:"",request:null},5000,function(_) throw "Read-only control succeeded",function(e) {require(e.code=="unauthorized","Wrong permission error");denied=true;});
+  RpcCalls.call(ro, WorkspaceAgentProtocol.ACTION,{workspace:"w",instance:"owner",id:"a",action:"connect",text:"",request:null},5000,function(_) throw "Read-only control succeeded",function(e) {require(e.code()=="unauthorized","Wrong permission error");denied=true;});
   roServer.poll();ro.poll();require(denied,"Missing read-only rejection");
   // Replay evictions invalidate cursors, and persistence snapshots remain bounded.
   var c=new workspace.provider.AgentConversation("Claude");

@@ -128,13 +128,13 @@ private class FakeService {
 		connection.register(WorkspaceCatalogProtocol.CATALOG, function(query:CatalogQuery, context) {
 			// A service answers to its own id and to the alias "workspace", and names its real id in the reply.
 			if (query.ref.workspace != id && query.ref.workspace != "workspace") {
-				context.fail(new RpcError("unknown_workspace", "unknown_workspace", false));
+				context.fail(Remote("unknown_workspace", "unknown_workspace", false));
 				return;
 			}
 			if (failNext > 0) {
 				failNext--;
 				requests++;
-				context.fail(new RpcError("boom", "boom", false));
+				context.fail(Remote("boom", "boom", false));
 				return;
 			}
 			if (query.watch && !refuseWatch && watchers.indexOf(connection) < 0) watchers.push(connection);

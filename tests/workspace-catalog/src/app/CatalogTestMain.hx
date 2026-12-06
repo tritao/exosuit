@@ -118,7 +118,7 @@ class CatalogTestMain {
 		now += 1;
 		var outcome:Outcome = {page: null, error: null};
 		RpcCalls.call(client, WorkspaceCatalogProtocol.CATALOG, {ref: ref(workspace), resume: resume, watch: watch}, 1000, function(page) outcome.page = page,
-			function(error:RpcError) outcome.error = error.code);
+			function(error:RpcError) outcome.error = error.code());
 		pump();
 		return outcome;
 	}

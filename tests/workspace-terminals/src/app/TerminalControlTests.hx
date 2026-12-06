@@ -35,7 +35,7 @@ class TerminalControlTests {
     var open = function(client:RpcConnection, create:Bool, key:Null<String>):TerminalInfo {
       var result:Null<TerminalInfo> = null;
       RpcCalls.call(client, WorkspaceTerminalProtocol.OPEN, {workspace: "w", instance: "instance", id: "lease", create: create,
-        columns: 80, rows: 24, clientKey: key}, 2000, function(info) result = info, function(e) throw e.code);
+        columns: 80, rows: 24, clientKey: key}, 2000, function(info) result = info, function(e) throw e.code());
       var deadline = clock() + 5000;
       while (result == null) {
         require(clock() < deadline, "OPEN timed out");
@@ -46,7 +46,7 @@ class TerminalControlTests {
     var claim = function(client:RpcConnection, takeover:Bool, key:Null<String>):TerminalInfo {
       var result:Null<TerminalInfo> = null;
       RpcCalls.call(client, WorkspaceTerminalProtocol.SET_CONTROL, {workspace: "w", instance: "instance", id: "lease", claim: true,
-        takeover: takeover, clientKey: key}, 2000, function(info) result = info, function(e) throw e.code);
+        takeover: takeover, clientKey: key}, 2000, function(info) result = info, function(e) throw e.code());
       var deadline = clock() + 5000;
       while (result == null) {
         require(clock() < deadline, "SET_CONTROL timed out");
@@ -58,7 +58,7 @@ class TerminalControlTests {
       var refusal = "";
       var done = false;
       RpcCalls.call(client, WorkspaceTerminalProtocol.INPUT, {workspace: "w", instance: "instance", id: "lease", sequence: 1,
-        data: haxe.io.Bytes.ofString("\n")}, 2000, function(_) done = true, function(e) { refusal = e.code; done = true; });
+        data: haxe.io.Bytes.ofString("\n")}, 2000, function(_) done = true, function(e) { refusal = e.code(); done = true; });
       var deadline = clock() + 5000;
       while (!done) {
         require(clock() < deadline, "INPUT timed out");
@@ -108,7 +108,7 @@ class TerminalControlTests {
     var closer = connect("local");
     var terminated = false;
     RpcCalls.call(closer, WorkspaceTerminalProtocol.TERMINATE, {workspace: "w", instance: "instance", id: "lease"}, 2000,
-      function(_) terminated = true, function(e) throw e.code);
+      function(_) terminated = true, function(e) throw e.code());
     var deadline = clock() + 5000;
     while (!terminated || manager.activeCount() != 0) {
       require(clock() < deadline, "Terminal did not end");

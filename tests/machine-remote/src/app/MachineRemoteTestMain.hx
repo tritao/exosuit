@@ -135,7 +135,7 @@ class MachineRemoteTestMain {
 			value = response;
 			done = true;
 		}, function(error) {
-			code = error.code;
+			code = error.code();
 			done = true;
 		});
 		await("an RPC answer", seconds + 5, function() return done);

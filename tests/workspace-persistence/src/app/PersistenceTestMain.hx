@@ -79,9 +79,9 @@ class PersistenceTestMain {
 			require(expectedError == null && result.group.name == name, "Unexpected rename result");
 			done = true;
 		}, function(error) {
-			require(expectedError == error.code, "Unexpected rename failure: " + error.code);
-			if (error.code == "storage_failed")
-				require(error.ambiguous, "Storage failure lost ambiguity");
+			require(expectedError == error.code(), "Unexpected rename failure: " + error.code());
+			if (error.code() == "storage_failed")
+				require(error.mayHaveRun(), "Storage failure lost ambiguity");
 			done = true;
 		});
 		pump(link);
@@ -108,7 +108,7 @@ class PersistenceTestMain {
 			var done = false;
 			RpcCalls.call(link.client, WorkspaceProtocol.GROUP, {workspace: "workspace", epoch: "first", operation: operation, group: "docs",
 				expectedRevision: revision, name: "Docs", action: action, parent: "work", cwd: cwd, order: 0}, 100,
-				function(_) done = true, function(error) throw operation + " failed: " + error.code);
+				function(_) done = true, function(error) throw operation + " failed: " + error.code());
 			pump(link);
 			require(done, operation + " did not complete");
 		}
@@ -157,7 +157,7 @@ class PersistenceTestMain {
 		require(catalog.snapshot().cursor == 35, "Failed transaction changed state");
 		var fenced = false;
 		RpcCalls.call(link.client, WorkspaceProtocol.QUERY, {workspace: "workspace"}, 100, function(_) throw "Failed storage served a snapshot", function(error) {
-			fenced = error.code == "storage_unavailable";
+			fenced = error.code() == "storage_unavailable";
 		});
 		pump(link);
 		require(fenced, "Failed storage not fenced");

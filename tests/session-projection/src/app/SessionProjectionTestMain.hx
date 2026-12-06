@@ -19,11 +19,11 @@ class SessionProjectionTestMain {
     require(files != null && files.length == 2, "Lost reported file associations");
     require(item.detail.substr(files[0].offset, files[0].length) == first, "First file patch misattributed");
     require(item.detail.substr(files[1].offset, files[1].length) == second, "Second file patch misattributed");
-    var roundTrip:AgentActivityItem = MessagePack.decode(MessagePack.encode(item));
+    var roundTrip = MessagePack.decode<AgentActivityItem>(MessagePack.encode(item)).unwrap();
     var decodedFiles:Array<AgentFileChange> = cast roundTrip.files;
     require(decodedFiles != null && decodedFiles.length == 2 && decodedFiles[1].path == "src/Second.hx", "File metadata lost over wire");
     var legacy:AgentActivityItem = {id:"old", turn:"t", kind:"agentMessage", title:"", text:"hello", detail:"", state:"completed", truncated:false};
-    var restored:AgentActivityItem = MessagePack.decode(MessagePack.encode(legacy));
+    var restored = MessagePack.decode<AgentActivityItem>(MessagePack.encode(legacy)).unwrap();
     require(restored.files == null && restored.text == "hello", "Legacy wire compatibility changed");
     var nativeImages=new CodexConversation();
     nativeImages.put("turn",{id:"view",type:"imageView",path:"/repo/assets/input.png"},true);
@@ -38,7 +38,7 @@ class SessionProjectionTestMain {
       "Generated image metadata or inline result bounds failed");
     require(imageItems[2].state=="failed" && imageItems[2].imagePath==null && imageItems[2].detail.indexOf("usageLimitExceeded")>=0,
       "Generation failure lost its native state or details");
-    var decodedImage:AgentActivityItem=MessagePack.decode(MessagePack.encode(imageItems[1]));
+    var decodedImage = MessagePack.decode<AgentActivityItem>(MessagePack.encode(imageItems[1])).unwrap();
     require(decodedImage.imagePath=="/repo/assets/output.png", "Native image path did not survive the wire");
     var plan=new CodexConversation();
     plan.put("turn",{id:"plan",type:"plan",text:""},false);

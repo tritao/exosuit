@@ -11,6 +11,7 @@ import workspace.runtime.WorkspaceDirectories;
 import sys.FileSystem;
 import workspace.transport.RpcCalls;
 import workspace.transport.ClockTimeSource;
+import workspace.transport.RpcFailures;
 
 class WorkspaceGroupTests {
 	static function require(value:Bool, message:String):Void {
@@ -76,7 +77,7 @@ class WorkspaceGroupTests {
 		// The groups the read-only client sees.
 		function readGroups():Array<WorkspaceGroup> {
 			var got:Null<WorkspaceSnapshot> = null;
-			RpcCalls.call(readClient, WorkspaceProtocol.QUERY, {workspace: "w"}, 1000, function(value) got = value, function(e) throw e.message);
+			RpcCalls.call(readClient, WorkspaceProtocol.QUERY, {workspace: "w"}, 1000, function(value) got = value, function(e) throw RpcFailures.message(e));
 			pump();
 			var answered = got;
 			if (answered == null) throw "QUERY was not answered";
@@ -98,13 +99,13 @@ class WorkspaceGroupTests {
 				order: counter
 			};
 			var result:Null<RenameResult> = null, code = "";
-			RpcCalls.call(client, WorkspaceProtocol.GROUP, request, 1000, function(r) result = r, function(e) code = e.code);
+			RpcCalls.call(client, WorkspaceProtocol.GROUP, request, 1000, function(r) result = r, function(e) code = e.code());
 			pump();
 			require(error == null ? result != null && code == "" : code == error, "Group mutation " + id + " failed: " + code);
 			if (result != null) {
 				var expectedSequence = result.sequence;
 				var repeated:Null<RenameResult> = null;
-				RpcCalls.call(client, WorkspaceProtocol.GROUP, request, 1000, function(r) repeated = r, function(e) throw e.message);
+				RpcCalls.call(client, WorkspaceProtocol.GROUP, request, 1000, function(r) repeated = r, function(e) throw RpcFailures.message(e));
 				pump();
 				require(repeated != null && repeated.sequence == expectedSequence, "Repeated group mutation changed sequence");
 			}
@@ -124,7 +125,7 @@ class WorkspaceGroupTests {
 			expectedRevision: 0,
 			action: "create"
 		}, 1000, function(_) throw "Read-only peer mutated groups",
-			function(e) denied = e.code);
+			function(e) denied = e.code());
 		pump();
 		pump();
 		require(denied == "unauthorized", "Read-only group mutation was not denied");
@@ -144,7 +145,7 @@ class WorkspaceGroupTests {
 			columns: 80,
 			rows: 24,
 			group: "nested"
-		}, 1000, function(i) info = i, function(e) throw e.message);
+		}, 1000, function(i) info = i, function(e) throw RpcFailures.message(e));
 		pump();
 		require(info != null && info.cwd == child, "Nested group directory was not inherited");
 		RpcCalls.call(client, WorkspaceTerminalProtocol.INPUT, {
@@ -153,7 +154,7 @@ class WorkspaceGroupTests {
 			id: "inherited",
 			sequence: 1,
 			data: TestShell.workingDirectory("GROUP_CWD:")
-		}, 1000, function(_) {}, function(e) throw e.message);
+		}, 1000, function(_) {}, function(e) throw RpcFailures.message(e));
 		pump();
 		// PowerShell on a loaded Windows machine takes more than 3 s to print its first line.
 		var output = "", deadline = clock() + 15000;
@@ -165,7 +166,7 @@ class WorkspaceGroupTests {
 				instance: "owner",
 				id: "inherited",
 				cursor: 0
-			}, 1000, function(v) output = [for (event in v.events) event.data.toString()].join(""), function(e) throw e.message);
+			}, 1000, function(v) output = [for (event in v.events) event.data.toString()].join(""), function(e) throw RpcFailures.message(e));
 			pump();
 		}
 		require(output.indexOf("GROUP_CWD:" + child) >= 0, "Actual shell did not launch in inherited directory:\n" + output);
@@ -176,7 +177,7 @@ class WorkspaceGroupTests {
 		require(observed != null && observed.parent == "other" && observed.name == "Renamed", "Second client missed group move/rename");
 		var listing:Null<TerminalCatalog> = null;
 		RpcCalls.call(client, WorkspaceTerminalProtocol.LIST, {workspace: "w", instance: "owner", after: null}, 1000, function(v) listing = v,
-			function(e) throw e.message);
+			function(e) throw RpcFailures.message(e));
 		pump();
 		require(listing != null && listing.terminals[0].cwd == child, "Moving group changed running cwd");
 		// An explicit directory must be an existing folder, by its full path or relative to the root.
@@ -192,7 +193,7 @@ class WorkspaceGroupTests {
 				group: "nested",
 				directory: refused
 			}, 1000, function(_) throw "Terminal launched in " + refused,
-				function(e) invalid = e.code);
+				function(e) invalid = e.code());
 			pump();
 			require(invalid == "invalid_directory", "Invalid override was accepted: " + refused);
 		}
@@ -206,7 +207,7 @@ class WorkspaceGroupTests {
 			rows: 24,
 			group: "nested",
 			directory: child
-		}, 1000, function(v) overrideInfo = v, function(e) throw e.message);
+		}, 1000, function(v) overrideInfo = v, function(e) throw RpcFailures.message(e));
 		pump();
 		require(overrideInfo != null && overrideInfo.cwd == child, "Explicit directory override lost");
 		for (occupied in ["work", "nested"]) {
@@ -215,7 +216,7 @@ class WorkspaceGroupTests {
 			var deniedRemoval = "";
 			RpcCalls.call(client, WorkspaceProtocol.GROUP,{workspace:"w",epoch:"groups",operation:"reject-delete-" + occupied,
 				group:base.id,expectedRevision:base.revision,name:base.name,action:"delete",parent:base.parent,cwd:base.cwd,order:base.order},1000,
-				function(_) throw "removed an occupied group",function(error) deniedRemoval=error.code);
+				function(_) throw "removed an occupied group",function(error) deniedRemoval=error.code());
 			pump();
 			require(deniedRemoval == "group_not_empty", "group removal ignored children or retained terminals");
 		}
@@ -226,17 +227,17 @@ class WorkspaceGroupTests {
 			expectedRevision:deletionBase.revision,name:deletionBase.name,action:"delete",parent:deletionBase.parent,cwd:deletionBase.cwd,order:deletionBase.order};
 		var deletionResult:Null<RenameResult> = null, deletionError = "";
 		allowRemoval = false;
-		RpcCalls.call(client, WorkspaceProtocol.GROUP,deletion,1000,function(value) deletionResult=value,function(error) deletionError=error.code);
+		RpcCalls.call(client, WorkspaceProtocol.GROUP,deletion,1000,function(value) deletionResult=value,function(error) deletionError=error.code());
 		pump();
 		require(deletionError == "group_not_empty" && deletionResult == null, "nonempty host group was removed");
 		allowRemoval = true;
 		deletionError = "";
-		RpcCalls.call(client, WorkspaceProtocol.GROUP,deletion,1000,function(value) deletionResult=value,function(error) deletionError=error.code);
+		RpcCalls.call(client, WorkspaceProtocol.GROUP,deletion,1000,function(value) deletionResult=value,function(error) deletionError=error.code());
 		pump();
 		require(deletionResult != null && deletionResult.deleted == true && deletionError == "", "empty group removal failed");
 		require(!Lambda.exists(service.snapshot().groups,function(group) return group.id == "delete-me") &&
 			!Lambda.exists(readGroups(),function(group) return group.id == "delete-me"), "group removal was not replicated");
-		RpcCalls.call(client, WorkspaceProtocol.GROUP,deletion,1000,function(value) deletionResult=value,function(error) deletionError=error.code);
+		RpcCalls.call(client, WorkspaceProtocol.GROUP,deletion,1000,function(value) deletionResult=value,function(error) deletionError=error.code());
 		pump();
 		require(deletionError == "" && deletionResult != null && deletionResult.deleted == true, "group deletion retry was not idempotent");
 		change("delete-me", "Reused identity", null, null, 0, "create", "group_exists");

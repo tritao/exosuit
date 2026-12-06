@@ -360,7 +360,7 @@ class ScmGitTestMain {
 				snapshot: wireSnapshot, error: null};
 			var encoded = MessagePack.encode(response), encodeMillis = (Sys.time() - started) * 1000.0;
 			started = Sys.time();
-			var decoded:ScmSnapshotResult = MessagePack.decode(encoded), decodeMillis = (Sys.time() - started) * 1000.0;
+			var decoded = MessagePack.decode<ScmSnapshotResult>(encoded).unwrap(), decodeMillis = (Sys.time() - started) * 1000.0;
 			started = Sys.time();
 			var decodedModel = WorkspaceScmSnapshotCodec.decode(decoded.snapshot);
 			var modelBuildMillis = (Sys.time() - started) * 1000.0;

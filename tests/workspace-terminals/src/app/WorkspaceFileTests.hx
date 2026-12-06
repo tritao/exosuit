@@ -21,6 +21,7 @@ import workspace.service.WorkspaceFileProtocol.FileSearchHandle;
 import workspace.service.WorkspaceFileProtocol.FileSearchMatch;
 import workspace.transport.RpcCalls;
 import workspace.transport.ClockTimeSource;
+import workspace.transport.RpcFailures;
 
 /** The server's side of a memory pair that remembers the largest message it sent: the encoded RPC replies as they go on the wire. */
 private class WireRecorder implements haxeon.rpc.MessageTransport {
@@ -90,7 +91,7 @@ class WorkspaceFileTests {
 		function open(path:String):FileReadOpenResult {
 			var opened:Null<FileReadOpenResult> = null;
 			wire.largest = 0;
-			files.openRead("workspace", root, path, null, function(value) opened = value, function(error) throw error.code, 1000,
+			files.openRead("workspace", root, path, null, function(value) opened = value, function(error) throw error.code(), 1000,
 				WorkspaceFileService.READ_CHUNK_BYTES);
 			poll(client, server);
 			if (opened == null) throw "Open of " + path + " failed";
@@ -106,13 +107,13 @@ class WorkspaceFileTests {
 		var chunk:Null<FileReadChunkResult> = null;
 		wire.largest = 0;
 		files.readChunk("workspace", bigOpen.handle, Int64.ofInt(0), WorkspaceFileService.READ_CHUNK_BYTES, function(value) chunk = value,
-			function(error) throw "A 256 KiB chunk ask failed: " + error.code, 1000);
+			function(error) throw "A 256 KiB chunk ask failed: " + error.code(), 1000);
 		poll(client, server);
 		require(chunk != null && chunk.bytes.length == WorkspaceFileProtocol.MAX_REPLY_BYTES && !chunk.eof
 			&& chunk.bytes.compare(big.sub(0, WorkspaceFileProtocol.MAX_REPLY_BYTES)) == 0,
 			"A 256 KiB ask did not get one reply's worth of the file's bytes: " + (chunk == null ? -1 : chunk.bytes.length));
 		require(wire.largest < RELAY_MESSAGE_BYTES, "A chunk reply was " + wire.largest + " bytes");
-		files.closeRead("workspace", bigOpen.handle, function(_) {}, function(error) throw error.code, 1000);
+		files.closeRead("workspace", bigOpen.handle, function(_) {}, function(error) throw error.code(), 1000);
 		poll(client, server);
 
 		// The editor's reader, against the real service: the whole file, every reply within one relay message.
@@ -152,7 +153,7 @@ class WorkspaceFileTests {
 
 		// Content search: pages of long non-ASCII previews; each page within one relay message, every match once.
 		var handle:Null<FileSearchHandle> = null;
-		files.searchStart("workspace", root + "-1", "content", "needle", true, function(value) handle = value, function(error) throw error.code, 1000);
+		files.searchStart("workspace", root + "-1", "content", "needle", true, function(value) handle = value, function(error) throw error.code(), 1000);
 		poll(client, server);
 		if (handle == null) throw "The long-preview search did not start";
 		var search = handle, seen = new Map<String, Int>(), total = 0, pages = 0, complete = false;
@@ -160,7 +161,7 @@ class WorkspaceFileTests {
 			require(pages++ < 100, "The long-preview search did not end");
 			var page:Null<FileSearchPageResult> = null;
 			wire.largest = 0;
-			files.searchPage("workspace", search.root, search.searchId, 100, function(value) page = value, function(error) throw error.code, 1000);
+			files.searchPage("workspace", search.root, search.searchId, 100, function(value) page = value, function(error) throw error.code(), 1000);
 			poll(client, server);
 			if (page == null) throw "A long-preview search page was missing";
 			require(wire.largest < RELAY_MESSAGE_BYTES, "Search page " + pages + " was " + wire.largest + " bytes");
@@ -196,7 +197,7 @@ class WorkspaceFileTests {
 
 	static function listRoots(files:WorkspaceFileClient, client:RpcConnection, server:RpcConnection):FileRootsResult {
 		var result:Null<FileRootsResult> = null;
-		files.roots("workspace", function(value) result = value, function(error) throw error.code, 1000);
+		files.roots("workspace", function(value) result = value, function(error) throw error.code(), 1000);
 		poll(client, server);
 		if (result == null) throw "Workspace roots were missing";
 		return result;
@@ -228,19 +229,19 @@ class WorkspaceFileTests {
 			&& listed.roots[2].name == "dynamic-outside", "An attached folder did not join with the others' ids intact");
 		var outsideId = listed.roots[2].id;
 		var handle:Null<FileSearchHandle> = null;
-		files.searchStart("workspace", outsideId, "content", "needle", true, function(value) handle = value, function(error) throw error.code, 1000);
+		files.searchStart("workspace", outsideId, "content", "needle", true, function(value) handle = value, function(error) throw error.code(), 1000);
 		poll(client, server);
 		if (handle == null) throw "Search of the attached folder did not start";
 		var started = handle;
 		var page:Null<FileSearchPageResult> = null;
-		files.searchPage("workspace", started.root, started.searchId, 10, function(value) page = value, function(error) throw error.code, 1000);
+		files.searchPage("workspace", started.root, started.searchId, 10, function(value) page = value, function(error) throw error.code(), 1000);
 		poll(client, server);
 		if (page == null) throw "Search page of the attached folder was missing";
 		require(page.matches.length == 1 && page.matches[0].root == outsideId, "A search match did not name its root");
 
 		// A search under a detached folder ends, and the other folders keep their ids.
 		var detachedSearch:Null<FileSearchHandle> = null;
-		files.searchStart("workspace", secondId, "content", "needle", true, function(value) detachedSearch = value, function(error) throw error.code, 1000);
+		files.searchStart("workspace", secondId, "content", "needle", true, function(value) detachedSearch = value, function(error) throw error.code(), 1000);
 		poll(client, server);
 		if (detachedSearch == null) throw "Search of the folder to detach did not start";
 		var pending = detachedSearch;
@@ -249,16 +250,16 @@ class WorkspaceFileTests {
 		require(listed.roots.length == 2 && listed.roots[1].id == outsideId, "A detached folder changed another's id");
 		var gone = "";
 		files.searchPage("workspace", pending.root, pending.searchId, 10, function(_) throw "A search outlived its folder",
-			function(error) gone = error.code, 1000);
+			function(error) gone = error.code(), 1000);
 		poll(client, server);
 		require(gone == "unknown_root", "A search under a detached folder did not say unknown_root: " + gone);
 		var startGone = "";
 		files.searchStart("workspace", secondId, "content", "needle", true, function(_) throw "A detached root started a search",
-			function(error) startGone = error.code, 1000);
+			function(error) startGone = error.code(), 1000);
 		poll(client, server);
 		require(startGone == "unknown_root", "Starting a search on a detached root did not say unknown_root: " + startGone);
 		var stale = "";
-		files.stat("workspace", secondId, "note.txt", function(_) throw "A detached root answered", function(error) stale = error.code, 1000);
+		files.stat("workspace", secondId, "note.txt", function(_) throw "A detached root answered", function(error) stale = error.code(), 1000);
 		poll(client, server);
 		require(stale == "invalid_request", "A detached root was still addressable");
 
@@ -291,7 +292,7 @@ class WorkspaceFileTests {
 		require(listed.roots.length == 1 && listed.roots[0].id == WorkspaceFileService.ROOT_ID && listed.roots[0].path == second,
 			"The folder left after detaching the first did not become root");
 		var statted = false;
-		files.stat("workspace", WorkspaceFileService.ROOT_ID, "note.txt", function(value) statted = value.path == "note.txt", function(error) throw error.code, 1000);
+		files.stat("workspace", WorkspaceFileService.ROOT_ID, "note.txt", function(value) statted = value.path == "note.txt", function(error) throw error.code(), 1000);
 		poll(client, server);
 		require(statted, "root did not serve the remaining folder");
 		service.setRoots([first, second]);
@@ -405,7 +406,7 @@ class WorkspaceFileTests {
 		var revoke = service.bind(server, [WorkspaceFileProtocol.READ]);
 
 		var roots:Null<FileRootsResult> = null;
-		files.roots("workspace", function(value) roots = value, function(error) throw error.code, 1000);
+		files.roots("workspace", function(value) roots = value, function(error) throw error.code(), 1000);
 		poll(client, server);
 		if (roots == null)
 			throw "Workspace root discovery failed";
@@ -421,18 +422,18 @@ class WorkspaceFileTests {
 
 		var emptySearch = "";
 		files.searchStart("workspace", WorkspaceFileService.ROOT_ID, "content", "", true,
-			function(_) throw "Empty workspace search query was accepted", function(error) emptySearch = error.code, 1000);
+			function(_) throw "Empty workspace search query was accepted", function(error) emptySearch = error.code(), 1000);
 		poll(client, server);
 		require(emptySearch == "unsupported_query", "Invalid workspace search query returned an unexpected error");
 		var multilineSearch = "";
 		files.searchStart("workspace", WorkspaceFileService.ROOT_ID, "content", "first\nsecond", true,
-			function(_) throw "Multiline workspace search query was accepted", function(error) multilineSearch = error.code, 1000);
+			function(_) throw "Multiline workspace search query was accepted", function(error) multilineSearch = error.code(), 1000);
 		poll(client, server);
 		require(multilineSearch == "unsupported_query", "Unsupported multiline query returned an unexpected error");
 
 		var searchHandle:Null<FileSearchHandle> = null;
 		files.searchStart("workspace", WorkspaceFileService.ROOT_ID + "-1", "content", "needle", true,
-			function(value) searchHandle = value, function(error) throw error.code, 1000);
+			function(value) searchHandle = value, function(error) throw error.code(), 1000);
 		poll(client, server);
 		if (searchHandle == null) throw "Workspace content search did not start";
 		var contentSearch = searchHandle;
@@ -441,7 +442,7 @@ class WorkspaceFileTests {
 		while (!searchComplete) {
 			var page:Null<FileSearchPageResult> = null;
 			files.searchPage("workspace", contentSearch.root, contentSearch.searchId, 1,
-				function(value) page = value, function(error) throw error.code, 1000);
+				function(value) page = value, function(error) throw error.code(), 1000);
 			poll(client, server);
 			if (page == null) throw "Workspace content search page was missing";
 			for (match in page.matches) contentMatches.push(match);
@@ -467,26 +468,26 @@ class WorkspaceFileTests {
 
 		var insensitiveHandle:Null<FileSearchHandle> = null;
 		files.searchStart("workspace", WorkspaceFileService.ROOT_ID + "-1", "content", "NEEDLE", false,
-			function(value) insensitiveHandle = value, function(error) throw error.code, 1000);
+			function(value) insensitiveHandle = value, function(error) throw error.code(), 1000);
 		poll(client, server);
 		if (insensitiveHandle == null) throw "Case-insensitive workspace search did not start";
 		var insensitiveSearch = insensitiveHandle, insensitivePage:Null<FileSearchPageResult> = null;
 		files.searchPage("workspace", insensitiveSearch.root, insensitiveSearch.searchId, 10,
-			function(value) insensitivePage = value, function(error) throw error.code, 1000);
+			function(value) insensitivePage = value, function(error) throw error.code(), 1000);
 		poll(client, server);
 		require(insensitivePage != null && insensitivePage.complete && insensitivePage.matches.length == 4,
 			"Case-insensitive workspace content search returned the wrong matches");
 
 		var nameHandle:Null<FileSearchHandle> = null;
 		files.searchStart("workspace", WorkspaceFileService.ROOT_ID + "-1", "name", "search-utf8", true,
-			function(value) nameHandle = value, function(error) throw error.code, 1000);
+			function(value) nameHandle = value, function(error) throw error.code(), 1000);
 		poll(client, server);
 		if (nameHandle == null) throw "Workspace name search did not start";
 		var nameSearch = nameHandle, nameFound = false, nameSearchComplete = false;
 		while (!nameSearchComplete) {
 			var page:Null<FileSearchPageResult> = null;
 			files.searchPage("workspace", nameSearch.root, nameSearch.searchId, 8,
-				function(value) page = value, function(error) throw error.code, 1000);
+				function(value) page = value, function(error) throw error.code(), 1000);
 			poll(client, server);
 			if (page == null) throw "Workspace name search page was missing";
 			for (match in page.matches) if (match.path == "search-utf8.txt" && match.kind == "file") nameFound = true;
@@ -496,14 +497,14 @@ class WorkspaceFileTests {
 
 		var denseHandle:Null<FileSearchHandle> = null;
 		files.searchStart("workspace", WorkspaceFileService.ROOT_ID + "-1", "content", "z", true,
-			function(value) denseHandle = value, function(error) throw error.code, 1000);
+			function(value) denseHandle = value, function(error) throw error.code(), 1000);
 		poll(client, server);
 		if (denseHandle == null) throw "Dense workspace search did not start";
 		var denseSearch = denseHandle, denseCount = 0, denseComplete = false, denseTruncated = false;
 		while (!denseComplete) {
 			var page:Null<FileSearchPageResult> = null;
 			files.searchPage("workspace", denseSearch.root, denseSearch.searchId, 100,
-				function(value) page = value, function(error) throw error.code, 1000);
+				function(value) page = value, function(error) throw error.code(), 1000);
 			poll(client, server);
 			if (page == null) throw "Dense workspace search page was missing";
 			denseCount += page.matches.length;
@@ -515,53 +516,53 @@ class WorkspaceFileTests {
 
 		var cancelledHandle:Null<FileSearchHandle> = null;
 		files.searchStart("workspace", WorkspaceFileService.ROOT_ID, "name", "never-match", true,
-			function(value) cancelledHandle = value, function(error) throw error.code, 1000);
+			function(value) cancelledHandle = value, function(error) throw error.code(), 1000);
 		poll(client, server);
 		var cancelled = cancelledHandle;
 		if (cancelled == null) throw "Cancellable workspace search did not start";
 		var cancelledResult:Null<workspace.service.WorkspaceFileProtocol.FileSearchCancelResult> = null;
 		files.searchCancel("workspace", cancelled.root, cancelled.searchId,
-			function(value) cancelledResult = value, function(error) throw error.code, 1000);
+			function(value) cancelledResult = value, function(error) throw error.code(), 1000);
 		poll(client, server);
 		require(cancelledResult != null && cancelledResult.cancelled, "Workspace search cancellation did not release its cursor");
 		var cancelledPageError = "";
 		files.searchPage("workspace", cancelled.root, cancelled.searchId, 1,
-			function(_) throw "Cancelled workspace search remained available", function(error) cancelledPageError = error.code, 1000);
+			function(_) throw "Cancelled workspace search remained available", function(error) cancelledPageError = error.code(), 1000);
 		poll(client, server);
 		require(cancelledPageError == "invalid_handle", "Cancelled workspace search returned an unexpected handle result");
 
 		var firstActive:Null<FileSearchHandle> = null, secondActive:Null<FileSearchHandle> = null;
 		files.searchStart("workspace", WorkspaceFileService.ROOT_ID, "name", "first", true,
-			function(value) firstActive = value, function(error) throw error.code, 1000);
+			function(value) firstActive = value, function(error) throw error.code(), 1000);
 		poll(client, server);
 		files.searchStart("workspace", WorkspaceFileService.ROOT_ID, "name", "second", true,
-			function(value) secondActive = value, function(error) throw error.code, 1000);
+			function(value) secondActive = value, function(error) throw error.code(), 1000);
 		poll(client, server);
 		var thirdSearchError = "";
 		files.searchStart("workspace", WorkspaceFileService.ROOT_ID, "name", "third", true,
-			function(_) throw "Workspace service exceeded its active search bound", function(error) thirdSearchError = error.code, 1000);
+			function(_) throw "Workspace service exceeded its active search bound", function(error) thirdSearchError = error.code(), 1000);
 		poll(client, server);
 		require(firstActive != null && secondActive != null && thirdSearchError == "resource_limit",
 			"Workspace service did not enforce its per-connection active search limit");
 		if (firstActive == null || secondActive == null) throw "Bounded workspace searches were not created";
 		var activeOne = firstActive, activeTwo = secondActive;
-		files.searchCancel("workspace", activeOne.root, activeOne.searchId, function(_) {}, function(error) throw error.code, 1000);
+		files.searchCancel("workspace", activeOne.root, activeOne.searchId, function(_) {}, function(error) throw error.code(), 1000);
 		poll(client, server);
 		var afterCancel:Null<FileSearchHandle> = null;
 		files.searchStart("workspace", WorkspaceFileService.ROOT_ID, "name", "after-cancel", true,
-			function(value) afterCancel = value, function(error) throw error.code, 1000);
+			function(value) afterCancel = value, function(error) throw error.code(), 1000);
 		poll(client, server);
 		if (afterCancel == null) throw "Cancelling a search did not free a bounded search slot";
 		var freedSlot = afterCancel;
-		files.searchCancel("workspace", activeTwo.root, activeTwo.searchId, function(_) {}, function(error) throw error.code, 1000);
+		files.searchCancel("workspace", activeTwo.root, activeTwo.searchId, function(_) {}, function(error) throw error.code(), 1000);
 		poll(client, server);
-		files.searchCancel("workspace", freedSlot.root, freedSlot.searchId, function(_) {}, function(error) throw error.code, 1000);
+		files.searchCancel("workspace", freedSlot.root, freedSlot.searchId, function(_) {}, function(error) throw error.code(), 1000);
 		poll(client, server);
 
 		var stat:Null<FileStatResult> = null;
 		var statError = "";
 		files.stat("workspace", WorkspaceFileService.ROOT_ID, "a.txt",
-			function(value) stat = value, function(error) statError = error.code + ":" + error.message, 1000);
+			function(value) stat = value, function(error) statError = error.code() + ":" + RpcFailures.message(error), 1000);
 		poll(client, server);
 		if (stat == null)
 			throw 'Root-relative stat failed: $statError';
@@ -570,14 +571,14 @@ class WorkspaceFileTests {
 		var rawStat:Null<FileStatResult> = null;
 		RpcCalls.call(client, WorkspaceFileProtocol.STAT,
 			{workspace: "workspace", root: WorkspaceFileService.ROOT_ID + "-1", path: "read.raw"}, 1000,
-			function(value) rawStat = value, function(error) throw error.code);
+			function(value) rawStat = value, function(error) throw error.code());
 		poll(client, server);
 		var rawEntry = rawStat;
 		if (rawEntry == null)
 			throw "Binary file stat failed";
 		var opened:Null<FileReadOpenResult> = null;
 		files.openRead("workspace", WorkspaceFileService.ROOT_ID + "-1", "read.raw", rawEntry.entry.revision,
-			function(value) opened = value, function(error) throw error.code, 1000, 32);
+			function(value) opened = value, function(error) throw error.code(), 1000, 32);
 		poll(client, server);
 		if (opened == null)
 			throw "Revision-checked file open failed";
@@ -587,21 +588,21 @@ class WorkspaceFileTests {
 		var invalidInitialLimit = "";
 		files.openRead("workspace", WorkspaceFileService.ROOT_ID, "a.txt", null,
 			function(_) throw "Oversized initial read limit was accepted",
-			function(error) invalidInitialLimit = error.code, 1000, WorkspaceFileService.READ_CHUNK_BYTES + 1);
+			function(error) invalidInitialLimit = error.code(), 1000, WorkspaceFileService.READ_CHUNK_BYTES + 1);
 		poll(client, server);
 		require(invalidInitialLimit == "invalid_range", "Initial byte limit was not bounded");
 		require(readHandle.size == Int64.ofInt(rawContent.length) && readHandle.revision == rawEntry.entry.revision,
 			"File open did not preserve the listed identity and byte size");
 		var rawFirst:Null<FileReadChunkResult> = null;
 		files.readChunk("workspace", readHandle.handle, Int64.ofInt(0), 3,
-			function(value) rawFirst = value, function(error) throw error.code, 1000);
+			function(value) rawFirst = value, function(error) throw error.code(), 1000);
 		poll(client, server);
 		require(rawFirst != null && rawFirst.bytes.length == 3 && !rawFirst.eof
 			&& rawFirst.bytes.get(0) == 0x41 && rawFirst.bytes.get(1) == 0x00 && rawFirst.bytes.get(2) == 0xff,
 			"First byte chunk changed binary data or offsets");
 		var rawLast:Null<FileReadChunkResult> = null;
 		files.readChunk("workspace", readHandle.handle, Int64.ofInt(3), 4,
-			function(value) rawLast = value, function(error) throw error.code, 1000);
+			function(value) rawLast = value, function(error) throw error.code(), 1000);
 		poll(client, server);
 		require(rawLast != null && rawLast.bytes.length == 4 && rawLast.eof
 			&& rawLast.bytes.get(0) == 0xce && rawLast.bytes.get(1) == 0xb2
@@ -612,19 +613,19 @@ class WorkspaceFileTests {
 			var invalidRange = "";
 			RpcCalls.call(client, WorkspaceFileProtocol.READ_CHUNK,
 				{workspace: "workspace", handle: readHandle.handle, offset: offsetAndLength.offset, length: offsetAndLength.length}, 1000,
-				function(_) throw "Invalid byte range was accepted", function(error) invalidRange = error.code);
+				function(_) throw "Invalid byte range was accepted", function(error) invalidRange = error.code());
 			poll(client, server);
 			require(invalidRange == "invalid_range", "Invalid read range returned an unexpected error");
 		}
 		var closed:Null<FileReadCloseResult> = null;
 		files.closeRead("workspace", readHandle.handle,
-			function(value) closed = value, function(error) throw error.code, 1000);
+			function(value) closed = value, function(error) throw error.code(), 1000);
 		poll(client, server);
 		require(closed != null && closed.closed, "File read handle did not close");
 		var closedAgain:Null<FileReadCloseResult> = null;
 		RpcCalls.call(client, WorkspaceFileProtocol.READ_CLOSE,
 			{workspace: "workspace", handle: readHandle.handle}, 1000,
-			function(value) closedAgain = value, function(error) throw error.code);
+			function(value) closedAgain = value, function(error) throw error.code());
 		poll(client, server);
 		require(closedAgain != null && !closedAgain.closed, "Closing an unknown handle disclosed or recreated its state");
 
@@ -635,21 +636,21 @@ class WorkspaceFileTests {
 		var foreignHandle = "";
 		RpcCalls.call(foreignClient, WorkspaceFileProtocol.READ_CHUNK,
 			{workspace: "workspace", handle: readHandle.handle, offset: Int64.ofInt(0), length: 1}, 1000,
-			function(_) throw "Another connection reused a file read handle", function(error) foreignHandle = error.code);
+			function(_) throw "Another connection reused a file read handle", function(error) foreignHandle = error.code());
 		poll(foreignClient, foreignServer);
 		require(foreignHandle == "invalid_handle", "Read handle ownership was not bound to its connection");
 		var privateSearch:Null<FileSearchHandle> = null;
 		files.searchStart("workspace", WorkspaceFileService.ROOT_ID, "name", "private-search", true,
-			function(value) privateSearch = value, function(error) throw error.code, 1000);
+			function(value) privateSearch = value, function(error) throw error.code(), 1000);
 		poll(client, server);
 		if (privateSearch == null) throw "Connection-scoped workspace search did not start";
 		var ownedSearch = privateSearch, foreignSearchError = "";
 		RpcCalls.call(foreignClient, WorkspaceFileProtocol.SEARCH_PAGE,
 			{workspace: "workspace", root: ownedSearch.root, searchId: ownedSearch.searchId, limit: 1}, 1000,
-			function(_) throw "Another connection reused a workspace search handle", function(error) foreignSearchError = error.code);
+			function(_) throw "Another connection reused a workspace search handle", function(error) foreignSearchError = error.code());
 		poll(foreignClient, foreignServer);
 		require(foreignSearchError == "invalid_handle", "Workspace search handle ownership was not bound to its connection");
-		files.searchCancel("workspace", ownedSearch.root, ownedSearch.searchId, function(_) {}, function(error) throw error.code, 1000);
+		files.searchCancel("workspace", ownedSearch.root, ownedSearch.searchId, function(_) {}, function(error) throw error.code(), 1000);
 		poll(client, server);
 		revokeForeign();
 		foreignClient.close();
@@ -658,7 +659,7 @@ class WorkspaceFileTests {
 		var secondRootStat:Null<FileStatResult> = null;
 		RpcCalls.call(client, WorkspaceFileProtocol.STAT,
 			{workspace: "workspace", root: WorkspaceFileService.ROOT_ID + "-1", path: "other.txt"}, 1000,
-			function(value) secondRootStat = value, function(error) throw error.code);
+			function(value) secondRootStat = value, function(error) throw error.code());
 		poll(client, server);
 		require(secondRootStat != null && secondRootStat.root == WorkspaceFileService.ROOT_ID + "-1"
 			&& secondRootStat.entry.size == 12, "Stat did not stay within the selected authorized root");
@@ -666,7 +667,7 @@ class WorkspaceFileTests {
 		var cases:Null<FileListPage> = null;
 		RpcCalls.call(client, WorkspaceFileProtocol.LIST,
 			{workspace: "workspace", root: WorkspaceFileService.ROOT_ID, path: "folder", limit: 2, cursor: null}, 1000,
-			function(value) cases = value, function(error) throw error.code);
+			function(value) cases = value, function(error) throw error.code());
 		poll(client, server);
 		require(cases != null && cases.entries.length == (distinctCaseNames ? 2 : 1)
 			&& cases.entries[0].name == "Case.txt" && cases.next == null
@@ -676,7 +677,7 @@ class WorkspaceFileTests {
 		var unicodeOrder:Null<FileListPage> = null;
 		RpcCalls.call(client, WorkspaceFileProtocol.LIST,
 			{workspace: "workspace", root: WorkspaceFileService.ROOT_ID + "-1", path: "unicode-order", limit: 2, cursor: null}, 1000,
-			function(value) unicodeOrder = value, function(error) throw error.code);
+			function(value) unicodeOrder = value, function(error) throw error.code());
 		poll(client, server);
 		require(unicodeOrder != null && unicodeOrder.entries.length == 2
 			&& unicodeOrder.entries[0].name == "\uE000.txt" && unicodeOrder.entries[1].name == "😀.txt",
@@ -685,7 +686,7 @@ class WorkspaceFileTests {
 		var first:Null<FileListPage> = null;
 		RpcCalls.call(client, WorkspaceFileProtocol.LIST,
 			{workspace: "workspace", root: WorkspaceFileService.ROOT_ID, path: "", limit: 1, cursor: null}, 1000,
-			function(value) first = value, function(error) throw error.code);
+			function(value) first = value, function(error) throw error.code());
 		poll(client, server);
 		if (first == null)
 			throw "Initial directory page was missing";
@@ -699,14 +700,14 @@ class WorkspaceFileTests {
 		var wrongRootCursor = "";
 		RpcCalls.call(client, WorkspaceFileProtocol.LIST,
 			{workspace: "workspace", root: WorkspaceFileService.ROOT_ID + "-1", path: "", limit: 1, cursor: cursorOne}, 1000,
-			function(_) throw "A cursor crossed between authorized roots", function(error) wrongRootCursor = error.code);
+			function(_) throw "A cursor crossed between authorized roots", function(error) wrongRootCursor = error.code());
 		poll(client, server);
 		require(wrongRootCursor == "cursor_expired", "Directory cursor was not bound to its root");
 
 		var second:Null<FileListPage> = null;
 		RpcCalls.call(client, WorkspaceFileProtocol.LIST,
 			{workspace: "workspace", root: WorkspaceFileService.ROOT_ID, path: "", limit: 1, cursor: pageOne.next}, 1000,
-			function(value) second = value, function(error) throw error.code);
+			function(value) second = value, function(error) throw error.code());
 		poll(client, server);
 		if (second == null)
 			throw "Second directory page was missing";
@@ -720,7 +721,7 @@ class WorkspaceFileTests {
 		var repeated:Null<FileListPage> = null;
 		RpcCalls.call(client, WorkspaceFileProtocol.LIST,
 			{workspace: "workspace", root: WorkspaceFileService.ROOT_ID, path: "", limit: 1, cursor: cursorOne}, 1000,
-			function(value) repeated = value, function(error) throw error.code);
+			function(value) repeated = value, function(error) throw error.code());
 		poll(client, server);
 		require(repeated != null && repeated.entries[0].name == pageTwo.entries[0].name && repeated.next == pageTwo.next,
 			"Retrying a page cursor changed its response");
@@ -728,7 +729,7 @@ class WorkspaceFileTests {
 		var third:Null<FileListPage> = null;
 		RpcCalls.call(client, WorkspaceFileProtocol.LIST,
 			{workspace: "workspace", root: WorkspaceFileService.ROOT_ID, path: "", limit: 1, cursor: cursorTwo}, 1000,
-			function(value) third = value, function(error) throw error.code);
+			function(value) third = value, function(error) throw error.code());
 		poll(client, server);
 		require(third != null && third.entries[0].name == "β.txt" && third.next == null,
 			"UTF-8 filename was lost from the paginated listing");
@@ -736,7 +737,7 @@ class WorkspaceFileTests {
 		var refreshed:Null<FileListPage> = null;
 		RpcCalls.call(client, WorkspaceFileProtocol.LIST,
 			{workspace: "workspace", root: WorkspaceFileService.ROOT_ID, path: "", limit: 32, cursor: null}, 1000,
-			function(value) refreshed = value, function(error) throw error.code);
+			function(value) refreshed = value, function(error) throw error.code());
 		poll(client, server);
 		require(refreshed != null && refreshed.directoryRevision != pageOne.directoryRevision
 			&& Lambda.exists(refreshed.entries, function(entry) return entry.name == "new-after-snapshot.txt"),
@@ -746,7 +747,7 @@ class WorkspaceFileTests {
 			var invalidPath = "";
 			RpcCalls.call(client, WorkspaceFileProtocol.STAT,
 				{workspace: "workspace", root: WorkspaceFileService.ROOT_ID, path: path}, 1000,
-				function(_) throw 'Workspace file service accepted invalid path "$path"', function(error) invalidPath = error.code);
+				function(_) throw 'Workspace file service accepted invalid path "$path"', function(error) invalidPath = error.code());
 			poll(client, server);
 			require(invalidPath == "invalid_path", 'Invalid path "$path" returned unexpected error code "$invalidPath"');
 		}
@@ -754,7 +755,7 @@ class WorkspaceFileTests {
 		var missing = "";
 		RpcCalls.call(client, WorkspaceFileProtocol.STAT,
 			{workspace: "workspace", root: WorkspaceFileService.ROOT_ID, path: "missing.txt"}, 1000,
-			function(_) throw "Workspace file service reported a missing file as present", function(error) missing = error.code);
+			function(_) throw "Workspace file service reported a missing file as present", function(error) missing = error.code());
 		poll(client, server);
 		require(missing == "not_found", 'Missing file returned unexpected error code "$missing"');
 
@@ -762,7 +763,7 @@ class WorkspaceFileTests {
 		var changingStat:Null<FileStatResult> = null;
 		RpcCalls.call(client, WorkspaceFileProtocol.STAT,
 			{workspace: "workspace", root: WorkspaceFileService.ROOT_ID, path: "changing.txt"}, 1000,
-			function(value) changingStat = value, function(error) throw error.code);
+			function(value) changingStat = value, function(error) throw error.code());
 		poll(client, server);
 		if (changingStat == null)
 			throw "Changing file stat failed";
@@ -771,7 +772,7 @@ class WorkspaceFileTests {
 		RpcCalls.call(client, WorkspaceFileProtocol.READ_OPEN,
 			{workspace: "workspace", root: WorkspaceFileService.ROOT_ID, path: "changing.txt",
 				expectedRevision: changingRevision}, 1000,
-			function(value) changingOpen = value, function(error) throw error.code);
+			function(value) changingOpen = value, function(error) throw error.code());
 		poll(client, server);
 		if (changingOpen == null)
 			throw "Changing file open failed";
@@ -782,21 +783,21 @@ class WorkspaceFileTests {
 		RpcCalls.call(client, WorkspaceFileProtocol.READ_CHUNK,
 			{workspace: "workspace", handle: changingHandle, offset: Int64.ofInt(0), length: 4}, 1000,
 			function(_) throw "Read handle mixed bytes after its file revision changed",
-			function(error) changedDuringRead = error.code);
+			function(error) changedDuringRead = error.code());
 		poll(client, server);
 		require(changedDuringRead == "revision_changed", "Concurrent same-size write was not reported as revision_changed");
 		var staleOpen = "";
 		RpcCalls.call(client, WorkspaceFileProtocol.READ_OPEN,
 			{workspace: "workspace", root: WorkspaceFileService.ROOT_ID, path: "changing.txt",
 				expectedRevision: changingRevision}, 1000,
-			function(_) throw "Read open accepted a stale expected revision", function(error) staleOpen = error.code);
+			function(_) throw "Read open accepted a stale expected revision", function(error) staleOpen = error.code());
 		poll(client, server);
 		require(staleOpen == "revision_changed", "Stale expected revision was not rejected");
 
 		var expiring:Null<FileListPage> = null;
 		RpcCalls.call(client, WorkspaceFileProtocol.LIST,
 			{workspace: "workspace", root: WorkspaceFileService.ROOT_ID, path: "", limit: 1, cursor: null}, 1000,
-			function(value) expiring = value, function(error) throw error.code);
+			function(value) expiring = value, function(error) throw error.code());
 		poll(client, server);
 		if (expiring == null || expiring.next == null)
 			throw "Expiring directory cursor was missing";
@@ -804,14 +805,14 @@ class WorkspaceFileTests {
 		var expiringRead:Null<FileReadOpenResult> = null;
 		RpcCalls.call(client, WorkspaceFileProtocol.READ_OPEN,
 			{workspace: "workspace", root: WorkspaceFileService.ROOT_ID, path: "a.txt", expectedRevision: null}, 1000,
-			function(value) expiringRead = value, function(error) throw error.code);
+			function(value) expiringRead = value, function(error) throw error.code());
 		poll(client, server);
 		if (expiringRead == null)
 			throw "Expiring file read handle was missing";
 		var expiringHandle = expiringRead.handle;
 		var expiringSearch:Null<FileSearchHandle> = null;
 		files.searchStart("workspace", WorkspaceFileService.ROOT_ID, "name", "expiry-search", true,
-			function(value) expiringSearch = value, function(error) throw error.code, 1000);
+			function(value) expiringSearch = value, function(error) throw error.code(), 1000);
 		poll(client, server);
 		if (expiringSearch == null) throw "Expiring workspace search was missing";
 		var idleSearch = expiringSearch;
@@ -819,18 +820,18 @@ class WorkspaceFileTests {
 		var expiredRead = "";
 		RpcCalls.call(client, WorkspaceFileProtocol.READ_CHUNK,
 			{workspace: "workspace", handle: expiringHandle, offset: Int64.ofInt(0), length: 1}, 1000,
-			function(_) throw "Expired file read handle was accepted", function(error) expiredRead = error.code);
+			function(_) throw "Expired file read handle was accepted", function(error) expiredRead = error.code());
 		poll(client, server);
 		require(expiredRead == "invalid_handle", "Idle file read handle expiry was not explicit");
 		var expired = "";
 		RpcCalls.call(client, WorkspaceFileProtocol.LIST,
 			{workspace: "workspace", root: WorkspaceFileService.ROOT_ID, path: "", limit: 1, cursor: expiringCursor}, 1000,
-			function(_) throw "Expired workspace cursor was accepted", function(error) expired = error.code);
+			function(_) throw "Expired workspace cursor was accepted", function(error) expired = error.code());
 		poll(client, server);
 		require(expired == "cursor_expired", "Idle cursor expiry was not explicit");
 		var expiredSearch = "";
 		files.searchPage("workspace", idleSearch.root, idleSearch.searchId, 1,
-			function(_) throw "Expired workspace search was accepted", function(error) expiredSearch = error.code, 1000);
+			function(_) throw "Expired workspace search was accepted", function(error) expiredSearch = error.code(), 1000);
 		poll(client, server);
 		require(expiredSearch == "invalid_handle", "Idle workspace search expiry was not explicit");
 
@@ -840,14 +841,14 @@ class WorkspaceFileTests {
 		var revokeDenied = service.bind(deniedServer, []);
 		var denied = "";
 		RpcCalls.call(deniedClient, WorkspaceFileProtocol.ROOTS, {workspace: "workspace"}, 1000,
-			function(_) throw "Peer without a file grant discovered roots", function(error) denied = error.code);
+			function(_) throw "Peer without a file grant discovered roots", function(error) denied = error.code());
 		poll(deniedClient, deniedServer);
 		require(denied == "unauthorized", "File read capability was not enforced");
 
 		revoke();
 		var revoked = "";
 		RpcCalls.call(client, WorkspaceFileProtocol.ROOTS, {workspace: "workspace"}, 1000,
-			function(_) throw "Revoked peer retained file access", function(error) revoked = error.code);
+			function(_) throw "Revoked peer retained file access", function(error) revoked = error.code());
 		poll(client, server);
 		require(revoked == "unauthorized", "Per-connection file grant revocation failed");
 		revokeDenied();

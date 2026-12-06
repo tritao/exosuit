@@ -49,7 +49,7 @@ class ReorderTest {
     record.group=q.group;if(q.order!=null) record.order=q.order;record.revision=Int64.add(record.revision,Int64.ofInt(1));
     writes.push("t:"+q.id+"@"+q.group+"#"+q.order);ctx.respond(record);return;
    }
-   ctx.fail(new RpcError("unknown_terminal", "unknown", false));
+   ctx.fail(Remote("unknown_terminal", "unknown", false));
   });
   server.register(WorkspaceAgentProtocol.ACTION,function(q,ctx) {
    for (record in agents) if (record.id==q.id && q.action=="move") {
@@ -66,7 +66,7 @@ class ReorderTest {
     writes.push("g:"+q.group+"@"+q.parent+"#"+q.order);
     ctx.respond({epoch:"epoch",operation:q.operation,sequence:group.revision,group:group});return;
    }
-   ctx.fail(new RpcError("unknown_group", "unknown", false));
+   ctx.fail(Remote("unknown_group", "unknown", false));
   });
   var endpoint=new TestEndpoint(connection);endpoint.root="/workspace";endpoint.generation="owner";endpoint.events=false;
   var client=new RpcWorkspaceWorkbenchClient(endpoint,clock);

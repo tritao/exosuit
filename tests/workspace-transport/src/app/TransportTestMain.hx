@@ -126,7 +126,7 @@ class TransportTestMain {
 				throw "Reply should be interrupted";
 			}, function(error) {
 				failures++;
-				ambiguous = error.ambiguous;
+				ambiguous = error.mayHaveRun();
 			});
 			// Let the server commit while deliberately not polling the caller's RPC queue.
 			deadline = clock() + 5000;
