@@ -5,11 +5,12 @@ import haxeon.ui.core.Command;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.Result;
 import haxeon.ui.icons.IconName;
-import haxeon.ui.host.BrowserUiHost;
-import haxeon.ui.host.BrowserUiHostOptions;
-import haxeon.ui.host.BrowserUiHostOptions.BrowserUiFontAsset;
-import haxeon.ui.host.BrowserUiHostSession;
-import haxeon.ui.host.UiHostRuntime.UiHostLifecycle;
+import haxeon.platform.BrowserHost;
+import haxeon.platform.BrowserHost.BrowserAppStatus;
+import haxeon.ui.host.UiHost;
+import haxeon.ui.host.UiHostError;
+import haxeon.ui.host.UiHostOptions;
+import haxeon.ui.host.UiHostOptions.UiFontAsset;
 import ui.ExosuitPalette;
 import platform.HostCapabilities;
 import workspace.client.RemoteMachines;
@@ -21,31 +22,37 @@ import ui.ExosuitApp;
 class WebMain {
 	static var width = 1280;
 	static var height = 840;
-	static var session:Null<BrowserUiHostSession>;
+	/** Whether `main` started the editor and the page still drives it through `frame`. */
+	static var running = false;
+	/** The host's failure, which `snapshot` reports. */
+	static var hostError:Null<UiHostError>;
 	static var editor:Null<ExosuitApp>;
 	static var remoteAccess:Null<RemoteMachines>;
 	static var pairedMachines:Null<BrowserPairedMachines>;
 
 	@:expose public static function configure(canvasWidth:Int, canvasHeight:Int):Int {
-		if (session != null || canvasWidth <= 0 || canvasHeight <= 0) return 1;
+		if (running || canvasWidth <= 0 || canvasHeight <= 0) return 1;
 		width = canvasWidth;
 		height = canvasHeight;
 		return 0;
 	}
 
 	@:expose public static function main():Int {
+		if (running) return 1;
 		FileSystem.createDirectory("/workspace");
 		File.saveContent("/workspace/Main.hx", "class Main { static function main():Int { return 1; } }\n");
-		var options = new BrowserUiHostOptions();
+		var options = new UiHostOptions();
 		options.title = "exosuit";
 		options.width = width;
 		options.height = height;
 		options.fonts = [
-			new BrowserUiFontAsset("IBMPlexSans-Regular", "assets/IBMPlexSans-Regular.ttf", "/assets/IBMPlexSans-Regular.ttf", FontFamily.Default),
-			new BrowserUiFontAsset("IBMPlexMono-Regular", "assets/IBMPlexMono-Regular.ttf", "/assets/IBMPlexMono-Regular.ttf", FontFamily.Monospace),
-			new BrowserUiFontAsset("NotoEmoji-Regular", "assets/NotoEmoji-Regular.ttf", "/assets/NotoEmoji-Regular.ttf", FontFamily.Emoji)
+			new UiFontAsset("IBMPlexSans-Regular", "assets/IBMPlexSans-Regular.ttf", FontFamily.Default),
+			new UiFontAsset("IBMPlexMono-Regular", "assets/IBMPlexMono-Regular.ttf", FontFamily.Monospace),
+			new UiFontAsset("NotoEmoji-Regular", "assets/NotoEmoji-Regular.ttf", FontFamily.Emoji)
 		];
-		var started = BrowserUiHost.start(options, function(context) {
+		options.onError = function(error) { hostError = error; };
+		// UiHost.run registers the editor with BrowserHost, which `frame` ticks from the page's animation frames.
+		try UiHost.run(function(context) {
 			ui.TerminalSymbolFont.addTo(context.fonts);
 			var browserApp:Null<ExosuitApp> = null;
 			var redraw = function() {
@@ -108,19 +115,26 @@ class WebMain {
 			app.ui.commands.register(new Command("help.documentation", "Open Documentation", function() { openDocumentation(); }));
 			editor = app;
 			return app;
-		});
-		session = started;
-		return started.state == UiHostLifecycle.Failed ? 1 : 0;
+		}, options) catch (error:Dynamic) {
+			Sys.println("exosuit: " + Std.string(error));
+			return 1;
+		}
+		running = true;
+		return 0;
 	}
 
+	/**
+		One animation frame: 1 while the editor runs, 0 once it has stopped, -1 when it failed. The frame's time is
+		BrowserHost's own clock; the page's `time` is not used.
+	**/
 	@:expose public static function frame(time:Float):Int {
-		var active = session;
-		if (active == null) return -1;
+		if (!running) return -1;
 		try {
-			var result = active.advance(time);
-			if (result < 0) Sys.println("exosuit: " + Std.string(active.error));
-			return result;
+			if (BrowserHost.tick() != BrowserAppStatus.Stopped) return 1;
+			running = false;
+			return 0;
 		} catch (error:Dynamic) {
+			running = false;
 			Sys.println("exosuit: " + Std.string(error));
 			return -1;
 		}
@@ -137,11 +151,11 @@ class WebMain {
 			dirty: active == null ? false : active.dirty,
 			errors: [for (entry in app.application.errors.entries) entry.message],
 			commands: [for (command in app.application.commands.all()) command.name],
-			shell: app.diagnosticState(),
-			hostError: session == null || session.error == null ? null : {
-				stage: session.error.stage,
-				message: session.error.message,
-				stack: session.error.stack
+			shell: app.diagnostics.diagnosticState(),
+			hostError: hostError == null ? null : {
+				stage: Std.string(hostError.stage),
+				message: hostError.message,
+				stack: Std.string(hostError.stack)
 			},
 			remoteAccess: remoteAccess == null ? null : remoteAccess.automationState()
 		}));
