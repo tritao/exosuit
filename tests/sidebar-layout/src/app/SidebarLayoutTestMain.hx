@@ -294,10 +294,9 @@ private class AlignedHeadersFixture implements haxeon.ui.core.View {
    new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions(name));
  }
  function items(prefix:String):Array<haxeon.ui.widgets.controls.Tabs.TabItem> {
-  var result = [for (name in ["One", "Two", "Terminal 9"])
-   new haxeon.ui.widgets.controls.Tabs.TabItem(prefix + name, name, new haxeon.ui.widgets.text.Text("Panel content"))];
-  result[2].onClose = function() closes++;
-  return result;
+  return [for (name in ["One", "Two", "Terminal 9"])
+   new haxeon.ui.widgets.controls.Tabs.TabItem(prefix + name, name, new haxeon.ui.widgets.text.Text("Panel content"),
+    onClose: name == "Terminal 9" ? function() closes++ : null)];
  }
  function action(key:String):haxeon.ui.core.View {
   var style = new haxeon.ui.LayoutStyle();
@@ -305,12 +304,12 @@ private class AlignedHeadersFixture implements haxeon.ui.core.View {
   return new haxeon.ui.widgets.controls.IconButton(key, haxeon.ui.icons.IconName.Plus, "Header action", null, style);
  }
  public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.RenderNode {
-  var sidebarView = new haxeon.ui.sidebar.SidebarHost("aligned-sidebar", sidebar, function(id) sidebar.select(id));
-  sidebarView.headerActions = function(_) return action("sidebar-action");
+  var sidebarView = new haxeon.ui.sidebar.SidebarHost("aligned-sidebar", sidebar, function(id) sidebar.select(id),
+   headerActions: function(_) return action("sidebar-action"));
   var editor = new haxeon.ui.widgets.controls.Tabs("aligned-editor", items("editor-"), "editor-Terminal 9");
   var editorView = new ui.EditorTabsView(editor, new Map<String, String>(), false);
-  var bottom = new haxeon.ui.widgets.controls.Tabs("aligned-bottom", items("bottom-"), "bottom-Terminal 9");
-  bottom.headerTrailing = action("bottom-action");
+  var bottom = new haxeon.ui.widgets.controls.Tabs("aligned-bottom", items("bottom-"), "bottom-Terminal 9",
+   headerTrailing: action("bottom-action"));
   var views:Array<haxeon.ui.core.View> = [sidebarView, editorView, bottom];
   var style = new haxeon.ui.LayoutStyle();
   style.width = haxeon.ui.LayoutAxis.grow(); style.height = haxeon.ui.LayoutAxis.grow();

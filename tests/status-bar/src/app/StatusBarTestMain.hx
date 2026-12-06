@@ -205,9 +205,10 @@ class StatusBarTestMain {
 				require(opened.children[0].paintCacheKeys[0] != closedPaint, "Folder icon did not reflect expansion");
 				require(opened.globalBounds().width <= width + 0.1, "Folder row overflowed its viewport");
 			}
-			var tree = new haxeon.ui.widgets.collections.TreeView("folder-rename-tree", local);
+			var items = new ui.ExplorerItemBuilder(local);
+			var tree = new haxeon.ui.widgets.collections.TreeView("folder-rename-tree", local, itemBuilder: items.build);
 			var rename = new ui.ExplorerRename(Sys.getCwd(), true, function(_) return true, function(_) {}, function() {}, function(_) {});
-			var renameRoot = context.submit(new ui.ExplorerTreeView(tree, local, dark, null, rename), new LayoutFrame(160, 160));
+			var renameRoot = context.submit(new ui.ExplorerTreeView(tree, items, local, dark, null, rename), new LayoutFrame(160, 160));
 			var renameField:RenderNode = null;
 			renameRoot.walk(function(node) { if (node.semantics != null && node.semantics.label == "Rename file or folder") renameField = node; });
 			require(renameField != null && renameField.globalBounds().width > 20 && renameField.globalBounds().x + renameField.globalBounds().width <= 160.1,

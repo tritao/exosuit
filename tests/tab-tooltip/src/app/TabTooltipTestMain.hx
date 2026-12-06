@@ -366,10 +366,10 @@ class TabTooltipTestMain {
 		var treeStyle = new haxeon.ui.LayoutStyle();
 		treeStyle.width = haxeon.ui.LayoutAxis.fixed(200);
 		treeStyle.height = haxeon.ui.LayoutAxis.fixed(150);
-		var tree = new haxeon.ui.widgets.collections.TreeView("focus-tree", new ExplorerInputModel(), treeStyle);
+		var tree = new haxeon.ui.widgets.collections.TreeView("focus-tree", new ExplorerInputModel(), treeStyle,
+			onItemClicked: function(_, _) { /* Preview presentation preserves focus. */ });
 		var treeFocused = false;
 		var commands:Array<String> = [];
-		tree.onItemClicked = function(_, _) { /* Preview presentation preserves focus. */ };
 		var treeInput = new ui.ExplorerTreeInput(tree, function() { treeFocused = true; }, function(command) { commands.push(command); });
 		var treeRoot = context.submit(treeInput, new haxeon.ui.LayoutFrame(800, 600));
 		var row:haxeon.ui.core.RenderNode = null;
