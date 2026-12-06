@@ -131,15 +131,15 @@ class DesktopShell implements Shell {
 				app.dockPanelContents.push(new DockPanelContent(paneId, function(_) return app.editorPanel(paneId)));
 			}
 		}
-		var workspaceView = new DockWorkspace("exosuit-workspace", app.dock, app.dockPanelContents);
-		workspaceView.headerActions = function(ids, _) return app.layoutControls.isToolGroup(ids) ? app.bottomPanelActions() : null;
-		workspaceView.headerActionsRevision = Std.string(app.layoutControls.bottomMaximized);
-		workspaceView.expandedGroup = app.layoutControls.expandedPanels();
-		workspaceView.hiddenPanels = app.responsiveRightHidden ? ["context-panel"] : [];
 		var surfaceInset = app.phoneLayoutActive ? 0.0 : WorkbenchSurface.INSET * 2;
-		workspaceView.availableWidth = app.workbenchAvailableWidth();
-		workspaceView.availableHeight = Math.max(0.0,
-			app.viewportHeight - ExosuitApp.TOOLBAR_HEIGHT - ExosuitApp.STATUS_HEIGHT - surfaceInset);
+		// DockWorkspace's settings are final: given to its constructor by name.
+		var workspaceView = new DockWorkspace("exosuit-workspace", app.dock, app.dockPanelContents,
+			availableHeight: Math.max(0.0, app.viewportHeight - ExosuitApp.TOOLBAR_HEIGHT - ExosuitApp.STATUS_HEIGHT - surfaceInset),
+			availableWidth: app.workbenchAvailableWidth(),
+			headerActions: function(ids, _) return app.layoutControls.isToolGroup(ids) ? app.bottomPanelActions() : null,
+			headerActionsRevision: Std.string(app.layoutControls.bottomMaximized),
+			expandedGroup: app.layoutControls.expandedPanels(),
+			hiddenPanels: app.responsiveRightHidden ? ["context-panel"] : []);
 		var activityBar = new ActivityBar(app.sidebar, app.activityIcons, app.activateSidebarDestination,
 			app.application.settings.current.tabTooltipDelay, app.showManageMenu,
 			app.manageMenu != null && app.contextMenu == app.manageMenu);

@@ -1025,8 +1025,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			var style = new LayoutStyle(); style.width = LayoutAxis.fixed(width); style.height = LayoutAxis.fixed(height);
 			var popup = new haxeon.ui.widgets.overlays.Popup("notifications-popup", notificationPanel,
 				Math.max(0, viewportWidth - width - 8), Math.max(TOOLBAR_HEIGHT, viewportHeight - STATUS_HEIGHT - height - 4),
-				style, hideNotifications);
-			popup.dimBackdrop = false; popup.menuSurface = true; popup.label = "Notifications";
+				style, hideNotifications, label: "Notifications", dimBackdrop: false, menuSurface: true);
 			layers.push(new StackChild("notifications", popup, 0, 0, 45, LayoutAxis.grow(), LayoutAxis.grow()));
 		}
 

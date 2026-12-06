@@ -214,14 +214,14 @@ class ScmTreeModel implements TreeViewModel implements Observable {
 		if (repo == null && detail.length > 0) label = detail + label;
 		// A no-wrap text node cannot shrink along a row's main axis. Give it a
 		// bounded box so ellipsis leaves room for the fixed status/action columns.
-		var labelBox = new SizedBox("label-box", new MiddleEllipsisText("label", label, true, textStyle));
-		labelBox.style.clipHorizontal = true;
+		var clipped = new LayoutStyle();
+		clipped.clipHorizontal = true;
+		var labelBox = new SizedBox("label-box", new MiddleEllipsisText("label", label, true, textStyle), style: clipped);
 		children.push(new KeyedView("label", labelBox));
 		if (repo != null && detail.length > 0) {
 			var branch = new SizedBox("branch-box", new MiddleEllipsisText("branch", detail, true,
-				new TextStyleOverride(null, 12.0, null, TextWrap.None, null, null, null, theme.tokens.textSecondary)));
-			branch.style.width = LayoutAxis.grow(0.0, 120.0);
-			branch.style.clipHorizontal = true;
+				new TextStyleOverride(null, 12.0, null, TextWrap.None, null, null, null, theme.tokens.textSecondary)),
+				LayoutAxis.grow(0.0, 120.0), style: clipped);
 			children.push(new KeyedView("branch", branch));
 		}
 		for (counter in syncChildren) children.push(counter);

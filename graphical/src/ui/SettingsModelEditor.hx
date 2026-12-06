@@ -30,9 +30,8 @@ class SettingsModelEditor implements PropertyEditorExtension {
 		var state = status();
 		var options = [for (option in descriptor.options) new SelectOption(option.key, option.label, option.key)];
 		var pickerStyle = new LayoutStyle(); pickerStyle.width = LayoutAxis.grow();
-		var picker = new Select(key + ":picker", options, selected, choice -> apply(Custom(TYPE, choice)), pickerStyle);
-		picker.accessibilityLabel = descriptor.label;
-		picker.enabled = enabled;
+		var picker = new Select(key + ":picker", options, selected, choice -> apply(Custom(TYPE, choice)), pickerStyle, enabled,
+			descriptor.label);
 		var children:Array<KeyedView> = [new KeyedView("picker", picker)];
 		var actions:Array<KeyedView> = [];
 		function action(id:String, label:String, callback:Void->Void):Void {

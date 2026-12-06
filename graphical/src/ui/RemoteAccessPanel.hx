@@ -138,8 +138,7 @@ class RemoteAccessPanel implements View {
 			var select = new Select<String>(prefix + id + "-" + workspaceId, options, current == null ? "none" : current, function(value) {
 				if (value != "custom") picks.set(workspaceId, value);
 				requestFrame();
-			}, sectionStyle());
-			select.accessibilityLabel = "Access to " + entry.name;
+			}, sectionStyle(), true, "Access to " + entry.name);
 			result.push(new KeyedView("pick-name:" + workspaceId, new Text(entry.name)));
 			result.push(new KeyedView("pick:" + workspaceId, select));
 		}
@@ -178,10 +177,15 @@ class RemoteAccessPanel implements View {
 		return checked.origin;
 	}
 
+	static function relayStyle():haxeon.ui.LayoutStyle {
+		var style = new haxeon.ui.LayoutStyle();
+		style.width = LayoutAxis.stretch();
+		return style;
+	}
+
 	function relayField():TextField {
 		var address = new TextField("remote-relay-origin", currentRelayText(), function(value) { relayOrigin = value; relayEdited = true; requestFrame(); },
-			label:"Relay URL", placeholder:config.RelayUrl.DEFAULT, ellipsizeWhenUnfocused:true);
-		address.style.width = LayoutAxis.stretch();
+			relayStyle(), label:"Relay URL", placeholder:config.RelayUrl.DEFAULT, ellipsizeWhenUnfocused:true);
 		return address;
 	}
 

@@ -336,9 +336,10 @@ class WorkspaceFileTreeModel implements ExplorerTreeModel {
 		var decorationPath = relative == null ? null : relative.length == 0 ? "." : relative;
 		var decoration = decorationProvider == null || decorationPath == null ? null : decorationProvider.forPath(decorationPath);
 		var foreground = decoration == null ? theme.tokens.textPrimary : decorationColor(decoration);
+		var filenameStyle = new LayoutStyle();
+		filenameStyle.clipHorizontal = true;
 		var filename = new SizedBox("filename-box", new MiddleEllipsisText("filename", label, false,
-			new TextStyleOverride(null, fontSize, null, TextWrap.None, null, null, null, foreground)));
-		filename.style.clipHorizontal = true;
+			new TextStyleOverride(null, fontSize, null, TextWrap.None, null, null, null, foreground)), style: filenameStyle);
 		children.push(new KeyedView("name", filename));
 		if (decoration != null) children.push(new KeyedView("decoration", new ResourceDecorationBadge(decoration, fontSize)));
 		return new Row("workspace-file-item", children, style);

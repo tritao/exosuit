@@ -146,7 +146,9 @@ class NotificationPanel implements View {
 			}
 			var separator = new LayoutStyle(); separator.width = LayoutAxis.grow(); separator.height = LayoutAxis.fixed(1);
 			separator.background = context.theme.tokens.border;
-			var divider = new Spacer("separator", separator.width, separator.height); divider.style.background = separator.background;
+			// Spacer's style is final and takes no background: the separator is a box of its own.
+			var divider = new haxeon.ui.widgets.layout.SizedBox("separator", new Spacer("separator-line", separator.width, separator.height),
+				separator.width, separator.height, separator);
 			rows.push(new KeyedView("separator:" + id, divider));
 			rows.push(new KeyedView("notification:" + id, new Column("notification", content, rowStyle)));
 		}

@@ -38,8 +38,10 @@ class SessionDiffView implements View {
   }
 
   static function action(label:String, handler:Void->Void, key:String, ?leadingIcon:IconName, ?iconSize:Float, ?accessibilityLabel:String,
-      ?ellipsizeLabel:Bool):Button {
+      ?ellipsizeLabel:Bool, ?width:LayoutAxis):Button {
+    // A button's style is final: callers give its width here rather than editing it afterwards.
     var style = new LayoutStyle(); style.height = LayoutAxis.fixed(30); style.padding = new Insets(8, 4, 8, 4);
+    if (width != null) style.width = width;
     return new Button(label, style, handler, key, null, ButtonVariant.Navigation, null, ["viewport-tool"], leadingIcon, null, null, null, null,
       ellipsizeLabel, iconSize, accessibilityLabel);
   }
@@ -79,8 +81,7 @@ class SessionDiffView implements View {
       var fileHeader = new LayoutStyle(); fileHeader.width = LayoutAxis.grow(); fileHeader.childGap = 6;
       var toggle = action((collapsed.value == true ? "▸ " : "▾ ") + file.title, function() {
         collapsed.update(collapsed.value != true);
-      }, "diff-file-toggle-" + index, null, null, null, true);
-      toggle.style.width = LayoutAxis.grow();
+      }, "diff-file-toggle-" + index, null, null, null, true, LayoutAxis.grow());
       var header:Array<KeyedView> = [new KeyedView("toggle", toggle),
         new KeyedView("counts", new Text("+" + additions + "  −" + removals
           + (index < truncations.length && truncations[index] ? " · partial" : ""), null, tokens.textSecondary, TextStyleOverride.text(12)))];
