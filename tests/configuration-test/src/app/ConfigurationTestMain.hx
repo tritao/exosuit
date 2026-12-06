@@ -256,6 +256,16 @@ class ConfigurationTestMain {
 			&& WorkspaceSession.load(persistencePath) != null, "debounced session persistence did not publish stable state");
 		application.newDocument();
 		require(persistence.flush(application), "controlled session shutdown flush failed");
+		// A change that returns to the saved state before it is saved leaves nothing pending: checks slow to the idle pace.
+		@:privateAccess persistence.observed = "a state seen between two checks";
+		var checked = 10.0;
+		require(!persistence.update(application, checked), "a change seen was saved before its debounce");
+		for (_ in 0...SessionPersistence.QUIET_CHECKS + 1) {
+			checked += SessionPersistence.DEBOUNCE_SECONDS;
+			persistence.update(application, checked);
+		}
+		require(@:privateAccess persistence.changedAt < 0 && @:privateAccess persistence.quietChecks >= SessionPersistence.QUIET_CHECKS,
+			"a session back to its saved state kept checking at the fast pace");
 		File.saveContent(sessionPath, "corrupt session");
 		require(WorkspaceSession.load(sessionPath) == null && !FileSystem.exists(sessionPath)
 			&& FileSystem.exists(sessionPath + ".incompatible"), "corrupt session did not fail closed into quarantine");

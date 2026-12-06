@@ -73,8 +73,17 @@ class SessionPersistence {
 			return false;
 		}
 		if (changedAt < 0) quietChecks++;
-		if (changedAt < 0 || now - changedAt < DEBOUNCE_SECONDS || current == saved) return false;
-		if (!session.save(path)) return false;
+		// Back to the saved state before it was saved: nothing is pending, so the idle pace can start.
+		if (current == saved) {
+			changedAt = -1.0;
+			return false;
+		}
+		if (changedAt >= 0 && now - changedAt < DEBOUNCE_SECONDS) return false;
+		// A failed save is retried by later checks, at the idle pace once the session stays as it is.
+		if (!session.save(path)) {
+			changedAt = -1.0;
+			return false;
+		}
 		saved = current;
 		changedAt = -1.0;
 		return true;
