@@ -41,6 +41,11 @@ class JsonRpcTransportTestMain {
 		require(fastResponse.error == null && fastResponse.result == "Olá 😀" && heldResponse.result == "held",
 			'framed Unicode response was corrupted: fast=${Std.string(fastResponse.result)}, held=${Std.string(heldResponse.result)}, error=${fastResponse.error}');
 
+		var textMode:Null<JsonRpcResponse> = null;
+		transport.request("textModeFrame", {}, Sys.time(), 5.0, response -> textMode = response);
+		pump(transport, () -> textMode != null, 5.0);
+		require(response(textMode, "text-mode response missing").result == "text mode", "a frame with \\r\\r\\n line breaks was not read");
+
 		var timedOut:Null<JsonRpcResponse> = null, cancelSeen = false;
 		transport.notification = (method, params) -> {
 			if (method == "cancelSeen") cancelSeen = true;

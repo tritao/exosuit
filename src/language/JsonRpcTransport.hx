@@ -135,7 +135,7 @@ class JsonRpcTransport {
 
 	function parseFrames():Void {
 		while (true) {
-			var headerEnd = inbound.indexOf("\r\n\r\n");
+			var headerEnd = blankLine(inbound);
 			if (headerEnd < 0) {
 				if (Bytes.ofString(inbound).length > 8192) terminate("language server header exceeded 8 KiB");
 				return;
@@ -145,7 +145,7 @@ class JsonRpcTransport {
 				terminate("language server sent an invalid Content-Length");
 				return;
 			}
-			var bodyStart = headerEnd + 4, bodyEnd = characterEnd(inbound, bodyStart, length);
+			var bodyStart = inbound.indexOf("\n", headerEnd) + 1, bodyEnd = characterEnd(inbound, bodyStart, length);
 			if (bodyEnd < 0) return;
 			var payload = inbound.substring(bodyStart, bodyEnd);
 			inbound = inbound.substring(bodyEnd);
@@ -217,6 +217,23 @@ class JsonRpcTransport {
 		var count = 0;
 		for (_ in pending) count++;
 		return count;
+	}
+
+	/**
+		Where the header's terminating blank line starts, or -1 until it has arrived. Line breaks are "\r\n", or "\r\r\n"
+		from a server whose standard output is in text mode on Windows, which writes each "\n" as "\r\n" (the Haxeon
+		language server built by Haxeon does: its binary-stdio switch is compiled out). The body starts after that line.
+	**/
+	static function blankLine(text:String):Int {
+		var start = 0;
+		while (true) {
+			var end = text.indexOf("\n", start);
+			if (end < 0) return -1;
+			var blank = true;
+			for (index in start...end) if (StringTools.fastCodeAt(text, index) != "\r".code) { blank = false; break; }
+			if (blank && start > 0) return start;
+			start = end + 1;
+		}
 	}
 
 	static function contentLength(headers:String):Int {

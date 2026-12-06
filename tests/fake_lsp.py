@@ -28,10 +28,10 @@ def read_message():
     return json.loads(sys.stdin.buffer.read(length))
 
 
-def send(message):
+def send(message, line_break="\r\n"):
     body = json.dumps(message, ensure_ascii=False, separators=(",", ":")).encode()
     with output_lock:
-        sys.stdout.buffer.write(f"Content-Length: {len(body)}\r\n\r\n".encode())
+        sys.stdout.buffer.write(f"Content-Length: {len(body)}{line_break}{line_break}".encode())
         sys.stdout.buffer.write(body)
         sys.stdout.buffer.flush()
 
@@ -188,6 +188,9 @@ while True:
     elif method == "quit":
         send({"jsonrpc": "2.0", "id": message["id"], "result": None})
         break
+    elif method == "textModeFrame":
+        # A server whose standard output is in text mode on Windows writes each "\n" as "\r\n".
+        send({"jsonrpc": "2.0", "id": message["id"], "result": "text mode"}, "\r\r\n")
     elif method == "stderrFlood":
         sys.stderr.write("e" * 70000)
         sys.stderr.flush()
