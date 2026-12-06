@@ -180,7 +180,8 @@ public static class PreviewWindowBounds {
 		$launchedAt = Get-Date
 		$tickFirst = {
 			param($process, $elapsed, $tree)
-			$err = Get-Content "$log.err" -Raw -ErrorAction SilentlyContinue
+			# A plain run's app writes the marks to standard error; under --live haxeon forwards them to standard output.
+			$err = "$(Get-Content "$log.err" -Raw -ErrorAction SilentlyContinue)`n$(Get-Content $log -Raw -ErrorAction SilentlyContinue)"
 			# From the launch, read after the log: the guard's own elapsed starts after Start-Process and is taken before its
 			# dialog scan, so it can be earlier than the frame it reports.
 			$seen = ((Get-Date) - $launchedAt).TotalSeconds
@@ -208,10 +209,10 @@ public static class PreviewWindowBounds {
 			if ($elapsed -gt $editorSeconds) { return "no first frame after $editorSeconds s" }
 			return $null
 		}
-		$result = Invoke-Guarded -FilePath python -ArgumentList @('scripts/run.py') -WorkingDirectory $root -TimeoutSeconds $DeadlineSeconds -LogPath $log -OnTick $tickFirst
+		$result = Invoke-Guarded -FilePath python -ArgumentList (@('scripts/run.py') + $(if ($Live) { @('--live') } else { @() })) -WorkingDirectory $root -TimeoutSeconds $DeadlineSeconds -LogPath $log -OnTick $tickFirst
 		Format-GuardResult $result | Set-Content (Join-Path $out 'guard.txt')
 		Note (Format-GuardResult $result)
-		$err = Get-Content "$log.err" -ErrorAction SilentlyContinue
+		$err = @(Get-Content "$log.err" -ErrorAction SilentlyContinue) + @(Get-Content $log -ErrorAction SilentlyContinue)
 		$ff.marks = @($err | ForEach-Object { if ($_ -match '^connect (\d+)ms (\S+)') { [ordered]@{ ms = [int]$Matches[1]; event = $Matches[2] } } })
 		if ($ff.editorCreatedAt -and $null -ne $ff.firstFrameAppMs) {
 			# The app's marks count from its main class's static init, after the VM loaded and JIT-compiled the program: the
