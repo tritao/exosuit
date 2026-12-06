@@ -92,7 +92,6 @@ class TerminalPane implements AgentTerminalPanel {
 	final rowCells = new CellRow();
 	final rowText = new TerminalRowText();
 	final palette:TerminalPalette;
-	final ownsFonts:Bool;
 	final remoteBackend:Null<workspace.client.RpcTerminalBackend>;
 	var controlStatusText:String = "";
 	var controlActionText:String = "";
@@ -136,6 +135,34 @@ class TerminalPane implements AgentTerminalPanel {
 	var cursorMode:Int = 1;
 	var cursorOutlineColor:Color;
 	var cursorOutlineWidth:Int = 1;
+
+	static var sharedFonts:Null<FontCollection>;
+
+	/**
+		The fonts of every terminal without fonts of its own: one collection for all of them, kept for the process's life.
+		The first monospace face on this host, then the symbol fallbacks (PlatformFonts), then the default fonts. Without
+		the symbol font, the first character Consolas lacks (an agent CLI's ❯, ⏺ or ✻) sent the family to haxeon's
+		registry fallback, which maps every "useful" system font (86 files) into the collection; with a collection per
+		terminal that happened once per terminal (+860 MB working set for 4 agent terminals, evidence/t3-mem/runs).
+	**/
+	static function terminalFonts():FontCollection {
+		var fonts = sharedFonts;
+		if (fonts != null && !fonts.isDisposed()) return fonts;
+		fonts = FontCollection.create();
+		// The first monospace face present on this host; system fallbacks are proportional.
+		for (mono in [Sys.getEnv("EXOSUIT_TERMINAL_FONT"), "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+				"/System/Library/Fonts/Menlo.ttc", "C:/Windows/Fonts/consola.ttf", "/system/fonts/DroidSansMono.ttf",
+				"/system/fonts/CutiveMono.ttf"])
+			if (mono != null && mono.length > 0 && FileSystem.exists(mono)) {
+				fonts.add(mono, FontFamily.Monospace);
+				break;
+			}
+		for (symbols in PlatformFonts.symbolFallbacks())
+			if (FileSystem.exists(symbols)) fonts.add(symbols, FontFamily.Monospace);
+		fonts.addDefaultFonts();
+		sharedFonts = fonts;
+		return fonts;
+	}
 
 	public static function open(cwd:String, requestFrame:Void->Void, palette:TerminalPalette):TerminalPanel {
 		var profile = terminalsession.TerminalProfile.shell(cwd);
@@ -209,23 +236,11 @@ class TerminalPane implements AgentTerminalPanel {
 		this.palette = palette;
 		this.remoteBackend = remoteBackend;
 		rowsBody = new TerminalRowsBody(this);
-		ownsFonts = providedFonts == null;
 		foreground = palette.foreground;
 		background = palette.background;
 		cursorOutlineColor = foreground;
 		syncDefaultColors();
-		fonts = providedFonts == null ? FontCollection.create() : providedFonts;
-		if (ownsFonts) {
-			// The first monospace face present on this host; system fallbacks are proportional.
-			for (mono in [Sys.getEnv("EXOSUIT_TERMINAL_FONT"), "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-					"/System/Library/Fonts/Menlo.ttc", "C:/Windows/Fonts/consola.ttf", "/system/fonts/DroidSansMono.ttf",
-					"/system/fonts/CutiveMono.ttf"])
-				if (mono != null && mono.length > 0 && FileSystem.exists(mono)) {
-					fonts.add(mono, FontFamily.Monospace);
-					break;
-				}
-			fonts.addDefaultFonts();
-		}
+		fonts = providedFonts == null ? terminalFonts() : providedFonts;
 		updateFontSize();
 		if (remoteBackend != null) syncControlLayout();
 		refreshRows(true);
@@ -1324,7 +1339,6 @@ class TerminalPane implements AgentTerminalPanel {
 		closed = true;
 		for (row in renderedRows) row.layout.dispose();
 		renderedRows.resize(0);
-		if (ownsFonts) fonts.dispose();
 		session.close();
 	}
 }
