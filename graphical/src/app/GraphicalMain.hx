@@ -2,9 +2,12 @@ package app;
 
 import haxe.io.Bytes;
 
-import haxeon.ui.host.DesktopUiHost;
-import haxeon.ui.host.DesktopUiHostSession;
-import haxeon.ui.host.UiHostOptions.DesktopUiHostOptions;
+import haxeon.platform.AppLaunch;
+import haxeon.ui.host.UiHost;
+import haxeon.ui.host.UiHostContext.DesktopUiHostContext;
+import haxeon.ui.host.UiHostOptions;
+import haxeon.ui.host.UiHostOptions.Capture;
+import haxeon.ui.host.UiHostOptions.CaptureTrigger;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
 import ui.ExosuitApp;
@@ -18,7 +21,10 @@ import ui.ExosuitPalette;
 	functions between ticks without restarting the editor; a live run always opens its own window.
 **/
 class GraphicalMain {
-	static var session:Null<DesktopUiHostSession> = null;
+	static var session:Null<AppLaunch> = null;
+	/** A `--smoke-frames=N` run without a capture closes after N rendered frames; 0 for no limit. */
+	static var smokeFrames = 0;
+	static var renderedFrames = 0;
 	static var app:Null<ExosuitApp> = null;
 	static var workspaceLinks:Null<workspace.client.WorkspaceLinks> = null;
 	static var allocationProfile:Null<String> = null;
@@ -37,7 +43,13 @@ class GraphicalMain {
 		var launch = LaunchForwarding.forward(Sys.args());
 		if (launch == null) return 0;
 		open(launch.arguments, launch.positions);
-		while (tick() != 0) {}
+		try {
+			while (tick() != 0) {}
+		} catch (failure:haxe.Exception) {
+			// The host has stopped (UiHost throws the application's failure); the window's links still close.
+			close();
+			throw failure;
+		}
 		return close();
 	}
 
@@ -49,6 +61,7 @@ class GraphicalMain {
 		var watchdog = hangWatchdog;
 		if (watchdog != null) watchdog.beat("tick");
 		if (current != null && placementFile != null) placementFile.update(placementReader);
+		if (smokeFrames > 0 && renderedFrames >= smokeFrames) return 0;
 		return current != null && current.tick() ? 1 : 0;
 	}
 
@@ -79,7 +92,8 @@ class GraphicalMain {
 			hl.Gc.censusStop();
 			hl.Gc.censusDump(profile);
 		}
-		return current.close();
+		current.dispose();
+		return 0;
 	}
 
 	/** A structural live reload reopens the window; tabs and layout come back from the editor's session file. */
@@ -151,27 +165,32 @@ class GraphicalMain {
 			else if (!StringTools.startsWith(argument, "--"))
 				openPaths.push(argument);
 		}
-		var host = new DesktopUiHostOptions();
+		var host = new UiHostOptions();
 		var stableChannel = Sys.getEnv("EXOSUIT_CHANNEL") == "stable";
 		host.applicationId = stableChannel ? "Exosuit.Stable" : "Exosuit.Desktop";
 		// A benchmark names its window, so its capture screenshots that window rather than another exosuit's.
 		host.title = titleOverride != null && titleOverride.length > 0 ? titleOverride : stableChannel ? "Exosuit Stable" : "exosuit";
-		host.icons = ApplicationIcons.create();
-		host.customTitlebar = true;
+		host.window.icons = ApplicationIcons.create();
+		host.window.customTitlebar = true;
 		// EXOSUIT_FORM_FACTOR=phone|desktop forces a shell (ADR 0007); phone opens a 412x915 window that takes mouse input as touch.
 		var formFactor = Sys.getEnv("EXOSUIT_FORM_FACTOR");
 		if (formFactor != "phone" && formFactor != "desktop") formFactor = null;
 		var phoneForm = formFactor == "phone";
 		host.width = phoneForm ? 412 : 1280;
 		host.height = phoneForm ? 915 : 840;
-		if (phoneForm) haxeon.ui.core.NativeInputAdapter.mouseAsTouch = true;
-		host.minimumWidth = 320;
-		host.minimumHeight = 200;
-		host.captureDirectory = captureDirectory;
-		host.frameLimit = frameLimit;
-		host.captureSeconds = captureSeconds;
-		host.recordPath = recordPath;
-		host.inputScriptPath = inputScriptPath;
+		// TODO(HAXEON-REQUESTS H-UI1): mouse as touch for the phone form; NativeInputAdapter is internal on haxeon main.
+		host.window.minimumWidth = 320;
+		host.window.minimumHeight = 200;
+		// Exosuit's own flags, set here rather than left to the host's (`--capture=`), so a live run's arguments apply too.
+		if (captureDirectory != null)
+			host.diagnostics.capture = new Capture(captureDirectory, captureSeconds > 0 ? CaptureTrigger.After(captureSeconds)
+				: frameLimit > 0 ? CaptureTrigger.Frames(frameLimit) : null);
+		// Without a capture the host has no frame limit to keep: render continuously, and tick stops after the last.
+		smokeFrames = captureDirectory == null ? frameLimit : 0;
+		renderedFrames = 0;
+		if (smokeFrames > 0) host.continuousFrames = function() return renderedFrames < smokeFrames;
+		host.diagnostics.recordPath = recordPath;
+		host.diagnostics.inputScriptPath = inputScriptPath;
 		var benchmark = captureDirectory != null || recordPath != null || inputScriptPath != null
 			|| titleOverride != null && titleOverride.length > 0;
 		placementFile = benchmark || phoneForm ? null : new WindowPlacementFile();
@@ -179,13 +198,14 @@ class GraphicalMain {
 			hangWatchdog = new devtools.HangWatchdog(devtools.HangWatchdog.defaultFile());
 			hangWatchdog.start();
 		}
-		if (placementFile != null) host.placement = placementFile.load();
+		if (placementFile != null) host.window.placement = placementFile.load();
 		allocationProfile = Sys.getEnv("EXOSUIT_ALLOCATION_PROFILE");
 		var profileFrames = 0;
 		var reportedFirstFrame = false;
 		var memoryFrames = 0;
-		host.captureReady = function() {
+		host.contentReady = function() {
 			// Runs after every rendered frame: the title bar's frame rate counts it.
+			renderedFrames++;
 			var rendering = app;
 			if (rendering != null) rendering.frameRendered();
 			workspace.client.ConnectTimeline.markOnce("startup-first-frame", "first-frame");
@@ -218,7 +238,9 @@ class GraphicalMain {
 				var current = app;
 				devtools.SwitchTrace.mark("R", current == null ? "-" : current.host.layoutContextKey);
 			};
-		session = DesktopUiHost.open(host, function(context) {
+		session = UiHost.open(function(hosted) {
+			// The desktop host's context, with the window SyntheticInput and the native dialogs use.
+			var context:DesktopUiHostContext = cast hosted;
 			placementReader = context.windowPlacement;
 			workspace.client.ConnectTimeline.mark("window-open");
 			var dark = prefersDark(themeChoice);
@@ -226,8 +248,6 @@ class GraphicalMain {
 				context.touchPrimary = true;
 				// TODO(track A): context density = Density.Touch once UiContext.density exists (set it on the UiContext the app builds).
 			}
-			// Scripted "back" input goes where the system Back button does.
-			haxeon.ui.host.ScriptedInput.backHandler = context.handleBack;
 			// Input and dialogs a program driving this window over exohost's control plane goes through (EditorControl).
 			var input = new ui.control.SyntheticInput(context.events, context.window);
 			var dialogs = new ui.control.DrivenDialogs(new NativeDesktopServices(context), input.driven);
@@ -318,7 +338,7 @@ class GraphicalMain {
 			workspace.client.ConnectTimeline.mark("app-built");
 			if (startupMemory != null) StartupMemory.sample(startupMemory, "02-app-created");
 			return instance;
-		});
+		}, host);
 		if (recordPath != null) {
 			Sys.println("exosuit: window ready");
 			Sys.stdout().flush();
