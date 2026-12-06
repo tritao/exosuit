@@ -396,8 +396,6 @@ class RpcTerminalBackend implements TerminalBackend {
     }
     writeBytes += bytes.length;
     interactiveUntil = Sys.time() + 0.25;
-    // Typing: the pipes this input and its echo cross are polled; keep their polls on time (FineTimer).
-    workspace.transport.FineTimer.hold(2.0);
     nextRead = 0;
     var c = connection;
     if (c != null && c.isOpen()) flushInput(c);

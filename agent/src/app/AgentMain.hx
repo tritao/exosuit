@@ -136,8 +136,6 @@ class AgentMain {
 			report.poll();
 			var adopted = report.adoption;
 			if (adopted != null) {
-				// The editor that opened this workspace connects while it starts: see FineTimer.
-				workspace.transport.FineTimer.hold(3.0);
 				var target = targetOf(adopted.workspace, adopted.folders, adopted.scratch);
 				var root = target.folders.length > 0 ? target.folders[0] : target.scratch;
 				if (root != null) Sys.setCwd(root);

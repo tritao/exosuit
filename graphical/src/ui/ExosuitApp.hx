@@ -1715,7 +1715,6 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var now = Sys.time();
 		if (begins || now >= eagerBudgetEnd + EAGER_REST) eagerBudgetEnd = now + EAGER_BUDGET;
 		eagerPollUntil = Math.min(now + seconds, eagerBudgetEnd);
-		workspace.transport.FineTimer.hold(eagerPollUntil - now);
 	}
 
 	/** Moves the window's connection along now: an open asks exohost for its workspace's service at once. */
