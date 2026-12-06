@@ -221,6 +221,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	var filesUseWorkspaceRoots:Bool = false;
 	var explorerModel:Null<ExplorerTreeModel>;
 	var explorerTree:Null<TreeView>;
+	/** The row builder explorerTree was made with; see ExplorerItemBuilder. */
+	var explorerItems:Null<ExplorerItemBuilder>;
 	var explorerRename:Null<ExplorerRename>;
 	var renamedExplorerPath:Null<String>;
 	final scmBranches:ScmBranchController;
@@ -2967,6 +2969,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		if (explorerModel != null) explorerModel.dispose();
 		explorerModel = null;
 		explorerTree = null;
+		explorerItems = null;
 	}
 
 	function closePhoneSidebarAfterOpen():Void {

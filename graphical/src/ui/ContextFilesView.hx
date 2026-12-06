@@ -21,6 +21,7 @@ class ContextFilesView implements View {
 	final events:Null<haxeon.platform.event.EventPump>;
 	var model:Null<ExplorerTreeModel>;
 	var tree:Null<TreeView>;
+	var items:Null<ExplorerItemBuilder>;
 	var key:String = "";
 	var nextRefresh:Float = 0;
 	public function new(roots:Void->Array<String>, identity:Void->String, createModel:Array<String>->ExplorerTreeModel,
@@ -29,7 +30,7 @@ class ContextFilesView implements View {
 		this.roots = roots; this.identity = identity; this.createModel = createModel; this.open = open;
 		this.host = host; this.changed = changed; this.dark = dark; this.events = events;
 	}
-	public function dispose():Void { if (model != null) model.dispose(); model = null; tree = null; key = ""; }
+	public function dispose():Void { if (model != null) model.dispose(); model = null; tree = null; items = null; key = ""; }
 	/** UI thread, before each build (see ExplorerTreeModel.prepareBuild). */
 	public function prepareBuild():Void { if (model != null) model.prepareBuild(); }
 	public function poll(now:Float):Void {
@@ -55,22 +56,29 @@ class ContextFilesView implements View {
 			var remote:Null<WorkspaceFileTreeModel> = Std.isOfType(current, WorkspaceFileTreeModel) ? cast current : null;
 			if (tree == null) {
 				var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.grow();
-				tree = new TreeView("context-files-tree", current, style, null, 600, null,
-					[for (index in 0...current.rootCount()) current.rootKeyAt(index)], host.setSelectedExplorerPath,
-					function(path) open(current, path, true));
-				tree.indentWidth = 10; tree.verticalGuidesOnly = true; tree.compactLeafIndent = true;
-				tree.expandOnSingleClick = true;
-				tree.onItemClicked = function(path, count) open(current, path, count == 2);
+				// TreeView's settings are final: given to its constructor by name.
+				var hasChildrenHint:Null<String->Bool> = null;
+				var onExpansionRequested:Null<(String, Bool, Bool) -> Bool> = null;
+				var onExpandedChanged:Null<String->Bool->Void> = null;
+				var onCollapseAll:Null<Void->Void> = null;
 				if (local != null) {
-					tree.hasChildrenHint = local.hasChildrenHint;
-					tree.onExpansionRequested = function(path, expanded, toggle) {
+					hasChildrenHint = local.hasChildrenHint;
+					onExpansionRequested = function(path, expanded, toggle) {
 						var allowed = local.requestExpansion(path, expanded, toggle); changed(); return allowed;
 					};
-					tree.onExpandedChanged = function(path, expanded) { local.setDirectoryExpanded(path, expanded); changed(); };
-					tree.onCollapseAll = local.cancelRequestedExpansions;
-				} else if (remote != null) tree.hasChildrenHint = remote.isDirectoryKey;
+					onExpandedChanged = function(path, expanded) { local.setDirectoryExpanded(path, expanded); changed(); };
+					onCollapseAll = local.cancelRequestedExpansions;
+				} else if (remote != null) hasChildrenHint = remote.isDirectoryKey;
+				var builder = new ExplorerItemBuilder(current);
+				items = builder;
+				tree = new TreeView("context-files-tree", current, style, null, 600, null,
+					[for (index in 0...current.rootCount()) current.rootKeyAt(index)], host.setSelectedExplorerPath,
+					function(path) open(current, path, true), onExpandedChanged,
+					onItemClicked: function(path, count) open(current, path, count == 2), hasChildrenHint: hasChildrenHint,
+					expandOnSingleClick: true, itemBuilder: builder.build, onExpansionRequested: onExpansionRequested, onCollapseAll: onCollapseAll,
+					indentWidth: 10, verticalGuidesOnly: true, compactLeafIndent: true);
 			}
-			return new ExplorerTreeView(tree, current, dark(), events, null, host.focusExplorer).build(context);
+			return new ExplorerTreeView(tree, items, current, dark(), events, null, host.focusExplorer).build(context);
 		});
 	}
 }

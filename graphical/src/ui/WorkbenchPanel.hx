@@ -140,52 +140,50 @@ class WorkbenchPanel implements View {
 		this.canCreateAgent = canCreateAgent;
 		this.tooltipDelay = tooltipDelay == null ? function() return config.Settings.DEFAULT_TOOLTIP_DELAY : tooltipDelay;
 		var style = new LayoutStyle(); style.width = LayoutAxis.stretch(); style.height = LayoutAxis.grow();
-		tree = new TreeView("workbench-tree", model, style);
-		tree.multiSelect = true;
-		tree.canDragItem = canDragNode;
-		tree.canDropItem = canDropNode;
-		tree.onItemDrop = dropNode;
-		tree.onSelectionChanged = function(key) {
-			// The user chose another row (a key, a click): the entered row's wish to be selected and focused is over, or the
-			// tree's next build would take the keyboard back to it (TreeView.focusItem holds for 2 s). The re-keyed tree's
-			// restore of a context's old selection does not notify, so it still yields to the entered row.
-			if (key != pendingEnterKey) { pendingEnterKey = null; tree.focusItem(null); }
-			requestFrame();
-		};
-		tree.onExpandedChanged = function(key, expanded) {
-			if (WorkbenchRowKey.workspaceId(key) != null) {
-				if (expanded) expandedWorkspaces.set(key, true);
-				else expandedWorkspaces.remove(key);
-				expandRevision++;
-			}
-			requestFrame();
-		};
-		tree.onItemContextMenu = function(key, event) {
-			event.preventDefault(); event.stopPropagation();
-			rowMenu(key, event);
-		};
-		// Every workspace row can expand, by its chevron. One with a running service shows its groups, sessions and
-		// terminals from its link; an idle one shows them from the snapshot its service left, and starts nothing.
-		tree.hasChildrenHint = model.expandable;
-		// Enter, Space or a double click do what a click does.
-		tree.onActivate = function(key, _) return openRow(key);
-		tree.onItemActivatedWithEvent = function(key, event) {
-			// A click already ran New Workspace… (or Add Workspace from Folder…) on its first press.
-			if (event.kind == haxeon.ui.core.UiEvent.UiEventKind.Click) return;
-			if (key == WorkbenchRowKey.NEW_WORKSPACE) createWorkspace();
-			else if (key == WorkbenchRowKey.FOLDER_WORKSPACE) createWorkspaceFromFolder();
-		};
 		model.groupEditor = function(key) return draft != null && key == WorkbenchRowKey.group(draftWorkspace, draft.id) ? inlineEditor : null;
 		model.agentEditor = function(key) return agentDraft != null && key == WorkbenchRowKey.agent(agentDraftWorkspace, agentDraft.id) ? agentEditor : null;
-		// A click opens what the row is (Workbench design Q1): a workspace in this window, a group as the window's
-		// context, a session or terminal in its tab, going to its workspace first. Only the chevron expands.
-		tree.onItemClicked = function(key, count) {
-			if (agentDraft != null || draft != null) return;
-			pendingEnterKey = null; // a later click is the user's choice; openRow below makes a new wish for its own row
-			if (key == WorkbenchRowKey.NEW_WORKSPACE && count == 1) { createWorkspace(); return; }
-			if (key == WorkbenchRowKey.FOLDER_WORKSPACE && count == 1) { createWorkspaceFromFolder(); return; }
-			openRow(key);
-		};
+		// TreeView's settings are final: given to its constructor by name.
+		tree = new TreeView("workbench-tree", model, style,
+			onSelectionChanged: function(key) {
+				// The user chose another row (a key, a click): the entered row's wish to be selected and focused is over, or the
+				// tree's next build would take the keyboard back to it (TreeView.focusItem holds for 2 s). The re-keyed tree's
+				// restore of a context's old selection does not notify, so it still yields to the entered row.
+				if (key != pendingEnterKey) { pendingEnterKey = null; tree.focusItem(null); }
+				requestFrame();
+			},
+			onExpandedChanged: function(key, expanded) {
+				if (WorkbenchRowKey.workspaceId(key) != null) {
+					if (expanded) expandedWorkspaces.set(key, true);
+					else expandedWorkspaces.remove(key);
+					expandRevision++;
+				}
+				requestFrame();
+			},
+			// Enter, Space or a double click do what a click does.
+			onActivate: function(key, _) return openRow(key),
+			onItemActivatedWithEvent: function(key, event) {
+				// A click already ran New Workspace… (or Add Workspace from Folder…) on its first press.
+				if (event.kind == haxeon.ui.core.UiEvent.UiEventKind.Click) return;
+				if (key == WorkbenchRowKey.NEW_WORKSPACE) createWorkspace();
+				else if (key == WorkbenchRowKey.FOLDER_WORKSPACE) createWorkspaceFromFolder();
+			},
+			// A click opens what the row is (Workbench design Q1): a workspace in this window, a group as the window's
+			// context, a session or terminal in its tab, going to its workspace first. Only the chevron expands.
+			onItemClicked: function(key, count) {
+				if (agentDraft != null || draft != null) return;
+				pendingEnterKey = null; // a later click is the user's choice; openRow below makes a new wish for its own row
+				if (key == WorkbenchRowKey.NEW_WORKSPACE && count == 1) { createWorkspace(); return; }
+				if (key == WorkbenchRowKey.FOLDER_WORKSPACE && count == 1) { createWorkspaceFromFolder(); return; }
+				openRow(key);
+			},
+			// Every workspace row can expand, by its chevron. One with a running service shows its groups, sessions and
+			// terminals from its link; an idle one shows them from the snapshot its service left, and starts nothing.
+			hasChildrenHint: model.expandable,
+			onItemContextMenu: function(key, event) {
+				event.preventDefault(); event.stopPropagation();
+				rowMenu(key, event);
+			},
+			canDragItem: canDragNode, canDropItem: canDropNode, onItemDrop: dropNode, multiSelect: true);
 	}
 
 	/**

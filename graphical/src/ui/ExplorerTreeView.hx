@@ -11,6 +11,7 @@ import haxeon.ui.widgets.collections.TreeView;
 /** Owns the icon font for the lifetime of the mounted explorer tree. */
 class ExplorerTreeView implements View {
 	final tree:TreeView;
+	final items:ExplorerItemBuilder;
 	final model:ExplorerTreeModel;
 	final dark:Bool;
 	final events:Null<EventPump>;
@@ -18,9 +19,11 @@ class ExplorerTreeView implements View {
 	final runCommand:Null<String->Void>;
 	final rename:Null<ExplorerRename>;
 
-	public function new(tree:TreeView, model:ExplorerTreeModel, dark:Bool, ?events:EventPump, ?rename:ExplorerRename,
-		?onTreeFocus:Void->Void, ?runCommand:String->Void) {
+	/** `items` is the builder `tree` was made with (`itemBuilder: items.build`); each build points it at this build's rows. */
+	public function new(tree:TreeView, items:ExplorerItemBuilder, model:ExplorerTreeModel, dark:Bool, ?events:EventPump,
+		?rename:ExplorerRename, ?onTreeFocus:Void->Void, ?runCommand:String->Void) {
 		this.tree = tree;
+		this.items = items;
 		this.model = model;
 		this.dark = dark;
 		this.events = events;
@@ -38,7 +41,7 @@ class ExplorerTreeView implements View {
 			}
 			var atlas = context.resourceState(context.id("seti-atlas"), function() return new SetiIconAtlas(),
 				function(value) value.dispose()).value;
-			tree.itemBuilder = function(key, expanded) {
+			items.current = function(key, expanded) {
 				if (rename == null || rename.path != key) return model.buildItemWithIcons(key, expanded, atlas, dark);
 				var style = new haxeon.ui.LayoutStyle();
 				style.width = haxeon.ui.LayoutAxis.grow();
