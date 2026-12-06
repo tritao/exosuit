@@ -16,6 +16,7 @@ import ui.UiDocumentView;
 import workspace.PathKey;
 import scm.ScmGroupId;
 import scm.ScmSource;
+import workspace.transport.RpcFailures;
 
 /**
 	The window's source control: the Source Control view and the Changes tab, the editor's and agent sessions' sources,
@@ -518,7 +519,7 @@ class ScmPanelController {
 			}
 			app.requestFrame();
 		}, function(error) {
-			reportScmReadError(error == null ? "Could not open changed workspace file" : error.message);
+			reportScmReadError(error == null ? "Could not open changed workspace file" : RpcFailures.message(error));
 			app.requestFrame();
 		});
 	}
