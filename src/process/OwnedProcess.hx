@@ -34,12 +34,15 @@ class OwnedProcess {
 	final stderr = new ProcessTextStream();
 	final stdoutBytes = new ProcessByteStream();
 	final stderrBytes = new ProcessByteStream();
+	/** The child's input, written from a thread of its own so a child that is not reading never stalls the caller. */
+	final input:Null<ChildInputQueue>;
 	var disposed:Bool = false;
 
 	@:allow(process.ProcessManager)
 	function new(child:Child) {
 		this.id = nextId++;
 		this.child = child;
+		input = child.stdin == null ? null : new ChildInputQueue(child.stdin);
 	}
 
 	public function state():Int
@@ -67,7 +70,7 @@ class OwnedProcess {
 	public function readStderrBytes():Bytes
 		return disposed ? Bytes.alloc(0) : stderrBytes.read(child, true);
 
-	/** Returns the UTF-8 bytes accepted (ChildProcesses.write: all of them, once the child has room). */
+	/** Returns the UTF-8 bytes accepted: all of them, or 0 while the input queue is full (ChildInputQueue). */
 	public function writeStdin(data:String):Int {
 		var bytes = Bytes.ofString(data);
 		return writeBytes(bytes, 0, bytes.length);
@@ -75,12 +78,13 @@ class OwnedProcess {
 
 	public function writeBytes(bytes:Bytes, offset:Int, length:Int):Int {
 		if (disposed) throw "process is disposed";
-		return ChildProcesses.write(child.stdin, bytes, offset, length);
+		if (input == null) throw "The process's input is not piped";
+		return input.write(bytes, offset, length);
 	}
 
 	public function closeStdin():Bool {
 		if (disposed) return false;
-		ChildProcesses.closeInput(child);
+		if (input != null) input.close();
 		return true;
 	}
 
@@ -93,6 +97,12 @@ class OwnedProcess {
 	public function dispose():Void {
 		if (disposed) return;
 		disposed = true;
+		// The input's writer may be inside a write the child is not reading: end the child so it fails, and close the child
+		// only once the writer has left its input. A writer still stuck after that keeps the child's handles alive.
+		if (input != null && !input.stop(0)) {
+			child.kill();
+			if (!input.stop(2.0)) return;
+		}
 		child.close();
 	}
 }
