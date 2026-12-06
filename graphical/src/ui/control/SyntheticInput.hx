@@ -31,6 +31,8 @@ class SyntheticInput {
 	static inline final BUSY_SECONDS = 5.0;
 	/** How long after the last driven step the window still counts as driven when the user does nothing. */
 	static inline final DRIVEN_SECONDS = 5.0;
+	/** Logical pixels of one wheel notch (NativeKit on Windows: WHEEL_DELTA is 40). */
+	static inline final WHEEL_NOTCH = 40.0;
 
 	final events:EventPump;
 	final window:WindowHandle;
@@ -114,11 +116,14 @@ class SyntheticInput {
 		enqueue(steps, done);
 	}
 
-	/** Wheel notches over a point; negative scrolls down, as a wheel turned toward the user does. */
+	/**
+		Wheel notches over a point; negative scrolls down, as a wheel turned toward the user does. Each notch is the event
+		NativeKit makes of one on Windows (nativekit_win.cpp WM_MOUSEWHEEL): 40 logical pixels, positive scrolling down.
+	**/
 	public function scroll(x:Float, y:Float, notches:Int, done:(Null<Dynamic>, Null<ControlError>) -> Void):Void {
 		var steps:Array<Array<PlatformEvent>> = [[PointerMove(source(), x, y)]];
 		for (_ in 0...Std.int(Math.abs(notches)))
-			steps.push([PointerScroll(source(), 0, notches > 0 ? 1 : -1)]);
+			steps.push([PointerScroll(source(), 0, notches > 0 ? -WHEEL_NOTCH : WHEEL_NOTCH)]);
 		enqueue(steps, done);
 	}
 
