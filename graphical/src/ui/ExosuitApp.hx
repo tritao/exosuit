@@ -1829,6 +1829,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var previousPluginStatus = host.getPluginStatusItems().revision;
 		var previousPluginPanels = host.getPluginPanels().revision;
 		var previousExternal = application.documents.externalRevision;
+		var previousConfiguration = application.configuration.revision;
 		application.update();
 		pollWorkspaceAttachment();
 		workbenchActions.poll();
@@ -1866,7 +1867,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			previousDecorations != host.getPluginDecorations().revision ||
 			previousPluginStatus != host.getPluginStatusItems().revision ||
 			previousPluginPanels != host.getPluginPanels().revision ||
-			previousExternal != application.documents.externalRevision)
+			previousExternal != application.documents.externalRevision ||
+			previousConfiguration != application.configuration.revision)
 			requestFrame();
 		visibleNotification = host.getNotifications().current();
 		if (notificationRevision != host.getNotifications().revision) {
