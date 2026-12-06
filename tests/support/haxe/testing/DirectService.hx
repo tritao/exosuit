@@ -1,6 +1,8 @@
 package testing;
 
 import haxe.io.Path;
+import process.ChildProcesses;
+import std.process.Command;
 import sys.FileSystem;
 import sys.io.File;
 import workspace.client.OpenedService;
@@ -53,13 +55,14 @@ class DirectService {
 		if (target == null) { done(null, "unknown test workspace " + id); return; }
 		var log = Path.join([stateOf(id), "service.log"]);
 		var before = FileSystem.exists(log) ? File.getContent(log).length : 0;
-		var child = sys.io.ChildProcess.spawn(Sys.executablePath(), [launcher].concat(target.serviceArguments()), target.root(),
-			[exohost.ExohostClient.libraryVariable()], [exohost.ExohostClient.nativePath(launcher)], true);
+		var child = ChildProcesses.startDetached(new Command(Sys.executablePath()).args([launcher].concat(target.serviceArguments()))
+			.directory(target.root() ?? throw "test workspace " + id + " has no folder")
+			.env(exohost.ExohostClient.libraryVariable(), exohost.ExohostClient.nativePath(launcher)));
 		var deadline = Sys.time() + START_SECONDS;
 		while (Sys.time() < deadline) {
-			// Negative while it runs (ChildProcess.pollExit).
-			var status = child.pollExit();
-			if (status != null && status >= 0 && status != IN_USE) {
+			// Negative while it runs.
+			var status = ChildProcesses.exitCode(child);
+			if (status >= 0 && status != IN_USE) {
 				child.close();
 				done(null, "the test service exited with " + status);
 				return;

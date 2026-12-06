@@ -1,7 +1,7 @@
 package process;
 
 #if !wasm
-import sys.io.ChildProcess;
+import std.process.Command;
 #end
 
 class ProcessManager {
@@ -16,10 +16,11 @@ class ProcessManager {
 		#if wasm
 		throw "Processes are unavailable on this host";
 		#else
-		var keys:Array<String> = [], values:Array<String> = [];
+		var command = new Command(executable).args(arguments).stdin(Pipe).stdout(Pipe).stderr(Pipe).group();
+		if (cwd != "") command.directory(cwd);
 		if (environment != null)
-			for (key => value in environment) { keys.push(key); values.push(value); }
-		var child = ChildProcess.spawn(executable, arguments, cwd, keys, values);
+			for (key => value in environment) command.env(key, value);
+		var child = ChildProcesses.start(command);
 		var process = new OwnedProcess(child);
 		owned.push(process);
 		return process;

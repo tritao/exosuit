@@ -128,8 +128,8 @@ class ExohostClient {
 		#if wasm
 		throw "A Wasm module cannot start exohost";
 		#else
-		var child = sys.io.ChildProcess.spawn(Sys.executablePath(), [launcher, "daemon"], Path.directory(launcher), [libraryVariable()],
-			[nativePath(launcher)], true);
+		var child = process.ChildProcesses.startDetached(new std.process.Command(Sys.executablePath()).args([launcher, "daemon"])
+			.directory(Path.directory(launcher)).env(libraryVariable(), nativePath(launcher)));
 		child.close();
 		#end
 	}

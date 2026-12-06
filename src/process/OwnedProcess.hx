@@ -1,7 +1,7 @@
 package process;
 
 #if !wasm
-import sys.io.ChildProcess;
+import std.process.Child;
 #end
 import haxe.io.Bytes;
 
@@ -29,7 +29,7 @@ class OwnedProcess {
 class OwnedProcess {
 	public final id:Int;
 	static var nextId:Int = 1;
-	final child:ChildProcess;
+	final child:Child;
 	final stdout = new ProcessTextStream();
 	final stderr = new ProcessTextStream();
 	final stdoutBytes = new ProcessByteStream();
@@ -37,13 +37,13 @@ class OwnedProcess {
 	var disposed:Bool = false;
 
 	@:allow(process.ProcessManager)
-	function new(child:ChildProcess) {
+	function new(child:Child) {
 		this.id = nextId++;
 		this.child = child;
 	}
 
 	public function state():Int
-		return disposed ? ProcessState.INVALID : (child.pollExit() < 0 ? ProcessState.RUNNING : ProcessState.EXITED);
+		return disposed ? ProcessState.INVALID : (ChildProcesses.exitCode(child) < 0 ? ProcessState.RUNNING : ProcessState.EXITED);
 
 	public function running():Bool
 		return state() == ProcessState.RUNNING;
@@ -52,7 +52,7 @@ class OwnedProcess {
 		return state() == ProcessState.EXITED;
 
 	public function exitStatus():Int
-		return disposed ? -1 : child.pollExit();
+		return disposed ? -1 : ChildProcesses.exitCode(child);
 
 	public function readStdout():String
 		return disposed ? "" : stdout.read(child, false);
@@ -67,7 +67,7 @@ class OwnedProcess {
 	public function readStderrBytes():Bytes
 		return disposed ? Bytes.alloc(0) : stderrBytes.read(child, true);
 
-	/** Returns UTF-8 bytes accepted, possibly partial, or zero for backpressure. */
+	/** Returns the UTF-8 bytes accepted (ChildProcesses.write: all of them, once the child has room). */
 	public function writeStdin(data:String):Int {
 		var bytes = Bytes.ofString(data);
 		return writeBytes(bytes, 0, bytes.length);
@@ -75,18 +75,18 @@ class OwnedProcess {
 
 	public function writeBytes(bytes:Bytes, offset:Int, length:Int):Int {
 		if (disposed) throw "process is disposed";
-		return child.writeStdin(bytes, offset, length);
+		return ChildProcesses.write(child.stdin, bytes, offset, length);
 	}
 
 	public function closeStdin():Bool {
 		if (disposed) return false;
-		child.closeStdin();
+		ChildProcesses.closeInput(child);
 		return true;
 	}
 
 	public function cancel():Bool {
 		if (disposed) return false;
-		child.cancel();
+		child.terminate();
 		return true;
 	}
 

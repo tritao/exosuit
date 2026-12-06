@@ -4,7 +4,8 @@ import haxe.io.Bytes;
 import haxe.io.BytesOutput;
 import haxeon.rpc.MessageTransport;
 import haxeon.rpc.RpcConnectAttempt;
-import sys.io.ChildProcess;
+import process.ChildProcesses;
+import std.process.Child;
 import terminalsession.TerminalEvent;
 import workspace.transport.NativeRpcHub;
 import workspace.transport.NativeRpcTransport;
@@ -35,7 +36,7 @@ class HostedPtyBackend {
 	/** An adopted host's process, as its `host.json` names it (0: unknown). */
 	final hostPid:Int;
 	final hostExecutable:Null<String>;
-	var child:Null<ChildProcess>;
+	var child:Null<Child>;
 	var transport:Null<MessageTransport>;
 	var attempt:Null<RpcConnectAttempt>;
 	var connecting:Bool = false;
@@ -70,7 +71,7 @@ class HostedPtyBackend {
 	var killed:Bool = false;
 	var closed:Bool = false;
 
-	public function new(hosts:TerminalHosts, hub:NativeRpcHub, pipe:String, token:String, protocol:Int, child:Null<ChildProcess>,
+	public function new(hosts:TerminalHosts, hub:NativeRpcHub, pipe:String, token:String, protocol:Int, child:Null<Child>,
 			adopted:Bool, ?folder:String, hostPid:Int = 0, ?hostExecutable:String) {
 		this.folder = folder;
 		this.hostPid = hostPid;
@@ -198,7 +199,7 @@ class HostedPtyBackend {
 			link = transport;
 			if (link == null) {
 				var process = child;
-				if (process != null && process.pollExit() >= 0)
+				if (process != null && ChildProcesses.exitCode(process) >= 0)
 					fail(emit, reconnectUntil > 0 ? "lost" : "failed", reconnectUntil > 0 ? "the host ended while its connection was down"
 						: "the host exited before it was ready (see host.log in the terminal's host folder)");
 				else if (reconnectUntil > 0) {
@@ -294,7 +295,7 @@ class HostedPtyBackend {
 	**/
 	function hostRuns():Bool {
 		var process = child;
-		if (process != null) return process.pollExit() < 0;
+		if (process != null) return ChildProcesses.exitCode(process) < 0;
 		return hostPid <= 0 || app.AgentNative.processAlive(hostPid, hostExecutable);
 	}
 

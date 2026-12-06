@@ -49,7 +49,7 @@ class RecoveryStore {
 		if (snapshots == null || !ensureParent(path)) return;
 		var write = new RecoveryWrite(signature, snapshots), files = fileSystem, target = path;
 		writing = write;
-		haxeon.Threads.create("exo.recovery.save", function() {
+		core.Threads.start("exo.recovery.save", function() {
 			var ok = false;
 			try ok = files.writeAtomic(target, encode(write.snapshots)) catch (_:Dynamic) {}
 			write.finish(ok);

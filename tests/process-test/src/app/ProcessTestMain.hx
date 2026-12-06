@@ -2,7 +2,9 @@ package app;
 
 import process.OwnedProcess;
 import process.ProcessManager;
-import sys.io.ChildProcess;
+import process.ChildProcesses;
+import std.process.Child;
+import std.process.Command;
 import haxe.io.Bytes;
 import build.BuildLog;
 import build.BuildTaskCodec;
@@ -24,46 +26,51 @@ class ProcessTestMain {
 		return [output, errors];
 	}
 
+	static inline final STREAM_CHUNK = 4096;
+
+	static function piped(program:String, arguments:Array<String>):Child
+		return ChildProcesses.start(new Command(program).args(arguments).stdin(Pipe).stdout(Pipe).stderr(Pipe).group());
+
 	static function streamingBytes(fixture:String):Void {
-		var child = ChildProcess.spawn(fixture, ["copy"]), input = Bytes.alloc(131072), output = Bytes.alloc(131072), spare = Bytes.alloc(1);
+		var child = piped(fixture, ["copy"]), input = Bytes.alloc(131072), output = Bytes.alloc(131072), spare = Bytes.alloc(1);
 		for (index in 0...input.length) input.set(index, index & 255);
-		require(child.readStdout(output, 0, 1) == -2, "empty live pipe was not would-block");
-		var sent = 0, received = 0, closedInput = false, partial = false, eof = false;
+		require(ChildProcesses.read(child.stdout, output, 0, 1) == -2, "empty live pipe was not would-block");
+		var sent = 0, received = 0, closedInput = false, eof = false;
 		var deadline = Sys.time() + 5;
 		while (Sys.time() < deadline && !eof) {
-			if (sent < input.length) {
-				var count = child.writeStdin(input, sent, input.length - sent);
-				if (count > 0 && count < input.length - sent) partial = true;
-				sent += count;
-			} else if (!closedInput) { child.closeStdin(); closedInput = true; }
+			// ChildProcesses.write waits until a full pipe has room, so a chunk at a time, read back in between, keeps the
+			// copy fixture from filling both pipes. (Partial writes come back with a write that answers early.)
+			if (sent < input.length)
+				sent += ChildProcesses.write(child.stdin, input, sent, Std.int(Math.min(STREAM_CHUNK, input.length - sent)));
+			else if (!closedInput) { ChildProcesses.closeInput(child); closedInput = true; }
 			// One spare byte allows observing EOF after receiving the entire payload.
 			var target = received < output.length ? output : spare;
 			var offset = received < output.length ? received : 0;
-			var count = child.readStdout(target, offset, target.length - offset);
+			var count = ChildProcesses.read(child.stdout, target, offset, target.length - offset);
 			if (count == -1) eof = true;
 			else if (count > 0) received += count;
 		}
-		require(eof && partial && sent == input.length && received == input.length, "partial byte writes or pipe EOF were lost");
+		require(eof && sent == input.length && received == input.length, "byte writes or pipe EOF were lost");
 		for (index in 0...input.length) require(output.get(index) == input.get(index), "binary process pipe corrupted a byte");
-		while (child.pollExit() == -1 && Sys.time() < deadline) {}
-		require(child.pollExit() == 0, "streaming process did not exit");
+		while (ChildProcesses.exitCode(child) == -1 && Sys.time() < deadline) {}
+		require(ChildProcesses.exitCode(child) == 0, "streaming process did not exit");
 		var writeFailed = false;
-		try { child.writeStdin(input, 0, 1); } catch (_:Dynamic) { writeFailed = true; }
+		try { ChildProcesses.write(child.stdin, input, 0, 1); } catch (_:Dynamic) { writeFailed = true; }
 		require(writeFailed, "write to closed stdin did not fail");
 		child.close(); child.close();
 		var readFailed = false;
-		try { child.readStdout(output, 0, 1); } catch (_:Dynamic) { readFailed = true; }
+		try { ChildProcesses.read(child.stdout, output, 0, 1); } catch (_:Dynamic) { readFailed = true; }
 		require(readFailed, "disposed streaming handle remained usable");
-		var broken = ChildProcess.spawn(fixture, ["exit", "0"]);
+		var broken = piped(fixture, ["exit", "0"]);
 		deadline = Sys.time() + 5;
-		while (broken.pollExit() == -1 && Sys.time() < deadline) {}
-		require(broken.pollExit() == 0, "broken-pipe fixture did not exit");
+		while (ChildProcesses.exitCode(broken) == -1 && Sys.time() < deadline) {}
+		require(ChildProcesses.exitCode(broken) == 0, "broken-pipe fixture did not exit");
 		writeFailed = false;
-		try { broken.writeStdin(input, 0, 1); } catch (_:Dynamic) { writeFailed = true; }
+		try { ChildProcesses.write(broken.stdin, input, 0, 1); } catch (_:Dynamic) { writeFailed = true; }
 		require(writeFailed, "broken stdin pipe did not throw safely");
 		broken.close();
 		var spawnFailed = false;
-		try { ChildProcess.spawn("/definitely/missing/exosuit-process", []); } catch (error:Dynamic) {
+		try { piped("/definitely/missing/exosuit-process", []); } catch (error:Dynamic) {
 			spawnFailed = true;
 			var message = Std.string(error);
 			require(StringTools.startsWith(message, "Could not start process") && message.indexOf(": ") >= 0 && message.length < 256,
@@ -111,15 +118,8 @@ class ProcessTestMain {
 		var copyStreams = collect(copied, 5.0);
 		require(copied.exitStatus() == 0 && copyStreams[0] == input && copyStreams[1] == "", "process stdin was not copied byte-exactly");
 		manager.release(copied);
-		var blocked = manager.start(fixture, ["sleep"]), block = "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
-		var backpressure = false;
-		for (_ in 0...10000)
-			if (blocked.writeStdin(block) == 0) {
-				backpressure = true;
-				break;
-			}
-		require(backpressure, "process stdin did not expose nonblocking backpressure");
-		manager.release(blocked);
+		// The backpressure check (a write to a child that never reads answers 0) returns with a write that answers early:
+		// ChildProcesses.write waits for room, so here it would wait for ever.
 
 		var cancelled = manager.start(fixture, ["sleep"]);
 		require(cancelled.cancel(), "process cancellation request failed");
