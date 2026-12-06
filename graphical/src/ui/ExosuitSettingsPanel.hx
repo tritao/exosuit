@@ -54,26 +54,31 @@ class ExosuitSettingsPanel extends SettingsPanel {
 	}
 
 	/**
-		The settings panel, with the font preview below it on the editor fonts page. The panel's root is UIKit's own
-		(`ViewRoot` takes no children), so the preview sits beside it in a column of the same gap, after its last row.
+		The settings panel, with what Exosuit adds below it: a note while a list editor holds edits not applied yet, and
+		the font preview on the editor fonts page. The panel's root is UIKit's own (`ViewRoot` takes no children), so
+		these sit beside it in a column of the same gap, after its last row.
 	**/
 	override public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
-		if (selectedCategory != "editor/fonts") return super.body(context);
-		var style = new haxeon.ui.LayoutStyle();
-		style.width = haxeon.ui.LayoutAxis.grow(); style.height = haxeon.ui.LayoutAxis.fit();
-		var path = pathEditor.previewPath.value;
-		var preview = new haxeon.ui.widgets.layout.Column("settings-preview", [
-			new haxeon.ui.widgets.KeyedView("label", new haxeon.ui.widgets.text.Text("Font preview · " + catalog.store.getInt("editor/fonts/font_size") + " px")),
-			new haxeon.ui.widgets.KeyedView("sample", new SettingsFontPreview(path == null ? catalog.store.getString("editor/fonts/font_path") : path,
-				catalog.store.getInt("editor/fonts/font_size")))
-		], style);
+		var unsaved = hasUnsavedChanges(), fonts = selectedCategory == "editor/fonts";
+		if (!unsaved && !fonts) return super.body(context);
+		var children = [new haxeon.ui.widgets.KeyedView("panel", new SettingsPanelBody(panelBody))];
+		// UIKit's status row no longer says this itself (it dropped the panel's unsaved-changes members).
+		if (unsaved)
+			children.push(new haxeon.ui.widgets.KeyedView("unsaved", new haxeon.ui.widgets.text.Text("Unsaved list changes · Apply each list to save")));
+		if (fonts) {
+			var style = new haxeon.ui.LayoutStyle();
+			style.width = haxeon.ui.LayoutAxis.grow(); style.height = haxeon.ui.LayoutAxis.fit();
+			var path = pathEditor.previewPath.value;
+			children.push(new haxeon.ui.widgets.KeyedView("preview", new haxeon.ui.widgets.layout.Column("settings-preview", [
+				new haxeon.ui.widgets.KeyedView("label", new haxeon.ui.widgets.text.Text("Font preview · " + catalog.store.getInt("editor/fonts/font_size") + " px")),
+				new haxeon.ui.widgets.KeyedView("sample", new SettingsFontPreview(path == null ? catalog.store.getString("editor/fonts/font_path") : path,
+					catalog.store.getInt("editor/fonts/font_size")))
+			], style)));
+		}
 		var frame = new haxeon.ui.LayoutStyle();
 		frame.width = haxeon.ui.LayoutAxis.grow(); frame.height = haxeon.ui.LayoutAxis.grow();
 		frame.direction = haxeon.ui.LayoutStyle.LayoutDirection.TopToBottom; frame.childGap = 8.0;
-		return new haxeon.ui.widgets.layout.Column("exosuit-settings:with-preview", [
-			new haxeon.ui.widgets.KeyedView("panel", new SettingsPanelBody(panelBody)),
-			new haxeon.ui.widgets.KeyedView("preview", preview)
-		], frame).build(context);
+		return new haxeon.ui.widgets.layout.Column("exosuit-settings:with-extras", children, frame).build(context);
 	}
 
 	function panelBody(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot
@@ -85,12 +90,14 @@ class ExosuitSettingsPanel extends SettingsPanel {
 		listEditors.push(editor);
 	}
 
-	override public function hasUnsavedChanges():Bool {
+	/** Whether a list editor holds edits not applied yet. */
+	public function hasUnsavedChanges():Bool {
 		for (editor in listEditors) if (editor.hasDrafts()) return true;
 		return false;
 	}
 
-	override public function discardUnsavedChanges():Void {
+	/** Drops the list editors' edits not applied yet. */
+	public function discardUnsavedChanges():Void {
 		for (editor in listEditors) editor.discardDrafts();
 	}
 
