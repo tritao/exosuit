@@ -4,14 +4,13 @@ import haxeon.ui.animation.Animation.DelayedAnimation;
 import haxeon.ui.animation.AnimationScheduler;
 
 /**
-	The fade of the minimap's viewport overlay: it fades in while the minimap is hovered, focused or dragged, and out
-	half a second after the last of them ends. It is the Auto policy of haxeon's ScrollbarVisibilityController, which the
-	minimap used until haxeon main made it internal to its scroll view; it calls `changed` instead of restyling a
-	scrollbar.
+	The fade of the minimap's viewport overlay: it fades in while the minimap is hovered, focused or dragged, and starts
+	fading out as soon as the last of them ends. It is the minimap's Auto policy from haxeon's
+	ScrollbarVisibilityController, which the minimap used until haxeon main made it internal to its scroll view; it calls
+	`changed` instead of restyling a scrollbar.
 **/
 class MinimapViewportFade implements DelayedAnimation {
 	static inline var FadeInSeconds:Float = 0.3;
-	static inline var IdleSeconds:Float = 0.5;
 	static inline var FadeOutSeconds:Float = 0.2;
 
 	public var opacity(default, null):Float = 0.0;
@@ -20,7 +19,6 @@ class MinimapViewportFade implements DelayedAnimation {
 	var focused:Bool = false;
 	var reducedMotion:Bool = false;
 	var targetOpacity:Float = 0.0;
-	var idleRemaining:Float = 0.0;
 	var scheduler:Null<AnimationScheduler>;
 	var changed:Null<Void->Void>;
 
@@ -66,7 +64,6 @@ class MinimapViewportFade implements DelayedAnimation {
 	/** Reveals from the current opacity; repeated activity never restarts the fade. */
 	function reveal():Void {
 		targetOpacity = 1.0;
-		idleRemaining = IdleSeconds;
 		if (reducedMotion) setOpacity(1.0);
 		updateAnimation();
 	}
@@ -75,7 +72,6 @@ class MinimapViewportFade implements DelayedAnimation {
 		if (held()) reveal();
 		else {
 			// Leaving the minimap or releasing the last interaction starts fading at once.
-			idleRemaining = 0.0;
 			targetOpacity = 0.0;
 			if (reducedMotion) setOpacity(0.0);
 			updateAnimation();
@@ -84,13 +80,10 @@ class MinimapViewportFade implements DelayedAnimation {
 
 	function held():Bool return hovered || dragging || focused;
 
-	function animating():Bool return opacity != targetOpacity || (!held() && targetOpacity > 0);
+	function animating():Bool return opacity != targetOpacity;
 
-	/** The idle grace after a fade-in changes nothing on screen, so it needs a wake, not frames. */
-	public function delaySeconds():Float {
-		if (!animating() || held() || targetOpacity <= 0.0 || opacity != 1.0) return 0.0;
-		return idleRemaining;
-	}
+	/** Never waits without frames: the fade-out starts when the last interaction ends. */
+	public function delaySeconds():Float return 0.0;
 
 	function updateAnimation():Void {
 		if (scheduler == null) return;
@@ -99,18 +92,9 @@ class MinimapViewportFade implements DelayedAnimation {
 	}
 
 	public function advance(deltaSeconds:Float):Bool {
-		// Each phase in order, so a long frame ends where several short ones would. The idle delay starts after the fade-in.
 		if (targetOpacity > 0 && opacity < 1.0) {
 			var duration = (1.0 - opacity) * FadeInSeconds;
-			var elapsed = Math.min(deltaSeconds, duration);
-			setOpacity(elapsed >= duration ? 1.0 : opacity + elapsed / FadeInSeconds);
-			deltaSeconds -= elapsed;
-		}
-		if (targetOpacity > 0 && opacity == 1.0 && !held()) {
-			var elapsed = Math.min(deltaSeconds, idleRemaining);
-			idleRemaining = Math.max(0.0, idleRemaining - elapsed);
-			deltaSeconds -= elapsed;
-			if (idleRemaining == 0.0) targetOpacity = 0.0;
+			setOpacity(deltaSeconds >= duration ? 1.0 : opacity + deltaSeconds / FadeInSeconds);
 		}
 		if (targetOpacity == 0.0)
 			setOpacity(reducedMotion ? 0.0 : Math.max(0.0, opacity - deltaSeconds / FadeOutSeconds));
