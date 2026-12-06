@@ -98,7 +98,7 @@ class SubgroupDropTest {
   drag("t:resume|term","g:resume|other");
   var editor=false;
   root.walk(function(node) {var sem=node.semantics;if(sem!=null && sem.label=="Workbench label") editor=true;});
-  require(!editor && agent.name=="Codex" && renames.join(",")=="work,other","drag past an open rename saved it or did not move");
+  require(!editor && agent.name=="Codex" && renames.join(",")=="work,other","drag past an open rename saved it or did not move: editor="+editor+" name="+agent.name+" renames="+renames.join(","));
   drag("a:resume|agent","g:resume|work");
   require(moves.join(",")=="work" && agent.group=="work","session did not move to the top-level group");
   now+=2000;client.refreshAgents();pump();submit();

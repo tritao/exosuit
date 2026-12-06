@@ -286,7 +286,7 @@ class ExosuitCtl {
 	static function startExohost():Void {
 		var launcher = ExohostClient.findLauncher();
 		if (launcher == null)
-			launcher = FileSystem.fullPath(Sys.programPath());
+			launcher = core.LocalFiles.fullPath(Sys.programPath());
 		try ExohostClient.startDaemon(launcher) catch (_:Dynamic) {}
 	}
 

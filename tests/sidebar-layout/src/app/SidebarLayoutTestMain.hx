@@ -269,7 +269,8 @@ class SidebarLayoutTestMain {
       if (node.layout.text!=null && node.layout.text.length>0) {
        labels++;
        require(box.height<=30 && box.y>=bounds.y-0.1 && box.y+box.height<=previousBottom+0.1,"session text escaped its row");
-       require(node.layout.text.indexOf("…")>=0,"long session name was clipped instead of ellipsized");
+       // Layout cuts the text (haxeon ac7fd5c05): the node keeps the whole name; what is drawn is shownText.
+       require(resolved.shownText!=null && resolved.shownText.indexOf("…")>=0,"long session name was clipped instead of ellipsized");
       }
       if (node.layout.visualKind==haxeon.ui.LayoutNode.LayoutVisualKind.Custom && box.width==14 && box.height==14) {
        icons++;

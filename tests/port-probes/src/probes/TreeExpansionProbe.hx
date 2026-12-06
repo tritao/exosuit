@@ -16,7 +16,9 @@ import haxeon.ui.widgets.collections.TreeView;
 	`onExpandedChanged` does not call `requestFrame()`. Does the next frame (the one the input event schedules) show it?
 	Two shapes: a tree made in every root build (explorer, ContextFilesView), and one instance inside a `TrackedScope`
 	whose body does not change (WorkbenchPanel, ExplorerTreeView's RevisionScope).
-	Also: `setExpanded` from code outside any input event (a callback): does anything schedule a frame?
+	Also: `setExpanded` from code outside any input event (a callback): does anything schedule a frame? Since haxeon
+	26149e7de the tree is a render scope whose expansion is tracked state and whose model reports changes as tracked
+	state, so both a `setExpanded` from code and a model signal ask for a frame themselves and re-run only the tree.
 **/
 class TreeExpansionProbe {
 	public static function run(fonts:FontCollection):Void {
@@ -86,8 +88,8 @@ class TreeExpansionProbe {
 		frames = harness.selfFrames;
 		tree.setExpanded("group", false);
 		var asked = harness.selfFrames - frames;
-		Report.check(3, shape + ": setExpanded from code (no input event) does NOT ask the host for a frame",
-			asked == 0, "selfFrames+=" + asked + " isDirty=" + harness.ui.isDirty());
+		Report.check(3, shape + ": setExpanded from code (no input event) asks the host for a frame itself (26149e7de)",
+			asked > 0, "selfFrames+=" + asked + " isDirty=" + harness.ui.isDirty());
 		root = harness.submit();
 		Report.check(3, shape + ": ...but the next frame someone else schedules shows it",
 			!Harness.hasText(root, "a"), "children shown=" + Harness.hasText(root, "a") + " rootBuilds+="
@@ -98,8 +100,8 @@ class TreeExpansionProbe {
 		model.changes.value = model.changes.value + 1;
 		asked = harness.selfFrames - frames;
 		root = harness.submit();
-		Report.check(3, shape + ": a model signal bump rebuilds (root dirty) but asks for no frame itself",
-			asked == 0 && harness.rootBuilds > builds, "selfFrames+=" + asked + " rootBuilds+=" + (harness.rootBuilds - builds));
+		Report.check(3, shape + ": a model signal bump asks for a frame itself and re-runs the tree, not the root (26149e7de)",
+			asked > 0 && harness.rootBuilds == builds, "selfFrames+=" + asked + " rootBuilds+=" + (harness.rootBuilds - builds));
 		harness.dispose();
 	}
 

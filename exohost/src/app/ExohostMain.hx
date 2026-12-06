@@ -305,7 +305,7 @@ class ExohostMain {
 				}
 				var launcher = ExohostClient.findLauncher();
 				if (launcher == null)
-					launcher = sys.FileSystem.fullPath(Sys.programPath());
+					launcher = core.LocalFiles.fullPath(Sys.programPath());
 				ExohostClient.startDaemon(launcher);
 				var deadline = Sys.time() + 10;
 				while (Sys.time() < deadline) {

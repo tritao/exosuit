@@ -123,12 +123,17 @@ class ScmGitTestMain {
 		return failure;
 	}
 
+	/**
+		Removes a fixture as far as it can. Git writes its objects read-only, which Windows refuses to delete; haxeon's
+		deletes throw since 503c7d3ef where they failed silently before, so a fixture that keeps a few files stays behind
+		in the temporary directory as it did then.
+	**/
 	static function deleteTree(path:String):Void {
 		if (!FileSystem.exists(path)) return;
 		if (FileSystem.isDirectory(path)) {
 			for (name in FileSystem.readDirectory(path)) deleteTree(path + "/" + name);
-			FileSystem.deleteDirectory(path);
-		} else FileSystem.deleteFile(path);
+			try FileSystem.deleteDirectory(path) catch (_:Dynamic) {}
+		} else try FileSystem.deleteFile(path) catch (_:Dynamic) {}
 	}
 
 	static function normalizeNewlines(value:String):String return StringTools.replace(value, "\r\n", "\n");

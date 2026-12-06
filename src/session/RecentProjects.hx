@@ -16,7 +16,7 @@ class RecentProjects {
 	}
 
 	public function add(project:String):Void {
-		var normalized = FileSystem.fullPath(project);
+		var normalized = core.LocalFiles.fullPath(project);
 		paths.remove(normalized);
 		paths.unshift(normalized);
 		if (paths.length > LIMIT) paths.resize(LIMIT);

@@ -645,7 +645,7 @@ class ExohostDaemon {
 		for (_ in 0...8) {
 			for (candidate in [Path.join([directory, "exosuit.ico"]), Path.join([directory, "graphical", "assets", "exosuit.ico"])])
 				if (FileSystem.exists(candidate))
-					return FileSystem.fullPath(candidate);
+					return core.LocalFiles.fullPath(candidate);
 			var parent = Path.directory(directory);
 			if (parent == directory || parent.length == 0)
 				break;

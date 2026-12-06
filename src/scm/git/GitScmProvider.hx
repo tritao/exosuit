@@ -72,7 +72,7 @@ class GitScmProvider implements ScmProvider {
 
 	@:allow(scm.git.GitDetectTask)
 	static function normalize(path:String):String {
-		var value = StringTools.replace(FileSystem.fullPath(path), "\\", "/");
+		var value = StringTools.replace(core.LocalFiles.fullPath(path), "\\", "/");
 		while (value.length > 1 && StringTools.endsWith(value, "/")) value = value.substring(0, value.length - 1);
 		return value;
 	}
@@ -373,13 +373,13 @@ private class GitDetectTask implements JobTask {
 
 			var result:Null<GitScanResult> = null, error:Null<String> = null;
 			try {
-				var identity = normalizeScannedPath(FileSystem.fullPath(path));
+				var identity = normalizeScannedPath(core.LocalFiles.fullPath(path));
 				var filesystemEntries:Array<DirectoryEntry> = core.LocalFiles.readDirectoryEntries(path);
 				filesystemEntries.sort(function(left, right) return Reflect.compare(left.name, right.name));
 				var entries:Array<GitScanEntry> = [], hasGitMarker = false;
 				for (entry in filesystemEntries) {
 					if (entry.name == ".git") hasGitMarker = true;
-					var childPath:Null<String> = entry.isDirectory ? normalizeScannedPath(FileSystem.fullPath(path + "/" + entry.name)) : null;
+					var childPath:Null<String> = entry.isDirectory ? normalizeScannedPath(core.LocalFiles.fullPath(path + "/" + entry.name)) : null;
 					entries.push({name: entry.name, isDirectory: entry.isDirectory, path: childPath});
 				}
 				result = {identity: identity, entries: entries, hasGitMarker: hasGitMarker};

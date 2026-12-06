@@ -107,7 +107,7 @@ class AgentMain {
 		if (!AgentStateIdentity.validWorkspaceId(id)) throw "--workspace requires a workspace id";
 		var target:ServiceTarget = {workspace: id, folders: [], scratch: null};
 		function full(folder:String):String {
-			var path = FileSystem.fullPath(folder);
+			var path = core.LocalFiles.fullPath(folder);
 			if (path == null || !FileSystem.isDirectory(path)) throw 'Workspace folder is not a directory: $folder';
 			return path;
 		}
@@ -219,7 +219,7 @@ class AgentMain {
 		var stableLease:Null<String> = null;
 		var stableBundle = Sys.getEnv("EXOSUIT_STABLE_BUNDLE");
 		if (stableBundle != null && stableBundle.length > 0) {
-			stableBundle = FileSystem.fullPath(stableBundle);
+			stableBundle = core.LocalFiles.fullPath(stableBundle);
 			if (!FileSystem.isDirectory(stableBundle)) throw "Stable workspace-agent snapshot is missing";
 			stableLease = Path.join([stableBundle, ".running-daemon-" + Sys.getPid()]);
 			core.LocalFiles.create(stableLease, Std.string(Sys.getPid()) + "\n");
@@ -276,7 +276,7 @@ class AgentMain {
 				processes, clock, store, program().claude, program().claudeScript)),
 			new workspace.provider.AgentProviderFactory("pi", function() return new workspace.provider.PiProvider(directories, groups, processes,
 				clock, stateDirectory, store, program().pi, program().piScript))
-		], store, FileSystem.fullPath(database));
+		], store, core.LocalFiles.fullPath(database));
 		service.canRemoveGroup = function(group) {
 			for (terminal in terminals.snapshot().terminals) if (terminal.group == group) return false;
 			return agents.groupIsEmpty(group);

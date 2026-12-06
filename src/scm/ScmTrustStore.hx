@@ -67,7 +67,7 @@ class ScmTrustStore {
 	}
 
 	static function resolveKey(root:String):String {
-		var value = StringTools.replace(FileSystem.fullPath(root), "\\", "/");
+		var value = StringTools.replace(core.LocalFiles.fullPath(root), "\\", "/");
 		while (value.length > 1 && StringTools.endsWith(value, "/")) value = value.substring(0, value.length - 1);
 		return Sys.systemName() == "Windows" ? value.toLowerCase() : value;
 	}

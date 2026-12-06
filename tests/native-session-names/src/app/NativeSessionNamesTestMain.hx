@@ -55,7 +55,7 @@ class NativeSessionNamesTestMain {
     wait(function() return done);
    }
    wait(function() {action("inspect-name");return code!=WorkspaceErrorCodes.AGENT_BUSY;});
-   require(code=="" && view().record.name=="Existing local label" && view().record.nameMetadata!=null,"inspection did not preserve legacy local label");
+   require(code=="" && view().record.name=="Existing local label" && view().record.nameMetadata!=null,"inspection did not preserve legacy local label: code="+code+" name="+(value==null ? "no view" : view().record.name));
    var initial=view().record.nameMetadata;if(initial==null) throw "missing inspected metadata";
    action("rename-native","Synced α","Existing local label",initial.nativeName);
    require(code=="" && view().record.name=="Synced α" && store.record.name=="Synced α" && view().record.state=="disconnected","native rename resumed or failed to persist "+kind+": "+code);

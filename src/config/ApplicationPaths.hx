@@ -4,7 +4,7 @@ import sys.FileSystem;
 
 class ApplicationPaths {
 	public static function installRoot():String
-		return directory(FileSystem.fullPath(Sys.executablePath()));
+		return directory(core.LocalFiles.fullPath(Sys.executablePath()));
 
 	public static function resource(path:String):String
 		return isAbsolute(path) ? path : child(installRoot(), path);
@@ -13,7 +13,7 @@ class ApplicationPaths {
 		return child(installRoot(), "tools/haxeon-lsp");
 
 	public static function relativeToFile(path:String, source:String):String
-		return isAbsolute(path) ? path : child(directory(FileSystem.fullPath(source)), path);
+		return isAbsolute(path) ? path : child(directory(core.LocalFiles.fullPath(source)), path);
 
 	static function isAbsolute(path:String):Bool {
 		if (path.length == 0) return false;

@@ -44,7 +44,7 @@ class ExohostServiceLink {
 	/** `hub` is the service's own. */
 	public function new(hub:NativeRpcHub) {
 		this.hub = hub;
-		var program = FileSystem.fullPath(Sys.programPath());
+		var program = core.LocalFiles.fullPath(Sys.programPath());
 		attach = {op: "service-attach", pid: Sys.getPid(), launcher: program, build: buildOf(program)};
 	}
 

@@ -15,7 +15,7 @@ class FileSystemService implements EditorFileSystem {
 			if (name.length == 0 || name == "." || name == ".." || !FileSystem.isDirectory(parent)) throw 'Invalid destination "$path"';
 			return join(normalize(parent), name);
 		}
-		var value = StringTools.replace(FileSystem.fullPath(path), "\\", "/");
+		var value = StringTools.replace(core.LocalFiles.fullPath(path), "\\", "/");
 		while (value.length > 1 && StringTools.endsWith(value, "/")) value = value.substring(0, value.length - 1);
 		return value;
 	}

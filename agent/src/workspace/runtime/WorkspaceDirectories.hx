@@ -19,7 +19,7 @@ class WorkspaceDirectories {
 	public final root:String;
 
 	public function new(root:String) {
-		this.root = FileSystem.fullPath(root);
+		this.root = core.LocalFiles.fullPath(root);
 		if (!FileSystem.isDirectory(this.root)) throw "Workspace root is not a directory";
 	}
 
@@ -28,7 +28,7 @@ class WorkspaceDirectories {
 		try {
 			if (value == null || value.length == 0 || value.length > 1024)
 				return null;
-			var result = FileSystem.fullPath(Path.isAbsolute(value) ? value : Path.join([root, value]));
+			var result = core.LocalFiles.fullPath(Path.isAbsolute(value) ? value : Path.join([root, value]));
 			if (result == null || !Path.isAbsolute(result) || !FileSystem.isDirectory(result))
 				return null;
 			return result;

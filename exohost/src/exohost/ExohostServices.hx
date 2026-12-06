@@ -102,7 +102,7 @@ class ExohostServices {
 	public static function agentLauncher():Null<String> {
 		var configured = Sys.getEnv("EXOSUIT_AGENT_LAUNCHER");
 		if (configured != null && configured.length > 0)
-			return FileSystem.exists(configured) ? FileSystem.fullPath(configured) : null;
+			return FileSystem.exists(configured) ? core.LocalFiles.fullPath(configured) : null;
 		var own = ExohostClient.findLauncher();
 		if (own == null)
 			return null;
@@ -110,7 +110,7 @@ class ExohostServices {
 		for (candidate in [Path.join([Path.directory(Path.directory(Path.directory(directory))), "agent", "build", "host", "main.hl"]),
 			Path.join([directory, "exosuit-agent.hl"])])
 			if (FileSystem.exists(candidate))
-				return FileSystem.fullPath(candidate);
+				return core.LocalFiles.fullPath(candidate);
 		return null;
 	}
 
