@@ -769,13 +769,12 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		application.commands.add("preferences:theme-dark", function(_) setDarkTheme(true), null, "Use Dark Theme");
 		application.commands.add("preferences:theme-light", function(_) setDarkTheme(false), null, "Use Light Theme");
 		var modifier = Sys.systemName() == "Mac" ? UiModifier.Super : UiModifier.Control;
-		var zoomIn = new Command("view.zoom-in", "Zoom In", function() setApplicationZoom(application.settings.current.applicationZoom + 10), new Shortcut(61, modifier));
-		zoomIn.addShortcut(new Shortcut(61, modifier | UiModifier.Shift));
-		zoomIn.addShortcut(new Shortcut(43, modifier));
-		zoomIn.addShortcut(new Shortcut(334, modifier));
+		var zoomIn = new Command("view.zoom-in", "Zoom In", function() setApplicationZoom(application.settings.current.applicationZoom + 10), new Shortcut(UiKey.Equal, modifier));
+		zoomIn.addShortcut(new Shortcut(UiKey.Equal, modifier | UiModifier.Shift));
+		zoomIn.addShortcut(new Shortcut(UiKey.KpAdd, modifier));
 		ui.commands.register(zoomIn);
-		ui.commands.register(new Command("view.zoom-out", "Zoom Out", function() setApplicationZoom(application.settings.current.applicationZoom - 10), new Shortcut(45, modifier)).addShortcut(new Shortcut(333, modifier)));
-		ui.commands.register(new Command("view.zoom-reset", "Reset Zoom", function() setApplicationZoom(100), new Shortcut(48, modifier)).addShortcut(new Shortcut(320, modifier)));
+		ui.commands.register(new Command("view.zoom-out", "Zoom Out", function() setApplicationZoom(application.settings.current.applicationZoom - 10), new Shortcut(UiKey.Minus, modifier)).addShortcut(new Shortcut(UiKey.KpSubtract, modifier)));
+		ui.commands.register(new Command("view.zoom-reset", "Reset Zoom", function() setApplicationZoom(100), new Shortcut(UiKey.Value0, modifier)).addShortcut(new Shortcut(UiKey.Kp0, modifier)));
 		ui.commands.register(new Command("view.notifications", "Show Notifications", function() showNotifications()));
 		// Starts or pauses recording in a `haxeon run --profile` session; does nothing without one.
 		ui.commands.register(new Command("profiler.toggle-recording", "Profiler: Toggle Recording", function() haxeon.ProfileRecording.toggle()));
@@ -784,26 +783,23 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			host.dismissLanguagePopup();
 			host.getNotifications().publish(ui.events.tabMovesFocus ? "Tab moves focus" : "Tab inserts indentation");
 			requestFrame();
-		}, new Shortcut(77 /* M */, UiModifier.Control), null, function() return ui.events.tabMovesFocus));
+		}, new Shortcut(UiKey.M, UiModifier.Control), null, function() return ui.events.tabMovesFocus));
 
-		// UiKey has no N/O/W/P constants, so these follow the raw-ASCII-code
-		// convention the canonical reference (app/src/Main.hx) uses for the same
-		// keys.
 		ui.commands.register(new Command("file.new", "New File", function() application.newDocument(),
-			new Shortcut(78 /* N */, UiModifier.Control)));
+			new Shortcut(UiKey.N, UiModifier.Control)));
 		ui.commands.register(new Command("file.open", "Open File...", openFileDialog,
-			new Shortcut(79 /* O */, UiModifier.Control)));
+			new Shortcut(UiKey.O, UiModifier.Control)));
 		ui.commands.register(new Command("file.open-folder", "Open Folder...", openFolderDialog,
-			new Shortcut(79 /* O */, UiModifier.Control | UiModifier.Shift)));
+			new Shortcut(UiKey.O, UiModifier.Control | UiModifier.Shift)));
 		// "doc:save" (controller.FileController) already covers the save-as-needed
 		// and disk-conflict-confirmation flows; this id just gives it a shortcut
 		// and a toolbar button rather than duplicating that logic.
 		ui.commands.register(new Command("file.save", "Save", function() application.commands.perform("doc:save", application.context),
 			new Shortcut(UiKey.S, UiModifier.Control)));
 		ui.commands.register(new Command("file.close-tab", "Close Tab", function() application.requestCloseActiveTab(),
-			new Shortcut(87 /* W */, UiModifier.Control)));
+			new Shortcut(UiKey.W, UiModifier.Control)));
 		ui.commands.register(new Command("file.reopen-closed-tab", "Reopen Closed Tab", function() host.reopenClosedTab(),
-			new Shortcut(84 /* T */, UiModifier.Control | UiModifier.Shift), function() return host.canReopenClosedTab()));
+			new Shortcut(UiKey.T, UiModifier.Control | UiModifier.Shift), function() return host.canReopenClosedTab()));
 		for (mode in [LayoutMode.Editor, LayoutMode.Agents]) {
 			var selected = mode;
 			ui.commands.register(new Command("view.mode-" + mode.id, "Use " + mode.label + " Layout", function() layoutModes.select(selected.id), null, function() return !phoneLayoutActive));
@@ -814,15 +810,15 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		if (capabilities.supports(HostCapability.Filesystem)) ui.commands.register(new Command("view.layout-right", "Toggle Right Panel",
 			function() { layoutControls.toggleRight(); requestFrame(); }, new Shortcut(UiKey.B, UiModifier.Control | UiModifier.Alt), function() return !phoneLayoutActive));
 		ui.commands.register(new Command("view.layout-menu", "Layout", showLayoutMenu,
-			new Shortcut(76 /* L */, UiModifier.Control | UiModifier.Alt), function() return !phoneLayoutActive));
+			new Shortcut(UiKey.L, UiModifier.Control | UiModifier.Alt), function() return !phoneLayoutActive));
 		ui.commands.register(new Command("view.toggle-palette", "Toggle Command Palette",
-			togglePalette, new Shortcut(80 /* P */, UiModifier.Control | UiModifier.Shift)));
+			togglePalette, new Shortcut(UiKey.P, UiModifier.Control | UiModifier.Shift)));
 		if (terminalTabs.terminalUiAvailable())
 			ui.commands.register(new Command("view.terminal", "Toggle Terminal", terminalTabs.toggleTerminal,
-				new Shortcut(96 /* ` */, UiModifier.Control), terminalTabs.canShowTerminal));
+				new Shortcut(UiKey.GraveAccent, UiModifier.Control), terminalTabs.canShowTerminal));
 		if (terminalTabs.terminalUiAvailable()) {
 			ui.commands.register(new Command("terminal:new", "New Terminal", terminalTabs.newTerminal,
-				new Shortcut(96 /* ` */, UiModifier.Control | UiModifier.Shift), terminalTabs.canCreateTerminal));
+				new Shortcut(UiKey.GraveAccent, UiModifier.Control | UiModifier.Shift), terminalTabs.canCreateTerminal));
 			ui.commands.register(new Command("terminal:browse", "Show Workspace Terminals", terminalTabs.openWorkspaceTerminals, null, function() return workbenchClient != null && workbenchClient.canReadTerminals()));
 			ui.commands.register(new Command("terminal:terminate", "Terminate Active Terminal", function() {
 				var terminal = terminalTabs.activeTerminal();

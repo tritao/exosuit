@@ -64,7 +64,7 @@ class KeyCaptureView implements View {
 	public function resetFocus():Void
 		requestedFocus = false;
 
-	static function translateKey(key:Int):Int
+	static function translateKey(key:UiKey):Int
 		return switch key {
 			case UiKey.Escape: Platform.KEY_ESCAPE;
 			case UiKey.Enter: Platform.KEY_ENTER;
