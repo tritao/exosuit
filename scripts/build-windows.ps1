@@ -8,8 +8,6 @@ bundled CMake first on PATH, and pins the default CMake generator to Visual Stud
 Then it runs the Haxeon toolchain bootstrap (pinned Haxe, ccache), which also builds Haxeon's
 native preset (the HashLink VM with the Haxeon runtime and libffi in it, haxeon.exe and haxeon-cli.hl,
 in haxeon/out/sdk/bin), and builds the agent, exohost and the graphical app.
-When the build ends it retires the compiler workers it used, which would otherwise stay resident for their idle
-timeout (scripts/compiler_workers.py; EXOSUIT_KEEP_COMPILER_WORKERS=1 keeps them).
 
 The apps' native packages build with Ninja in this environment, through ccache
 (Haxeon's NativeCMakeProvider). A build started without it, such as scripts/run.py
