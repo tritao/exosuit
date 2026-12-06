@@ -110,6 +110,11 @@ def main() -> int:
         arguments.extend(["--output", str(root_dir / "graphical" / "build" / "host" / "live.hl")])
     if strict_live:
         arguments.append("--strict-live")
+    # The live watch prints each rebuild's compiler phase reports at `detailed`; scripts that time live edits read them
+    # from the watch events (docs/benchmarks/perf-harness/gui_scenarios/live_edits.py).
+    live_verbosity = os.environ.get("EXOSUIT_LIVE_VERBOSITY")
+    if (watch or live) and live_verbosity:
+        arguments.append("--verbosity=" + live_verbosity)
     arguments.extend(profile_arguments)
     # A plain run has haxeon build the app and write how to launch it, and launches it here: `haxeon run` would stay
     # resident as the app's parent for the window's lifetime (111 MB) only to wait for it. --watch, --live and --profile
