@@ -125,7 +125,7 @@ class ScmPanelController {
 		var enabled = app.capabilities.supports(HostCapability.SourceControl) || remoteRead;
 		if (enabled && app.sidebar.find("scm") == null)
 			app.registerSidebarDestination("scm", IconName.Hierarchy, sourceControlPanel,
-				new haxeon.ui.widgets.sidebar.SidebarModeOptions("Source Control", 15, true));
+				new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions("Source Control", 15, true));
 		else if (!enabled && app.sidebar.find("scm") != null) {
 			app.sidebar.unregister("scm");
 			app.application.commands.remove("sidebar:scm");

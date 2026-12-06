@@ -365,7 +365,7 @@ class TextBuffer {
 	 * mirror back into it.
 	 */
 	public function applyEditTransaction(selection:BufferSelection,
-			transaction:haxeon.ui.widgets.text.EditTransaction):Bool {
+			transaction:haxeon.ui.editing.EditHistory.EditTransaction):Bool {
 		var from = positionFromCodepointOffset(transaction.replacementStart);
 		var to = positionFromCodepointOffset(transaction.replacementEnd);
 		var value = transaction.replacementText == null ? "" : transaction.replacementText;

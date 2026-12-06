@@ -3,22 +3,22 @@ package app;
 class SidebarLayoutTestMain {
 	static function require(value:Bool, message:String):Void { if (!value) throw message; }
 	static function main():Int {
-		var sidebar = new haxeon.ui.widgets.sidebar.SidebarModel();
-		sidebar.register("files", function() return new haxeon.ui.widgets.text.Text("Files"), new haxeon.ui.widgets.sidebar.SidebarModeOptions("Files"));
-		sidebar.register("search", function() return new haxeon.ui.widgets.text.Text("Search"), new haxeon.ui.widgets.sidebar.SidebarModeOptions("Search"));
+		var sidebar = new haxeon.ui.sidebar.SidebarModel();
+		sidebar.register("files", function() return new haxeon.ui.widgets.text.Text("Files"), new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions("Files"));
+		sidebar.register("search", function() return new haxeon.ui.widgets.text.Text("Search"), new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions("Search"));
 		require(sidebar.restore("1|search|0|files,240,1;search,370,1"), "legacy layout rejected");
 		require(sidebar.width == 370 && !sidebar.visible, "migration lost active width or visibility");
 		sidebar.select("files"); require(sidebar.width == 370, "switch restored a destination width");
 		sidebar.rememberWidth(410); sidebar.select("search");
 		require(sidebar.width == 410, "resize did not carry across destinations");
-		var restored = new haxeon.ui.widgets.sidebar.SidebarModel();
+		var restored = new haxeon.ui.sidebar.SidebarModel();
 		require(restored.restore(sidebar.encode()) && restored.width == 410, "shared width did not round trip");
 		var before = restored.encode();
 		for (invalid in ["2|search|1|NaN|", "2|search|1|20|", "2|search|1|410|files,1;files,0", "1|search|1|search,320oops,1",
 			"3|search|1|410||files,files", "3|search|1|410|files,1", "3|search|1|410||bad id"])
 			require(!restored.restore(invalid) && restored.encode() == before, "invalid layout changed saved state");
 		require(restored.restore("1|agents|1|agents,480,1;files,220,1"), "deferred destination migration failed");
-		restored.register("agents", function() return new haxeon.ui.widgets.text.Text("Agents"), new haxeon.ui.widgets.sidebar.SidebarModeOptions("Agents"));
+		restored.register("agents", function() return new haxeon.ui.widgets.text.Text("Agents"), new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions("Agents"));
 		require(restored.width == 480 && restored.activeId == "agents", "late destination registration changed migrated width");
 
 		checkOrder();
@@ -29,43 +29,43 @@ class SidebarLayoutTestMain {
 		trace("PASS: Activity Bar order and visibility persistence, user-wide rail choices and their one-time migration, shared sidebar width, legacy migration, deferred registration, atomic persistence, aligned shared header metrics, narrow clipping and selected-tab reveal through resize");
 		return 0;
 	}
- static function shown(model:haxeon.ui.widgets.sidebar.SidebarModel, id:String):Bool { var mode = model.find(id); return mode != null && mode.visible; }
- static function ids(model:haxeon.ui.widgets.sidebar.SidebarModel):String return [for (mode in model.modes) mode.id].join(",");
- static function destinations(model:haxeon.ui.widgets.sidebar.SidebarModel):Void {
+ static function shown(model:haxeon.ui.sidebar.SidebarModel, id:String):Bool { var mode = model.find(id); return mode != null && mode.visible; }
+ static function ids(model:haxeon.ui.sidebar.SidebarModel):String return [for (mode in model.modes) mode.id].join(",");
+ static function destinations(model:haxeon.ui.sidebar.SidebarModel):Void {
   for (name in ["files", "search", "scm"]) model.register(name, function() return new haxeon.ui.widgets.text.Text(name),
-   new haxeon.ui.widgets.sidebar.SidebarModeOptions(name));
+   new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions(name));
  }
  /** Reordered and hidden destinations survive a restart; older layouts keep the default order. */
  static function checkOrder():Void {
-  var sidebar = new haxeon.ui.widgets.sidebar.SidebarModel();
+  var sidebar = new haxeon.ui.sidebar.SidebarModel();
   destinations(sidebar);
   require(sidebar.moveMode("scm", "files") && ids(sidebar) == "scm,files,search", "drop before an icon did not reorder");
   require(sidebar.setModeVisible("files", false) && sidebar.moveMode("search", "scm") && ids(sidebar) == "search,scm,files",
    "hidden destination lost its place");
-  var restarted = new haxeon.ui.widgets.sidebar.SidebarModel();
+  var restarted = new haxeon.ui.sidebar.SidebarModel();
   require(restarted.restore(sidebar.encode()), "saved order rejected");
   destinations(restarted);
   require(ids(restarted) == "search,scm,files" && !shown(restarted, "files"), "order or visibility lost on restart");
   require(restarted.setModeVisible("files", true) && ids(restarted) == "search,scm,files", "re-added destination moved");
-  var legacy = new haxeon.ui.widgets.sidebar.SidebarModel();
+  var legacy = new haxeon.ui.sidebar.SidebarModel();
   destinations(legacy);
   require(legacy.restore("2|files|1|240|files,1;scm,0") && ids(legacy) == "files,search,scm" && !shown(legacy, "scm"),
    "version 2 layout did not migrate");
  }
  /** The rail's own choices travel apart from a layout's selection, width and visibility, to another window or folder. */
  static function checkUserDestinations():Void {
-  var first = new haxeon.ui.widgets.sidebar.SidebarModel();
+  var first = new haxeon.ui.sidebar.SidebarModel();
   destinations(first);
   require(!first.customDestinations, "an untouched rail counted as customized");
   first.moveMode("scm", "files"); first.setModeVisible("search", false);
   require(first.customDestinations, "a reordered rail with a hidden icon did not count as customized");
   var saved = first.encodeDestinations();
-  var other = new haxeon.ui.widgets.sidebar.SidebarModel();
+  var other = new haxeon.ui.sidebar.SidebarModel();
   destinations(other);
   other.rememberWidth(333); other.select("files"); other.setVisible(false);
   require(other.restoreDestinations(saved) && ids(other) == "scm,files,search" && !shown(other, "search"), "user choices did not reach another window");
   require(other.width == 333 && other.activeId == "files" && !other.visible, "user choices changed the layout's selection, width or visibility");
-  var late = new haxeon.ui.widgets.sidebar.SidebarModel();
+  var late = new haxeon.ui.sidebar.SidebarModel();
   require(late.restoreDestinations(saved), "user choices before registration were rejected");
   destinations(late);
   require(ids(late) == "scm,files,search" && !shown(late, "search"), "destinations registered later missed the user's choices");
@@ -75,24 +75,24 @@ class SidebarLayoutTestMain {
  /** Older windows saved the rail per layout: the first customized one restored becomes everyone's rail, once. */
  static function checkRailMigration():Void {
   var stored = "";
-  var model = new haxeon.ui.widgets.sidebar.SidebarModel();
+  var model = new haxeon.ui.sidebar.SidebarModel();
   destinations(model);
   var rail = new ui.ActivityRailPreference(model, function(value) stored = value, function(message) throw message);
   var menu = new ui.ActivityBarMenu(model, function(_) return false, rail.save);
   var defaultLayout = model.encode();
   rail.restore(stored, true);
   require(stored == "", "an untouched layout became the user's rail");
-  var legacy = new haxeon.ui.widgets.sidebar.SidebarModel();
+  var legacy = new haxeon.ui.sidebar.SidebarModel();
   destinations(legacy); legacy.moveMode("search", "files"); legacy.setModeVisible("scm", false);
   require(model.restore(legacy.encode()), "legacy layout rejected");
   rail.restore(stored, true);
   require(stored != "" && ids(model) == "search,files,scm" && !shown(model, "scm"), "an older layout's order was not migrated");
-  var stale = new haxeon.ui.widgets.sidebar.SidebarModel();
+  var stale = new haxeon.ui.sidebar.SidebarModel();
   destinations(stale); stale.moveMode("scm", "files");
   require(model.restore(stale.encode()), "second legacy layout rejected");
   rail.restore(stored, true);
   require(ids(model) == "search,files,scm" && !shown(model, "scm"), "a second older layout replaced the migrated rail");
-  var window = new haxeon.ui.widgets.sidebar.SidebarModel();
+  var window = new haxeon.ui.sidebar.SidebarModel();
   destinations(window);
   require(window.restore(defaultLayout), "default layout rejected");
   new ui.ActivityRailPreference(window, function(_) {}, function(message) throw message).restore(stored, false);
@@ -110,7 +110,7 @@ class SidebarLayoutTestMain {
  /** A setting that cannot be read is reported and replaced; an unchanged setting is not applied again. */
  static function checkRailSetting():Void {
   var stored = "", reports:Array<String> = [], writes = 0;
-  var model = new haxeon.ui.widgets.sidebar.SidebarModel();
+  var model = new haxeon.ui.sidebar.SidebarModel();
   destinations(model); model.moveMode("scm", "files");
   var rail = new ui.ActivityRailPreference(model, function(value) { stored = value; writes++; }, function(message) reports.push(message));
   rail.restore("1|bad id,1|", false);
@@ -120,7 +120,7 @@ class SidebarLayoutTestMain {
   require(writes == 1 && reports.length == 1, "the repaired setting was applied or written again");
   // Two windows reading the same unreadable setting: the first repairs it, the second takes that repair.
   var shared = "1|bad id,1|", sharedWrites = 0, sharedReports = 0;
-  var firstWindow = new haxeon.ui.widgets.sidebar.SidebarModel(), secondWindow = new haxeon.ui.widgets.sidebar.SidebarModel();
+  var firstWindow = new haxeon.ui.sidebar.SidebarModel(), secondWindow = new haxeon.ui.sidebar.SidebarModel();
   destinations(firstWindow); destinations(secondWindow);
   var windows = [firstWindow, secondWindow];
   firstWindow.moveMode("scm", "files");
@@ -131,11 +131,11 @@ class SidebarLayoutTestMain {
   require(sharedWrites == 1 && sharedReports == 1, "two windows each repaired the unreadable setting");
   require(ids(windows[1]) == "scm,files,search", "the second window did not take the first window's repair");
   // A window that knows a destination the setting does not mention still treats the setting as unchanged.
-  var other = new haxeon.ui.widgets.sidebar.SidebarModel();
+  var other = new haxeon.ui.sidebar.SidebarModel();
   destinations(other);
-  var narrow = new haxeon.ui.widgets.sidebar.SidebarModel();
-  narrow.register("files", function() return new haxeon.ui.widgets.text.Text("files"), new haxeon.ui.widgets.sidebar.SidebarModeOptions("files", 0, true));
-  narrow.register("search", function() return new haxeon.ui.widgets.text.Text("search"), new haxeon.ui.widgets.sidebar.SidebarModeOptions("search", 1, true));
+  var narrow = new haxeon.ui.sidebar.SidebarModel();
+  narrow.register("files", function() return new haxeon.ui.widgets.text.Text("files"), new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions("files", 0, true));
+  narrow.register("search", function() return new haxeon.ui.widgets.text.Text("search"), new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions("search", 1, true));
   narrow.moveMode("search", "files"); narrow.setModeVisible("search", false);
   var partial = narrow.encodeDestinations();
   var otherRail = new ui.ActivityRailPreference(other, function(_) throw "an unchanged setting was written", function(message) throw message);
@@ -207,10 +207,10 @@ class SidebarLayoutTestMain {
   checkSessionRows(fonts);
   var session = haxeon.ui.LayoutSession.create();
   var context = new haxeon.ui.core.UiContext(session, fonts);
-  var model = new haxeon.ui.widgets.sidebar.SidebarModel();
+  var model = new haxeon.ui.sidebar.SidebarModel();
   for (name in ["Files", "Search", "Workbench"])
-   model.register(name, function() return new haxeon.ui.widgets.text.Text("Long content extending well beyond this narrow sidebar"), new haxeon.ui.widgets.sidebar.SidebarModeOptions(name));
-  var host = new haxeon.ui.widgets.sidebar.SidebarHost("narrow-sidebar", model, function(id) model.select(id));
+   model.register(name, function() return new haxeon.ui.widgets.text.Text("Long content extending well beyond this narrow sidebar"), new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions(name));
+  var host = new haxeon.ui.sidebar.SidebarHost("narrow-sidebar", model, function(id) model.select(id));
   for (width in [124.0, 240.0, 90.0]) {
    for (name in ["Files", "Search", "Workbench"]) {
     model.select(name);
@@ -286,12 +286,12 @@ class SidebarLayoutTestMain {
 private class AlignedHeadersFixture implements haxeon.ui.core.View {
  final width:Float;
  public var closes = 0;
- final sidebar = new haxeon.ui.widgets.sidebar.SidebarModel();
+ final sidebar = new haxeon.ui.sidebar.SidebarModel();
  public function new(width:Float) {
   this.width = width;
   for (name in ["Files", "Search"]) sidebar.register(name,
    function() return new haxeon.ui.widgets.text.Text("Sidebar content"),
-   new haxeon.ui.widgets.sidebar.SidebarModeOptions(name));
+   new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions(name));
  }
  function items(prefix:String):Array<haxeon.ui.widgets.controls.TabItem> {
   var result = [for (name in ["One", "Two", "Terminal 9"])
@@ -305,7 +305,7 @@ private class AlignedHeadersFixture implements haxeon.ui.core.View {
   return new haxeon.ui.widgets.controls.IconButton(key, haxeon.ui.icons.IconName.Plus, "Header action", null, style);
  }
  public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.RenderNode {
-  var sidebarView = new haxeon.ui.widgets.sidebar.SidebarHost("aligned-sidebar", sidebar, function(id) sidebar.select(id));
+  var sidebarView = new haxeon.ui.sidebar.SidebarHost("aligned-sidebar", sidebar, function(id) sidebar.select(id));
   sidebarView.headerActions = function(_) return action("sidebar-action");
   var editor = new haxeon.ui.widgets.controls.Tabs("aligned-editor", items("editor-"), "editor-Terminal 9");
   var editorView = new ui.EditorTabsView(editor, new Map<String, String>(), false);

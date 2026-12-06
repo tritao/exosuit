@@ -6,9 +6,9 @@ import haxeon.ui.core.View;
 import haxeon.ui.semantics.AccessibilityRole;
 import haxeon.ui.style.StyleState;
 import haxeon.ui.widgets.controls.Button;
-import haxeon.ui.widgets.sidebar.SidebarHost;
-import haxeon.ui.widgets.sidebar.SidebarModel;
-import haxeon.ui.widgets.sidebar.SidebarModeOptions;
+import haxeon.ui.sidebar.SidebarHost;
+import haxeon.ui.sidebar.SidebarModel;
+import haxeon.ui.sidebar.SidebarModel.SidebarModeOptions;
 import haxeon.ui.widgets.text.Text;
 
 /**

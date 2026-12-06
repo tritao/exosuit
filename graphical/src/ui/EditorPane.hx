@@ -38,7 +38,7 @@ import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.text.TextArea;
-import haxeon.ui.widgets.text.EditTransaction;
+import haxeon.ui.editing.EditHistory.EditTransaction;
 import editor.Document;
 import editor.BufferSelection;
 import editor.BufferRange;

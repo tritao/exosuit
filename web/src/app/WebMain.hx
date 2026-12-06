@@ -100,7 +100,7 @@ class WebMain {
 				}
 			};
 			app.registerSidebarDestination("remote-access", IconName.Radar, function() return remotePanel,
-				new haxeon.ui.widgets.sidebar.SidebarModeOptions("Remote Access", 30, true));
+				new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions("Remote Access", 30, true));
 			app.application.openArgument("/workspace/Main.hx");
 			app.application.commands.add("help:documentation", function(_) {
 				if (openDocumentation() != 0) Sys.println("exosuit: could not open documentation");

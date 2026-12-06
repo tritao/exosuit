@@ -7,7 +7,7 @@ package ui;
 import haxeon.ui.docking.DockNode;
 import haxeon.ui.docking.DockSplitAxis;
 import haxeon.ui.docking.DockDropZone;
-import haxeon.ui.widgets.docking.DockWorkspace;
+import haxeon.ui.docking.DockWorkspace;
 
 /**
 	How the window's dock follows its width: the right panel hides on a narrow window, and a phone-sized window shows

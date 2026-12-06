@@ -6,8 +6,8 @@ import haxeon.ui.properties.PropertyOption;
 import haxeon.ui.properties.PropertyType;
 import haxeon.ui.properties.PropertyValue;
 import haxeon.ui.settings.SettingsStore;
-import haxeon.ui.widgets.properties.PropertyInspector;
-import haxeon.ui.widgets.settings.SettingsPanel;
+import haxeon.ui.properties.PropertyInspector;
+import haxeon.ui.settings.SettingsPanel;
 import workspace.service.WorkspaceAgentProtocol.AgentModel;
 
 /** Adds the live Codex model picker to the normal Workbench settings section. */

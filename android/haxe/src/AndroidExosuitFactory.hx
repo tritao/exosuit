@@ -97,7 +97,7 @@ class AndroidExosuitFactory {
 		var panel = new ui.RemoteMachinesPanel(phone, redraw);
 		phonePanel = panel;
 		created.registerSidebarDestination("remote-access", IconName.Radar, function() return panel,
-			new haxeon.ui.widgets.sidebar.SidebarModeOptions("Remote", 30, true));
+			new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions("Remote", 30, true));
 		var filesAttached = false;
 		var attachedWorkbench:Null<workspace.client.WorkspaceWorkbenchClient> = null;
 		var lastView = new PhoneLastView(root, phone, created, function() return NativeKit.nk_time_seconds() * 1000);

@@ -24,7 +24,7 @@ import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.ButtonVariant;
 import haxeon.ui.widgets.layout.Column;
-import haxeon.ui.widgets.sidebar.SidebarModel;
+import haxeon.ui.sidebar.SidebarModel;
 import haxeon.ui.widgets.text.Text;
 
 /** Destinations come from the sidebar registry; selection and order stay in its model.

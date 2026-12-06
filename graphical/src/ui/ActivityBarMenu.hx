@@ -1,7 +1,7 @@
 package ui;
 
 import haxeon.ui.widgets.overlays.MenuItem;
-import haxeon.ui.widgets.sidebar.SidebarModel;
+import haxeon.ui.sidebar.SidebarModel;
 
 /**
 	The Activity Bar's show/hide and order entries, for its own context menu and the Manage menu. The user's choices live

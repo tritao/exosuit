@@ -130,10 +130,10 @@ class WorkbenchFeedbackTest {
   require(firstTab.title=="Design session" && secondTab.title=="Design session" && foreignTab.title=="Foreign",
    "rename missed a view or changed another workspace's tab");
   panel.tree.select("a:|agent");
-  var sidebar=new haxeon.ui.widgets.sidebar.SidebarModel();
-  sidebar.register("workbench",function() return panel,new haxeon.ui.widgets.sidebar.SidebarModeOptions("Workbench"));
+  var sidebar=new haxeon.ui.sidebar.SidebarModel();
+  sidebar.register("workbench",function() return panel,new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions("Workbench"));
   for (width in [160.0,190.0,220.0,320.0,180.0,300.0]) {
-   var host=new haxeon.ui.widgets.sidebar.SidebarHost("responsive-workbench",sidebar,function(_) {},null,true);
+   var host=new haxeon.ui.sidebar.SidebarHost("responsive-workbench",sidebar,function(_) {},null,true);
    host.headerActions=function(_) return panel.headerActions(width);
    for (_ in 0...3) root=context.submit(host,new haxeon.ui.LayoutFrame(width,240));
    var more:RenderNode=null,actions=0;

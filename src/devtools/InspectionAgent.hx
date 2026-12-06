@@ -110,7 +110,7 @@ class InspectionAgent {
 						focused:ui.focus.focusedId != null && ui.focus.focusedId.equals(renderNode.id)});
 				}
 				if (renderNode.id.value != selectedId) return;
-				var node = haxeon.ui.debug.UiInspector.nodeSnapshot(renderNode, ui.focus.focusedId);
+				var node = haxeon.ui.core.UiInspector.nodeSnapshot(renderNode, ui.focus.focusedId);
 				if (node.id == selectedId) model.selected = {id:node.id, bounds:node.bounds,
 					clip:node.clipBounds, content:node.contentBounds, enabled:node.enabled, focused:node.focused,
 					hovered:node.hovered, pressed:node.pressed, effects:node.effectDescriptions,

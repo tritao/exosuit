@@ -1,7 +1,7 @@
 package ui;
 
 import haxeon.ui.core.View;
-import haxeon.ui.widgets.settings.SettingsPanel;
+import haxeon.ui.settings.SettingsPanel;
 
 /** Settings shares normal tab movement and closing, with its own draft guard. */
 class UiSettingsTab {

@@ -1,6 +1,6 @@
 package ui;
 
-import haxeon.ui.widgets.sidebar.SidebarModel;
+import haxeon.ui.sidebar.SidebarModel;
 
 /**
 	The user's Activity Bar choices (shown icons and order), kept in one setting for every window and folder like VS

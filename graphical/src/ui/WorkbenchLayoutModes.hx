@@ -3,7 +3,7 @@ package ui;
 import haxeon.ui.docking.DockNode;
 import haxeon.ui.docking.DockNodeTools;
 import haxeon.ui.docking.DockWorkspaceModel;
-import haxeon.ui.widgets.sidebar.SidebarModel;
+import haxeon.ui.sidebar.SidebarModel;
 
 /** Window mode plus context-owned manual-region flags. All automatic layout edits are guarded. */
 class WorkbenchLayoutModes {
@@ -139,7 +139,7 @@ class WorkbenchLayoutModes {
 		return true;
 	}
 	/** The destination the mode opens on the rail: its own default, else the first one it leaves on the rail. */
-	function railDefault():Null<haxeon.ui.widgets.sidebar.SidebarMode> {
+	function railDefault():Null<haxeon.ui.sidebar.SidebarModel.SidebarMode> {
 		var own = sidebar.find(current.selectedSidebar);
 		if (own != null && own.visible && !hides(own.id)) return own;
 		for (mode in sidebar.modes) if (mode.visible && !hides(mode.id)) return mode;

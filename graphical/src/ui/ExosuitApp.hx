@@ -56,8 +56,8 @@ import haxeon.ui.widgets.controls.Tabs;
 import haxeon.ui.widgets.controls.TabsOptions;
 import haxeon.ui.widgets.controls.TabsSelectionMode;
 import haxeon.ui.widgets.collections.TreeView;
-import haxeon.ui.widgets.docking.DockPanelContent;
-import haxeon.ui.widgets.docking.DockWorkspace;
+import haxeon.ui.docking.DockWorkspace.DockPanelContent;
+import haxeon.ui.docking.DockWorkspace;
 import haxeon.ui.widgets.layout.AppShell;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
@@ -213,7 +213,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	public var searchPanel(default, null):WorkspaceSearchPanel;
 	public final filesScroll = new haxeon.ui.widgets.scroll.ScrollController();
 	final activityIcons:Map<String, IconName> = [];
-	public final sidebar = new haxeon.ui.widgets.sidebar.SidebarModel();
+	public final sidebar = new haxeon.ui.sidebar.SidebarModel();
 	var explorerRoot:Null<String>;
 	var filesUseWorkspaceRoots:Bool = false;
 	var explorerModel:Null<ExplorerTreeModel>;
@@ -228,7 +228,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	var statusMessage:String = "Ready";
 	var explorerReturnPath:Null<String>;
 	var zoomOverlayUntil:Float = 0.0;
-	var settingsPanel:Null<haxeon.ui.widgets.settings.SettingsPanel>;
+	var settingsPanel:Null<haxeon.ui.settings.SettingsPanel>;
 	var settingsClosePending:Bool = false;
 	var closingSettingsTab:Null<UiSettingsTab>;
 	var contextMenu:Null<CommandMenu> = null;
@@ -337,11 +337,11 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		};
 		ui.buildContext.environment.colorScheme = darkPalette ? EnvironmentColorScheme.Dark : EnvironmentColorScheme.Light;
 		desktop = fileDialogs;
-		registerSidebarDestination("files", IconName.FolderOpen, explorer.explorerPanel, new haxeon.ui.widgets.sidebar.SidebarModeOptions("Files", 0, true));
+		registerSidebarDestination("files", IconName.FolderOpen, explorer.explorerPanel, new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions("Files", 0, true));
 		registerSidebarDestination("search", IconName.Search, function() return searchPanel,
-			new haxeon.ui.widgets.sidebar.SidebarModeOptions("Search", 10, true));
+			new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions("Search", 10, true));
 		if (this.capabilities.supports(HostCapability.SourceControl))
-			registerSidebarDestination("scm", IconName.Hierarchy, sourceControl.sourceControlPanel, new haxeon.ui.widgets.sidebar.SidebarModeOptions("Source Control", 15, true));
+			registerSidebarDestination("scm", IconName.Hierarchy, sourceControl.sourceControlPanel, new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions("Source Control", 15, true));
 		dock = makeDock();
 		layoutControls = new WorkbenchLayoutControls(dock);
 		layoutModes = new WorkbenchLayoutModes(dock, sidebar, layoutControls, requestFrame, contextPanelProvidesDestinations);
@@ -631,7 +631,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			model.register(new DockPanelDescriptor("terminal", "Terminal", true, true, IconName.Terminal, haxeon.ui.docking.DockPanelHeaderMode.Dock, new haxeon.ui.docking.DockPanelGrouping("tools")));
 		dockPanelContents = [
 			new DockPanelContent("explorer", function(_) {
-				var view = new haxeon.ui.widgets.sidebar.SidebarHost("sidebar-modes", sidebar,
+				var view = new haxeon.ui.sidebar.SidebarHost("sidebar-modes", sidebar,
 					function(id) { showSidebarMode(id); }, function(id) return activityIcons.get(id), true);
 				view.headerActions = function(id) return id == "files" ? explorer.explorerHeaderActions()
 					: id == "workbench" && workbenchPanel != null ? workbenchPanel.headerActions(sidebar.width) : null;
@@ -1236,7 +1236,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		agentTabs.syncWorkbenchSessionSelection(host.activeTab());
 		if (sidebar.find("workbench") == null)
 			registerSidebarDestination("workbench", IconName.Terminal, function() return workbenchPanel == null ? new Text("Workspace disconnected") : workbenchPanel,
-				new haxeon.ui.widgets.sidebar.SidebarModeOptions("Workbench", 20, true));
+				new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions("Workbench", 20, true));
 		layoutModes.resume(); layoutModes.refreshSidebar(); syncLayoutService();
 	}
 
@@ -1269,7 +1269,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			if (error != null) application.reportError("remote-access", "Could not save the relay URL: " + error);
 		};
 		registerSidebarDestination("remote-access", IconName.Radar, function() return remoteAccessPanel,
-			new haxeon.ui.widgets.sidebar.SidebarModeOptions("Remote Access", 30, true));
+			new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions("Remote Access", 30, true));
 	}
 
 	/**
@@ -2334,7 +2334,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 
 	/** Register a destination once; the Activity Bar follows the sidebar's order and visibility. */
 	public function registerSidebarDestination(id:String, icon:IconName, provider:Void->View,
-			options:haxeon.ui.widgets.sidebar.SidebarModeOptions):Void {
+			options:haxeon.ui.sidebar.SidebarModel.SidebarModeOptions):Void {
 		if (contextLayoutsReady) layoutModes.suspend();
 		sidebar.register(id, provider, options);
 		activityIcons.set(id, icon);
@@ -2990,10 +2990,10 @@ private typedef ScmMarkerTarget = {
 	bar asks for one.
 **/
 private class SidebarHoverRebuild implements View {
-	final host:haxeon.ui.widgets.sidebar.SidebarHost;
+	final host:haxeon.ui.sidebar.SidebarHost;
 	final rebuild:Void->Void;
 
-	public function new(host:haxeon.ui.widgets.sidebar.SidebarHost, rebuild:Void->Void) {
+	public function new(host:haxeon.ui.sidebar.SidebarHost, rebuild:Void->Void) {
 		this.host = host;
 		this.rebuild = rebuild;
 	}
