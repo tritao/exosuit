@@ -1353,8 +1353,7 @@ private class SessionDirectoryTooltip implements View {
   public function build(context:BuildContext):RenderNode {
     var tip = new TabTooltip("session-directory-tooltip", new SettingMenuButton(button, path), new Text(path),
       function() return new haxeon.ui.Rect(0, 0, context.viewportWidth, context.viewportHeight),
-      config.Settings.DEFAULT_TOOLTIP_DELAY, haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement.Above);
-    tip.fillAnchor = true;
+      config.Settings.DEFAULT_TOOLTIP_DELAY, haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement.Above, fillAnchor: true);
     var node = tip.build(context);
     node.layout.style.width = LayoutAxis.grow(124, 220);
     return node;

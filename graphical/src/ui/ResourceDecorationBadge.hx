@@ -30,8 +30,7 @@ class ResourceDecorationBadge implements View {
 		var tooltip = new TabTooltip("resource-decoration:" + decoration.owner + ":" + decoration.id + ":" + decoration.path,
 			anchor, new Text(description, null, null,
 				TextStyleOverride.paragraph(TextWrap.WordCharacter)),
-			function() return new Rect(0, 0, context.viewportWidth, context.viewportHeight), 0.5, Above);
-		tooltip.fillAnchor = true;
+			function() return new Rect(0, 0, context.viewportWidth, context.viewportHeight), 0.5, Above, fillAnchor: true);
 		var node = tooltip.build(context);
 		node.layout.style.width = LayoutAxis.fixed(24.0);
 		return node;

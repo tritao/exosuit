@@ -58,8 +58,8 @@ class WorkbenchSessionLabel implements View {
 		], style);
 		var description = name + " · " + status;
 		var tooltip = new TabTooltip("session-details", row, new Text(description),
-			function() return new Rect(0, 0, context.viewportWidth, context.viewportHeight));
-		tooltip.fillAnchor = true; tooltip.requirePointerMovement = true;
+			function() return new Rect(0, 0, context.viewportWidth, context.viewportHeight), fillAnchor: true,
+			requirePointerMovement: true);
 		var node = tooltip.build(context);
 		node.semantics = new Semantics(AccessibilityRole.Text, description);
 		return node;

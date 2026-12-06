@@ -250,8 +250,8 @@ class StatusBarView implements View {
 	function tooltip(key:String, anchor:View, text:String):TabTooltip {
 		var tip = new TabTooltip("status-tooltip:" + key, anchor,
 			new Text(text, null, null, TextStyleOverride.paragraph(TextWrap.WordCharacter)),
-			data.viewport, data.tooltipDelay == null ? config.Settings.DEFAULT_TOOLTIP_DELAY : data.tooltipDelay, Above);
-		tip.fillAnchor = true;
+			data.viewport, data.tooltipDelay == null ? config.Settings.DEFAULT_TOOLTIP_DELAY : data.tooltipDelay, Above,
+			fillAnchor: true);
 		return tip;
 	}
 	function label(key:String, text:String, middle:Bool, context:BuildContext):View {

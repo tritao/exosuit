@@ -8,21 +8,17 @@ import haxeon.ui.core.View;
 import haxeon.ui.widgets.overlays.Tooltip;
 import haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement;
 
-/** Editor defaults for UIKit's positioned tooltip. */
+/**
+	Editor defaults for UIKit's positioned tooltip. Its settings are final, so the ones callers used to set afterwards
+	(startAtAnchorMiddle, fillAnchor, requirePointerMovement, showWhen) are constructor arguments, given by name.
+**/
 class TabTooltip extends Tooltip {
 	public function new(key:String, anchor:View, content:View, boundsProvider:Void->Rect,
 			delaySeconds:Float = Settings.DEFAULT_TOOLTIP_DELAY, placement:TooltipPlacement = Below,
-			?hoverGroup:TooltipHoverGroup, groupVisible:Bool = false) {
-		super(key, anchor, content);
-		this.boundsProvider = boundsProvider;
-		this.delaySeconds = delaySeconds;
-		this.placement = placement;
-		this.hoverGroup = hoverGroup;
-		this.groupVisible = groupVisible;
+			?hoverGroup:TooltipHoverGroup, groupVisible:Bool = false, startAtAnchorMiddle:Bool = false,
+			fillAnchor:Bool = false, requirePointerMovement:Bool = false, ?showWhen:Void->Bool) {
+		super(key, anchor, content, placement: placement, delaySeconds: delaySeconds, hoverGroup: hoverGroup,
+			groupVisible: groupVisible, boundsProvider: boundsProvider, startAtAnchorMiddle: startAtAnchorMiddle,
+			fillAnchor: fillAnchor, showWhen: showWhen, requirePointerMovement: requirePointerMovement);
 	}
-	public static function place(anchorX:Float, anchorHeight:Float, railX:Float, railWidth:Float,
-			preferredOffset:Float = 0, ?boxWidth:Float):{x:Float, y:Float, width:Float}
-		return Tooltip.place(anchorX, anchorHeight, railX, railWidth, preferredOffset, boxWidth);
-	public static function placeRight(anchor:Rect, width:Float, height:Float, viewport:Rect):{x:Float, y:Float, width:Float}
-		return Tooltip.placeRight(anchor, width, height, viewport);
 }
