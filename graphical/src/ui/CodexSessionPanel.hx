@@ -1181,8 +1181,12 @@ class CodexSessionPanel implements View {
       focus.onResolved(function(_) {
         var root = built;
         var child = root == null ? null : ViewRoots.find(root, root.id);
-        if (child != null && child.focusable && !promptFocusRequested && child.enabled && autoFocusPrompt())
-          promptFocusRequested = context.requestFocus(child.id);
+        // A field built this frame is not focusable until the frame is published, so a requestFocus from here is
+        // refused; the request after layout is applied by the publish.
+        if (child != null && child.focusable && !promptFocusRequested && child.enabled && autoFocusPrompt()) {
+          promptFocusRequested = true;
+          context.requestFocusAfterLayout(child.id);
+        }
       });
       promptField = focus.modify(field);
     }

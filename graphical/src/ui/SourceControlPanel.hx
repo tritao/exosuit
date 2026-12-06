@@ -200,8 +200,12 @@ class SourceControlPanel implements View {
 				focus.onResolved(function(_) {
 					var root = built;
 					var field = root == null ? null : ViewRoots.find(root, root.id);
-					if (commitFocusRequested && field != null && field.focusable && field.enabled && context.requestFocus(field.id))
+					// A field built this frame (the panel just opened) refuses requestFocus until the frame is published;
+					// the request after layout is applied by the publish either way.
+					if (commitFocusRequested && field != null && field.focusable && field.enabled) {
 						commitFocusRequested = false;
+						context.requestFocusAfterLayout(field.id);
+					}
 				});
 				editorView = focus.modify(editor);
 			}
