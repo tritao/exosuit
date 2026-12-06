@@ -74,6 +74,7 @@ import ui.ProblemsPanel;
 import ui.UiDocumentView;
 import ui.UiWorkbenchHost;
 import editor.BufferPosition;
+import ui.WorkbenchMachineView.WorkbenchWorkspaceState;
 import workspace.service.WorkspaceFileProtocol.FileSearchMatch;
 import workspace.PathKey;
 import controller.WorkspaceFileSearchController;

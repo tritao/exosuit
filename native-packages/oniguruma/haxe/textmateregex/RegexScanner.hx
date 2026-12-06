@@ -1,6 +1,7 @@
 package textmateregex;
 
 import haxe.io.Bytes;
+import textmateregex.RegexMatch.RegexCapture;
 import textmateregex.ffi.TextMateRegex;
 import textmateregex.ffi.TextMateRegexTypes.Scanner;
 

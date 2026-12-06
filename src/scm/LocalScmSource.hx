@@ -2,6 +2,7 @@ package scm;
 
 import haxe.Int64;
 import haxe.io.Bytes;
+import scm.ScmSource.ScmApplyCompletion;
 import workspace.PathKey;
 
 /** Root-scoped view of the desktop's in-process SCM service. */

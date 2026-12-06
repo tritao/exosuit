@@ -1,5 +1,6 @@
 package syntax;
 
+import syntax.TextMateFrame.TextMateCandidate;
 import textmateregex.RegexMatch.RegexCapture;
 import textmateregex.RegexMatch;
 import textmateregex.RegexInput;

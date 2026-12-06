@@ -5,6 +5,7 @@ import workspace.service.WorkspaceService;
 import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceTerminals;
 import workspace.service.WorkspaceTerminalProtocol;
+import workspace.transport.ForwardedStream.PushbackTransport;
 
 /** Registers the catalog watch on a connection with its grants; returns the connection's cleanup. */
 typedef CatalogBinding = RpcConnection->Array<String>->CatalogCleanup;

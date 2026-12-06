@@ -3,6 +3,8 @@ package workspace.client;
 import haxeon.platform.event.EventPump;
 import haxeon.rpc.RpcConnection;
 import scm.ScmSource;
+import workspace.client.DevicePairing.PairedMachine;
+import workspace.client.RemoteViewSource.RemoteReopen;
 import workspace.service.WorkspaceProtocol;
 import workspace.transport.NativeRpcHub;
 

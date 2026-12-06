@@ -3,6 +3,7 @@ package scm;
 import haxe.Int64;
 import haxe.io.Bytes;
 import haxeon.rpc.RpcError;
+import scm.ScmSource.ScmApplyCompletion;
 import workspace.client.WorkspaceScmClient;
 import workspace.service.WorkspaceScmProtocol;
 import workspace.service.WorkspaceScmProtocol.ScmWatchEvent;
