@@ -4,6 +4,7 @@ import haxe.Int64;
 import haxe.io.Bytes;
 import haxeon.rpc.RpcMethod;
 import std.wire.MessagePack;
+import std.wire.WireError;
 import workspace.service.WorkspaceProtocol.WorkspaceRepositoryRequest;
 import workspace.service.WorkspaceProtocol.WorkspaceRootRequest;
 import workspace.service.WorkspaceProtocol.WorkspaceRootWatchRequest;
@@ -193,33 +194,33 @@ class WorkspaceScmProtocol {
 	public static inline final CHANGED = 167;
 
 	public static final REPOSITORIES = new RpcMethod<ScmRepositoriesRequest, ScmRepositoriesResult>(160,
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):ScmRepositoriesRequest return MessagePack.decode(bytes),
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):ScmRepositoriesResult return MessagePack.decode(bytes));
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<ScmRepositoriesRequest, WireError> return MessagePack.decode(bytes),
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<ScmRepositoriesResult, WireError> return MessagePack.decode(bytes));
 	public static final SNAPSHOT = new RpcMethod<ScmSnapshotRequest, ScmSnapshotResult>(161,
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):ScmSnapshotRequest return MessagePack.decode(bytes),
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):ScmSnapshotResult return MessagePack.decode(bytes));
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<ScmSnapshotRequest, WireError> return MessagePack.decode(bytes),
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<ScmSnapshotResult, WireError> return MessagePack.decode(bytes));
 	public static final WATCH = new RpcMethod<ScmWatchRequest, ScmWatchResult>(162,
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):ScmWatchRequest return MessagePack.decode(bytes),
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):ScmWatchResult return MessagePack.decode(bytes));
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<ScmWatchRequest, WireError> return MessagePack.decode(bytes),
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<ScmWatchResult, WireError> return MessagePack.decode(bytes));
 	public static final UNWATCH = new RpcMethod<ScmUnwatchRequest, ScmUnwatchResult>(163,
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):ScmUnwatchRequest return MessagePack.decode(bytes),
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):ScmUnwatchResult return MessagePack.decode(bytes));
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<ScmUnwatchRequest, WireError> return MessagePack.decode(bytes),
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<ScmUnwatchResult, WireError> return MessagePack.decode(bytes));
 	public static final ORIGINAL = new RpcMethod<ScmOriginalRequest, ScmOriginalResult>(164,
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):ScmOriginalRequest return MessagePack.decode(bytes),
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):ScmOriginalResult return MessagePack.decode(bytes));
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<ScmOriginalRequest, WireError> return MessagePack.decode(bytes),
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<ScmOriginalResult, WireError> return MessagePack.decode(bytes));
 	public static final APPLY = new RpcMethod<ScmApplyRequest, ScmApplyResult>(165,
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):ScmApplyRequest return MessagePack.decode(bytes),
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):ScmApplyResult return MessagePack.decode(bytes));
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<ScmApplyRequest, WireError> return MessagePack.decode(bytes),
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<ScmApplyResult, WireError> return MessagePack.decode(bytes));
 	public static final TRUST = new RpcMethod<ScmTrustRequest, ScmTrustResult>(166,
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):ScmTrustRequest return MessagePack.decode(bytes),
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):ScmTrustResult return MessagePack.decode(bytes));
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<ScmTrustRequest, WireError> return MessagePack.decode(bytes),
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<ScmTrustResult, WireError> return MessagePack.decode(bytes));
 	public static final BRANCHES = new RpcMethod<ScmBranchesRequest, ScmBranchesResult>(168,
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):ScmBranchesRequest return MessagePack.decode(bytes),
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):ScmBranchesResult return MessagePack.decode(bytes));
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<ScmBranchesRequest, WireError> return MessagePack.decode(bytes),
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<ScmBranchesResult, WireError> return MessagePack.decode(bytes));
 	public static final ORIGIN = new RpcMethod<WorkspaceRepositoryRequest, ScmOriginResult>(169,
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):WorkspaceRepositoryRequest return MessagePack.decode(bytes),
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):ScmOriginResult return MessagePack.decode(bytes));
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<WorkspaceRepositoryRequest, WireError> return MessagePack.decode(bytes),
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<ScmOriginResult, WireError> return MessagePack.decode(bytes));
 
 	public static function encodeEvent(value:ScmWatchEvent):Bytes return MessagePack.encode(value);
-	public static function decodeEvent(bytes:Bytes):ScmWatchEvent return MessagePack.decode(bytes);
+	public static function decodeEvent(bytes:Bytes):Result<ScmWatchEvent, WireError> return MessagePack.decode(bytes);
 }

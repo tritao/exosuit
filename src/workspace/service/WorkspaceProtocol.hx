@@ -3,6 +3,7 @@ package workspace.service;
 import haxe.io.Bytes;
 import haxeon.rpc.RpcMethod;
 import std.wire.MessagePack;
+import std.wire.WireError;
 
 @:wire typedef WorkspaceGroup = {
 	@:id(1) var id:String;
@@ -101,19 +102,19 @@ class WorkspaceProtocol {
 	public static function parentFor(destination:String):Null<String>
 		return isRoot(destination) ? null : destination;
 	public static final QUERY = new RpcMethod<WorkspaceQuery, WorkspaceSnapshot>(100, function(value:WorkspaceQuery) return MessagePack.encode(value),
-		function(bytes:Bytes):WorkspaceQuery return MessagePack.decode(bytes), function(value:WorkspaceSnapshot) return MessagePack.encode(value),
-		function(bytes:Bytes):WorkspaceSnapshot return MessagePack.decode(bytes));
+		function(bytes:Bytes):Result<WorkspaceQuery, WireError> return MessagePack.decode(bytes), function(value:WorkspaceSnapshot) return MessagePack.encode(value),
+		function(bytes:Bytes):Result<WorkspaceSnapshot, WireError> return MessagePack.decode(bytes));
 	/**
 		Creates, changes or deletes a group. Retired ids: 101 (a replayed group event watch; clients follow the catalog watch,
 		WorkspaceCatalogProtocol), 102 (a rename-only form), 103 (an outcome lookup), and notification 200 (its events).
 	**/
 	public static final GROUP = new RpcMethod<RenameGroup, RenameResult>(105, function(value:RenameGroup) return MessagePack.encode(value),
-		function(bytes:Bytes):RenameGroup return MessagePack.decode(bytes), function(value:RenameResult) return MessagePack.encode(value),
-		function(bytes:Bytes):RenameResult return MessagePack.decode(bytes));
+		function(bytes:Bytes):Result<RenameGroup, WireError> return MessagePack.decode(bytes), function(value:RenameResult) return MessagePack.encode(value),
+		function(bytes:Bytes):Result<RenameResult, WireError> return MessagePack.decode(bytes));
 
 	public static final IDENTITY = new RpcMethod<WorkspaceQuery, WorkspaceIdentity>(104, function(value:WorkspaceQuery) return MessagePack.encode(value),
-		function(bytes:Bytes):WorkspaceQuery return MessagePack.decode(bytes), function(value:WorkspaceIdentity) return MessagePack.encode(value),
-		function(bytes:Bytes):WorkspaceIdentity return MessagePack.decode(bytes));
+		function(bytes:Bytes):Result<WorkspaceQuery, WireError> return MessagePack.decode(bytes), function(value:WorkspaceIdentity) return MessagePack.encode(value),
+		function(bytes:Bytes):Result<WorkspaceIdentity, WireError> return MessagePack.decode(bytes));
 
 	public static function order(value:Null<Int>):Int return value == null ? 0 : value;
 

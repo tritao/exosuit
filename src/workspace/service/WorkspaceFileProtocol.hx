@@ -4,6 +4,7 @@ import haxe.Int64;
 import haxe.io.Bytes;
 import haxeon.rpc.RpcMethod;
 import std.wire.MessagePack;
+import std.wire.WireError;
 import workspace.service.WorkspaceProtocol.WorkspaceQuery;
 import workspace.service.WorkspaceProtocol.WorkspaceRootRequest;
 import workspace.service.WorkspaceProtocol.WorkspaceRootWatchRequest;
@@ -190,40 +191,40 @@ class WorkspaceFileProtocol {
 	public static inline final MAX_REPLY_BYTES = 49152;
 	public static inline final READ = "workspace.files.read";
 	public static final ROOTS = new RpcMethod<WorkspaceQuery, FileRootsResult>(140,
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):WorkspaceQuery return MessagePack.decode(bytes),
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FileRootsResult return MessagePack.decode(bytes));
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<WorkspaceQuery, WireError> return MessagePack.decode(bytes),
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FileRootsResult, WireError> return MessagePack.decode(bytes));
 	public static final STAT = new RpcMethod<FileStatRequest, FileStatResult>(141,
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FileStatRequest return MessagePack.decode(bytes),
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FileStatResult return MessagePack.decode(bytes));
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FileStatRequest, WireError> return MessagePack.decode(bytes),
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FileStatResult, WireError> return MessagePack.decode(bytes));
 	public static final LIST = new RpcMethod<FileListRequest, FileListPage>(142,
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FileListRequest return MessagePack.decode(bytes),
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FileListPage return MessagePack.decode(bytes));
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FileListRequest, WireError> return MessagePack.decode(bytes),
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FileListPage, WireError> return MessagePack.decode(bytes));
 	public static final READ_OPEN = new RpcMethod<FileReadOpenRequest, FileReadOpenResult>(143,
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FileReadOpenRequest return MessagePack.decode(bytes),
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FileReadOpenResult return MessagePack.decode(bytes));
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FileReadOpenRequest, WireError> return MessagePack.decode(bytes),
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FileReadOpenResult, WireError> return MessagePack.decode(bytes));
 	public static final READ_CHUNK = new RpcMethod<FileReadChunkRequest, FileReadChunkResult>(144,
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FileReadChunkRequest return MessagePack.decode(bytes),
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FileReadChunkResult return MessagePack.decode(bytes));
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FileReadChunkRequest, WireError> return MessagePack.decode(bytes),
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FileReadChunkResult, WireError> return MessagePack.decode(bytes));
 	public static final READ_CLOSE = new RpcMethod<FileReadCloseRequest, FileReadCloseResult>(145,
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FileReadCloseRequest return MessagePack.decode(bytes),
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FileReadCloseResult return MessagePack.decode(bytes));
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FileReadCloseRequest, WireError> return MessagePack.decode(bytes),
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FileReadCloseResult, WireError> return MessagePack.decode(bytes));
 	public static final WATCH = new RpcMethod<FileWatchRequest, FileWatchResult>(146,
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FileWatchRequest return MessagePack.decode(bytes),
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FileWatchResult return MessagePack.decode(bytes));
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FileWatchRequest, WireError> return MessagePack.decode(bytes),
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FileWatchResult, WireError> return MessagePack.decode(bytes));
 	public static final UNWATCH = new RpcMethod<FileUnwatchRequest, FileUnwatchResult>(147,
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FileUnwatchRequest return MessagePack.decode(bytes),
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FileUnwatchResult return MessagePack.decode(bytes));
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FileUnwatchRequest, WireError> return MessagePack.decode(bytes),
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FileUnwatchResult, WireError> return MessagePack.decode(bytes));
 	public static inline final CHANGED = 148;
 
 	public static function encodeChange(event:FileChangeEvent):Bytes return MessagePack.encode(event);
-	public static function decodeChange(bytes:Bytes):FileChangeEvent return MessagePack.decode(bytes);
+	public static function decodeChange(bytes:Bytes):Result<FileChangeEvent, WireError> return MessagePack.decode(bytes);
 	public static final SEARCH_START = new RpcMethod<FileSearchStartRequest, FileSearchHandle>(149,
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FileSearchStartRequest return MessagePack.decode(bytes),
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FileSearchHandle return MessagePack.decode(bytes));
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FileSearchStartRequest, WireError> return MessagePack.decode(bytes),
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FileSearchHandle, WireError> return MessagePack.decode(bytes));
 	public static final SEARCH_PAGE = new RpcMethod<FileSearchPageRequest, FileSearchPageResult>(150,
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FileSearchPageRequest return MessagePack.decode(bytes),
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FileSearchPageResult return MessagePack.decode(bytes));
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FileSearchPageRequest, WireError> return MessagePack.decode(bytes),
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FileSearchPageResult, WireError> return MessagePack.decode(bytes));
 	public static final SEARCH_CANCEL = new RpcMethod<FileSearchHandle, FileSearchCancelResult>(151,
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FileSearchHandle return MessagePack.decode(bytes),
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FileSearchCancelResult return MessagePack.decode(bytes));
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FileSearchHandle, WireError> return MessagePack.decode(bytes),
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FileSearchCancelResult, WireError> return MessagePack.decode(bytes));
 }
