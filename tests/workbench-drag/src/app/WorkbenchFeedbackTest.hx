@@ -57,7 +57,7 @@ class WorkbenchFeedbackTest {
    error:null,openWorkspace:"",revision:1,manages:true},client);
   var center=new feedback.NotificationCenter();
   panel.onError=function(message) center.publish(message,feedback.NotificationKind.Error,"workbench");
-  var fonts=haxeon.ui.FontCollection.create();fonts.add("../../haxeon/packages/ui/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+  var fonts=haxeon.ui.FontCollection.create();fonts.add("../../haxeon/packages/ui/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
   var context=new UiContext(null,fonts),frame=new haxeon.ui.LayoutFrame(300,240);
   var root:RenderNode=null;
   function submit():Void {for(_ in 0...3) {panel.prepareBuild();root=context.submit(panel,frame);}}

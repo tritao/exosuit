@@ -202,7 +202,7 @@ class SidebarLayoutTestMain {
 
  static function checkNarrowLayout():Void {
   var fonts = haxeon.ui.FontCollection.create();
-  fonts.add("../../haxeon/packages/ui/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+  fonts.add("../../haxeon/packages/ui/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
   checkHeaderAlignment(fonts);
   checkSessionRows(fonts);
   var session = haxeon.ui.LayoutSession.create();

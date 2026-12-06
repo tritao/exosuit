@@ -34,7 +34,7 @@ class RemoteAccessPanelTestMain {
  }
  static function check():Int {
   var fonts = haxeon.ui.FontCollection.create();
-  fonts.add(Sys.getCwd() + "/../../haxeon/packages/ui/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+  fonts.add(Sys.getCwd() + "/../../haxeon/packages/ui/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
   var session = haxeon.ui.LayoutSession.create(), context = new haxeon.ui.core.UiContext(session, fonts, ui.ExosuitPalette.theme(false));
   // Machine-level remote access: a device is granted workspaces, none by default.
   var machineFixture = new MachineFixture(), machinePanel = new ui.RemoteAccessPanel(machineFixture, function() {}, function(_) return false);

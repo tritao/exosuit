@@ -37,7 +37,7 @@ class OrderPlanTest {
   var catalog:TerminalCatalog={instance:"owner",workspaceRoot:"/workspace",next:null,groups:[],
    terminals:[{id:"a",name:"a",group:"",cwd:"/workspace",instance:"owner",state:"running",exitCode:0,available:true,revision:Int64.ofInt(1),workspaceRoot:"/workspace"}]};
   var model=new WorkbenchTreeModel();model.update({machine:{id:"m",name:"m",workspaces:[{id:"",name:"work",folders:[],scratch:null,revision:1}]},error:null,openWorkspace:"",revision:1,manages:true},[""=>{terminals:catalog,agents:null,snapshot:null,revision:0}]);
-  var fonts=haxeon.ui.FontCollection.create();fonts.add("../../haxeon/packages/ui/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+  var fonts=haxeon.ui.FontCollection.create();fonts.add("../../haxeon/packages/ui/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
   var context=new UiContext(null,fonts),frame=new haxeon.ui.LayoutFrame(320,200);
   var item=new Item(model,"t:|a");
   item.duringBuild=function() model.rowAt(0);
