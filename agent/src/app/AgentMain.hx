@@ -305,7 +305,9 @@ class AgentMain {
 		while (true) {
 			// Provider processes are read by polling; everything else wakes the event wait.
 			var polled = processes.activeCount() > 0 || terminals.changesPending();
-			runtime.events.wait(clock() < hotUntil ? 0.01 : polled ? 0.05 : 1.0);
+			// A transport left data unread (a frame past its read budget, a reader at its message cap): no event follows.
+			var more = workspace.transport.NativeRpcTransport.takeMore();
+			runtime.events.wait(more ? 0.0 : clock() < hotUntil ? 0.01 : polled ? 0.05 : 1.0);
 			for (_ in 0...128) {
 				if (!runtime.events.poll())
 					break;

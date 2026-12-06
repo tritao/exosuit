@@ -215,9 +215,10 @@ class HostedPtyBackend {
 			}
 		}
 		flush();
-		for (_ in 0...16) {
+		for (index in 0...16) {
 			var message = link.receive();
 			if (message == null || message.length == 0) break;
+			if (index == 15) workspace.transport.NativeRpcTransport.noteMore();
 			taken += TerminalHostProtocol.cost(message);
 			var kind = message.get(0);
 			if (kind == TerminalHostProtocol.GEOMETRY) {

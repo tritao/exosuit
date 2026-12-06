@@ -59,6 +59,24 @@ class NativeRpcTransport implements MessageTransport {
 		return sent;
 	}
 
+	/**
+		Set when a receive left data behind: it stopped on its 32 KiB budget in the middle of a frame, or a caller stopped
+		reading at its message cap (noteMore). NativeKit raises no further TRANSPORT_DATA for data it already reported, so a
+		loop that waits for events must not wait while this is set. takeMore reads and clears it (one flag per process).
+	**/
+	static var more = false;
+
+	/** A caller stopped reading this transport at its message cap: there may be more. */
+	public static function noteMore():Void
+		more = true;
+
+	/** Whether a transport in this process was left with data to read since the last call; clears the flag. */
+	public static function takeMore():Bool {
+		var was = more;
+		more = false;
+		return was;
+	}
+
 	public function receive():Null<Bytes> {
 		if (!isOpen())
 			return null;
@@ -103,6 +121,8 @@ class NativeRpcTransport implements MessageTransport {
 				if (consumed == 0)
 					return null;
 			}
+			// The budget ran out inside a frame: the rest is read on the next call, which no event will prompt.
+			more = true;
 		} catch (_:Dynamic) {
 			failure = "invalid_frame";
 			close();
