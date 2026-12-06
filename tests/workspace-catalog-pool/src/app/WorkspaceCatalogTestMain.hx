@@ -3,7 +3,7 @@ package app;
 import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.RpcClient;
 import haxeon.rpc.RpcConnectAttempt;
-import haxeon.rpc.RpcConnectResult;
+import haxeon.rpc.MessageTransport;
 import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcConnector;
 import haxeon.rpc.RpcHandshake;
@@ -279,16 +279,16 @@ private class Dial implements RpcConnector {
 		this.endpoint = endpoint;
 	}
 
-	public function connect(complete:RpcConnectResult->Void):RpcConnectAttempt {
+	public function connect(complete:Result<MessageTransport, RpcError>->Void):RpcConnectAttempt {
 		var service = network.services.get(endpoint);
 		if (service == null || !service.up) {
-			complete(Failed(new RpcError("connect_failed", "connect_failed", false), true));
+			complete(Err(ConnectFailed("connect_failed", true)));
 			return new NoAttempt();
 		}
 		var pair = MemoryTransport.pair(262144, 64);
 		network.opened++;
 		service.accept(pair.server);
-		complete(Opened(pair.client));
+		complete(Ok(pair.client));
 		return new NoAttempt();
 	}
 }
