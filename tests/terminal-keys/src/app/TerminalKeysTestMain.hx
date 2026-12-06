@@ -12,7 +12,7 @@ class TerminalKeysTestMain {
 	static function main():Void {
 		var prefix = root();
 		var fonts = haxeon.ui.FontCollection.create();
-		fonts.add(sys.FileSystem.fullPath(prefix + "haxeon/packages/ui/vendor/skribidi/example/data/IBMPlexMono-Regular.ttf"),
+		fonts.add(sys.FileSystem.fullPath(prefix + "haxeon/packages/ui/native/vendor/skribidi/example/data/IBMPlexMono-Regular.ttf"),
 			haxeon.ui.FontCollection.FontFamily.Monospace);
 		ui.TerminalSymbolFont.addTo(fonts);
 		TerminalKeyTests.run(fonts);

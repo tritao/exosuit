@@ -627,7 +627,12 @@ class TerminalPane implements AgentTerminalPanel {
 	function pasteClipboard(passControlV:Bool):Void {
 		var reader = pasteContext;
 		if (reader == null || !canSendInput()) return;
-		try reader.clipboard.readText(function(text) {
+		try reader.clipboard.readText(function(answer) {
+			// A read that failed or was cancelled pastes nothing and passes nothing on.
+			var text = switch answer {
+				case Ok(text): text;
+				case Err(_): return;
+			};
 			if (closed || session.status != "running" || !canSendInput()) return;
 			prepareInput();
 			if (text.length > 0) session.emulator.paste(Bytes.ofString(text));
@@ -782,11 +787,16 @@ class TerminalPane implements AgentTerminalPanel {
 		paneNode = node;
 		var filter = commandFilter;
 		node.commandShortcutFilter = filter != null ? filter : function(id) return TerminalShortcutPolicy.allows(id);
-		// A terminal is an input stream, not an editable copy of its screen: it should publish an empty surrounding
-		// document, so IME edits cannot target the last editor, and its cursor as the IME caret. haxeon main keeps
-		// TextInputBridge.update and TextInputWindow internal (1ffd471a9), so nothing is published until it offers a
-		// public way (ml-1205 HAXEON-REQUESTS.md, U1); activating the input on focus still ends the editor's session.
-		var syncTextInput = function() {};
+		// A terminal is an input stream, not an editable copy of its screen. publishCaret publishes an empty
+		// surrounding document, so IME edits cannot target the last editor, with the cursor cell as the IME caret.
+		var syncTextInput = function() {
+			if (!focused) return;
+			var bounds = node.globalBounds();
+			context.textInput.publishCaret(node.id,
+				new Rect(bounds.x + 8 + Math.max(0, cursorColumn) * cellWidth,
+					bounds.y + terminalTop + Math.max(0, cursorRow) * rowHeight,
+					cellWidth, rowHeight));
+		};
 		textInputSync = syncTextInput;
 		node.onResolved(function(_) {
 			selectionDrag.layoutResolved();
@@ -994,7 +1004,12 @@ class TerminalPane implements AgentTerminalPanel {
 				if (!canSendInput()) return;
 				// The clipboard is read now, when the key arrives. The key was delivered to this
 				// terminal, so the paste belongs here even if focus flickers before completion.
-				try context.clipboard.readText(function(text) {
+				try context.clipboard.readText(function(answer) {
+					// A read that failed or was cancelled pastes nothing and passes nothing on.
+					var text = switch answer {
+						case Ok(text): text;
+						case Err(_): return;
+					};
 					if (closed || session.status != "running" || !canSendInput()) return;
 					prepareInput();
 					if (text.length > 0) session.emulator.paste(Bytes.ofString(text));
@@ -1123,9 +1138,9 @@ class TerminalPane implements AgentTerminalPanel {
 		Bytes for a cursor, editing or function key, as xterm sends them, or null for any other key. With Shift, Alt or
 		Control held the key carries a parameter, 1 + Shift 1 + Alt 2 + Control 4: arrows, Home, End and F1-F4 become
 		`ESC [ 1 ; <m> <final>`, the others `ESC [ <n> ; <m> ~`. Programs read Ctrl+Left and Ctrl+Right as word jumps
-		from this. Function keys use GLFW key codes (F1 = 290).
+		from this.
 	**/
-	static function encodeKey(key:Int, modifiers:UiModifier):Null<String> {
+	static function encodeKey(key:UiKey, modifiers:UiModifier):Null<String> {
 		var parameter = 1 + (modifiers.contains(UiModifier.Shift) ? 1 : 0) + (modifiers.contains(UiModifier.Alt) ? 2 : 0)
 			+ (modifiers.contains(UiModifier.Control) ? 4 : 0);
 		var letter = switch key {
@@ -1135,34 +1150,39 @@ class TerminalPane implements AgentTerminalPanel {
 			case UiKey.Left: "D";
 			case UiKey.Home: "H";
 			case UiKey.End: "F";
-			case 290: "P";
-			case 291: "Q";
-			case 292: "R";
-			case 293: "S";
+			case UiKey.F1: "P";
+			case UiKey.F2: "Q";
+			case UiKey.F3: "R";
+			case UiKey.F4: "S";
 			default: null;
 		};
 		if (letter != null) {
 			if (parameter > 1) return "\x1b[1;" + parameter + letter;
-			return key >= 290 ? "\x1bO" + letter : "\x1b[" + letter;
+			var function1To4 = key == UiKey.F1 || key == UiKey.F2 || key == UiKey.F3 || key == UiKey.F4;
+			return function1To4 ? "\x1bO" + letter : "\x1b[" + letter;
 		}
 		var number = switch key {
 			case UiKey.Insert: 2;
 			case UiKey.Delete: 3;
 			case UiKey.PageUp: 5;
 			case UiKey.PageDown: 6;
-			case 294: 15;
-			case 295: 17;
-			case 296: 18;
-			case 297: 19;
-			case 298: 20;
-			case 299: 21;
-			case 300: 23;
-			case 301: 24;
+			case UiKey.F5: 15;
+			case UiKey.F6: 17;
+			case UiKey.F7: 18;
+			case UiKey.F8: 19;
+			case UiKey.F9: 20;
+			case UiKey.F10: 21;
+			case UiKey.F11: 23;
+			case UiKey.F12: 24;
 			default: 0;
 		};
 		if (number == 0) return null;
 		return "\x1b[" + number + (parameter > 1 ? ";" + parameter : "") + "~";
 	}
+
+	/** A to Z, which NativeKit numbers as their capital letters. */
+	static inline function isLetter(key:UiKey):Bool
+		return key.rawValue >= UiKey.A.rawValue && key.rawValue <= UiKey.Z.rawValue;
 
 	function handleKey(event:UiEvent):Void {
 		if (!canSendInput()) { event.preventDefault(); return; }
@@ -1224,15 +1244,15 @@ class TerminalPane implements AgentTerminalPanel {
 			default: encodeKey(event.key, event.modifiers);
 		};
 		if (bytes == null && event.modifiers.contains(UiModifier.Control)) {
-			if (event.key >= UiKey.A && event.key <= UiKey.Z)
-				bytes = String.fromCharCode(event.key - UiKey.A + 1);
+			if (isLetter(event.key))
+				bytes = String.fromCharCode(event.key.rawValue - UiKey.A.rawValue + 1);
 		}
 		// Alt+letter is Meta: ESC, then the letter, as xterm sends it (Alt+V pastes an image in Claude Code,
 		// Alt+B/F move by word). Not with Ctrl (AltGr types characters on some layouts), and not on macOS,
 		// where Option types characters.
 		if (bytes == null && (event.modifiers & (UiModifier.Alt | UiModifier.Control | UiModifier.Super)) == UiModifier.Alt
-			&& event.key >= UiKey.A && event.key <= UiKey.Z && Sys.systemName() != "Mac")
-			bytes = "\x1b" + String.fromCharCode((event.modifiers.contains(UiModifier.Shift) ? 65 : 97) + event.key - UiKey.A);
+			&& isLetter(event.key) && Sys.systemName() != "Mac")
+			bytes = "\x1b" + String.fromCharCode((event.modifiers.contains(UiModifier.Shift) ? 65 : 97) + event.key.rawValue - UiKey.A.rawValue);
 		if (bytes != null) {
 			prepareInput();
 			writeInput(Bytes.ofString(bytes));

@@ -183,7 +183,12 @@ class MachinesScreen extends PhoneUi implements View {
 					host.refresh();
 				}, growWidth(), label:"One-time pairing URL", placeholder:"wss://…/pair/…?secret=…", ellipsizeWhenUnfocused:true);
 				var paste = new Button("Paste", null, function() {
-					try context.clipboard.readText(function(pasted) {
+					try context.clipboard.readText(function(answer) {
+						// A read that failed or was cancelled leaves the field as it was.
+						var pasted = switch answer {
+							case Ok(text): text;
+							case Err(_): return;
+						};
 						var trimmed = StringTools.trim(pasted == null ? "" : pasted);
 						if (trimmed.length > 0) pairingUrl = trimmed;
 						host.refresh();

@@ -210,7 +210,12 @@ class UiDocumentView extends View {
 	override public function paste():Bool {
 		if (readOnly || clipboard == null) return false;
 		var revision = document.buffer.stateId, ranges = selection.snapshot().ranges;
-		clipboard.readText(function(text) {
+		clipboard.readText(function(answer) {
+			// Nothing pastes when the platform has no text for it, or refused.
+			var text = switch answer {
+				case Ok(text): text;
+				case Err(_): return;
+			};
 			if (disposed || !isActive() || document.buffer.stateId != revision) return;
 			var current = selection.allRanges();
 			if (current.length != ranges.length) return;

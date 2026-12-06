@@ -36,7 +36,7 @@ class TerminalKeyTests {
 	public static function run(fonts:haxeon.ui.FontCollection):Void {
 		var shift = UiModifier.Shift, control = UiModifier.Control, alt = UiModifier.Alt;
 		// Pure encoding: the parameter is 1 + Shift 1 + Alt 2 + Control 4.
-		var cases:Array<{key:Int, modifiers:UiModifier, bytes:String}> = [
+		var cases:Array<{key:UiKey, modifiers:UiModifier, bytes:String}> = [
 			{key: UiKey.Left, modifiers: control, bytes: "\x1b[1;5D"},
 			{key: UiKey.Right, modifiers: control, bytes: "\x1b[1;5C"},
 			{key: UiKey.Up, modifiers: shift, bytes: "\x1b[1;2A"},
@@ -51,8 +51,8 @@ class TerminalKeyTests {
 			{key: UiKey.PageUp, modifiers: shift, bytes: "\x1b[5;2~"},
 			{key: UiKey.PageDown, modifiers: control | shift, bytes: "\x1b[6;6~"},
 			{key: UiKey.Insert, modifiers: alt, bytes: "\x1b[2;3~"},
-			{key: 290, modifiers: control, bytes: "\x1b[1;5P"},
-			{key: 296, modifiers: shift, bytes: "\x1b[18;2~"},
+			{key: UiKey.F1, modifiers: control, bytes: "\x1b[1;5P"},
+			{key: UiKey.F7, modifiers: shift, bytes: "\x1b[18;2~"},
 			// Lock keys and Super do not change the encoding.
 			{key: UiKey.Left, modifiers: control | UiModifier.CapsLock | UiModifier.NumLock, bytes: "\x1b[1;5D"},
 			{key: UiKey.Left, modifiers: UiModifier.Super, bytes: "\x1b[D"},
@@ -67,8 +67,8 @@ class TerminalKeyTests {
 			{key: UiKey.PageUp, modifiers: UiModifier.empty(), bytes: "\x1b[5~"},
 			{key: UiKey.PageDown, modifiers: UiModifier.empty(), bytes: "\x1b[6~"},
 			{key: UiKey.Insert, modifiers: UiModifier.empty(), bytes: "\x1b[2~"},
-			{key: 290, modifiers: UiModifier.empty(), bytes: "\x1bOP"},
-			{key: 301, modifiers: UiModifier.empty(), bytes: "\x1b[24~"},
+			{key: UiKey.F1, modifiers: UiModifier.empty(), bytes: "\x1bOP"},
+			{key: UiKey.F12, modifiers: UiModifier.empty(), bytes: "\x1b[24~"},
 		];
 		for (item in cases) {
 			var actual = ui.TerminalPane.encodeKey(item.key, item.modifiers);
@@ -144,7 +144,7 @@ class TerminalKeyTests {
 	}
 
 	/** Run a real child behind a pseudoterminal (ConPTY on Windows), press keys, and return what the child reported. */
-	static function child(fonts:haxeon.ui.FontCollection, program:String, script:String, keys:Array<{key:Int, modifiers:UiModifier}>):Array<String> {
+	static function child(fonts:haxeon.ui.FontCollection, program:String, script:String, keys:Array<{key:UiKey, modifiers:UiModifier}>):Array<String> {
 		var runtime = haxeon.platform.Runtime.start();
 		var session = new TerminalSession(terminalsession.LocalPtyBackend.spawn(
 			new terminalsession.TerminalProfile(program, [script], Sys.getCwd()), 100, 30), terminalkit.Emulator.open(100, 30, 8));
@@ -230,10 +230,10 @@ private class Fixture {
 		for (_ in 0...3) context.submit(view, new LayoutFrame(640, 400));
 		context.verifyRetentionEvery = verify;
 		var root = context.submit(view, new LayoutFrame(640, 400));
-		if (!context.focus.focus(root.id)) throw "Terminal key fixture did not focus";
+		if (!context.focusWidget(root.id)) throw "Terminal key fixture did not focus";
 	}
 
-	public function key(key:Int, modifiers:UiModifier, ?kind:String):Void context.key(kind == null ? UiEventKind.KeyDown : kind, key, modifiers);
+	public function key(key:UiKey, modifiers:UiModifier, ?kind:String):Void context.key(kind == null ? UiEventKind.KeyDown : kind, key, modifiers);
 
 	public function dispose():Void {
 		tab.dispose();
