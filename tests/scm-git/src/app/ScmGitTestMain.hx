@@ -124,11 +124,6 @@ class ScmGitTestMain {
 	}
 
 	/**
-		Removes a fixture as far as it can. Git writes its objects read-only, which Windows refuses to delete; haxeon's
-		deletes throw since 503c7d3ef where they failed silently before, so a fixture that keeps a few files stays behind
-		in the temporary directory as it did then.
-	**/
-	/**
 		Deletes a fixture. Git writes its objects read-only, which Windows refuses to delete, so their read-only attribute is
 		cleared first. What still cannot be deleted (a file held open) is reported, not hidden.
 	**/
