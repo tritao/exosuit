@@ -146,13 +146,28 @@ class WorkbenchLayoutModes {
 	}
 	public function refreshContext():Void { if (ready) { apply(); changed(); } }
 	public function refreshSidebar():Void { if (ready) { apply(); changed(); } }
+	/**
+		The order destinations were first seen in, which ties fall back to, as SidebarModel's own default order falls back
+		to its registration sequence (internal now). The app applies the mode after each registration once it is ready;
+		the ones registered before are seen in the sidebar's order then, their registration order unless the user moved
+		them.
+	**/
+	final registered:Map<String, Int> = [];
+	var registrations:Int = 0;
+	function registration(id:String):Int {
+		var known = registered.get(id);
+		if (known != null) return known;
+		registered.set(id, registrations);
+		return registrations++;
+	}
 	/** The preset supplies the default order; a user's Activity Bar order still wins. */
 	function orderSidebar():Void {
+		for (mode in sidebar.modes) registration(mode.id);
 		var order = current.sidebarOrder;
 		sidebar.setDefaultOrder(function(a, b) {
 			var ai = order.indexOf(a.id), bi = order.indexOf(b.id);
 			if (ai < 0) ai = order.length + a.order; if (bi < 0) bi = order.length + b.order;
-			return ai == bi ? a.sequence - b.sequence : ai - bi;
+			return ai == bi ? registration(a.id) - registration(b.id) : ai - bi;
 		});
 	}
 	function apply():Void {
