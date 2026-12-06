@@ -118,8 +118,8 @@ class TerminalPane implements AgentTerminalPanel {
 	var selectionColumn:Int = 0;
 	var selectionRow:Int = 0;
 	var selectionMoved:Bool = false;
-	final selectionGesture = new haxeon.ui.core.SelectionGesture();
-	final selectionDrag = new haxeon.ui.widgets.text.SelectionDragController();
+	final selectionGesture = new TerminalSelectionGesture();
+	final selectionDrag = new TerminalSelectionDrag();
 	var selectionScroll:Float = 0;
 	var selectionColor:Color = Color.rgba(0.2, 0.43, 0.82, 0.55);
 	var selectionPaintChanged:Bool = false;
