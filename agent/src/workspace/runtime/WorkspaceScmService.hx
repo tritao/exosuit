@@ -786,7 +786,7 @@ private class WorkspaceScmBinding {
 	}
 
 	function fail<T>(context:haxeon.rpc.RpcContext<T>, code:String, message:String, retryable:Bool = false):Void
-		context.fail(new RpcError(code, message, retryable));
+		context.fail(Remote(code, message, retryable));
 
 	static function parseReference(kind:Null<String>, value:Null<String>):ScmRef {
 		return switch kind {
