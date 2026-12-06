@@ -36,6 +36,7 @@ class Harness {
 	public var selfFrames(default, null):Int = 0;
 	public var root(default, null):Null<RenderNode>;
 	final view:Void->View;
+	final keyedRoot:KeyedRoot;
 
 	public function new(fonts:FontCollection, body:BuildContext->Array<View>, width:Float = 480, height:Float = 360) {
 		ui = new UiContext(null, fonts);
@@ -50,6 +51,7 @@ class Harness {
 			frameTick.value;
 			return rootView;
 		};
+		keyedRoot = new KeyedRoot(ROOT_KEY, view);
 		ui.onAnimationFrameRequested = function() {
 			selfFrames++;
 			hostFrames++;
@@ -65,15 +67,18 @@ class Harness {
 	/** ExosuitApp.scheduleFrame (contract C2): a host frame, no tick. */
 	public function scheduleFrame():Void hostFrames++;
 
-	/** One host frame: `submitCached` with the stable closure and the constant key. */
+	/**
+		One host frame: the root component kept under the constant key, so the frame is reused while nothing its body
+		read changed. haxeon removed `submitCached` (4904057d8); a `KeyedRoot` is what took its place there.
+	**/
 	public function submit():RenderNode {
-		root = ui.submitCached(view, frame, ROOT_KEY);
+		root = ui.submit(keyedRoot, frame);
 		return root;
 	}
 
-	/** One host frame with a caller-chosen key (the pre-port string key). */
+	/** One host frame with a caller-chosen key (the pre-port string key): another key builds the root again. */
 	public function submitKeyed(key:String):RenderNode {
-		root = ui.submitCached(view, frame, key);
+		root = ui.submit(key == ROOT_KEY ? keyedRoot : new KeyedRoot(key, view), frame);
 		return root;
 	}
 
@@ -155,4 +160,27 @@ private class RootView implements View {
 		}
 		return node;
 	}
+}
+
+/**
+	The probes' root component, whose one input is its key (as haxeon's tests/support KeyedRoot): submitted again with
+	the last key it is kept while nothing its body read changed; another key builds its body again.
+**/
+private class KeyedRoot implements View {
+	public final key:String;
+	final make:Void->View;
+
+	public function new(key:String, @:escaping make:Void->View) {
+		this.key = key;
+		this.make = make;
+	}
+
+	public function scopeKey():Null<String>
+		return "keyed-root";
+
+	public function inputsEqual(previous:View):Bool
+		return previous is KeyedRoot && (cast previous:KeyedRoot).key == key;
+
+	public function body(context:BuildContext):ViewRoot
+		return make().build(context);
 }
