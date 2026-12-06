@@ -47,6 +47,7 @@ class AttachmentTestMain {
       case "link": link(direct, target);
       case "restart": restart(direct, target);
       case "hold": hold(direct, target);
+      case "agent": agent(direct, target);
       default: throw "unknown mode " + mode;
     }
     runtime.dispose();
@@ -98,6 +99,35 @@ class AttachmentTestMain {
     needed.dispose();
     rows.dispose();
     Sys.println("PASS: a needed link connects to the next service, a link kept for rows ends with its service");
+  }
+
+  /** A Codex session created over the link (the service runs the fake Codex the environment names) gets its view. **/
+  static function agent(direct:DirectService, target:WorkspaceServiceTarget):Void {
+    var link = new WorkspaceLink(runtime.events, clock, direct.open, target);
+    until([link], function() return link.ready, 90000, "link ready", function() return "error " + link.error);
+    var agents = link.agentService(), created:Null<workspace.service.WorkspaceAgentProtocol.AgentRecord> = null, failure:Null<String> = null;
+    until([link], function() return link.canControlAgents(), 30000, "agent control");
+    // The workspace row (its root group), as the window starts one from it.
+    agents.createAgent(workspace.service.WorkspaceProtocol.ROOT_GROUP, null, function(record) {
+      created = record;
+      agents.showAgents([record.id]);
+    }, {provider: "codex", model: null, effort: null, permissionProfile: "workspace-write", directory: null}, function(message) failure = message);
+    until([link], function() {
+      require(failure == null, "creation failed: " + failure);
+      return created != null;
+    }, 60000, "the session to be created", function() return "error " + agents.agentError());
+    var record = created;
+    if (record == null) throw "no session";
+    var id = record.id;
+    until([link], function() return agents.agentView(id) != null, 30000, "the session's view", function() {
+      var listed = agents.agents();
+      return "error " + agents.agentError() + "; catalog " + (listed == null ? "none" : "" + listed.records.length);
+    });
+    var view = agents.agentView(id);
+    if (view == null) throw "no view";
+    require(view.record.thread != null && view.record.thread != "", "the view has no thread: " + view.record.state + " " + view.error);
+    link.dispose();
+    Sys.println("PASS: a Codex session created over a link to a real service has its view (" + view.record.state + ", thread " + view.record.thread + ")");
   }
 
   static function hold(direct:DirectService, target:WorkspaceServiceTarget):Void {
