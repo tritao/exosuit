@@ -28,6 +28,9 @@ def phases(record):
                         "detect: settle": float(m.group(3))})
     if "client-status" in marks and "edit-execute" in marks:
         out["request"] = marks["client-status"] - marks["edit-execute"]
+    # From the stamp (the patch published) to the patch applied: the live host's pickup and the apply.
+    if "edit-execute" in marks and "stamp" in out and record.get("save_to_applied_ms") is not None:
+        out["pickup+apply"] = record["save_to_applied_ms"] - (marks["edit-execute"] + out["stamp"])
     if "rebuild-returned" in marks and "client-status" in marks:
         out["after-status"] = marks["rebuild-returned"] - marks["client-status"]
     return out
@@ -53,7 +56,7 @@ def main():
             print("  %-36s %s" % (name, describe([r.get(key) for r in group])))
         ph = [phases(r) for r in group]
         for key in ("detect: coalesce", "detect: scan", "detect: settle", "request", "prepare", "compile", "stamp", "write", "frontend", "typing/lowering", "metadata", "ir-assembly",
-                    "incremental-backend", "patch", "after-status"):
+                    "incremental-backend", "patch", "pickup+apply", "after-status"):
             print("  %-36s %s" % ("  " + key, describe([p.get(key) for p in ph])))
 
 
