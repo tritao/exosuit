@@ -6,12 +6,19 @@ import core.LocalFiles.DirectoryEntry;
 import sys.io.File;
 
 class FileSystemService implements EditorFileSystem {
+	static final WINDOWS = Sys.systemName() == "Windows";
+
 	public function new() {}
 
 	public function normalize(path:String):String {
+		// A Windows path may use either separator (a native dialog's are backslashes); the parent is found at the last of them.
+		if (WINDOWS)
+			path = StringTools.replace(path, "\\", "/");
 		if (!FileSystem.exists(path)) {
 			var separator = path.lastIndexOf("/"), parent = separator < 0 ? "." : path.substring(0, separator), name = path.substring(separator + 1);
 			if (parent.length == 0) parent = "/";
+			// "C:" alone is the drive's working directory, not its root.
+			if (WINDOWS && parent.length == 2 && parent.charAt(1) == ":") parent += "/";
 			if (name.length == 0 || name == "." || name == ".." || !FileSystem.isDirectory(parent)) throw 'Invalid destination "$path"';
 			return join(normalize(parent), name);
 		}
