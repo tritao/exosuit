@@ -25,14 +25,15 @@ class SyntaxPresentation {
 		for (line in first...last + 1) {
 			var paragraph = text.paragraphRangeAtIndex(line);
 			var lineText = text.sliceCodepoints(paragraph.start, paragraph.end);
+			var columns = new Utf16LineCursor(lineText, paragraph.end - paragraph.start);
 			for (token in highlighter.line(line).tokens) {
 				var color = theme.tokenColor(token.kind, token.scopes);
 				if (token.kind == HighlightToken.NORMAL && color == theme.editorForeground) continue;
 				// A token reaching past its line ends with it.
 				var tokenEnd = Std.int(Math.min(lineText.length, token.start + token.length));
 				var from = Std.int(Math.max(start,
-					paragraph.start + Utf16Columns.codepointsBefore(lineText, Std.int(Math.min(lineText.length, token.start)))));
-				var to = Std.int(Math.min(end, paragraph.start + Utf16Columns.codepointsBefore(lineText, tokenEnd)));
+					paragraph.start + columns.codepointsBefore(Std.int(Math.min(lineText.length, token.start)))));
+				var to = Std.int(Math.min(end, paragraph.start + columns.codepointsBefore(tokenEnd)));
 				if (from < to) {
 					var previous = result.length == 0 ? null : result[result.length - 1];
 					if (previous != null && previous.end == from && previous.color == color)

@@ -16,21 +16,23 @@ class DecorationPresentation {
 		// before their columns are converted, which is what costs.
 		var text = document.buffer.document;
 		var firstLine = text.paragraphIndexAtOffset(start), lastLine = text.paragraphIndexAtOffset(end);
+		// One cursor per line: many matches on one long line convert their columns in one walk of it.
+		var cursors = new Map<Int, Utf16LineCursor>();
 		for (value in plugins)
 			if (value.document == document && value.line >= firstLine && value.line <= lastLine)
 				append(result, document, value.line, value.startColumn, value.endColumn,
-					value.color, value.kind, start, end);
+					value.color, value.kind, start, end, cursors);
 		for (match in matches)
 			if ((match.document == null || match.document == document) &&
 				(match.revision < 0 || match.revision == document.buffer.stateId) &&
 				match.line >= firstLine && match.line <= lastLine)
 				append(result, document, match.line, match.column, match.column + match.length,
-					theme.searchMatch, Background, start, end);
+					theme.searchMatch, Background, start, end, cursors);
 		return result;
 	}
 
 	static function append(result:Array<DecorationRange>, document:Document, line:Int, from:Int, to:Int,
-			color:Int, kind:PluginDecorationKind, start:Int, end:Int):Void {
+			color:Int, kind:PluginDecorationKind, start:Int, end:Int, cursors:Map<Int, Utf16LineCursor>):Void {
 		var buffer = document.buffer;
 		if (line < 0 || line >= buffer.lineCount()) return;
 		var first = buffer.positionAt(line, from);
@@ -38,9 +40,10 @@ class DecorationPresentation {
 		if (last.before(first) || first.equals(last) && kind != WholeLineBackground) return;
 		var text = buffer.document;
 		var paragraph = text.paragraphRangeAtIndex(line);
-		var lineText = buffer.line(line);
-		var rangeStart = paragraph.start + Utf16Columns.codepointsBefore(lineText, first.column);
-		var rangeEnd = paragraph.start + Utf16Columns.codepointsBefore(lineText, last.column);
+		var columns = cursors.get(line);
+		if (columns == null) cursors.set(line, columns = new Utf16LineCursor(buffer.line(line), paragraph.end - paragraph.start));
+		var rangeStart = paragraph.start + columns.codepointsBefore(first.column);
+		var rangeEnd = paragraph.start + columns.codepointsBefore(last.column);
 		if (rangeStart == rangeEnd ? rangeStart >= start && rangeStart <= end : rangeStart < end && rangeEnd > start)
 			result.push(new DecorationRange(rangeStart, rangeEnd, color, kind));
 	}
