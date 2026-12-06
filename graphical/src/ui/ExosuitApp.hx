@@ -2971,19 +2971,6 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	}
 }
 
-/** A document's resolved repository, with the snapshot scan cached so unchanged state costs nothing per poll. */
-private typedef ScmMarkerTarget = {
-	final path:String;
-	final sourceIdentity:String;
-	final repositories:Array<scm.ScmRepository>;
-	final repository:Null<scm.ScmRepository>;
-	final relative:Null<String>;
-	final identity:String;
-	var snapshot:Null<scm.ScmSnapshot>;
-	var untracked:Bool;
-	var worktree:Bool;
-}
-
 /**
 	The side bar, whose header actions show while the pointer is over it or the keyboard is in it
 	(`SidebarHost.headerActionsVisible`, read while building). Hover and focus alone change only how nodes look, which

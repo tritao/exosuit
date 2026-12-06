@@ -1031,3 +1031,16 @@ class ScmPanelController {
 		sessionScm.clear();
 	}
 }
+
+/** A document's resolved repository, with the snapshot scan cached so unchanged state costs nothing per poll. */
+private typedef ScmMarkerTarget = {
+	final path:String;
+	final sourceIdentity:String;
+	final repositories:Array<scm.ScmRepository>;
+	final repository:Null<scm.ScmRepository>;
+	final relative:Null<String>;
+	final identity:String;
+	var snapshot:Null<scm.ScmSnapshot>;
+	var untracked:Bool;
+	var worktree:Bool;
+}
