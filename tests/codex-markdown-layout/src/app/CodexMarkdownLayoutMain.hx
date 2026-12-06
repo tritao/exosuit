@@ -29,7 +29,7 @@ class CodexMarkdownLayoutMain {
   /** The foreground colors the editor layout's provider gives for `text`, in order. */
   static function foreground(layout:haxeon.ui.widgets.text.TextEditorLayout, text:String):Array<haxeon.ui.TextStyle.TextColorRange> {
     var provider=layout.colorRangeProvider;
-    require(provider!=null,"Native code editor has no foreground provider");
+    if (provider==null) throw "Native code editor has no foreground provider";
     var ranges=provider(0,text.length);
     require(ranges!=null,"Foreground provider returned null");
     return ranges;
