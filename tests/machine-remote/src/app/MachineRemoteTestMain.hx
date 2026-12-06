@@ -398,8 +398,8 @@ class MachineRemoteTestMain {
 		var reopened:Null<MessageTransport> = null, reconnectFailure:Null<String> = null;
 		connector.connect(function(result) {
 			switch result {
-				case Opened(transport): reopened = transport;
-				case Failed(error, _): reconnectFailure = error.code;
+				case Ok(transport): reopened = transport;
+				case Err(error): reconnectFailure = switch error { case ConnectFailed(reason, _): reason; default: error.code(); };
 			}
 		});
 		await("the device to reconnect", 40, function() return reopened != null || reconnectFailure != null);
@@ -422,10 +422,10 @@ class MachineRemoteTestMain {
 		var accepted = false, rejected = false;
 		retry.connect(function(result) {
 			switch result {
-				case Opened(transport):
+				case Ok(transport):
 					accepted = true;
 					transport.close();
-				case Failed(_, _): rejected = true;
+				case Err(_): rejected = true;
 			}
 		});
 		await("the revoked device's connection attempt", 40, function() return accepted || rejected);

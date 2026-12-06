@@ -1,7 +1,7 @@
 package workspace.transport;
 
+import haxeon.rpc.MessageTransport;
 import haxeon.rpc.RpcConnectAttempt;
-import haxeon.rpc.RpcConnectResult;
 import haxeon.rpc.RpcError;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
@@ -65,13 +65,14 @@ class NativeRpcHub {
 		subscription = events.listen(onEvent);
 	}
 
-	public function connect(options:TransportOptions, done:RpcConnectResult->Void):RpcConnectAttempt {
+	// NativeKitTypes has its own Result, so std's is named in full here.
+	public function connect(options:TransportOptions, done:std.Result<MessageTransport, RpcError>->Void):RpcConnectAttempt {
 		return connectBytes(options, function(stream, error) {
 			if (stream == null) {
-				done(Failed(new RpcError(error == null ? "connect_failed" : error, error == null ? "Connect failed" : error, false), true));
+				done(std.Result.Err(ConnectFailed(error == null ? "connect_failed" : error, true)));
 				return;
 			}
-			done(Opened(new NativeRpcTransport(stream, maxMessageBytes)));
+			done(std.Result.Ok(new NativeRpcTransport(stream, maxMessageBytes)));
 		});
 	}
 

@@ -140,10 +140,10 @@ class NetworkLifecycleTests {
 		var open = function():Link {
 			var stream:Null<MessageTransport> = null;
 			var attempt = hub.connect(NativeRpcHub.local(path), function(result) switch result {
-				case Opened(transport):
+				case Ok(transport):
 					stream = transport;
-				case Failed(error, _):
-					throw "Socket connect failed: " + error.code;
+				case Err(error):
+					throw "Socket connect failed: " + error.code();
 			});
 			var deadline = clock() + 5000;
 			while (stream == null || admitted.length == 0) {

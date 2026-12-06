@@ -2,7 +2,6 @@ package exohost;
 
 import haxe.Json;
 import haxe.io.Bytes;
-import haxeon.rpc.RpcConnectResult;
 import sys.FileSystem;
 import workspace.transport.NativeRpcHub;
 import workspace.transport.NativeRpcTransport;
@@ -126,10 +125,10 @@ class ExohostServiceLink {
 		connecting = true;
 		sent = false;
 		try {
-			hub.connect(NativeRpcHub.local(ExohostPaths.endpoint()), function(result:RpcConnectResult) {
+			hub.connect(NativeRpcHub.local(ExohostPaths.endpoint()), function(result) {
 				connecting = false;
 				switch result {
-					case Opened(opened):
+					case Ok(opened):
 						transport = cast opened;
 						retryDelay = RETRY_SECONDS;
 						poll();

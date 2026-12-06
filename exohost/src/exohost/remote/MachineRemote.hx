@@ -5,7 +5,6 @@ import haxe.io.Bytes;
 import haxe.io.Path;
 import haxeon.platform.event.EventPump;
 import haxeon.rpc.MessageTransport;
-import haxeon.rpc.RpcConnectResult;
 import exohost.ExohostServices;
 import noisekit.NoiseSession;
 import sys.FileSystem;
@@ -473,13 +472,13 @@ class MachineRemote implements MachineSessionHost {
 			try {
 				hub.connect(NativeRpcHub.local(service.endpoint), function(result) {
 					switch result {
-						case Opened(transport):
+						case Ok(transport):
 							if (!transport.send(ForwardedStream.intro(deviceId, grants))) {
 								transport.close();
 								done(null, null, "workspace_unavailable");
 							} else
 								done(transport, service, null);
-						case Failed(_, _):
+						case Err(_):
 							done(null, null, "workspace_unavailable");
 					}
 				});

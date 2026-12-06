@@ -3,7 +3,6 @@ package exohost;
 import haxe.Json;
 import haxe.io.Bytes;
 import haxeon.platform.Runtime;
-import haxeon.rpc.RpcConnectResult;
 import workspace.transport.NativeRpcHub;
 import workspace.transport.NativeRpcTransport;
 
@@ -17,9 +16,9 @@ class ExohostControl {
 		var failed = false;
 		var reply:Null<Dynamic> = null;
 		try {
-			hub.connect(NativeRpcHub.local(ExohostPaths.endpoint()), function(result:RpcConnectResult) {
+			hub.connect(NativeRpcHub.local(ExohostPaths.endpoint()), function(result) {
 				switch result {
-					case Opened(opened):
+					case Ok(opened):
 						transport = cast opened;
 					default:
 						failed = true;

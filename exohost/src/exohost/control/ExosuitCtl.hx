@@ -4,7 +4,6 @@ import haxe.Json;
 import haxe.io.Bytes;
 import haxe.io.Path;
 import haxeon.platform.Runtime;
-import haxeon.rpc.RpcConnectResult;
 import exohost.ExohostControl;
 import sys.FileSystem;
 import workspace.transport.NativeRpcHub;
@@ -297,9 +296,9 @@ class ExosuitCtl {
 		var hub = new NativeRpcHub(runtime.events, 4, 4, ExohostLink.MAX_MESSAGE_BYTES);
 		var transport:Null<NativeRpcTransport> = null;
 		var failed = false;
-		hub.connect(NativeRpcHub.local(ExohostPaths.endpoint()), function(result:RpcConnectResult) {
+		hub.connect(NativeRpcHub.local(ExohostPaths.endpoint()), function(result) {
 			switch result {
-				case Opened(opened):
+				case Ok(opened):
 					transport = cast opened;
 				default:
 					failed = true;

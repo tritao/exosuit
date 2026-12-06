@@ -494,7 +494,11 @@ class WorkspaceLink implements WorkspaceAttachment implements WorkspaceRpcEndpoi
 		workbench.poll();
 		if (client != current || error != null) return;
 		if (current.state == Closed && !wasReady) {
-			fail(current.lastError == null ? "Workspace connection closed" : current.lastError.code);
+			var last = current.lastError;
+			fail(last == null ? "Workspace connection closed" : switch last {
+				case ConnectFailed(reason, _): reason;
+				default: last.code();
+			});
 			return;
 		}
 		var watch = catalog;

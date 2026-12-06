@@ -328,10 +328,10 @@ class TerminalHosts {
 		if (pipe == null || token == null) return;
 		try hub.connect(NativeRpcHub.local(pipe), function(result) {
 			switch result {
-				case Opened(opened):
+				case Ok(opened):
 					drain(opened, [TerminalHostProtocol.message(TerminalHostProtocol.ATTACH, Bytes.ofString(token)),
 						TerminalHostProtocol.message(TerminalHostProtocol.KILL), TerminalHostProtocol.message(TerminalHostProtocol.END)]);
-				case Failed(_, _):
+				case Err(_):
 					// Not answering: killed after END_SECONDS.
 			}
 		}) catch (_:Dynamic) {}
