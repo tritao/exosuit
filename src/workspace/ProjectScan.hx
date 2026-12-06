@@ -116,10 +116,12 @@ class ProjectScan implements JobTask {
 				node.children.push(child);
 				addToDigest(path);
 				if (entry.isDirectory) {
+					// Before the reader can list it, so a watch over the link misses nothing the scan reads.
+					if (entry.isLink) owner.scanFoundLink(generation, path);
 					directories.push(child);
 					identities.push(entry.isLink ? null : childIdentity(cast pendingIdentity, entry.name));
 				} else files.push(child);
-			}
+			} else if (entry.isDirectory) owner.scanFoundIgnored(generation, fileSystem.join(node.path, entry.name));
 			if (Sys.time() >= deadline) break;
 		}
 		owner.publishScan(this, false);

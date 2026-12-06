@@ -2,6 +2,7 @@ package workspace;
 
 import jobs.JobHandle;
 import jobs.JobScheduler;
+import workspace.ProjectWatch.ProjectWatches;
 
 class Project {
 	public final root:String;
@@ -22,10 +23,27 @@ class Project {
 	var changedSincePoll:Bool = false;
 	var requestedExpanded:Map<String, Bool> = [];
 	var releaseSettings:Null<Void->Void>;
+	/** Where this project's change watch comes from (the workspace's), if anywhere. */
+	final watches:Null<ProjectWatches>;
+	/**
+		While set and active, the project rescans when it reports a change instead of every few seconds. It watches the
+		root and each link the scan follows (a recursive watch does not follow links), and leaves out the directories
+		the scan ignores.
+	**/
+	var watch:Null<ProjectWatch>;
+	/** The host's watch could not be opened or stopped: poll from then on. */
+	var watchUnavailable:Bool = false;
+	/** A change was reported (or a watch armed after the scan began) since the current scan started. */
+	var changeReported:Bool = false;
+	/** The links and the ignored directories the watch was told about, by path. */
+	final watchedLinks:Map<String, Bool> = [];
+	final excludedDirectories:Map<String, Bool> = [];
 
-	public function new(path:String, fileSystem:FileSystemService, scheduler:JobScheduler, ?ignoredNames:Array<String>) {
+	public function new(path:String, fileSystem:FileSystemService, scheduler:JobScheduler, ?ignoredNames:Array<String>,
+			?watches:ProjectWatches) {
 		this.fileSystem = fileSystem;
 		this.scheduler = scheduler;
+		this.watches = watches;
 		root = fileSystem.normalize(path);
 		if (!fileSystem.exists(root) || !fileSystem.isDirectory(root)) throw 'project root is not a directory: "$root"';
 		var separator = root.lastIndexOf("/");
@@ -40,6 +58,9 @@ class Project {
 		ignored = [];
 		for (name in [".git", ".hg", ".svn", ".devstack", ".pragtical", "build", "out", "node_modules"]) ignored.set(name, true);
 		for (name in names) ignored.set(name, true);
+		// The watch leaves out what was ignored before; a new one learns the new set from the scan.
+		closeWatch();
+		ensureWatch();
 		startScan();
 	}
 
@@ -50,6 +71,7 @@ class Project {
 	}
 
 	function startScan():Void {
+		changeReported = false;
 		scanGeneration++;
 		var next = new ProjectScan(this, scanGeneration, fileSystem, ignored);
 		scan = next;
@@ -83,16 +105,95 @@ class Project {
 		if (generation == scanGeneration) diagnostics.push('Could not scan "$path": $detail');
 	}
 
-	/** `immediate` rescans as soon as the previous scan is done, for callers that just changed files themselves. */
+	/**
+		`immediate` rescans as soon as the previous scan is done, for callers that just changed files themselves. A
+		periodic poll rescans when the watch reported a change, or without a watch every few seconds; either way no
+		sooner than `nextRescanAt`.
+	**/
 	public function pollChanges(directoryBudget:Int, immediate:Bool = true):Bool {
 		if (settings != null) settings.reload();
 		var changed = changedSincePoll;
 		changedSincePoll = false;
-		if (scan != null && scan.complete && (immediate || Sys.time() >= nextRescanAt)) startScan();
+		ensureWatch();
+		var current = watch;
+		if (current != null && !current.active()) {
+			// It stopped reporting: catch up on what it may have missed, then poll.
+			closeWatch();
+			watchUnavailable = true;
+			changeReported = true;
+		}
+		if (scan != null && scan.complete
+			&& (immediate || (watch == null || changeReported) && Sys.time() >= nextRescanAt)) startScan();
 		return changed;
 	}
 
+	/** Whether a change watch tells this project when to rescan (it polls otherwise). */
+	public function watching():Bool
+		return watch != null;
+
+	/** Opens the host's watch over the root, when there is one and this project has none yet. */
+	function ensureWatch():Void {
+		if (watch != null || watchUnavailable || watches == null) return;
+		var open = watches.open;
+		if (open == null) return;
+		var opened = watches.opened(open(root, watchChanged));
+		if (opened == null || !opened.add(root)) {
+			if (opened != null) opened.dispose();
+			watchUnavailable = true;
+			return;
+		}
+		watch = opened;
+		// Armed after a scan began: what changed before then is only found by scanning again.
+		if (scan != null) changeReported = true;
+	}
+
+	function closeWatch():Void {
+		if (watch != null) watch.dispose();
+		watch = null;
+		watchedLinks.clear();
+		excludedDirectories.clear();
+	}
+
+	function watchChanged(path:Null<String>):Void {
+		if (watch == null || path != null && underIgnored(path)) return;
+		changeReported = true;
+	}
+
+	/** Whether `path` (under the root or a watched link) is in a directory the scan ignores, or is one. */
+	function underIgnored(path:String):Bool {
+		// Relative to the innermost base the path is under: a link's own names count from the link.
+		var inside:Null<String> = PathKey.relative(root, path);
+		for (link in watchedLinks.keys()) {
+			var relative = PathKey.relative(link, path);
+			if (relative != null && (inside == null || relative.length < inside.length)) inside = relative;
+		}
+		if (inside == null || inside == "") return false;
+		for (name in inside.split("/")) if (ignored.exists(name)) return true;
+		return false;
+	}
+
+	/** The scan of `generation` follows the link `path`: watch what is under it too. */
+	public function scanFoundLink(generation:Int, path:String):Void {
+		var current = watch;
+		if (current == null || generation != scanGeneration || watchedLinks.exists(path)) return;
+		watchedLinks.set(path, true);
+		if (!current.add(path)) {
+			closeWatch();
+			watchUnavailable = true;
+		}
+	}
+
+	/** The scan of `generation` skipped the ignored directory `path`: its changes need not wake the project. */
+	public function scanFoundIgnored(generation:Int, path:String):Void {
+		var current = watch;
+		if (current == null || generation != scanGeneration || excludedDirectories.exists(path)) return;
+		excludedDirectories.set(path, true);
+		current.exclude(path);
+	}
+
 	public function cancelIndex():Void {
+		closeWatch();
+		watchUnavailable = true;
 		if (releaseSettings != null) releaseSettings();
 		releaseSettings = null;
 		if (scanHandle != null) scheduler.cancel(scanHandle);

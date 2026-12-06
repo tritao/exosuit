@@ -160,7 +160,7 @@ class ActiveContext {
 			for (project in workspace.projects) if (PathKey.same(project.root, root)) match = project;
 			if (match == null && isAvailable(root)) {
 				match = groupProjects.get(root);
-				if (match == null) { match = new Project(root, workspace.fileSystem, workspace.jobs); groupProjects.set(root, match); }
+				if (match == null) { match = new Project(root, workspace.fileSystem, workspace.jobs, null, workspace.projectWatches); groupProjects.set(root, match); }
 			}
 			if (match != null) result.push(match);
 		}
