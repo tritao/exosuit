@@ -172,6 +172,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	var agentsLayoutInstance:String = "";
 	/** Group ids the last complete catalog of `knownGroupsInstance` listed; a focused group that left it was removed. */
 	var knownGroupsInstance:String = "";
+	/** The catalog revision `knownGroups` was taken at. */
+	var knownGroupsRevision:Int = -1;
 	final knownGroups:Map<String, Bool> = [];
 
  var agentRevision=-1;
@@ -1581,6 +1583,10 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	/** The group the window works in was removed (here or from another window): the window moves to the workspace root. */
 	function leaveRemovedGroup(client:Null<workspace.client.WorkspaceWorkbenchClient>, catalog:Null<workspace.service.WorkspaceTerminalProtocol.TerminalCatalog>):Void {
 		if (client == null || catalog == null || catalog.next != null || client != workbenchClient) return;
+		// Every poll: an unchanged catalog has the groups it had, so neither the check nor the set is needed again.
+		var revision = client.terminalCatalogRevision();
+		if (catalog.instance == knownGroupsInstance && revision == knownGroupsRevision) return;
+		knownGroupsRevision = revision;
 		var active = application.activeContext;
 		if (catalog.instance == knownGroupsInstance && active.kind == workspace.ContextKind.Group && knownGroups.exists(active.id)) {
 			var present = false;

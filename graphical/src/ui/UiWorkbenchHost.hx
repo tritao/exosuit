@@ -925,6 +925,8 @@ class UiWorkbenchHost implements WorkbenchHost {
 
 	/** Mirrors vertical scrolling so equal line positions stay aligned in paired diff panes. */
 	public function syncSideBySidePanes():Bool {
+		// Every poll: without a side-by-side pair there is nothing to copy or walk.
+		if (sideBySidePairs.length == 0) return false;
 		var changed = false;
 		for (pair in sideBySidePairs.copy()) {
 			var beforeOpen = false, afterOpen = false;

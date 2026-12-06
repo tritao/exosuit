@@ -81,7 +81,8 @@ class SearchController {
 			for (document in workspace.documents.documents) {
 				var previous = observedWorkspaceRevisions.get(document.id);
 				if (previous != null ? previous != document.buffer.stateId : document.dirty) changed = true;
-				observedWorkspaceRevisions.set(document.id, document.buffer.stateId);
+				// Written only when it moved: a map stores its numbers boxed, and this runs on every poll.
+				if (previous == null || previous != document.buffer.stateId) observedWorkspaceRevisions.set(document.id, document.buffer.stateId);
 			}
 			if (changed) {
 				replacementPreview = null;
