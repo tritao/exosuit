@@ -1992,20 +1992,38 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	function contextRoots():Array<String> {
 		var scope = contextScope(), panel = workbenchPanel;
 		if (scope == null || panel == null) return application.activeContext.roots;
-		if (!scope.isWorkspace()) return [scope.directory];
-		// The panel asks on every frame; the folders are worked out again only when their inputs change.
-		var attached = application.activeContext.roots;
-		var key = panel.model.revision() + "|" + scope.directory + "|" + attached.join("|");
-		if (key == contextRootsKey) return contextRootsValue;
+		// The panel asks on every frame; the folders are worked out (and allocated) again only when their inputs change.
+		var own = scope.directory;
+		if (!scope.isWorkspace()) {
+			if (contextRootsWorkspace || own != contextRootsDirectory) {
+				contextRootsWorkspace = false; contextRootsDirectory = own; contextRootsValue = [own];
+			}
+			return contextRootsValue;
+		}
+		var attached = application.activeContext.roots, revision = panel.model.revision();
+		if (contextRootsWorkspace && revision == contextRootsRevision && own == contextRootsDirectory
+			&& sameFolders(attached, contextRootsAttached))
+			return contextRootsValue;
 		// The workspace itself works in every attached folder and in each group folder outside them.
-		var folders = attached.copy(), own = scope.directory;
+		var folders = attached.copy();
 		if (!Lambda.exists(folders, function(root) return PathKey.within(root, own))) folders.push(own);
 		contextRootsValue = AgentScope.workspaceFolders(panel.model, folders, normalizedContextFolder);
-		contextRootsKey = key;
+		contextRootsWorkspace = true; contextRootsRevision = revision; contextRootsDirectory = own;
+		contextRootsAttached = attached.copy();
 		return contextRootsValue;
 	}
 
-	var contextRootsKey:Null<String>;
+	static function sameFolders(a:Array<String>, b:Array<String>):Bool {
+		if (a.length != b.length) return false;
+		for (index in 0...a.length) if (a[index] != b[index]) return false;
+		return true;
+	}
+
+	/** What `contextRootsValue` was worked out from: a workspace or a group scope, its folder, and a workspace's inputs. */
+	var contextRootsWorkspace:Bool = false;
+	var contextRootsDirectory:Null<String>;
+	var contextRootsRevision:Int = -1;
+	var contextRootsAttached:Array<String> = [];
 	var contextRootsValue:Array<String> = [];
 	var contextFolders:Map<String, String> = [];
 
