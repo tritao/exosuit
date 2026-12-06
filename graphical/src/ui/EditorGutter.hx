@@ -44,16 +44,18 @@ class EditorGutter implements View {
 	var labels:Null<GutterLabels>;
 	var markerLane:Null<GutterMarkerLane>;
 	var node:Null<RenderNode>;
-	var context:Null<BuildContext>;
 
+	/** A geometry callback: the rail and the marker lane repaint from the source's resolved layout, changing no node. */
 	public function resolveTextLayout(layout:TextEditorLayout, geometry:ResolvedLayoutItem):Void {
-		if (labels == null || markerLane == null || node == null || node.resolved == null || context == null) return;
+		var labels = this.labels, markerLane = this.markerLane, built = node;
+		if (labels == null || markerLane == null || built == null) return;
+		var rail = built.resolved;
+		if (rail == null) return;
 		// ScrollView translates its content through the resolved transform;
 		// layout y alone stays unchanged while the document scrolls.
-		var originY = editor.GutterGeometry.sourceOriginY(geometry, node.resolved);
-		var labelsChanged = labels.resolve(layout, originY);
-		var markersChanged = markerLane.resolve(layout, originY);
-		if (labelsChanged || markersChanged) context.requestLayoutFeedback();
+		var originY = editor.GutterGeometry.sourceOriginY(geometry, rail);
+		labels.resolve(layout, originY);
+		markerLane.resolve(layout, originY);
 	}
 
 	public function new(key:String, buffer:TextBuffer, foreground:Color, ?background:Color, fontSize:Float = 15.0,
@@ -72,7 +74,6 @@ class EditorGutter implements View {
 	}
 
 	public function body(context:BuildContext):ViewRoot {
-		this.context = context;
 		var fonts = context.fonts;
 		if (fonts == null || fonts.isDisposed()) throw "Editor gutters require fonts";
 		var id = context.id(key);
@@ -112,11 +113,12 @@ class EditorGutter implements View {
 			event.preventDefault();
 			event.stopPropagation();
 		});
-		var labelsNode = new RenderNode(context.id("gutter-line-numbers:" + key), LayoutVisualKind.Custom, new LayoutStyle());
+		var labelsStyle = new LayoutStyle();
+		labelsStyle.width = LayoutAxis.fixed(retained.railWidth());
+		labelsStyle.height = LayoutAxis.grow();
+		var labelsNode = new RenderNode(context.id("gutter-line-numbers:" + key), LayoutVisualKind.Custom, labelsStyle);
 		labelsNode.styleKey = key + ":line-numbers";
 		labelsNode.hitTestSelf = false;
-		labelsNode.layout.style.width = LayoutAxis.fixed(retained.railWidth());
-		labelsNode.layout.style.height = LayoutAxis.grow();
 		labelsNode.layout.intrinsicContent = retained.content;
 		built.add(laneNode);
 		built.add(labelsNode);
@@ -192,11 +194,10 @@ private class GutterLabels {
 		});
 	}
 
-	public function resolve(editor:TextEditorLayout, nextOriginY:Float):Bool {
+	public function resolve(editor:TextEditorLayout, nextOriginY:Float):Void {
 		editorLayout = editor;
 		originY = nextOriginY;
 		content.invalidatePaint();
-		return false;
 	}
 
 	public function railWidth():Float return width + 7.0;
@@ -303,12 +304,11 @@ private class GutterMarkerLane {
 		content.invalidatePaint();
 	}
 
-	public function resolve(editor:TextEditorLayout, nextOriginY:Float):Bool {
+	public function resolve(editor:TextEditorLayout, nextOriginY:Float):Void {
 		var changed = editorLayout != editor || originY != nextOriginY;
 		editorLayout = editor;
 		originY = nextOriginY;
 		if (changed) content.invalidatePaint();
-		return false;
 	}
 
 	public function markerAt(localY:Float):Null<PluginGutterMarker> {
