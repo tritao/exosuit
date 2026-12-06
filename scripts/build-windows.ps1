@@ -3,18 +3,18 @@
 Builds Exosuit on Windows with the Visual Studio 2026 toolchain.
 
 .DESCRIPTION
-Loads the x64 environment of the newest Visual Studio 2026 (18.x) install, puts its
-bundled CMake first on PATH, and pins the default CMake generator to Visual Studio 2026.
+Loads the x64 environment of the newest Visual Studio 2026 (18.x) install for the bootstrap, puts
+its bundled CMake first on PATH, and pins the default CMake generator to Visual Studio 2026.
 Then it runs the Haxeon toolchain bootstrap (pinned Haxe, ccache), which also builds Haxeon's
 native preset (the HashLink VM with the Haxeon runtime and libffi in it, haxeon.exe and haxeon-cli.hl,
 in haxeon/out/sdk/bin), and builds the agent, exohost and the graphical app.
 
-The apps' native packages build with Ninja in this environment, through ccache
-(Haxeon's NativeCMakeProvider). A build started without it, such as scripts/run.py
-from a plain shell, has Haxeon load the newest Visual Studio's environment itself.
-The bundled CMake matters for builds that use the default generator: a system CMake
-older than 4.2 does not know the 2026 generator and silently falls back to Visual
-Studio 2022.
+Only the bootstrap runs in that environment. The apps build in the environment this script
+started with, as scripts/run.py does from the same shell: Haxeon loads the newest Visual Studio's
+environment itself, and its native packages build with Ninja through ccache (NativeCMakeProvider).
+The environment is part of every native action's fingerprint (PATH, INCLUDE, LIB), so apps built
+inside this script's Visual Studio environment were all rebuilt by the first scripts/run.py
+(50 s on a fresh clone, 2026-12-06), before the window opened.
 
 .PARAMETER Clean
 Removes every ignored build directory in Exosuit, plus Haxeon's out/ and .tools/,
@@ -95,12 +95,23 @@ function Invoke-Step([string]$Name, [scriptblock]$Command) {
     Write-Host "== $Name done in $([int]$timer.Elapsed.TotalSeconds) s"
 }
 
-Enter-VisualStudio2026
+# The environment this script started with, which the app build gets back (see the description).
+$StartEnvironment = @{}
+foreach ($item in Get-ChildItem Env:) { $StartEnvironment[$item.Name] = $item.Value }
+function Restore-StartEnvironment {
+    foreach ($item in @(Get-ChildItem Env:)) {
+        if (-not $StartEnvironment.ContainsKey($item.Name)) { Remove-Item "Env:$($item.Name)" }
+    }
+    foreach ($name in $StartEnvironment.Keys) { [Environment]::SetEnvironmentVariable($name, $StartEnvironment[$name]) }
+}
+
 if ($Clean) {
     Remove-BuildOutputs
 }
 if (-not $SkipBootstrap) {
+    Enter-VisualStudio2026
     # It configures and builds the windows-msvc preset's haxeon-native too, so nothing here runs the preset again.
     Invoke-Step "Haxeon toolchain bootstrap" { cmake -P (Join-Path $HaxeonDir "cmake/Bootstrap.cmake") }
+    Restore-StartEnvironment
 }
 Invoke-Step "Exosuit build" { python (Join-Path $RootDir "scripts/build.py") @BuildArguments }
