@@ -1634,6 +1634,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	**/
 	function hasPolledWork():Bool {
 		var app = application;
+		// A transport read stopped on its budget inside a frame (a terminal's 64 KiB replay page): no event brings the rest.
+		if (workspace.transport.NativeRpcTransport.takeMore()) return true;
 		return app.build.active != null || app.workspace.jobs.activeCount() > 0 || !app.workspaceSearch.complete || app.language.busy();
 	}
 
