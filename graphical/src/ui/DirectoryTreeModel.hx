@@ -25,6 +25,7 @@ import plugin.PluginResourceDecorationRegistry;
 class DirectoryTreeModel implements ExplorerTreeModel {
 	static final PAGE_SIZE:Int = 256;
 	static final EXPANSION_GRACE_SECONDS:Float = 0.1;
+	/** The empty answer of pollLoads and readyExpansions, shared: callers only read it. */
 	static final NoChangedPaths:Array<String> = [];
 	static final LOADING_SUFFIX:String = ".exosuit-tree-loading";
 	static final RETRY_SUFFIX:String = ".exosuit-tree-retry";
@@ -57,6 +58,8 @@ class DirectoryTreeModel implements ExplorerTreeModel {
 	var visitedPaths:Array<String> = [];
 	var expandedDirectories:Map<String, Bool> = [];
 	final requestedExpansions:Map<String, Float> = [];
+	/** How many entries `requestedExpansions` holds: readyExpansions runs on every poll, and walking a map allocates. */
+	var requestedCount:Int = 0;
 	final busyExpansions:Map<String, Bool> = [];
 	var generation:Int = 0;
 	var requestSequence:Int = 0;
@@ -103,12 +106,13 @@ class DirectoryTreeModel implements ExplorerTreeModel {
 		}
 		if (listings.exists(path) || errors.exists(path)) return true;
 		requestedExpansions.set(path, Sys.time());
+		requestedCount++;
 		requestLoad(path);
 		return false;
 	}
 
 	function cancelExpansion(path:String):Void {
-		requestedExpansions.remove(path);
+		if (requestedExpansions.remove(path)) requestedCount--;
 		if (busyExpansions.remove(path)) noteChange();
 	}
 
@@ -118,6 +122,7 @@ class DirectoryTreeModel implements ExplorerTreeModel {
 
 	/** Called on the UI thread after pollLoads; publishes busy state only after the grace period. */
 	public function readyExpansions(now:Float):Array<String> {
+		if (requestedCount == 0) return NoChangedPaths;
 		var ready:Array<String> = [];
 		for (path in [for (path in requestedExpansions.keys()) path]) {
 			if (listings.exists(path) || errors.exists(path)) {
