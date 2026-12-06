@@ -15,6 +15,8 @@ class FakeAgent implements WorkspaceAgentClient {
 	}
 	public var record:AgentRecord = {id:"session", name:"Session", group:"group", cwd:"/repo", thread:"thread", state:"idle", turn:null, workspaceRoot:"/repo", provider:"codex"};
 	public var view:AgentView;
+	/** The view has not arrived yet: agentView answers null, as a client's does before its first read returns. */
+	public var loading:Bool = false;
 	public var actions:Array<String> = [];
 	public var chosenModel:Null<String>;
 	public var catalogRoot:String = "/repo";
@@ -88,7 +90,7 @@ class FakeAgent implements WorkspaceAgentClient {
  }
 	public function discoverAgents(group:String, cursor:Null<String>):Void {}
 	public function discoveredAgents():Null<AgentDiscovery> return null;
-	public function agentView(id:String):Null<AgentView> return id == record.id ? view : null;
+	public function agentView(id:String):Null<AgentView> return id == record.id && !loading ? view : null;
 	public function agentHistory(id:String):workspace.client.AgentHistoryState return history;
 	public function loadOlderAgentItems(id:String, done:Null<String>->Void):Void { history.loading = true; historyDone = done; }
 	public function resetAgentHistory(id:String):Void { historyResets++; history.detached = false; history.resetRequired = false; }
