@@ -18,8 +18,6 @@ import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
 import haxeon.platform.input.TextEdit;
 import nativekit.ffi.NativeKitTypes.TextEditAction;
-import nativekit.ffi.NativeKitTypes.TextInputFlags;
-import haxeon.ui.widgets.text.TextInputWindow;
 import haxeon.ui.core.RenderNode.CachePolicy;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
@@ -785,16 +783,11 @@ class TerminalPane implements AgentTerminalPanel {
 		terminalNode = node;
 		paneNode = node;
 		node.commandShortcutFilter = function(id) return TerminalShortcutPolicy.allows(id);
-		// A terminal is an input stream, not an editable copy of its screen. Publish
-		// an empty surrounding document so IME edits cannot target the last editor.
-		var syncTextInput = function() {
-			if (!focused || !context.textInput.isOwner(node.id)) return;
-			var bounds = node.globalBounds();
-			context.textInput.update(new TextInputWindow("", 0, 0), 0, 0, 0, -1, -1, 0, TextInputFlags.empty(),
-				new Rect(bounds.x + 8 + Math.max(0, cursorColumn) * cellWidth,
-					bounds.y + terminalTop + Math.max(0, cursorRow) * rowHeight,
-					cellWidth, rowHeight), [], []);
-		};
+		// A terminal is an input stream, not an editable copy of its screen: it should publish an empty surrounding
+		// document, so IME edits cannot target the last editor, and its cursor as the IME caret. haxeon main keeps
+		// TextInputBridge.update and TextInputWindow internal (1ffd471a9), so nothing is published until it offers a
+		// public way (ml-1205 HAXEON-REQUESTS.md, U1); activating the input on focus still ends the editor's session.
+		var syncTextInput = function() {};
 		textInputSync = syncTextInput;
 		node.onResolved(function(_) {
 			selectionDrag.layoutResolved();
