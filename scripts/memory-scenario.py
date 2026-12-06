@@ -259,11 +259,15 @@ def checkout_processes(state: Path) -> list[dict]:
         return []
     found, hosts = [], []
     roots = [str(ROOT).lower() + os.sep, str(state).lower() + os.sep]
+    # HAXEON_ROOT may be a haxeon outside the checkout (or a junction to one): its hl.exe runs this checkout's programs.
+    runtimes = [str(HAXEON.resolve()).lower() + os.sep]
     for process in psutil.process_iter(["pid", "exe", "cmdline"]):
         exe, arguments = process.info["exe"] or "", process.info["cmdline"] or []
-        if not any(exe.lower().startswith(root) for root in roots):
-            continue
         line = " ".join(arguments)
+        ours = any(exe.lower().startswith(root) for root in roots) or (
+            any(exe.lower().startswith(root) for root in runtimes) and (mentions(line, ROOT) or mentions(line, state)))
+        if not ours:
+            continue
         role = ("window" if mentions(line, WINDOW) else "workspace service" if mentions(line, AGENT) else
                 "exohost" if mentions(line, EXOHOST) else "terminal host" if "--terminal-host" in line else
                 "compiler worker" if "compiler" in line else
