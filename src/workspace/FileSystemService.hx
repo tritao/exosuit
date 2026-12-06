@@ -33,9 +33,13 @@ class FileSystemService implements EditorFileSystem {
 		return values;
 	}
 
-	/** Resolves directory identity and child kinds in one enumeration. */
-	public function scanDirectory(path:String):{identity:String, entries:Array<DirectoryEntry>} {
-		var identity = normalize(path);
+	/**
+		Resolves directory identity and child kinds in one enumeration. `known` is the identity when the caller already
+		has it (a plain directory's is its parent's and its name): resolving it is the costly part of a listing on Windows
+		(`LocalFiles.fullPath` asks the system for the on-disk spelling).
+	**/
+	public function scanDirectory(path:String, ?known:String):{identity:String, entries:Array<DirectoryEntry>} {
+		var identity = known != null ? known : normalize(path);
 		var entries = core.LocalFiles.readDirectoryEntries(path);
 		entries.sort(function(left, right) return Reflect.compare(left.name, right.name));
 		return {identity: identity, entries: entries};
