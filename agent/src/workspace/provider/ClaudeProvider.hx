@@ -9,6 +9,7 @@ import workspace.runtime.WorkspaceDirectories;
 import workspace.service.WorkspaceAgentPersistence;
 import workspace.service.WorkspaceAgentProtocol;
 import workspace.service.WorkspaceProtocol;
+import workspace.service.WorkspaceErrorCodes;
 
 private typedef ClaudeApproval = {
  var input:Dynamic;
@@ -311,7 +312,7 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
   if(storageFailed) {ctx.fail(Remote("storage_unavailable", "Agent storage requires recovery", false));return;}
   if(!valid(q.id,128) || !valid(q.name,256) || (q.thread != null && !uuid(q.thread))
     || (q.defaultModel != null && !valid(q.defaultModel,256)) || q.defaultEffort != null) {
-   ctx.fail(Remote("invalid_request", "Invalid Claude session configuration; effort overrides are not supported", false));return;
+   ctx.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid Claude session configuration; effort overrides are not supported", false));return;
   }
   var previous=sessions.get(q.id);
   if(previous != null) {
@@ -336,10 +337,10 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
  /** Sends one prompt to the running process. Null when it was queued; else why it was not. */
  function deliver(s:ClaudeSession,q:AgentAction):Null<{code:String,message:String}> {
   var t=s.transport;
-  if(t == null || !s.ready) return {code:"disconnected",message:"Explicitly resume this Claude session before sending requests"};
+  if(t == null || !s.ready) return {code:WorkspaceErrorCodes.AGENT_DISCONNECTED,message:"Explicitly resume this Claude session before sending requests"};
   function error(code:String,message:String):{code:String,message:String} return {code:code,message:message};
-  if(q.text==null || q.text.length>8192 || (StringTools.trim(q.text)=="" && (q.imageIds==null || q.imageIds.length==0)) || s.busy || s.record.state == "uncertain") return error("busy","Claude is busy or delivery requires reconciliation");
-  if(q.effort != null || (q.model != null && q.model != s.record.preferredModel)) return error("invalid_request","Set the Claude model before sending; effort overrides are unsupported");
+  if(q.text==null || q.text.length>8192 || (StringTools.trim(q.text)=="" && (q.imageIds==null || q.imageIds.length==0)) || s.busy || s.record.state == "uncertain") return error(WorkspaceErrorCodes.AGENT_BUSY, "Claude is busy or delivery requires reconciliation");
+  if(q.effort != null || (q.model != null && q.model != s.record.preferredModel)) return error(WorkspaceErrorCodes.INVALID_INPUT, "Set the Claude model before sending; effort overrides are unsupported");
   var turn="turn-" + (++s.serial) + "-" + Std.string(clock());
   var content:Dynamic=q.text;
   if(q.imageIds!=null && q.imageIds.length>0) {
@@ -390,7 +391,7 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
    if(!nativeNamingSupported()) {error("unsupported_operation","Native Claude naming is unavailable. Use Rename in Workbench or install the metadata adapter.");return;}
    var sync=names(s);
    if(q.action == "inspect-name") sync.inspect(function() ctx.respond(view(s)),function(problem) ctx.fail(problem));
-   else if(q.request==null) error("invalid_request","Reopen Rename before saving");
+   else if(q.request==null) error(WorkspaceErrorCodes.INVALID_INPUT, "Reopen Rename before saving");
    else sync.rename(q.request,q.expectedNativeName,q.text,function() ctx.respond(view(s)),function(problem) ctx.fail(problem));
    return;
   }
@@ -400,7 +401,7 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
    ctx.respond(view(s));return;
   }
   if(q.action == "delete") {
-   if(s.busy || s.record.state == "needs-attention") {error("busy","Stop the turn before removing this session");return;}
+   if(s.busy || s.record.state == "needs-attention") {error(WorkspaceErrorCodes.AGENT_BUSY, "Stop the turn before removing this session");return;}
    var result=view(s);
    try {if(persistence != null) persistence.removeAgent(q.id);} catch(_:Dynamic) {storageFailed=true;error("storage_unavailable","Session could not be removed");return;}
    if(s.process != null) processes.release(s.process);
@@ -415,10 +416,10 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
      && q.effort == null && (q.model == null || q.model == s.record.preferredModel)) {
     s.queued=q;
     if(s.transport == null) launch(s,true);
-    if(s.transport == null) {error("disconnected",s.error == null ? "The session could not be resumed" : s.error);return;}
+    if(s.transport == null) {error(WorkspaceErrorCodes.AGENT_DISCONNECTED, s.error == null ? "The session could not be resumed" : s.error);return;}
     ctx.respond(view(s));return;
    }
-   error("disconnected",s.broken != null ? s.broken : "Explicitly resume this Claude session before sending requests");return;
+   error(WorkspaceErrorCodes.AGENT_DISCONNECTED, s.broken != null ? s.broken : "Explicitly resume this Claude session before sending requests");return;
   }
   var t=s.transport;
   if(q.action == "models") {ctx.respond(view(s));return;}
@@ -430,9 +431,9 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
    });return;
   }
   if(q.action == "permissions" || q.action == "model-settings") {
-   if(s.busy || s.approvals.keys().hasNext()) {error("busy","Wait for this turn to finish");return;}
+   if(s.busy || s.approvals.keys().hasNext()) {error(WorkspaceErrorCodes.AGENT_BUSY, "Wait for this turn to finish");return;}
    var permissions=q.action == "permissions";
-   if(permissions ? !mode(q.text) : q.effort != null || (q.model != null && !valid(q.model,256))) {error("invalid_request","Unsupported Claude setting");return;}
+   if(permissions ? !mode(q.text) : q.effort != null || (q.model != null && !valid(q.model,256))) {error(WorkspaceErrorCodes.INVALID_INPUT, "Unsupported Claude setting");return;}
    s.busy=true;
    t.request(permissions ? "set_permission_mode" : "set_model",permissions ? {mode:q.text} : {model:q.model},clock(),function(r) {
     s.busy=false;
@@ -449,17 +450,17 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
   }
   var r=q.request == null ? null : s.approvals.get(q.request);
   if(r == null) {error("resolved","Request has resolved or disconnected");return;}
-  if(q.text == null || haxe.io.Bytes.ofString(q.text).length > 8192) {error("invalid_request","Answer exceeds limit");return;}
+  if(q.text == null || haxe.io.Bytes.ofString(q.text).length > 8192) {error(WorkspaceErrorCodes.INVALID_INPUT, "Answer exceeds limit");return;}
   var response:Dynamic;
   if(q.action == "decline") response={behavior:"deny",message:"Declined by user"};
   else if(q.action == "approve" && r.tool != "AskUserQuestion" && r.reviewable) response={behavior:"allow",updatedInput:r.input};
   else if(q.action == "answer-questions" && r.tool == "AskUserQuestion" && r.reviewable) {
    var validated = StructuredQuestions.answers(r.structured,q.text,"claude");
-   if (validated == null) {error("invalid_request","Review and answer every question");return;}
+   if (validated == null) {error(WorkspaceErrorCodes.INVALID_INPUT, "Review and answer every question");return;}
    var answers:Dynamic = {};
    for (id => values in validated) {
     var index = Std.parseInt(id);
-    if (index == null || index < 0 || index >= r.questions.length) {error("invalid_request","Unknown question");return;}
+    if (index == null || index < 0 || index >= r.questions.length) {error(WorkspaceErrorCodes.INVALID_INPUT, "Unknown question");return;}
     Reflect.setField(answers,r.questions[index],values.join(", "));
    }
    var updated = Reflect.copy(r.input); Reflect.setField(updated,"answers",answers);
@@ -468,10 +469,10 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
    var answers:Dynamic={},seen:Map<Int,Bool>=[];
    for(line in q.text.split("\n")) {
     var at=line.indexOf("="),index=Std.parseInt(line.substring(0,at));
-    if(at <= 0 || index == null || Std.string(index) != line.substring(0,at) || index < 0 || index >= r.questions.length || seen.exists(index)) {error("invalid_request","Answer each question as index=value");return;}
+    if(at <= 0 || index == null || Std.string(index) != line.substring(0,at) || index < 0 || index >= r.questions.length || seen.exists(index)) {error(WorkspaceErrorCodes.INVALID_INPUT, "Answer each question as index=value");return;}
     seen.set(index,true);Reflect.setField(answers,r.questions[index],line.substring(at+1));
    }
-   if([for(_ in seen) true].length != r.questions.length) {error("invalid_request","Answer every question");return;}
+   if([for(_ in seen) true].length != r.questions.length) {error(WorkspaceErrorCodes.INVALID_INPUT, "Answer every question");return;}
    var updated=Reflect.copy(r.input);Reflect.setField(updated,"answers",answers);
    response={behavior:"allow",updatedInput:updated};
   } else {error("unsupported_request","Review the complete request before responding");return;}

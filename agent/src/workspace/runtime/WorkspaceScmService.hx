@@ -25,6 +25,7 @@ import workspace.service.WorkspaceScmProtocol;
 import workspace.service.WorkspaceScmProtocol.ScmWatchEvent;
 import workspace.service.WorkspaceScmProtocol.ScmWatchResult;
 import haxeon.rpc.RpcError;
+import workspace.service.WorkspaceErrorCodes;
 
 private typedef ScmRootStream = {
 	var id:String;
@@ -287,11 +288,11 @@ class WorkspaceScmService {
 		if (disposed) return failed(null, complete, "service_closed", "Workspace SCM is closed");
 		if (request == null || request.operationId == null || request.operationId.length == 0
 			|| request.operationId.length > MAX_OPERATION_ID || request.repository == null)
-			return failed(null, complete, "invalid_request", "Invalid SCM operation identity");
+			return failed(null, complete, WorkspaceErrorCodes.INVALID_INPUT, "Invalid SCM operation identity");
 		if (!knownRepository(request.repository)) return failed(null, complete, "not_found", "Repository is outside this workspace");
 		var signature:Bytes;
 		try signature = WorkspaceScmProtocol.APPLY.encodeRequest(request) catch (_:Dynamic)
-			return failed(null, complete, "invalid_request", "Invalid SCM operation payload");
+			return failed(null, complete, WorkspaceErrorCodes.INVALID_INPUT, "Invalid SCM operation payload");
 		var existing = operations.get(request.operationId);
 		if (existing != null) {
 			if (existing.signature.compare(signature) != 0)
@@ -307,7 +308,7 @@ class WorkspaceScmService {
 			return failed(null, complete, "stale_revision", "Repository changed before the operation started");
 		var operation:ScmOperation;
 		try operation = decodeOperation(request) catch (failure:Dynamic)
-			return failed(null, complete, "invalid_request", Std.string(failure));
+			return failed(null, complete, WorkspaceErrorCodes.INVALID_INPUT, Std.string(failure));
 		switch operation {
 			case CreateWorktree(_, _):
 				if (!worktreeInScope(request.repository)) return failed(null, complete, "invalid_directory", "Worktrees must be created inside the workspace");
@@ -537,7 +538,7 @@ private class WorkspaceScmBinding {
 		connection.register(WorkspaceScmProtocol.REPOSITORIES, function(request, context) {
 			if (!allowRead(context) || !checkWorkspace(request == null ? null : request.workspace, context)) return;
 			if (request.root == null || request.root.length == 0 || request.root.length > 128) {
-				fail(context, "invalid_request", "Invalid SCM root");
+				fail(context, WorkspaceErrorCodes.INVALID_INPUT, "Invalid SCM root");
 				return;
 			}
 			var cancel:Void->Void = null;
@@ -563,7 +564,7 @@ private class WorkspaceScmBinding {
 		connection.register(WorkspaceScmProtocol.SNAPSHOT, function(request, context) {
 			if (!allowRead(context) || !checkWorkspace(request == null ? null : request.workspace, context)) return;
 			if (request.repository == null || request.repository.length == 0 || request.repository.length > 256) {
-				fail(context, "invalid_request", "Invalid repository identity");
+				fail(context, WorkspaceErrorCodes.INVALID_INPUT, "Invalid repository identity");
 				return;
 			}
 			if (service.repository(request.repository) == null) {
@@ -581,7 +582,7 @@ private class WorkspaceScmBinding {
 		connection.register(WorkspaceScmProtocol.BRANCHES, function(request, context) {
 			if (!allowRead(context) || !checkWorkspace(request == null ? null : request.workspace, context)) return;
 			if (request.repository == null || request.repository.length == 0 || request.repository.length > 256) {
-				fail(context, "invalid_request", "Invalid repository identity");
+				fail(context, WorkspaceErrorCodes.INVALID_INPUT, "Invalid repository identity");
 				return;
 			}
 			var cancel:Void->Void = null;
@@ -607,7 +608,7 @@ private class WorkspaceScmBinding {
 		connection.register(WorkspaceScmProtocol.ORIGIN, function(request, context) {
 			if (!allowRead(context) || !checkWorkspace(request == null ? null : request.workspace, context)) return;
 			if (request.repository == null || request.repository.length == 0 || request.repository.length > 256) {
-				fail(context, "invalid_request", "Invalid repository identity"); return;
+				fail(context, WorkspaceErrorCodes.INVALID_INPUT, "Invalid repository identity"); return;
 			}
 			var cancel:Void->Void = null;
 			var job = service.origin(request.repository, function(result) {
@@ -625,7 +626,7 @@ private class WorkspaceScmBinding {
 		connection.register(WorkspaceScmProtocol.WATCH, function(request, context) {
 			if (!allowRead(context) || !checkWorkspace(request == null ? null : request.workspace, context)) return;
 			if (request.root == null || request.root.length == 0 || request.root.length > 128 || request.cursor < 0) {
-				fail(context, "invalid_request", "Invalid SCM watch");
+				fail(context, WorkspaceErrorCodes.INVALID_INPUT, "Invalid SCM watch");
 				return;
 			}
 			unwatch(request.root);
@@ -634,7 +635,7 @@ private class WorkspaceScmBinding {
 			};
 			var result = service.watch(request.root, request.epoch, request.cursor, listener);
 			if (result == null) {
-				fail(context, "invalid_request", "Unknown SCM watch root");
+				fail(context, WorkspaceErrorCodes.INVALID_INPUT, "Unknown SCM watch root");
 				return;
 			}
 			watchers.set(request.root, listener);
@@ -644,7 +645,7 @@ private class WorkspaceScmBinding {
 		connection.register(WorkspaceScmProtocol.UNWATCH, function(request, context) {
 			if (!allowRead(context) || !checkWorkspace(request == null ? null : request.workspace, context)) return;
 			if (request.root == null || request.root.length == 0 || request.root.length > 128) {
-				fail(context, "invalid_request", "Invalid SCM watch root");
+				fail(context, WorkspaceErrorCodes.INVALID_INPUT, "Invalid SCM watch root");
 				return;
 			}
 			unwatch(request.root);
@@ -655,12 +656,12 @@ private class WorkspaceScmBinding {
 			if (!allowRead(context) || !checkWorkspace(request == null ? null : request.workspace, context)) return;
 			if (request.repository == null || request.repository.length == 0 || request.repository.length > 256
 				|| request.path == null || request.path.length > 4096) {
-				fail(context, "invalid_request", "Invalid original-content request");
+				fail(context, WorkspaceErrorCodes.INVALID_INPUT, "Invalid original-content request");
 				return;
 			}
 			var reference:ScmRef;
 			try reference = parseReference(request.reference, request.referenceValue) catch (failure:Dynamic) {
-				fail(context, "invalid_request", Std.string(failure));
+				fail(context, WorkspaceErrorCodes.INVALID_INPUT, Std.string(failure));
 				return;
 			}
 			var cancel:Void->Void = null;
@@ -686,7 +687,7 @@ private class WorkspaceScmBinding {
 		connection.register(WorkspaceScmProtocol.APPLY, function(request, context) {
 			if (!allowWrite(context) || !checkWorkspace(request == null ? null : request.workspace, context)) return;
 			if (request.repository == null || request.repository.length == 0 || request.repository.length > 256) {
-				fail(context, "invalid_request", "Invalid repository identity");
+				fail(context, WorkspaceErrorCodes.INVALID_INPUT, "Invalid repository identity");
 				return;
 			}
 			if (isRemoteOperation(request.kind) && !has(WorkspaceScmProtocol.REMOTE)) {
@@ -716,7 +717,7 @@ private class WorkspaceScmBinding {
 				return;
 			}
 			if (request.repository == null || request.repository.length == 0 || request.repository.length > 256) {
-				fail(context, "invalid_request", "Invalid repository identity");
+				fail(context, WorkspaceErrorCodes.INVALID_INPUT, "Invalid repository identity");
 				return;
 			}
 			if (!service.trust(request.repository)) {
@@ -749,7 +750,7 @@ private class WorkspaceScmBinding {
 
 	function checkWorkspace<T>(value:Null<String>, context:haxeon.rpc.RpcContext<T>):Bool {
 		if (value == service.workspace) return true;
-		fail(context, "invalid_request", "Invalid workspace identity");
+		fail(context, WorkspaceErrorCodes.INVALID_INPUT, "Invalid workspace identity");
 		return false;
 	}
 

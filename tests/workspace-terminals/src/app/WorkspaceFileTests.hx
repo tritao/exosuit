@@ -22,6 +22,7 @@ import workspace.service.WorkspaceFileProtocol.FileSearchMatch;
 import workspace.transport.RpcCalls;
 import workspace.transport.ClockTimeSource;
 import workspace.transport.RpcFailures;
+import workspace.service.WorkspaceErrorCodes;
 
 /** The server's side of a memory pair that remembers the largest message it sent: the encoded RPC replies as they go on the wire. */
 private class WireRecorder implements haxeon.rpc.MessageTransport {
@@ -262,7 +263,7 @@ class WorkspaceFileTests {
 		var stale = "";
 		files.stat("workspace", secondId, "note.txt", function(_) throw "A detached root answered", function(error) stale = error.code(), 1000);
 		poll(client, server);
-		require(stale == "invalid_request", "A detached root was still addressable");
+		require(stale == WorkspaceErrorCodes.INVALID_INPUT, "A detached root was still addressable");
 
 		service.setRoots([first, second, outside]);
 		listed = listRoots(files, client, server);

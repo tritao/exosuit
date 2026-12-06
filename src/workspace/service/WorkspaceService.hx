@@ -161,7 +161,7 @@ class WorkspaceService {
 				return;
 			}
 			if (request == null || !validId(request.workspace)) {
-				context.fail(Remote("invalid_request", "Invalid workspace query", false));
+				context.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid workspace query", false));
 				return;
 			}
 			if (request.workspace != id) {
@@ -180,7 +180,7 @@ class WorkspaceService {
 				return;
 			}
 			if (request == null || !validId(request.workspace) || !validId(request.epoch)) {
-				context.fail(Remote("invalid_request", "Invalid group change identity", false));
+				context.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid group change identity", false));
 				return;
 			}
 			if (request.workspace != id || request.epoch != epoch) {
@@ -189,7 +189,7 @@ class WorkspaceService {
 			}
 			if (!validId(request.operation) || !validId(request.group) || !validName(request.name) || request.expectedRevision < (request.action == "create" ? 0 : 1)
 				|| request.action != "create" && request.action != "update" && request.action != "delete") {
-				context.fail(Remote("invalid_request", "Invalid group change", false));
+				context.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid group change", false));
 				return;
 			}
 			var prior = operations.get(request.operation);

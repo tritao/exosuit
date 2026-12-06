@@ -13,6 +13,7 @@ import workspace.runtime.WorkspaceDirectories;
 import workspace.service.WorkspaceAgentPersistence;
 import workspace.service.WorkspaceAgentProtocol;
 import workspace.service.WorkspaceProtocol;
+import workspace.service.WorkspaceErrorCodes;
 
 private typedef PiDialog = {
  var nativeId:String;
@@ -426,7 +427,7 @@ class PiProvider implements AgentMessageSource {
   var ids=q.imageIds;
   if(text == null || (kind!="clear" && (text.length>4096 || (StringTools.trim(text)=="" && (ids==null || ids.length==0))))
    || (kind=="clear" && ids!=null && ids.length>0) || q.request==null || !valid(q.request,128)) {
-   ctx.fail(Remote("invalid_request", "A current input token and a message of at most 4096 bytes are required", false));return;
+   ctx.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "A current input token and a message of at most 4096 bytes are required", false));return;
   }
   var existing=s.inputs.find(q.request);
   if(existing != null) {
@@ -434,9 +435,9 @@ class PiProvider implements AgentMessageSource {
    else ctx.respond(view(s));return;
   }
   if(q.request!=s.inputs.token()) {ctx.fail(Remote("stale_input", "The input token has expired; refresh the session before submitting again", false));return;}
-  if(!s.ready || s.transport==null) {ctx.fail(Remote("disconnected", "Resume Pi before submitting messages", false));return;}
-  if((kind!="queue" && s.inputs.hasNativeOperation()) || (s.busy && s.record.turn==null)) {ctx.fail(Remote("busy", "Wait for the pending Pi operation", false));return;}
-  if(kind=="steer" && !canSteerText(s,text)) {ctx.fail(Remote("invalid_request", "Send extension commands when Pi is idle; steering supports text, skills and prompt templates", false));return;}
+  if(!s.ready || s.transport==null) {ctx.fail(Remote(WorkspaceErrorCodes.AGENT_DISCONNECTED, "Resume Pi before submitting messages", false));return;}
+  if((kind!="queue" && s.inputs.hasNativeOperation()) || (s.busy && s.record.turn==null)) {ctx.fail(Remote(WorkspaceErrorCodes.AGENT_BUSY, "Wait for the pending Pi operation", false));return;}
+  if(kind=="steer" && !canSteerText(s,text)) {ctx.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Send extension commands when Pi is idle; steering supports text, skills and prompt templates", false));return;}
   if(!s.inputs.canAdd(text,kind,ids)) {ctx.fail(Remote("limit", "Pending inputs are limited to eight messages and 4096 total bytes", false));return;}
   var blocks=imageBlocks(s,ids);
   if(blocks==null || !imageFrameFits(text,blocks)) {ctx.fail(Remote("image_unavailable", "An image is unavailable or exceeds the Pi input limit", false));return;}
@@ -528,7 +529,7 @@ class PiProvider implements AgentMessageSource {
   var selected=q.permissionProfile == null ? "supervised" : q.permissionProfile;
   if(!valid(q.id,128) || !valid(q.name,256) || q.thread != null || !mode(selected) || (q.defaultEffort != null && !valid(q.defaultEffort,32))
    || (q.defaultModel != null && !modelId(q.defaultModel))) {
-   ctx.fail(Remote("invalid_request", "Invalid Pi configuration; native session import is not supported yet", false));return;
+   ctx.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid Pi configuration; native session import is not supported yet", false));return;
   }
   var previous=sessions.get(q.id);
   if(previous != null) {
@@ -578,25 +579,25 @@ class PiProvider implements AgentMessageSource {
    ctx.respond(view(s));return;
   }
   if(q.action=="resume-queue" || q.action=="pause-queue") {
-   if(q.action=="resume-queue" && !s.ready) {error("disconnected","Resume Pi before resuming queued messages");return;}
+   if(q.action=="resume-queue" && !s.ready) {error(WorkspaceErrorCodes.AGENT_DISCONNECTED, "Resume Pi before resuming queued messages");return;}
    s.record.queuePaused=q.action=="pause-queue";
    try save(s) catch(_:Dynamic) {error("storage_unavailable","Queue policy could not be saved");return;}
    ctx.respond(view(s));return;
   }
   if(q.action == "connect") {if(s.transport == null) launch(s);ctx.respond(view(s));return;}
   if(q.action == "delete") {
-   if(s.busy || s.dialogs.keys().hasNext() || s.inputs.pending().length>0) {error("busy","Stop Pi and remove its pending inputs before removing this session");return;}
+   if(s.busy || s.dialogs.keys().hasNext() || s.inputs.pending().length>0) {error(WorkspaceErrorCodes.AGENT_BUSY, "Stop Pi and remove its pending inputs before removing this session");return;}
    var result=view(s);
    try {if(persistence != null) persistence.removeAgent(q.id);} catch(_:Dynamic) {storageFailed=true;error("storage_unavailable","Pi removal failed");return;}
    if(s.process != null) processes.release(s.process);sessions.remove(q.id);ctx.respond(result);return;
   }
   if(q.action == "prompt" && promptResumes(s)) {
-   if(q.text==null || q.text.length>8192 || StringTools.trim(q.text)=="") {error("invalid_request","A message of at most 8192 bytes is required");return;}
-   if(q.imageIds!=null && q.imageIds.length>0) {error("disconnected","Resume this Pi session before sending images");return;}
+   if(q.text==null || q.text.length>8192 || StringTools.trim(q.text)=="") {error(WorkspaceErrorCodes.INVALID_INPUT, "A message of at most 8192 bytes is required");return;}
+   if(q.imageIds!=null && q.imageIds.length>0) {error(WorkspaceErrorCodes.AGENT_DISCONNECTED, "Resume this Pi session before sending images");return;}
    s.resumePrompt=q.text;launch(s);ctx.respond(view(s));return;
   }
   var t=s.transport;
-  if(t == null) {error("disconnected","Explicitly resume this Pi session before sending requests");return;}
+  if(t == null) {error(WorkspaceErrorCodes.AGENT_DISCONNECTED, "Explicitly resume this Pi session before sending requests");return;}
   if(q.action == "approve" || q.action == "decline" || q.action == "answer") {
    var d=q.request == null ? null : s.dialogs.get(q.request);
    if(d == null || clock() >= d.expires) {error("resolved","Pi request has resolved or expired");return;}
@@ -605,15 +606,15 @@ class PiProvider implements AgentMessageSource {
    else if(!d.reviewable) {error("unsupported_request","The full Pi request exceeds the view limit; decline it");return;}
    else if(q.action == "approve" && d.method == "confirm") Reflect.setField(response,"confirmed",true);
    else if(q.action == "answer" && d.method != "confirm" && q.text != null && q.text.length <= 8192) {
-    if(d.method == "select" && !d.options.contains(q.text)) {error("invalid_request","Choose an exact Pi option");return;}
+    if(d.method == "select" && !d.options.contains(q.text)) {error(WorkspaceErrorCodes.INVALID_INPUT, "Choose an exact Pi option");return;}
     Reflect.setField(response,"value",q.text);
-   } else {error("invalid_request","Unsupported Pi dialog response");return;}
+   } else {error(WorkspaceErrorCodes.INVALID_INPUT, "Unsupported Pi dialog response");return;}
    if(!t.send(response)) {error("backpressure","Pi response was not queued");return;}
    s.dialogs.remove(q.request);s.record.state=s.dialogs.keys().hasNext() ? "needs-attention" : s.busy ? "working" : s.ready ? "idle" : "reconnecting";
    ctx.respond(view(s));return;
   }
   if(q.action == "stop") {
-   if(!s.busy) {error("busy","No active Pi turn");return;}
+   if(!s.busy) {error(WorkspaceErrorCodes.AGENT_BUSY, "No active Pi turn");return;}
    // Termination is reliable even when Stop races prompt dispatch or an extension dialog.
    s.interrupted=true;var turn=s.record.turn;
    fail(s,"Pi stopped; resume the native conversation to continue","interrupted");
@@ -624,20 +625,20 @@ class PiProvider implements AgentMessageSource {
   if(!s.ready) {error("provider_starting","Pi is initializing");return;}
   if(q.action == "models") {ctx.respond(view(s));return;}
   if(q.action == "commands") {
-   if(s.busy || s.dialogs.keys().hasNext()) {error("busy","Wait for Pi to finish before refreshing commands");return;}
+   if(s.busy || s.dialogs.keys().hasNext()) {error(WorkspaceErrorCodes.AGENT_BUSY, "Wait for Pi to finish before refreshing commands");return;}
    refreshCommands(s);ctx.respond(view(s));return;
   }
   if(q.action == "permissions") {
-   if(s.busy || s.dialogs.keys().hasNext()) {error("busy","Wait for Pi to finish");return;}
+   if(s.busy || s.dialogs.keys().hasNext()) {error(WorkspaceErrorCodes.AGENT_BUSY, "Wait for Pi to finish");return;}
    if(!mode(q.text)) {error("invalid_permissions","Choose supervised, acceptEdits or fullAccess");return;}
    s.record.permissionMode=q.text;
    try save(s) catch(_:Dynamic) {error("storage_unavailable","Pi policy could not be saved");return;}
    fail(s,"Applying Pi policy");launch(s);ctx.respond(view(s));return;
   }
   if(q.action == "model-settings") {
-   if(s.busy || s.dialogs.keys().hasNext()) {error("busy","Wait for Pi to finish");return;}
+   if(s.busy || s.dialogs.keys().hasNext()) {error(WorkspaceErrorCodes.AGENT_BUSY, "Wait for Pi to finish");return;}
    var model=q.model == null ? s.currentModel : q.model;
-   if(model == null || !modelId(model) || !effortSupported(s,model,q.effort)) {error("invalid_request","Unsupported Pi model or thinking level");return;}
+   if(model == null || !modelId(model) || !effortSupported(s,model,q.effort)) {error(WorkspaceErrorCodes.INVALID_INPUT, "Unsupported Pi model or thinking level");return;}
    s.busy=true;s.record.state="reconnecting";
    function done():Void {
     s.busy=false;s.record.state="idle";
@@ -651,9 +652,9 @@ class PiProvider implements AgentMessageSource {
    ctx.respond(view(s));return;
   }
   if(q.action != "prompt") {error("unsupported_request","Unsupported Pi action");return;}
-  if(q.text==null || q.text.length>8192 || (StringTools.trim(q.text)=="" && (q.imageIds==null || q.imageIds.length==0)) || s.busy || s.dialogs.keys().hasNext()) {error("busy","Pi is busy or the prompt is empty/too large");return;}
-  if((q.effort != null && q.effort != s.currentEffort) || (q.model != null && q.model != s.currentModel)) {error("invalid_request","Apply Pi model/thinking settings before sending");return;}
-  if(s.inputs.next()!=null && s.record.queuePaused!=true) {error("busy","Queued messages will run first");return;}
+  if(q.text==null || q.text.length>8192 || (StringTools.trim(q.text)=="" && (q.imageIds==null || q.imageIds.length==0)) || s.busy || s.dialogs.keys().hasNext()) {error(WorkspaceErrorCodes.AGENT_BUSY, "Pi is busy or the prompt is empty/too large");return;}
+  if((q.effort != null && q.effort != s.currentEffort) || (q.model != null && q.model != s.currentModel)) {error(WorkspaceErrorCodes.INVALID_INPUT, "Apply Pi model/thinking settings before sending");return;}
+  if(s.inputs.next()!=null && s.record.queuePaused!=true) {error(WorkspaceErrorCodes.AGENT_BUSY, "Queued messages will run first");return;}
   var directTurn:Null<String>=null;
   if(q.imageIds!=null && q.imageIds.length>0) {
    var blocks=imageBlocks(s,q.imageIds);

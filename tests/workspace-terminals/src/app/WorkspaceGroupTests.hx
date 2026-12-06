@@ -12,6 +12,7 @@ import sys.FileSystem;
 import workspace.transport.RpcCalls;
 import workspace.transport.ClockTimeSource;
 import workspace.transport.RpcFailures;
+import workspace.service.WorkspaceErrorCodes;
 
 class WorkspaceGroupTests {
 	static function require(value:Bool, message:String):Void {
@@ -135,7 +136,7 @@ class WorkspaceGroupTests {
 		var canonical = change("other", "Same", "work", root + "/./group dir", 1, "update");
 		require(canonical != null && canonical.group.cwd == child, "Group directory was not stored in its canonical form");
 		change("other", "Same", "work", root, 2, "update");
-		change("nested", "Same", "parent", null, 0, "update", "invalid_request");
+		change("nested", "Same", "parent", null, 0, "update", WorkspaceErrorCodes.INVALID_INPUT);
 		var info:Null<TerminalInfo> = null;
 		RpcCalls.call(client, WorkspaceTerminalProtocol.OPEN, {
 			workspace: "w",

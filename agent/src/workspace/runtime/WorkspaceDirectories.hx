@@ -6,6 +6,7 @@ import haxeon.rpc.RpcError;
 import workspace.service.GroupFolders;
 import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceProtocol.WorkspaceGroup;
+import workspace.service.WorkspaceErrorCodes;
 
 /** A new session's resolved working directory, or why none could be chosen. */
 typedef SessionDirectory = {path:Null<String>, error:Null<String>};
@@ -80,7 +81,7 @@ class WorkspaceDirectories {
 	public function forAgent(groups:Array<WorkspaceGroup>, group:String, explicit:Null<String>, fail:RpcError->Bool):Null<String> {
 		var resolved = forSession(groups, group, explicit);
 		if (resolved.path == null)
-			fail(Remote(explicit == null ? "invalid_request" : "invalid_directory", resolved.error, false));
+			fail(Remote(explicit == null ? WorkspaceErrorCodes.INVALID_INPUT : "invalid_directory", resolved.error, false));
 		return resolved.path;
 	}
 

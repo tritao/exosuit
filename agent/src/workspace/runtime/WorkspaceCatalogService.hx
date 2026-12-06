@@ -10,6 +10,7 @@ import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceProtocol.WorkspaceGroup;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.service.WorkspaceTerminalProtocol.TerminalRecord;
+import workspace.service.WorkspaceErrorCodes;
 
 /** What the catalog says about the workspace itself; a change to any of it makes the next read a reset. */
 typedef CatalogDescription = {
@@ -153,7 +154,7 @@ class WorkspaceCatalogService {
 		};
 		connection.register(WorkspaceCatalogProtocol.CATALOG, function(query, context) {
 			if (!WorkspaceCatalogProtocol.validQuery(query)) {
-				context.fail(Remote("invalid_request", "Invalid catalog query", false));
+				context.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid catalog query", false));
 				return;
 			}
 			if (query.ref.workspace != workspace && query.ref.workspace != "workspace") {
@@ -171,7 +172,7 @@ class WorkspaceCatalogService {
 		});
 		connection.register(WorkspaceCatalogProtocol.UNWATCH, function(ref, context) {
 			if (!WorkspaceCatalogProtocol.validRef(ref)) {
-				context.fail(Remote("invalid_request", "Invalid workspace", false));
+				context.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid workspace", false));
 				return;
 			}
 			unwatch(connection);

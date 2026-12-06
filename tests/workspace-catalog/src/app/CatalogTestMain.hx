@@ -17,6 +17,7 @@ import workspace.service.WorkspaceTerminalProtocol;
 import workspace.service.WorkspaceTerminalProtocol.TerminalRecord;
 import workspace.transport.RpcCalls;
 import workspace.transport.ClockTimeSource;
+import workspace.service.WorkspaceErrorCodes;
 
 private typedef Link = {var client:RpcConnection; var server:RpcConnection;}
 
@@ -504,8 +505,8 @@ class CatalogTestMain {
 		connect();
 		check(read(null, false, "other").error == "unknown_workspace", "errors: unknown_workspace");
 		check(read(null, false, "workspace").page != null, "errors: \"workspace\" names this service");
-		check(read("").error == "invalid_request", "errors: an empty token is invalid_request");
-		check(read(null, false, "").error == "invalid_request", "errors: an empty workspace is invalid_request");
+		check(read("").error == WorkspaceErrorCodes.INVALID_INPUT, "errors: an empty token is invalid_input");
+		check(read(null, false, "").error == WorkspaceErrorCodes.INVALID_INPUT, "errors: an empty workspace is invalid_input");
 	}
 
 	static function check(condition:Bool, message:String):Void {

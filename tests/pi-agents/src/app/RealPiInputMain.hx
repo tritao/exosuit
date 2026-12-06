@@ -11,6 +11,7 @@ import process.ProcessManager;
 import workspace.transport.RpcCalls;
 import workspace.transport.ClockTimeSource;
 import workspace.transport.RpcFailures;
+import workspace.service.WorkspaceErrorCodes;
 
 class RealPiInputMain {
  static function require(ok:Bool,message:String):Void {if(!ok) throw message;}
@@ -46,8 +47,8 @@ class RealPiInputMain {
   wait(function() {action("read");return (cast view().nativePending:Array<AgentNativeInput>).length>0;});
   action("clear-native-queue","",view().inputToken);idleInputs();
   require((cast view().nativePending:Array<AgentNativeInput>).length==0,"Pi did not clear its queue");
-  token=view().inputToken;action("steer","/fixture-command",token);require(code=="invalid_request" && view().inputToken==token,"Active extension command was executed or consumed its token");
-  action("steer","/skill:unadvertised",token);require(code=="invalid_request" && view().inputToken==token,"Unadvertised slash steer consumed a token");
+  token=view().inputToken;action("steer","/fixture-command",token);require(code==WorkspaceErrorCodes.INVALID_INPUT && view().inputToken==token,"Active extension command was executed or consumed its token");
+  action("steer","/skill:unadvertised",token);require(code==WorkspaceErrorCodes.INVALID_INPUT && view().inputToken==token,"Unadvertised slash steer consumed a token");
   action("steer","/skill:fixture-skill adjust the task",token);idleInputs();
   require([for(m in (cast view().nativePending:Array<AgentNativeInput>)) if(m.text.indexOf("PI_SKILL_EXPANSION_MARKER")>=0) true].length==1,"Native Pi steering did not expand skill");
   action("steer","/skill:fixture-skill adjust the task",token);require(code=="","Duplicate native steer failed");
