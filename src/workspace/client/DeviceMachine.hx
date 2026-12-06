@@ -285,7 +285,7 @@ class DeviceMachine {
 			if (!answersFor(value, relayId, machineId)) {
 				error = "The machine answered for another machine id";
 				revision++;
-				connection.close("machine_identity_conflict");
+				connection.close();
 				return;
 			}
 			machineId = value.machine;
@@ -308,7 +308,7 @@ class DeviceMachine {
 			// tells the device: the old Noise session is dead and every request times out. Closing the connection makes the client dial
 			// again, with a fresh handshake the new machine process accepts.
 			if (failure.code() == "timeout")
-				connection.close("directory_timeout");
+				connection.close();
 		});
 	}
 
