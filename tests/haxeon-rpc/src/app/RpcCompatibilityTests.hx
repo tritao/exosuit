@@ -18,6 +18,7 @@ import workspace.service.MachineDirectoryProtocol;
 import workspace.service.MachineDirectoryProtocol.MachineDirectory;
 import workspace.service.MachineDirectoryProtocol.MachineStreamFrame;
 import workspace.service.WorkspaceScmProtocol;
+import workspace.service.WorkspaceErrorCodes;
 import workspace.transport.RpcCalls;
 import std.time.ManualTime;
 
@@ -529,9 +530,9 @@ class RpcCompatibilityTests {
 		}, failure);
 		server.poll();
 		client.poll();
-		require(errors.length == 4 && errors[0] == "unknown_method" && errors[1] == "invalid_request" && errors[2] == "unknown_workspace"
+		require(errors.length == 4 && errors[0] == "unknown_method" && errors[1] == WorkspaceErrorCodes.INVALID_INPUT && errors[2] == "unknown_workspace"
 			&& errors[3] == "unauthorized",
-			"Method error contract changed");
+			"Method error contract changed: " + errors.join(", "));
 		var success = false;
 		RpcCalls.call(client, WorkspaceProtocol.QUERY, {workspace: "w"}, 1000, function(value) {
 			success = value.cursor == 0 && value.groups[0].revision == 1;
@@ -558,7 +559,7 @@ class RpcCompatibilityTests {
 		service.bind(server, [WorkspaceProtocol.READ, WorkspaceProtocol.WRITE, WorkspaceProtocol.TREE]);
 		var failures = 0;
 		var failure = function(error:RpcError) {
-			require(error.code() == "invalid_request" && !error.mayHaveRun(), "Incomplete identity was not rejected before dispatch");
+			require(error.code() == WorkspaceErrorCodes.INVALID_INPUT && !error.mayHaveRun(), "Incomplete identity was not rejected before dispatch");
 			failures++;
 		};
 		for (hex in ["8501a17703a26f7004a167050106a34e6577", "8501a17702a16503a26f7004a16706a34e6577"]) {
