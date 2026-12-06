@@ -287,7 +287,7 @@ class WorkspaceService {
 		connection.register(WorkspaceProtocol.GROUP, mutate);
 		return function() {
 			observer.granted = false;
-			connection.close("authorization_revoked");
+			connection.close();
 			prune();
 		};
 	}
