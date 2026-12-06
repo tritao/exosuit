@@ -8,6 +8,7 @@ import workspace.storage.WorkspaceSqliteStore;
 import workspace.service.WorkspaceService;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 class TerminalCloseServiceTests {
  static function require(ok:Bool,why:String):Void {if(!ok) throw why;}
@@ -16,7 +17,7 @@ class TerminalCloseServiceTests {
   var store=new WorkspaceSqliteStore(root+"/close-contract.sqlite","w",seed.snapshot(),root);
   var clock=function() return Sys.time()*1000;
   var manager=TestTerminals.manager("w","owner",root,65536,store,function() return seed.snapshot().groups,"close");
-  var pair=MemoryTransport.pair(),client=new RpcConnection(pair.client,clock),server=new RpcConnection(pair.server,clock);
+  var pair=MemoryTransport.pair(),client=new RpcConnection(pair.client,new ClockTimeSource(clock)),server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   manager.bind(server,[WorkspaceTerminalProtocol.READ,WorkspaceTerminalProtocol.CONTROL,WorkspaceTerminalProtocol.CATALOG]);
   function step():Void {server.poll();manager.poll();client.poll();Sys.sleep(0.002);}
   function wait(done:Void->Bool):Void {var deadline=clock()+5000;while(!done()) {require(clock()<deadline,"terminal close contract timed out");step();}}
@@ -39,7 +40,7 @@ class TerminalCloseServiceTests {
   remove(target,false);require(code=="terminal_running" && manager.activeCount()==2,"ordinary forget terminated live terminal");
   var stale:TerminalRecord=cast Reflect.copy(target);stale.revision+=1;
   remove(stale,true);require(code=="stale_revision" && manager.activeCount()==2,"stale close killed a terminal");
-  var roPair=MemoryTransport.pair(),ro=new RpcConnection(roPair.client,clock),roServer=new RpcConnection(roPair.server,clock);
+  var roPair=MemoryTransport.pair(),ro=new RpcConnection(roPair.client,new ClockTimeSource(clock)),roServer=new RpcConnection(roPair.server,new ClockTimeSource(clock));
   manager.bind(roServer,[WorkspaceTerminalProtocol.READ,WorkspaceTerminalProtocol.CATALOG]);
   var denied=false;
   RpcCalls.call(ro, WorkspaceTerminalProtocol.FORGET,{workspace:"w",instance:"owner",id:target.id,resourceInstance:target.instance,expectedRevision:target.revision,terminate:true},1000,
@@ -53,7 +54,7 @@ class TerminalCloseServiceTests {
   // A terminal the next daemon took back from its host: Close ends it and removes it.
   store=new WorkspaceSqliteStore(root+"/close-contract.sqlite","w",seed.snapshot(),root);
   manager=TestTerminals.manager("w","next-owner",root,65536,store,function() return seed.snapshot().groups,"close");
-  pair=MemoryTransport.pair();client=new RpcConnection(pair.client,clock);server=new RpcConnection(pair.server,clock);
+  pair=MemoryTransport.pair();client=new RpcConnection(pair.client,new ClockTimeSource(clock));server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   manager.bind(server,[WorkspaceTerminalProtocol.CONTROL,WorkspaceTerminalProtocol.CATALOG]);
   var archived=record(other.id);done=false;code="";
   RpcCalls.call(client, WorkspaceTerminalProtocol.FORGET,{workspace:"w",instance:"next-owner",id:archived.id,resourceInstance:archived.instance,expectedRevision:archived.revision,terminate:true},1000,

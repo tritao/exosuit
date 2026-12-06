@@ -8,6 +8,7 @@ import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceTerminalPersistence;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 /** The terminal service keeps a terminal's position among its siblings: it is set with a rename or move, bounded, and survives a restart. */
 class TerminalOrderTest {
@@ -23,7 +24,7 @@ class TerminalOrderTest {
   var manager=new WorkspaceTerminalManager("w","owner",root,hosts(),65536,store,function() { return groups; });
   var clock=function() { return Sys.time()*1000; };
   var pair=MemoryTransport.pair();
-  var client=new RpcConnection(pair.client,clock), server=new RpcConnection(pair.server,clock);
+  var client=new RpcConnection(pair.client,new ClockTimeSource(clock)), server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   manager.bind(server,[WorkspaceTerminalProtocol.READ,WorkspaceTerminalProtocol.CATALOG,WorkspaceTerminalProtocol.CONTROL]);
   var code="", answered:Null<TerminalRecord>=null;
   function rename(group:String,?order:Int):Void {

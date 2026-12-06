@@ -6,6 +6,7 @@ import workspace.storage.WorkspaceSqliteStore;
 import workspace.service.WorkspaceService;
 import workspace.service.WorkspaceProtocol;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 private typedef Link = {var client:RpcConnection; var server:RpcConnection;}
 
@@ -45,8 +46,8 @@ class PersistenceTestMain {
 		var caps = [WorkspaceProtocol.READ, WorkspaceProtocol.WRITE, WorkspaceProtocol.TREE];
 		var pair = MemoryTransport.pair(1048576, 128);
 		var clock = function() return 0.0;
-		var client = RpcHandshake.client(pair.client, clock, new RpcPeerOptions("test", caps), caps);
-		var server = RpcHandshake.server(pair.server, clock, new RpcPeerOptions("test", caps));
+		var client = RpcHandshake.client(pair.client, new ClockTimeSource(clock), new RpcPeerOptions("test", caps), caps);
+		var server = RpcHandshake.server(pair.server, new ClockTimeSource(clock), new RpcPeerOptions("test", caps));
 		for (_ in 0...8) {
 			client.poll();
 			server.poll();
@@ -96,8 +97,8 @@ class PersistenceTestMain {
 			var store = new WorkspaceSqliteStore(path, "workspace", seed());
 			var service = new WorkspaceService("workspace", "ignored-on-reopen", seed().groups, 256, 16, store, resolve);
 			var pair = MemoryTransport.pair(1048576, 128), clock = function() return 0.0;
-			var client = RpcHandshake.client(pair.client, clock, new RpcPeerOptions("test", caps), caps);
-			var server = RpcHandshake.server(pair.server, clock, new RpcPeerOptions("test", caps));
+			var client = RpcHandshake.client(pair.client, new ClockTimeSource(clock), new RpcPeerOptions("test", caps), caps);
+			var server = RpcHandshake.server(pair.server, new ClockTimeSource(clock), new RpcPeerOptions("test", caps));
 			for (_ in 0...8) { client.poll(); server.poll(); }
 			service.bind(server.connection, caps);
 			return {store: store, link: {client: client.connection, server: server.connection}, service: service};

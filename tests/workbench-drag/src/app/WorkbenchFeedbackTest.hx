@@ -8,6 +8,7 @@ import haxeon.ui.core.RenderNode;
 import workspace.client.RpcWorkspaceWorkbenchClient;
 import workspace.service.WorkspaceAgentProtocol;
 import workspace.service.WorkspaceTerminalProtocol;
+import workspace.transport.ClockTimeSource;
 
 class WorkbenchFeedbackTest {
  static function require(ok:Bool,why:String):Void {if(!ok) throw why;}
@@ -18,7 +19,7 @@ class WorkbenchFeedbackTest {
   var pendingCatalog:Null<haxeon.rpc.RpcContext<AgentCatalog>>=null;
   var clock=function() return now;
   var pair=MemoryTransport.pair();
-  var connection=new RpcConnection(pair.client,clock), server=new RpcConnection(pair.server,clock);
+  var connection=new RpcConnection(pair.client,new ClockTimeSource(clock)), server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   var agent:AgentRecord={id:"agent",name:"Claude",group:"work",cwd:"/workspace",thread:"native-thread",
    state:"disconnected",turn:null,workspaceRoot:"/workspace",provider:"claude"};
   server.register(WorkspaceAgentProtocol.LIST,function(q,ctx) {

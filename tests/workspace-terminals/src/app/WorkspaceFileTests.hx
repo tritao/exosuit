@@ -20,6 +20,7 @@ import workspace.service.WorkspaceFileProtocol.FileSearchPageResult;
 import workspace.service.WorkspaceFileProtocol.FileSearchHandle;
 import workspace.service.WorkspaceFileProtocol.FileSearchMatch;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 /** The server's side of a memory pair that remembers the largest message it sent: the encoded RPC replies as they go on the wire. */
 private class WireRecorder implements haxeon.rpc.MessageTransport {
@@ -80,8 +81,8 @@ class WorkspaceFileTests {
 		var service = new WorkspaceFileService("workspace", [folder, searchFolder], clock);
 		var pair = MemoryTransport.pair();
 		var wire = new WireRecorder(pair.server);
-		var client = new RpcConnection(pair.client, clock);
-		var server = new RpcConnection(wire, clock);
+		var client = new RpcConnection(pair.client, new ClockTimeSource(clock));
+		var server = new RpcConnection(wire, new ClockTimeSource(clock));
 		var files = new WorkspaceFileClient(client);
 		var revoke = service.bind(server, [WorkspaceFileProtocol.READ]);
 		var root = WorkspaceFileService.ROOT_ID;
@@ -131,7 +132,7 @@ class WorkspaceFileTests {
 
 		// A service that sends shorter chunks than asked (an older or busier one): the reader goes on from each length.
 		var shortPair = MemoryTransport.pair();
-		var shortClient = new RpcConnection(shortPair.client, clock), shortServer = new RpcConnection(shortPair.server, clock);
+		var shortClient = new RpcConnection(shortPair.client, new ClockTimeSource(clock)), shortServer = new RpcConnection(shortPair.server, new ClockTimeSource(clock));
 		var asks = 0;
 		shortServer.register(WorkspaceFileProtocol.READ_OPEN, function(request, context) context.respond({workspace: request.workspace,
 			root: request.root, path: request.path, handle: "short", revision: "r1", size: Int64.ofInt(big.length), initialBytes: null}));
@@ -211,8 +212,8 @@ class WorkspaceFileTests {
 		var clock = function() return 1000.0;
 		var service = new WorkspaceFileService("workspace", [first, second], clock);
 		var pair = MemoryTransport.pair();
-		var client = new RpcConnection(pair.client, clock);
-		var server = new RpcConnection(pair.server, clock);
+		var client = new RpcConnection(pair.client, new ClockTimeSource(clock));
+		var server = new RpcConnection(pair.server, new ClockTimeSource(clock));
 		var files = new WorkspaceFileClient(client);
 		var revoke = service.bind(server, [WorkspaceFileProtocol.READ]);
 
@@ -281,8 +282,8 @@ class WorkspaceFileTests {
 		var clock = function() return 1000.0;
 		var service = new WorkspaceFileService("workspace", [first, second], clock);
 		var pair = MemoryTransport.pair();
-		var client = new RpcConnection(pair.client, clock);
-		var server = new RpcConnection(pair.server, clock);
+		var client = new RpcConnection(pair.client, new ClockTimeSource(clock));
+		var server = new RpcConnection(pair.server, new ClockTimeSource(clock));
 		var files = new WorkspaceFileClient(client);
 		var revoke = service.bind(server, [WorkspaceFileProtocol.READ]);
 		service.setRoots([second]);
@@ -398,8 +399,8 @@ class WorkspaceFileTests {
 		var clock = function() return now;
 		var service = new WorkspaceFileService("workspace", [rootPath, secondRootPath], clock);
 		var pair = MemoryTransport.pair();
-		var client = new RpcConnection(pair.client, clock);
-		var server = new RpcConnection(pair.server, clock);
+		var client = new RpcConnection(pair.client, new ClockTimeSource(clock));
+		var server = new RpcConnection(pair.server, new ClockTimeSource(clock));
 		var files = new WorkspaceFileClient(client);
 		var revoke = service.bind(server, [WorkspaceFileProtocol.READ]);
 
@@ -628,8 +629,8 @@ class WorkspaceFileTests {
 		require(closedAgain != null && !closedAgain.closed, "Closing an unknown handle disclosed or recreated its state");
 
 		var foreignPair = MemoryTransport.pair();
-		var foreignClient = new RpcConnection(foreignPair.client, clock);
-		var foreignServer = new RpcConnection(foreignPair.server, clock);
+		var foreignClient = new RpcConnection(foreignPair.client, new ClockTimeSource(clock));
+		var foreignServer = new RpcConnection(foreignPair.server, new ClockTimeSource(clock));
 		var revokeForeign = service.bind(foreignServer, [WorkspaceFileProtocol.READ]);
 		var foreignHandle = "";
 		RpcCalls.call(foreignClient, WorkspaceFileProtocol.READ_CHUNK,
@@ -834,8 +835,8 @@ class WorkspaceFileTests {
 		require(expiredSearch == "invalid_handle", "Idle workspace search expiry was not explicit");
 
 		var deniedPair = MemoryTransport.pair();
-		var deniedClient = new RpcConnection(deniedPair.client, clock);
-		var deniedServer = new RpcConnection(deniedPair.server, clock);
+		var deniedClient = new RpcConnection(deniedPair.client, new ClockTimeSource(clock));
+		var deniedServer = new RpcConnection(deniedPair.server, new ClockTimeSource(clock));
 		var revokeDenied = service.bind(deniedServer, []);
 		var denied = "";
 		RpcCalls.call(deniedClient, WorkspaceFileProtocol.ROOTS, {workspace: "workspace"}, 1000,

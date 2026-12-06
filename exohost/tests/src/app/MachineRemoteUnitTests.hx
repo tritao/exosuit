@@ -22,6 +22,7 @@ import workspace.transport.ForwardedStream;
 import workspace.transport.ForwardedStream.PushbackTransport;
 import workspace.transport.StreamMultiplexer;
 import workspace.transport.StreamMultiplexer.MuxStream;
+import workspace.transport.ClockTimeSource;
 
 /**
 	The machine's remote access in exohost (ADR 0005 section 4): what an owner can grant, the device store, the intro
@@ -307,7 +308,7 @@ class MachineRemoteUnitTests {
 		var session = new MachineDeviceSession("dev", channel.server, host, clock);
 		var streams = new StreamMultiplexer(channel.client);
 		var options = new RpcPeerOptions("test/1", [MachineDirectoryProtocol.CAPABILITY], [], 5000, 65000, 16, 400000);
-		var shake = RpcHandshake.client(streams.machineStream(), clock, options, [MachineDirectoryProtocol.CAPABILITY]);
+		var shake = RpcHandshake.client(streams.machineStream(), new ClockTimeSource(clock), options, [MachineDirectoryProtocol.CAPABILITY]);
 		var device:Null<RpcConnection> = null;
 		function pump(until:Void->Bool):Bool {
 			var deadline = Sys.time() + 3;

@@ -11,6 +11,7 @@ import workspace.service.TerminalReplayLog;
 import workspace.service.WorkspaceTerminalProtocol;
 import terminalkit.Emulator;
 import terminalsession.TerminalSession;
+import workspace.transport.ClockTimeSource;
 
 /** Deterministic RPC replay using the same journal and emulator as the daemon. */
 private class ReplayFixture {
@@ -58,8 +59,8 @@ private class ReplayFixture {
     watched = false; stamp = "";
     var pair = MemoryTransport.pair(), clock = function() return Sys.time() * 1000;
     // Production message limits: a large screen's snapshot must arrive in pages.
-    endpoint.connection = new RpcConnection(pair.client, clock, 262144, 32, 1048576);
-    server = new RpcConnection(pair.server, clock, 262144, 32, 1048576);
+    endpoint.connection = new RpcConnection(pair.client, new ClockTimeSource(clock), 262144, 32, 1048576);
+    server = new RpcConnection(pair.server, new ClockTimeSource(clock), 262144, 32, 1048576);
     server.register(WorkspaceTerminalProtocol.OPEN, function(r, c) { openedColumns = r.columns; openedRows = r.rows; watched = r.watch == true && notifications && !legacy; c.respond(info()); });
     server.register(WorkspaceTerminalProtocol.RESIZE, function(r, c) { resize(r.columns, r.rows); c.respond(info()); });
     server.register(WorkspaceTerminalProtocol.UNWATCH, function(r, c) { watched = false; unwatches++; c.respond(r); });

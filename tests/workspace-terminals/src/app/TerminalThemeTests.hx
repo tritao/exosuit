@@ -10,6 +10,7 @@ import workspace.service.WorkspaceTerminalProtocol;
 import terminalsession.TerminalSession;
 import terminalkit.Emulator;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 class TerminalThemeTests {
   static function require(value:Bool,message:String):Void { if (!value) throw message; }
@@ -45,7 +46,7 @@ class TerminalThemeTests {
       +"finally: os.write(fd,b'\\x1b[?2031l'); termios.tcsetattr(fd,termios.TCSANOW,old); os.close(fd)\n"
       +"print('NOTIFIED:'+result.hex(),flush=True)\n");
     var clock=function() return Sys.time()*1000;
-    var pair=MemoryTransport.pair(), client=new RpcConnection(pair.client,clock), server=new RpcConnection(pair.server,clock);
+    var pair=MemoryTransport.pair(), client=new RpcConnection(pair.client,new ClockTimeSource(clock)), server=new RpcConnection(pair.server,new ClockTimeSource(clock));
     var manager=TestTerminals.manager("workspace","theme-test",root);
     manager.bind(server,[WorkspaceTerminalProtocol.READ,WorkspaceTerminalProtocol.CONTROL]);
     var endpoint=new TestEndpoint(client);
@@ -81,7 +82,7 @@ class TerminalThemeTests {
     var restarted=StringTools.replace(light,"LIGHT:","RESTART:");
     until(function() return text(session.emulator).indexOf(restarted)>=0,"Replacement shell did not receive the controlling theme");
     // A second reader cannot overwrite the controlling terminal's theme.
-    var other=MemoryTransport.pair(), reader=new RpcConnection(other.client,clock), readServer=new RpcConnection(other.server,clock);
+    var other=MemoryTransport.pair(), reader=new RpcConnection(other.client,new ClockTimeSource(clock)), readServer=new RpcConnection(other.server,new ClockTimeSource(clock));
     manager.bind(readServer,[WorkspaceTerminalProtocol.READ,WorkspaceTerminalProtocol.CONTROL]);
     var denied="";
     RpcCalls.call(reader, WorkspaceTerminalProtocol.RESIZE,{workspace:"workspace",instance:"theme-test",id:"theme-shell",columns:80,rows:24,

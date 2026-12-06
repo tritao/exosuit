@@ -16,6 +16,7 @@ import workspace.transport.NativeRpcConnector;
 import workspace.transport.NativeRpcHub;
 import workspace.client.WorkspaceIds;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 /**
 	Desktop-side helper for the phone rigs: it talks to a workspace service's local socket (`--socket S`) to make the
@@ -66,7 +67,7 @@ class MobilePairingAdminMain {
 		if (socket == null || mode == "") throw "--socket and a mode are required";
 		var runtime = Runtime.start(), hub = new NativeRpcHub(runtime.events), clock = function() return NativeKit.nk_time_seconds() * 1000;
 		var connection:Null<RpcConnection> = null;
-		var client = new RpcClient(new NativeRpcConnector(hub, NativeRpcHub.local(socket)), clock, function() return 0.5,
+		var client = new RpcClient(new NativeRpcConnector(hub, NativeRpcHub.local(socket)), new ClockTimeSource(clock), function() return 0.5,
 			new RpcPeerOptions("exosuit-editor/1", [WorkspaceProtocol.READ, WorkspaceProtocol.WRITE, WorkspaceProtocol.TREE,
 				WorkspaceProtocol.IDENTITY_CAPABILITY, WorkspaceCatalogProtocol.CAPABILITY,
 				WorkspaceAgentProtocol.READ, WorkspaceAgentProtocol.CONTROL, WorkspaceTerminalProtocol.READ, WorkspaceTerminalProtocol.CONTROL],

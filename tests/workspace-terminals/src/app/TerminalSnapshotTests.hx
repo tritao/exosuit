@@ -7,6 +7,7 @@ import terminalkit.Emulator;
 import workspace.service.TerminalSnapshotPages;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 /** Screen snapshots of real-shaped output: taken, served in pages and restored into a fresh emulator. */
 class TerminalSnapshotTests {
@@ -58,7 +59,7 @@ class TerminalSnapshotTests {
 
 		// Pages reassemble the snapshot exactly; a finished or replaced snapshot cannot be read again.
 		var pair = MemoryTransport.pair(), clock = function() return Sys.time() * 1000;
-		var viewer = new RpcConnection(pair.server, clock), other = new RpcConnection(MemoryTransport.pair().server, clock);
+		var viewer = new RpcConnection(pair.server, new ClockTimeSource(clock)), other = new RpcConnection(MemoryTransport.pair().server, new ClockTimeSource(clock));
 		var pages = new TerminalSnapshotPages();
 		var info:TerminalInfo = {id: "t", cwd: "/", state: "running", exitCode: 0, columns: 277, rows: 65, start: 0, end: 10};
 		var first = pages.start(viewer, "t", shot, info, 7, 0);
@@ -118,8 +119,8 @@ class TerminalSnapshotTests {
 		var clock = function() return Sys.time() * 1000;
 		var manager = TestTerminals.manager("w", "instance", root, 65536);
 		var pair = MemoryTransport.pair();
-		var client = new RpcConnection(pair.client, clock, 262144, 32, 1048576);
-		var server = new RpcConnection(pair.server, clock, 262144, 32, 1048576);
+		var client = new RpcConnection(pair.client, new ClockTimeSource(clock), 262144, 32, 1048576);
+		var server = new RpcConnection(pair.server, new ClockTimeSource(clock), 262144, 32, 1048576);
 		manager.bind(server, [WorkspaceTerminalProtocol.READ, WorkspaceTerminalProtocol.CONTROL]);
 		var step = function() { client.poll(); server.poll(); manager.poll(); client.poll(); };
 		var opened = false;

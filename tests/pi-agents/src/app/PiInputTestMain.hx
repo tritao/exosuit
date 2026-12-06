@@ -9,6 +9,7 @@ import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.RpcConnection;
 import process.ProcessManager;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 @:access(workspace.provider.AgentImageStaging)
 class PiInputTestMain {
@@ -32,7 +33,7 @@ class PiInputTestMain {
   var store=new WorkspaceSqliteStore(root+"/agents.sqlite","w",seed.snapshot(),root);
   var python=Sys.getEnv("EXOSUIT_TEST_PYTHON");if(python==null || python=="") python="python3";
   function build():workspace.provider.WorkspaceAgentService return new workspace.provider.WorkspaceAgentService("w", "owner", dirs.root, workspace.provider.AgentProviderFactory.built([new workspace.provider.CodexProvider("owner", dirs, function() return seed.snapshot().groups, processes, clock, store, "missing-codex", null, null), new PiProvider(dirs,function() return seed.snapshot().groups,processes,clock,root,store,python,script)]), store,"pi-image-fixture");
-  var provider=build(),pair=MemoryTransport.pair(),client=new RpcConnection(pair.client,clock),server=new RpcConnection(pair.server,clock);
+  var provider=build(),pair=MemoryTransport.pair(),client=new RpcConnection(pair.client,new ClockTimeSource(clock)),server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   provider.bind(server,[WorkspaceAgentProtocol.READ,WorkspaceAgentProtocol.CONTROL]);
   var value:Null<AgentView>=null,code="";
   function view():AgentView return cast value;
@@ -116,7 +117,7 @@ class PiInputTestMain {
   var lost=view().inputToken;action("steer","lost-steer",lost,[steerImage]);until("uncertain");
   require(view().queuePaused==true,"Transport loss did not pause queue");
   provider.dispose();client.close();server.close();
-  pair=MemoryTransport.pair();client=new RpcConnection(pair.client,clock);server=new RpcConnection(pair.server,clock);
+  pair=MemoryTransport.pair();client=new RpcConnection(pair.client,new ClockTimeSource(clock));server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   provider=build();provider.bind(server,[WorkspaceAgentProtocol.READ,WorkspaceAgentProtocol.CONTROL]);
   require(processes.activeCount()==0,"Restart relaunched Pi automatically");
   action("read");
@@ -157,7 +158,7 @@ class PiInputTestMain {
   }
   action("queue","receipt-0",old);require(code=="stale_input","Evicted delivery token was accepted again");
   // Read-only attachments cannot enqueue or steer.
-  var roPair=MemoryTransport.pair(),ro=new RpcConnection(roPair.client,clock),roServer=new RpcConnection(roPair.server,clock),denied=false;
+  var roPair=MemoryTransport.pair(),ro=new RpcConnection(roPair.client,new ClockTimeSource(clock)),roServer=new RpcConnection(roPair.server,new ClockTimeSource(clock)),denied=false;
   provider.bind(roServer,[WorkspaceAgentProtocol.READ]);
   RpcCalls.call(ro, WorkspaceAgentProtocol.ACTION,{workspace:"w",instance:"owner",id:"pi",action:"queue",text:"unauthorized",request:view().inputToken},5000,
    function(_) throw "Read-only queue succeeded",function(e) {require(e.code=="unauthorized","Wrong authorization failure");denied=true;});roServer.poll();ro.poll();require(denied,"Missing read-only rejection");

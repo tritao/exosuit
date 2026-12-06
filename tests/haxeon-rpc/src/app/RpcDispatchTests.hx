@@ -7,7 +7,9 @@ import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcContext;
 import haxeon.rpc.RpcError;
 import haxeon.rpc.RpcMethod;
+import std.time.ManualTime;
 import std.wire.MessagePack;
+import workspace.transport.ClockTimeSource;
 
 @:wire typedef Query = {@:id(1) var name:String;}
 @:wire typedef Answer = {@:id(1) var text:String;}
@@ -31,14 +33,26 @@ class RpcDispatchTests {
 		return future;
 	}
 
+	/** The message a fresh connection writes for `write`, as raw bytes, to replay on another transport. */
+	static function sent(write:RpcConnection->Void):Bytes {
+		var probe = MemoryTransport.pair(4096, 16);
+		var connection = new RpcConnection(probe.client, new ManualTime(), 1024, 4, 4096);
+		write(connection);
+		var bytes = probe.server.receive();
+		connection.close();
+		if (bytes == null)
+			throw "the probe connection wrote nothing";
+		return bytes;
+	}
+
 	public static function run():Void {
 		var method = new RpcMethod<Query, Answer>(100, function(value:Query) return MessagePack.encode(value),
 			function(bytes:Bytes):Query return MessagePack.decode(bytes), function(value:Answer) return MessagePack.encode(value),
 			function(bytes:Bytes):Answer return MessagePack.decode(bytes));
 		var now = 0.0;
 		var pair = MemoryTransport.pair(4096, 16);
-		var client = new RpcConnection(pair.client, function() return now, 1024, 2, 4096);
-		var server = new RpcConnection(pair.server, function() return now, 1024, 2, 4096);
+		var client = new RpcConnection(pair.client, new ClockTimeSource(function() return now), 1024, 2, 4096);
+		var server = new RpcConnection(pair.server, new ClockTimeSource(function() return now), 1024, 2, 4096);
 		var contexts:Array<RpcContext<Answer>> = [];
 		var names:Array<String> = [];
 		server.register(method, function(request, context) {
@@ -89,8 +103,8 @@ class RpcDispatchTests {
 		require(observe(client.call(method, {name: "closed"}, 100), success, failure).isComplete() && !ambiguous[5], "pre-dispatch disconnect ambiguous");
 
 		pair = MemoryTransport.pair(4096, 1);
-		client = new RpcConnection(pair.client, function() return now, 1024, 2, 4096);
-		server = new RpcConnection(pair.server, function() return now, 1024, 2, 4096);
+		client = new RpcConnection(pair.client, new ClockTimeSource(function() return now), 1024, 2, 4096);
+		server = new RpcConnection(pair.server, new ClockTimeSource(function() return now), 1024, 2, 4096);
 		observe(client.call(method, {name: "unknown"}, 100), success, failure);
 		server.poll();
 		client.poll();
@@ -117,7 +131,7 @@ class RpcDispatchTests {
 
 		// A slow consumer cannot grow the response/notification queue indefinitely.
 		pair = MemoryTransport.pair(4096, 1);
-		server = new RpcConnection(pair.server, function() return now, 1024, 2, 4096);
+		server = new RpcConnection(pair.server, new ClockTimeSource(function() return now), 1024, 2, 4096);
 		for (index in 0...3)
 			require(server.notify(101, {text: "queued"}, function(value:Answer) return MessagePack.encode(value)), "bounded queue rejected early");
 		require(server.bufferedBytes() > 0 && server.bufferedBytes() <= 4096, "queued notification bytes unbounded");
@@ -128,8 +142,8 @@ class RpcDispatchTests {
 
 		// The server bounds independently retained asynchronous handlers.
 		pair = MemoryTransport.pair(4096, 16);
-		client = new RpcConnection(pair.client, function() return now, 1024, 4, 4096);
-		server = new RpcConnection(pair.server, function() return now, 1024, 1, 4096);
+		client = new RpcConnection(pair.client, new ClockTimeSource(function() return now), 1024, 4, 4096);
+		server = new RpcConnection(pair.server, new ClockTimeSource(function() return now), 1024, 1, 4096);
 		var saved:Array<RpcContext<Answer>> = [];
 		server.register(method, function(request, context) {
 			saved.push(context);
@@ -143,38 +157,27 @@ class RpcDispatchTests {
 		malformedRequest.set(0, 0xc1);
 		saved[0].respond({text: "done"});
 		client.poll();
-		pair.client.send(haxeon.rpc.RpcProtocol.encode(haxeon.rpc.RpcEnvelope.Request(3, haxeon.rpc.RpcMethodKey.Id(100), 100, malformedRequest), 1024));
+		// A request whose payload does not decode: method 100 with a malformed body.
+		var malformed = new RpcMethod<Query, Answer>(100, function(_) return malformedRequest, method.decodeRequest, method.encodeResponse,
+			method.decodeResponse);
+		observe(client.call(malformed, {name: "malformed"}, 100), success, failure);
 		server.poll();
-		var invalidReply = pair.client.receive();
-		require(invalidReply != null, "invalid payload lacked response");
-		if (invalidReply != null)
-			switch haxeon.rpc.RpcProtocol.decode(invalidReply, 1024) {
-				case Failed(_, error):
-					require(error.code == "invalid_request" && !error.ambiguous, "invalid request failure semantics");
-				default:
-					throw "malformed payload accepted";
-			}
+		client.poll();
+		require(errors[9] == "invalid_request" && !ambiguous[9], "invalid request failure semantics");
 		server.register(new RpcMethod<Query, Answer>(102, method.encodeRequest, method.decodeRequest, method.encodeResponse, method.decodeResponse),
 			function(request, context) {
 				throw "private server exception";
 			});
-		pair.client.send(haxeon.rpc.RpcProtocol.encode(haxeon.rpc.RpcEnvelope.Request(4, haxeon.rpc.RpcMethodKey.Id(102), 100, method.encodeRequest({name: "throw"})), 1024));
+		var thrower = new RpcMethod<Query, Answer>(102, method.encodeRequest, method.decodeRequest, method.encodeResponse, method.decodeResponse);
+		observe(client.call(thrower, {name: "throw"}, 100), success, failure);
 		server.poll();
-		var failedReply = pair.client.receive();
-		if (failedReply == null)
-			throw "handler exception lacked response";
-		switch haxeon.rpc.RpcProtocol.decode(failedReply, 1024) {
-			case Failed(_, error):
-				require(error.code == "handler_failed" && error.message.indexOf("private") < 0 && error.ambiguous,
-					"server exception exposed or ambiguity lost");
-			default:
-				throw "handler exception accepted";
-		}
+		client.poll();
+		require(errors[10] == "handler_failed" && ambiguous[10], "server exception exposed or ambiguity lost");
 		client.close();
 		server.close();
 		// Handler-generated messages share the outgoing poll budget.
 		pair = MemoryTransport.pair(4096, 16);
-		server = new RpcConnection(pair.server, function() return now, 1024, 4, 4096);
+		server = new RpcConnection(pair.server, new ClockTimeSource(function() return now), 1024, 4, 4096);
 		require(server.isOpen(), "budget server closed directly after construction");
 		var expectedServer = server;
 		server.register(method, function(request, context) {
@@ -186,8 +189,9 @@ class RpcDispatchTests {
 		require(pair.client.isOpen(), "register closed peer");
 		require(expectedServer.isOpen(), "register closed expected server");
 		require(server.isOpen(), "budget server closed before input");
-		require(pair.client.send(haxeon.rpc.RpcProtocol.encode(haxeon.rpc.RpcEnvelope.Request(1, haxeon.rpc.RpcMethodKey.Id(100), 100, method.encodeRequest({name: "budget"})), 1024)),
-			"budget request rejected");
+		require(pair.client.send(sent(function(connection) {
+			connection.call(method, {name: "budget"}, 100);
+		})), "budget request rejected");
 		var pollCount = server.poll(1, 1024);
 		require(pollCount == 1 && pair.client.bufferedMessages() == 1 && server.bufferedBytes() > 0,
 			"handler bypassed send budget: "
@@ -204,7 +208,7 @@ class RpcDispatchTests {
 
 		// Byte budgets retain one bounded message and resume it on the next poll.
 		pair = MemoryTransport.pair(4096, 16);
-		server = new RpcConnection(pair.server, function() return now, 1024, 4, 4096);
+		server = new RpcConnection(pair.server, new ClockTimeSource(function() return now), 1024, 4, 4096);
 		var received = 0;
 		server.onNotification(101, function(bytes:Bytes):Answer return MessagePack.decode(bytes), function(value) {
 			received++;
@@ -212,7 +216,9 @@ class RpcDispatchTests {
 		var longText = "";
 		for (index in 0...600)
 			longText += "x";
-		var notification = haxeon.rpc.RpcProtocol.encode(haxeon.rpc.RpcEnvelope.Notification(101, MessagePack.encode(({text: longText} : Answer))), 1024);
+		var notification = sent(function(connection) {
+			connection.notify(101, ({text: longText} : Answer), function(value:Answer) return MessagePack.encode(value));
+		});
 		for (index in 0...3)
 			pair.client.send(notification);
 		require(server.poll(32, 1024) == 1
@@ -225,8 +231,8 @@ class RpcDispatchTests {
 
 		// A queued successful reply cannot resurrect a cancelled client call.
 		pair = MemoryTransport.pair(4096, 16);
-		client = new RpcConnection(pair.client, function() return now, 1024, 4, 4096);
-		server = new RpcConnection(pair.server, function() return now, 1024, 4, 4096);
+		client = new RpcConnection(pair.client, new ClockTimeSource(function() return now), 1024, 4, 4096);
+		server = new RpcConnection(pair.server, new ClockTimeSource(function() return now), 1024, 4, 4096);
 		server.register(method, function(request, context) {
 			context.respond({text: "already queued"});
 		});

@@ -6,40 +6,60 @@ import haxe.io.Bytes;
 import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.MessageTransport;
 import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcEnvelope;
-import haxeon.rpc.RpcProtocol;
+import haxeon.rpc.RpcError;
 import workspace.client.RpcTerminalBackend;
 import workspace.runtime.WorkspaceTerminalManager;
 import workspace.service.WorkspaceTerminalProtocol;
 import terminalsession.TerminalSession;
 import terminalkit.Emulator;
 import workspace.transport.RpcCalls;
-import haxeon.rpc.RpcMethodKey;
+import workspace.transport.ClockTimeSource;
+import std.time.ManualTime;
 
-/** The client's side of a connection, counting the requests it sends by method and the history limits it asks for. */
+/**
+  The client's side of a connection, counting the requests it sends by method and the history limits it asks for. RPC
+  envelopes are haxeon's own, so each message sent is also read by a shadow connection, as a server would read it: its
+  handlers see the typed requests and refuse them.
+**/
 private class CountingTransport implements MessageTransport {
   final inner:MessageTransport;
   final counts:Map<Int, Int> = [];
+  final shadowPeer:MessageTransport;
+  final shadow:RpcConnection;
   /** `historyLimit` of every SNAPSHOT that starts a snapshot (token 0); -1 for none. */
   public final historyLimits:Array<Int> = [];
-  public function new(inner:MessageTransport) this.inner = inner;
+  public function new(inner:MessageTransport) {
+    this.inner = inner;
+    var pair = MemoryTransport.pair();
+    shadowPeer = pair.client;
+    shadow = new RpcConnection(pair.server, new ManualTime(), 1 << 28, 256, 1 << 28);
+    shadow.register(WorkspaceTerminalProtocol.SNAPSHOT, function(query, context) {
+      counted(WorkspaceTerminalProtocol.SNAPSHOT.id);
+      if (query.token == 0) historyLimits.push(query.historyLimit == null ? -1 : query.historyLimit);
+      context.fail(HandlerFailed);
+    });
+    shadow.register(WorkspaceTerminalProtocol.REPLAY, function(_, context) {
+      counted(WorkspaceTerminalProtocol.REPLAY.id);
+      context.fail(HandlerFailed);
+    });
+    shadow.register(WorkspaceTerminalProtocol.RESIZE, function(_, context) {
+      counted(WorkspaceTerminalProtocol.RESIZE.id);
+      context.fail(HandlerFailed);
+    });
+  }
+  function counted(method:Int):Void counts.set(method, count(method) + 1);
   public function count(method:Int):Int { var n = counts.get(method); return n == null ? 0 : n; }
   public function isOpen():Bool return inner.isOpen();
   public function send(message:Bytes):Bool {
     var sent = inner.send(message);
-    if (sent) switch (RpcProtocol.decode(message, 1 << 28)) {
-      case Request(_, Id(method), _, payload):
-        counts.set(method, count(method) + 1);
-        if (method == WorkspaceTerminalProtocol.SNAPSHOT.id) {
-          var query = WorkspaceTerminalProtocol.SNAPSHOT.decodeRequest(payload);
-          if (query.token == 0) historyLimits.push(query.historyLimit == null ? -1 : query.historyLimit);
-        }
-      default:
+    if (sent && shadowPeer.send(message)) {
+      shadow.poll();
+      while (shadowPeer.receive() != null) {}
     }
     return sent;
   }
   public function receive():Null<Bytes> return inner.receive();
-  public function close():Void inner.close();
+  public function close():Void { shadow.close(); inner.close(); }
 }
 
 /** One client connection to the service under test. */
@@ -50,8 +70,8 @@ private class Link {
   public function new(manager:WorkspaceTerminalManager) {
     var pair = MemoryTransport.pair(), clock = function() return Sys.time() * 1000;
     counter = new CountingTransport(pair.client);
-    client = new RpcConnection(counter, clock);
-    server = new RpcConnection(pair.server, clock);
+    client = new RpcConnection(counter, new ClockTimeSource(clock));
+    server = new RpcConnection(pair.server, new ClockTimeSource(clock));
     manager.bind(server, [WorkspaceTerminalProtocol.READ, WorkspaceTerminalProtocol.CONTROL]);
   }
   public function close():Void { client.close(); server.close(); }

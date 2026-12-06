@@ -3,6 +3,7 @@ package app;
 import haxeon.rpc.*;
 import haxe.io.Bytes;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 private class Attempt implements RpcConnectAttempt {
 	public var cancelled:Bool = false;
@@ -15,12 +16,12 @@ private class Attempt implements RpcConnectAttempt {
 }
 
 private class Connector implements RpcConnector {
-	public final callbacks:Array<RpcConnectResult->Void> = [];
+	public final callbacks:Array<Result<MessageTransport, RpcError>->Void> = [];
 	public final attempts:Array<Attempt> = [];
 
 	public function new() {}
 
-	public function connect(complete:RpcConnectResult->Void):RpcConnectAttempt {
+	public function connect(complete:Result<MessageTransport, RpcError>->Void):RpcConnectAttempt {
 		callbacks.push(complete);
 		var attempt = new Attempt();
 		attempts.push(attempt);
@@ -32,6 +33,18 @@ class RpcLifecycleTests {
 	static function require(value:Bool, message:String):Void {
 		if (!value)
 			throw message;
+	}
+
+	/** When the client wants its next poll, on the test's millisecond clock, or null. */
+	static function wakeAt(client:RpcClient):Null<Float> {
+		var at = client.nextWakeAt();
+		return at == null ? null : ClockTimeSource.milliseconds(at);
+	}
+
+	/** Whether the client wants its next poll at `expected` on the test's clock (an Instant keeps it to rounding). */
+	static function wakesAt(client:RpcClient, expected:Float):Bool {
+		var at = wakeAt(client);
+		return at != null && Math.abs(at - expected) < 1e-6;
 	}
 
 	static function pump(client:RpcClient, server:RpcHandshake):Void {
@@ -51,13 +64,13 @@ class RpcLifecycleTests {
 		var clock = function() return now;
 		var connector = new Connector();
 		var ready:Array<RpcConnection> = [];
-		var client = new RpcClient(connector, clock, function() return 1.0, options, function(connection, _, _) ready.push(connection), 10, 40, 30);
+		var client = new RpcClient(connector, new ClockTimeSource(clock), function() return 1.0, options, function(connection, _, _) ready.push(connection), 10, 40, 30);
 		var wake = function():Float {
-			var at = client.nextWakeAt();
+			var at = wakeAt(client);
 			if (at == null) throw "retryNow fixture: no wake time";
 			return at;
 		};
-		var offline = function(index:Int) connector.callbacks[index](Failed(new RpcError("offline", "offline", false), true));
+		var offline = function(index:Int) connector.callbacks[index](Err(ConnectFailed("offline", true)));
 		// Three failed dials grow the backoff to its cap (10, 20, 40).
 		for (index in 0...3) {
 			client.poll();
@@ -66,7 +79,7 @@ class RpcLifecycleTests {
 			if (index < 2)
 				now = wake();
 		}
-		require(client.state == Disconnected && client.nextWakeAt() == now + 40, "retryNow fixture: backoff did not grow");
+		require(client.state == Disconnected && wakesAt(client, now + 40), "retryNow fixture: backoff did not grow");
 		now += 5;
 		client.poll();
 		require(connector.callbacks.length == 3, "A client dialed during its backoff");
@@ -74,14 +87,14 @@ class RpcLifecycleTests {
 		client.poll();
 		require(connector.callbacks.length == 4 && client.state == Connecting, "retryNow did not dial at the next poll");
 		offline(3);
-		require(client.nextWakeAt() == now + 10, "retryNow did not reset the backoff: next wait " + (wake() - now));
+		require(wakesAt(client, now + 10), "retryNow did not reset the backoff: next wait " + (wake() - now));
 
 		// Connected: retryNow() leaves the connection alone; retryNow(true) drops it and the next poll dials again.
 		now = wake();
 		client.poll();
 		var pair = MemoryTransport.pair(4096, 16);
-		connector.callbacks[4](Opened(pair.client));
-		var server = RpcHandshake.server(pair.server, clock, new RpcPeerOptions("server/2", ["read"], [], 50, 1024, 4, 4096));
+		connector.callbacks[4](Ok(pair.client));
+		var server = RpcHandshake.server(pair.server, new ClockTimeSource(clock), new RpcPeerOptions("server/2", ["read"], [], 50, 1024, 4, 4096));
 		pump(client, server);
 		require(client.state == Connected && ready.length == 1, "retryNow fixture: no connection");
 		var connection = ready[0];
@@ -104,8 +117,8 @@ class RpcLifecycleTests {
 		client.poll();
 		require(connector.callbacks.length == 6 && client.state == Connecting, "retryNow(true) did not dial at the next poll");
 		var next = MemoryTransport.pair(4096, 16);
-		connector.callbacks[5](Opened(next.client));
-		pump(client, RpcHandshake.server(next.server, clock, new RpcPeerOptions("server/2", ["read"], [], 50, 1024, 4, 4096)));
+		connector.callbacks[5](Ok(next.client));
+		pump(client, RpcHandshake.server(next.server, new ClockTimeSource(clock), new RpcPeerOptions("server/2", ["read"], [], 50, 1024, 4, 4096)));
 		require(client.state == Connected && ready.length == 2 && client.current() == ready[1] && ready[1] != connection,
 			"retryNow(true) did not reconnect");
 
@@ -128,21 +141,21 @@ class RpcLifecycleTests {
 		var ready:Array<RpcConnection> = [],
 			generations:Array<Int> = [],
 			capabilities:Array<Array<String>> = [];
-		var client = new RpcClient(connector, clock, function() return 1.0, options, function(connection, generation, accepted) {
+		var client = new RpcClient(connector, new ClockTimeSource(clock), function() return 1.0, options, function(connection, generation, accepted) {
 			ready.push(connection);
 			generations.push(generation);
 			capabilities.push(accepted);
 			accepted.push("mutated-hook");
 		}, 10, 40, 30);
-		require(client.state == Disconnected && client.nextWakeAt() == 0, "initial scheduling");
+		require(client.state == Disconnected && wakesAt(client, 0), "initial scheduling");
 		client.poll();
 		require(client.state == Connecting && connector.callbacks.length == 1 && client.generation == 1, "connect not started");
 		var pair = MemoryTransport.pair(4096, 16);
-		connector.callbacks[0](Opened(pair.client));
-		connector.callbacks[0](Opened(pair.client));
+		connector.callbacks[0](Ok(pair.client));
+		connector.callbacks[0](Ok(pair.client));
 		require(pair.client.isOpen(), "duplicate callback closed adopted transport");
 		require(client.state == Handshaking && client.current() == null, "privileged connection exposed before handshake");
-		var server = RpcHandshake.server(pair.server, clock, new RpcPeerOptions("server/2", ["read", "events", "secret"], [], 50, 1024, 4, 4096));
+		var server = RpcHandshake.server(pair.server, new ClockTimeSource(clock), new RpcPeerOptions("server/2", ["read", "events", "secret"], [], 50, 1024, 4, 4096));
 		pump(client, server);
 		require(client.state == Connected && ready.length == 1 && generations[0] == 1 && client.remoteApplication == "server/2", "handshake did not establish");
 		require(client.capabilities().length == 2
@@ -165,115 +178,96 @@ class RpcLifecycleTests {
 			throw "old request completed";
 		}, function(error) {
 			failures++;
-			ambiguous = error.ambiguous;
+			ambiguous = error.mayHaveRun();
 		});
-		require(client.nextWakeAt() == 25, "host timer missed pending call deadline");
+		require(wakesAt(client, 25), "host timer missed pending call deadline");
 		service.poll();
 		require(retained.length == 1, "request did not reach handler");
 		pair.server.close();
 		client.poll();
 		service.poll();
 		require(failures == 1 && ambiguous && !retained[0].respond("late") && !client.isCurrent(1), "old generation callback resurrected mutation");
-		require(client.state == Disconnected && client.current() == null && !first.isOpen() && client.nextWakeAt() == 10, "disconnect lifecycle");
+		require(client.state == Disconnected && client.current() == null && !first.isOpen() && wakesAt(client, 10), "disconnect lifecycle");
 		client.poll();
 		require(connector.callbacks.length == 1, "backoff ignored");
 		now = 10;
 		client.poll();
 		require(client.generation == 2, "new generation missing");
 		var second = MemoryTransport.pair(4096, 16);
-		connector.callbacks[1](Opened(second.client));
-		var reducedServer = RpcHandshake.server(second.server, clock, new RpcPeerOptions("server/2", ["read"], [], 50, 1024, 4, 4096));
+		connector.callbacks[1](Ok(second.client));
+		var reducedServer = RpcHandshake.server(second.server, new ClockTimeSource(clock), new RpcPeerOptions("server/2", ["read"], [], 50, 1024, 4, 4096));
 		pump(client, reducedServer);
 		require(ready.length == 2 && client.capabilities().length == 1 && generations[1] == 2, "capability reduction lost");
 		require(ready[1].pendingCalls() == 0 && reducedServer.connection != null && reducedServer.connection.activeRequests() == 0,
 			"old request replayed after reconnect");
 		var late = MemoryTransport.pair();
-		connector.callbacks[0](Opened(late.client));
+		connector.callbacks[0](Ok(late.client));
 		require(!late.client.isOpen() && client.current() == ready[1], "stale connect callback replaced generation");
 		second.server.close();
 		client.poll();
 		now = 30;
 		client.poll();
 		var third = MemoryTransport.pair(4096, 16);
-		connector.callbacks[2](Opened(third.client));
-		pump(client, RpcHandshake.server(third.server, clock, new RpcPeerOptions("server/3", ["read", "events"], [], 50, 1024, 4, 4096)));
+		connector.callbacks[2](Ok(third.client));
+		pump(client, RpcHandshake.server(third.server, new ClockTimeSource(clock), new RpcPeerOptions("server/3", ["read", "events"], [], 50, 1024, 4, 4096)));
 		require(client.capabilities().length == 1 && client.capabilities()[0] == "read", "reconnect silently regained capability");
 		client.close();
 		now = 1000;
 		client.poll();
-		require(client.state == Closed && client.current() == null && client.nextWakeAt() == null && connector.callbacks.length == 3, "explicit close retried");
+		require(client.state == Closed && client.current() == null && wakeAt(client) == null && connector.callbacks.length == 3, "explicit close retried");
 
 		// Timeout cancels its attempt; late completion loses ownership immediately.
 		connector = new Connector();
-		client = new RpcClient(connector, clock, function() return 0.0, options, function(_, _, _) {}, 10, 40, 30);
+		client = new RpcClient(connector, new ClockTimeSource(clock), function() return 0.0, options, function(_, _, _) {}, 10, 40, 30);
 		client.poll();
 		now = 1030;
 		client.poll();
-		require(connector.attempts[0].cancelled && client.state == Disconnected && client.nextWakeAt() == 1035, "connect timeout or jitter ignored");
+		require(connector.attempts[0].cancelled && client.state == Disconnected && wakesAt(client, 1035), "connect timeout or jitter ignored");
 		late = MemoryTransport.pair();
-		connector.callbacks[0](Opened(late.client));
+		connector.callbacks[0](Ok(late.client));
 		require(!late.client.isOpen(), "timed-out attempt leaked transport");
 		now = 1035;
 		client.poll();
 		client.close();
 		require(connector.attempts[1].cancelled, "close did not cancel pending attempt");
 		late = MemoryTransport.pair();
-		connector.callbacks[1](Opened(late.client));
+		connector.callbacks[1](Ok(late.client));
 		require(!late.client.isOpen(), "closed client accepted late transport");
 
 		// Backoff doubles to a cap; non-retryable refusal is visible and terminal.
 		now = 0;
 		connector = new Connector();
-		client = new RpcClient(connector, clock, function() return 1.0, options, function(_, _, _) {}, 10, 40, 30);
+		client = new RpcClient(connector, new ClockTimeSource(clock), function() return 1.0, options, function(_, _, _) {}, 10, 40, 30);
 		for (index in 0...4) {
 			client.poll();
-			connector.callbacks[index](Failed(new RpcError("offline", "offline", false), true));
+			connector.callbacks[index](Err(ConnectFailed("offline", true)));
 			var expected = index == 0 ? 10.0 : index == 1 ? 20.0 : 40.0;
-			require(client.nextWakeAt() == now + expected, "backoff failed to double/cap");
+			require(wakesAt(client, now + expected), "backoff failed to double/cap");
 			now += expected;
 		}
 		client.poll();
-		connector.callbacks[4](Failed(new RpcError("authentication_refused", "denied", false), true));
+		connector.callbacks[4](Err(ConnectFailed("authentication_refused", false)));
 		require(client.state == Closed
 			&& client.lastError != null
-			&& client.lastError.code == "authentication_refused", "authentication refusal retried");
+			&& client.lastError.match(ConnectFailed("authentication_refused", false)), "authentication refusal retried");
 		client.poll();
 		require(connector.callbacks.length == 5, "terminal refusal attempted reconnect");
 
-		// Server rejection must arrive before cleanup; no handler becomes accessible.
-		now = 0;
-		connector = new Connector();
-		client = new RpcClient(connector, clock, function() return 1.0, options, function(_, _, _) {
-			throw "incompatible peer established";
-		}, 10, 40, 30);
-		client.poll();
-		pair = MemoryTransport.pair(4096, 16);
-		connector.callbacks[0](Opened(pair.client));
-		// A peer of a later protocol: RpcPeerOptions no longer takes versions, so it answers the Hello by hand.
-		client.poll();
-		require(pair.server.receive() != null, "client sent no Hello");
-		pair.server.send(RpcProtocol.encode(Welcome(RpcProtocol.VERSION + 1, RpcProtocol.CODEC_VERSION, "future/1", ["read"]), 1024));
-		for (_ in 0...4)
-			client.poll();
-		require(client.state == Closed
-			&& client.lastError != null
-			&& client.lastError.code == "unsupported_protocol",
-			"incompatible version not refused");
 		// An unanswered Hello expires without publishing a connection.
 		now = 0;
 		connector = new Connector();
-		client = new RpcClient(connector, clock, function() return 1.0, options, function(_, _, _) {
+		client = new RpcClient(connector, new ClockTimeSource(clock), function() return 1.0, options, function(_, _, _) {
 			throw "timeout established";
 		}, 10, 40, 30);
 		client.poll();
 		pair = MemoryTransport.pair();
-		connector.callbacks[0](Opened(pair.client));
+		connector.callbacks[0](Ok(pair.client));
 		client.poll();
 		now = 50;
 		client.poll();
 		require(client.state == Disconnected
 			&& client.lastError != null
-			&& client.lastError.code == "handshake_timeout"
+			&& client.lastError.match(HandshakeTimeout)
 			&& !pair.client.isOpen(),
 			"handshake timeout leaked connection");
 		client.close();
@@ -281,43 +275,27 @@ class RpcLifecycleTests {
 		// Application authorization refusal travels across the handshake.
 		now = 0;
 		pair = MemoryTransport.pair();
-		var negotiating = RpcHandshake.client(pair.client, clock, options, options.offered());
-		server = RpcHandshake.server(pair.server, clock, options, function(_, _) return new RpcError("unauthorized", "denied", false));
+		var negotiating = RpcHandshake.client(pair.client, new ClockTimeSource(clock), options, options.offered());
+		server = RpcHandshake.server(pair.server, new ClockTimeSource(clock), options, function(_, _) return Err(AuthorizationFailed("denied")));
 		for (index in 0...8) {
 			negotiating.poll();
 			server.poll();
 		}
 		require(negotiating.failure != null
-			&& negotiating.failure.code == "unauthorized"
+			&& negotiating.failure.match(AuthorizationFailed("denied"))
 			&& negotiating.connection == null
 			&& server.isFinished(),
 			"authorization refusal lost");
 
 		// Codec compatibility is independent; required capabilities cannot disappear.
 		pair = MemoryTransport.pair();
-		negotiating = RpcHandshake.client(pair.client, clock, options, options.offered());
-		server = RpcHandshake.server(pair.server, clock, new RpcPeerOptions("peer", [], [], 50, 1024, 4, 4096));
+		negotiating = RpcHandshake.client(pair.client, new ClockTimeSource(clock), options, options.offered());
+		server = RpcHandshake.server(pair.server, new ClockTimeSource(clock), new RpcPeerOptions("peer", [], [], 50, 1024, 4, 4096));
 		for (index in 0...8) {
 			negotiating.poll();
 			server.poll();
 		}
-		require(negotiating.failure != null && negotiating.failure.code == "missing_capability", "compatibility gate failed");
-		// A peer of another codec answers by hand: RpcPeerOptions no longer takes versions.
-		pair = MemoryTransport.pair();
-		negotiating = RpcHandshake.client(pair.client, clock, options, options.offered());
-		negotiating.poll();
-		pair.server.receive();
-		pair.server.send(RpcProtocol.encode(Welcome(RpcProtocol.VERSION, RpcProtocol.CODEC_VERSION + 1, "peer", ["read"]), 1024));
-		negotiating.poll();
-		require(negotiating.failure != null && negotiating.failure.code == "unsupported_codec", "codec gate failed");
-		pair = MemoryTransport.pair();
-		negotiating = RpcHandshake.client(pair.client, clock, options, options.offered());
-		negotiating.poll();
-		pair.server.receive();
-		pair.server.send(RpcProtocol.encode(Welcome(RpcProtocol.VERSION, RpcProtocol.CODEC_VERSION, "peer", ["read", "secret"]), 1024));
-		negotiating.poll();
-		require(negotiating.failure != null && negotiating.failure.code == "capability_widening" && negotiating.connection == null,
-			"forged Welcome widened policy");
+		require(negotiating.failure != null && negotiating.failure.match(MissingCapability("read")), "compatibility gate failed");
 		retryNow(options);
 
 		Sys.println("PASS: RPC handshake, capability ceiling, reconnect, jitter, attempt cancellation and stale-generation fencing");

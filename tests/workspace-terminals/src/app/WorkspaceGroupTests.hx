@@ -10,6 +10,7 @@ import workspace.runtime.WorkspaceTerminalManager;
 import workspace.runtime.WorkspaceDirectories;
 import sys.FileSystem;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 class WorkspaceGroupTests {
 	static function require(value:Bool, message:String):Void {
@@ -37,8 +38,8 @@ class WorkspaceGroupTests {
 		var service = new WorkspaceService("w", "groups", seed.snapshot().groups, 256, 16, store, directories.resolve);
 		var clock = function() return Sys.time() * 1000;
 		var pair = MemoryTransport.pair(),
-			client = new RpcConnection(pair.client, clock),
-			server = new RpcConnection(pair.server, clock);
+			client = new RpcConnection(pair.client, new ClockTimeSource(clock)),
+			server = new RpcConnection(pair.server, new ClockTimeSource(clock));
 		var grants = [
 			WorkspaceProtocol.READ,
 			WorkspaceProtocol.WRITE,
@@ -50,8 +51,8 @@ class WorkspaceGroupTests {
 		];
 		service.bind(server, grants);
 		var readPair = MemoryTransport.pair(),
-			readClient = new RpcConnection(readPair.client, clock),
-			readServer = new RpcConnection(readPair.server, clock);
+			readClient = new RpcConnection(readPair.client, new ClockTimeSource(clock)),
+			readServer = new RpcConnection(readPair.server, new ClockTimeSource(clock));
 		service.bind(readServer, [WorkspaceProtocol.READ]);
 		var terminals = TestTerminals.manager("w", "owner", root, 65536, store, function() return service.snapshot().groups);
 		terminals.bind(server, grants);

@@ -58,10 +58,10 @@ class TerminalHostTests {
 		var link:Null<haxeon.rpc.MessageTransport> = null;
 		hub.connect(NativeRpcHub.local(pipe), function(result) {
 			switch result {
-				case Opened(opened):
+				case Ok(opened):
 					link = opened;
 					state = 1;
-				case Failed(_, _):
+				case Err(_):
 					state = -1;
 			}
 		});

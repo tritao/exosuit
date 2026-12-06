@@ -9,12 +9,13 @@ import haxeon.rpc.RpcError;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.client.RpcWorkspaceWorkbenchClient;
 import workspace.client.RpcTerminalBackend;
+import workspace.transport.ClockTimeSource;
 
 class TerminalRestartTests {
  static function require(ok:Bool,message:String):Void {if(!ok) throw message;}
  public static function run(fonts:haxeon.ui.FontCollection):Void {
   var clock=function() return Sys.time()*1000;
-  var pair=MemoryTransport.pair(),connection=new RpcConnection(pair.client,clock),server=new RpcConnection(pair.server,clock);
+  var pair=MemoryTransport.pair(),connection=new RpcConnection(pair.client,new ClockTimeSource(clock)),server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   var endpoint=new TestEndpoint(connection);endpoint.root="/tmp";endpoint.generation="owner";endpoint.events=false;
   var state="exited", supported=false, requests=0, opens=0, mode="", pendingOpen:Null<haxeon.rpc.RpcContext<TerminalInfo>>=null;
   var record:TerminalRecord={id:"ended",name:"Saved terminal",cwd:"/tmp",workspaceRoot:"/tmp",group:"work",instance:"owner",

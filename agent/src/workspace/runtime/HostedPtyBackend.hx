@@ -103,13 +103,13 @@ class HostedPtyBackend {
 				connecting = false;
 				attempt = null;
 				switch result {
-					case Opened(opened):
+					case Ok(opened):
 						if (closed) opened.close();
 						else {
 							transport = opened;
 							openedAt = Sys.time();
 						}
-					case Failed(_, _):
+					case Err(_):
 						connectAt = Sys.time() + 0.1;
 				}
 			});

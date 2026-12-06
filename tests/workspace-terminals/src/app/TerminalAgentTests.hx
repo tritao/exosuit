@@ -13,6 +13,7 @@ import terminalsession.TerminalSession;
 import terminalkit.Emulator;
 import workspace.runtime.AgentTerminalResume as Resume;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 class TerminalAgentTests {
  static function agentEndpoint(root:String):TestEndpoint {
@@ -130,8 +131,8 @@ class TerminalAgentTests {
    var manager=TestTerminals.manager("workspace","first",root,65536,store,function() return seed.groups,"agents-retry");
    var endpoint=agentEndpoint(root);
    var pair=MemoryTransport.pair(),clock=function() return Sys.time()*1000;
-   endpoint.connection=new RpcConnection(pair.client,clock);endpoint.generation="first";
-   var server=new RpcConnection(pair.server,clock);
+   endpoint.connection=new RpcConnection(pair.client,new ClockTimeSource(clock));endpoint.generation="first";
+   var server=new RpcConnection(pair.server,new ClockTimeSource(clock));
    manager.bind(server,[WorkspaceTerminalProtocol.READ,WorkspaceTerminalProtocol.CONTROL,WorkspaceTerminalProtocol.CATALOG,WorkspaceProtocol.TREE]);
    var backend=new RpcTerminalBackend(function() return endpoint,"retry-agent",root,true,"work");backend.configureAgent("pi");
    var session=new TerminalSession(backend,Emulator.open(80,24),false);
@@ -167,7 +168,7 @@ class TerminalAgentTests {
   var connect=function(generation:String) {
    if (endpoint.connection!=null) endpoint.connection.close();if (server!=null) server.close();
    var pair=MemoryTransport.pair(),clock=function() return Sys.time()*1000;
-   endpoint.connection=new RpcConnection(pair.client,clock);server=new RpcConnection(pair.server,clock);endpoint.generation=generation;
+   endpoint.connection=new RpcConnection(pair.client,new ClockTimeSource(clock));server=new RpcConnection(pair.server,new ClockTimeSource(clock));endpoint.generation=generation;
    manager.bind(server,[WorkspaceTerminalProtocol.READ,WorkspaceTerminalProtocol.CONTROL,WorkspaceTerminalProtocol.CATALOG,WorkspaceProtocol.TREE]);
   };
   connect("first");

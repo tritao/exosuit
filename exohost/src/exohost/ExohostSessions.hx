@@ -4,6 +4,7 @@ import haxeon.rpc.RpcClient;
 import haxeon.rpc.RpcClientState;
 import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcPeerOptions;
+import std.time.MonotonicTime;
 import exohost.MachineCatalog.MachineState;
 import exohost.remote.DeferredReply;
 import workspace.client.WorkspaceCatalogMirror;
@@ -103,7 +104,7 @@ class ExohostSessions {
 			WorkspaceTerminalProtocol.READ
 		];
 		try {
-			probe.client = new RpcClient(new NativeRpcConnector(hub, NativeRpcHub.local(endpoint)), Sys.time, Math.random,
+			probe.client = new RpcClient(new NativeRpcConnector(hub, NativeRpcHub.local(endpoint)), MonotonicTime.shared, Math.random,
 				new RpcPeerOptions("exosuit-editor/1", caps, [WorkspaceProtocol.READ, WorkspaceProtocol.IDENTITY_CAPABILITY], 2000, 262144, 32,
 					1048576),
 				function(connection:RpcConnection, _:Int, _:Array<String>) {

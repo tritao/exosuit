@@ -5,12 +5,13 @@ import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcError;
 import workspace.service.WorkspaceAgentProtocol;
+import workspace.transport.ClockTimeSource;
 
 /** A second submission must use fresh admission metadata even while old history pages are still loading. */
 class PiClientInputTest {
  static function require(ok:Bool,message:String):Void {if(!ok) throw message;}
  public static function run():Void {
-  var clock=function() return 1000.0,pair=MemoryTransport.pair(),connection=new RpcConnection(pair.client,clock),server=new RpcConnection(pair.server,clock);
+  var clock=function() return 1000.0,pair=MemoryTransport.pair(),connection=new RpcConnection(pair.client,new ClockTimeSource(clock)),server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   var sequence=0,accepted=0,pending:Null<haxeon.rpc.RpcContext<AgentView>>=null;
   function view(token:String,more:Bool):AgentView return {
    record:{id:"a",name:"Pi",group:"work",cwd:"/fixture",thread:"thread",state:"working",turn:"turn",workspaceRoot:"/fixture",provider:"pi"},

@@ -8,6 +8,7 @@ import workspace.provider.AgentMessageSource;
 import workspace.provider.WorkspaceAgentService;
 import workspace.service.WorkspaceAgentProtocol;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 /** Routing boundaries exercised without depending on any vendor CLI or provider order. */
 class AgentServiceTest {
@@ -45,7 +46,7 @@ class AgentServiceTest {
   var alpha=new MessageFixtureProvider("alpha",31),beta=new FixtureProvider("beta",1);
   var service=new WorkspaceAgentService("w","owner","/work",workspace.provider.AgentProviderFactory.built([alpha,beta]));
   var clock=function() return Sys.time()*1000;
-  var pair=MemoryTransport.pair(),client=new RpcConnection(pair.client,clock),server=new RpcConnection(pair.server,clock);
+  var pair=MemoryTransport.pair(),client=new RpcConnection(pair.client,new ClockTimeSource(clock)),server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   service.bind(server,[WorkspaceAgentProtocol.READ,WorkspaceAgentProtocol.CONTROL]);
   function create(kind:String,id:String):String {
    var code="pending";
@@ -64,7 +65,7 @@ class AgentServiceTest {
   var duplicate=false;
   try new WorkspaceAgentService("w","owner","/work",workspace.provider.AgentProviderFactory.built([alpha,alpha])) catch(_:Dynamic) duplicate=true;
   require(duplicate,"Duplicate provider registration was accepted");
-  var roPair=MemoryTransport.pair(),ro=new RpcConnection(roPair.client,clock),roServer=new RpcConnection(roPair.server,clock),denied=false;
+  var roPair=MemoryTransport.pair(),ro=new RpcConnection(roPair.client,new ClockTimeSource(clock)),roServer=new RpcConnection(roPair.server,new ClockTimeSource(clock)),denied=false;
   service.bind(roServer,[WorkspaceAgentProtocol.READ]);
   RpcCalls.call(ro, WorkspaceAgentProtocol.CREATE,{workspace:"w",instance:"owner",id:"alpha-0",name:"Fixture",group:"work",thread:null,provider:"alpha"},1000,
    function(_) throw "Read-only create was accepted",function(error) denied=error.code=="unauthorized");
@@ -77,7 +78,7 @@ class AgentServiceTest {
   RpcCalls.call(client, WorkspaceAgentProtocol.IMAGE_UPLOAD,{workspace:"w",instance:"owner",session:"beta-0",operation:"begin",
    upload:null,size:64,offset:0,bytes:null},1000,function(_) throw "Non-Codex image upload was accepted",function(error) unsupported=error.code=="unsupported_operation");
   server.poll();client.poll();require(unsupported,"Non-Codex provider advertised image upload");
-  var noReadPair=MemoryTransport.pair(), noRead=new RpcConnection(noReadPair.client,clock), noReadServer=new RpcConnection(noReadPair.server,clock);
+  var noReadPair=MemoryTransport.pair(), noRead=new RpcConnection(noReadPair.client,new ClockTimeSource(clock)), noReadServer=new RpcConnection(noReadPair.server,new ClockTimeSource(clock));
   service.bind(noReadServer,[]); denied=false;
   RpcCalls.call(noRead, WorkspaceAgentProtocol.MESSAGE_CONTENT,{workspace:"w",instance:"owner",session:"alpha-0",turn:"t",item:"i",token:"1",offset:0},1000,
    function(_) throw "Content read without authorization was accepted",function(error) denied=error.code=="unauthorized");

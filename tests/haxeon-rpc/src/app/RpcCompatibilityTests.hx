@@ -18,7 +18,7 @@ import workspace.service.MachineDirectoryProtocol.MachineDirectory;
 import workspace.service.MachineDirectoryProtocol.MachineStreamFrame;
 import workspace.service.WorkspaceScmProtocol;
 import workspace.transport.RpcCalls;
-import haxeon.rpc.RpcMethodKey;
+import std.time.ManualTime;
 
 /** Frozen independent MessagePack vectors: both bytes and semantic decode are checked. */
 class RpcCompatibilityTests {
@@ -36,11 +36,15 @@ class RpcCompatibilityTests {
 		return result;
 	}
 
-	static function vector(value:RpcEnvelope, hex:String):Void {
-		var expected = bytes(hex);
-		require(RpcProtocol.encode(value, 4096).compare(expected) == 0, "Envelope vector changed: " + hex);
-		require(RpcProtocol.encode(RpcProtocol.decode(expected, 4096), 4096).compare(expected) == 0, "Envelope vector decode changed");
-	}
+	/**
+		The most a Response envelope adds around its payload: a fixmap, its tag, a fixarray, the request id (at most five
+		bytes) and a bin32 header. The envelope is haxeon's own (internal), so the bound is written here.
+	**/
+	static inline final RESPONSE_OVERHEAD = 13;
+
+	/** The length of a Response envelope carrying `payload`, at most. */
+	static function response(payload:Bytes):Int
+		return payload.length + RESPONSE_OVERHEAD;
 
 	static function rejects(action:Void->Void, label:String):Void {
 		var failed = false;
@@ -75,7 +79,7 @@ class RpcCompatibilityTests {
   for(i in 0...6) agents.push({id:"a"+i,name:agentWideName,group:"g",cwd:agentWideRoot,thread:"t",state:"needs-attention",turn:"turn",workspaceRoot:agentWideRoot});
   var page:AgentCatalog={instance:"i",root:agentWideRoot,records:agents,status:"connected",next:"a5"};
   var agentBytes=WorkspaceAgentProtocol.LIST.encodeResponse(page);
-  require(RpcProtocol.encode(Response(1,agentBytes),262144).length<=262144,"Agent page exceeded message bound");
+  require(response(agentBytes)<=262144,"Agent page exceeded message bound");
   require(WorkspaceAgentProtocol.LIST.decodeResponse(agentBytes).records.length==6,"Agent page decode lost records");
   var activity="";for(_ in 0...16384) activity+="😀";
   var detail="";for(_ in 0...2048) detail+="😀";
@@ -89,17 +93,8 @@ class RpcCompatibilityTests {
   agentView.itemsOmitted=true;
   var structuredView=WorkspaceAgentProtocol.ACTION.decodeResponse(WorkspaceAgentProtocol.ACTION.encodeResponse(agentView));
   require(structuredView.items!=null&&structuredView.items[0].text==itemText&&structuredView.itemsOmitted==true,"Structured view round trip lost data");
-  require(RpcProtocol.encode(Response(1,WorkspaceAgentProtocol.ACTION.encodeResponse(agentView)),262144).length<=262144,"Agent activity view exceeded message bound");
-		var error:RpcErrorData = {code: "unknown_method", message: "unknown_method", ambiguous: false};
+  require(response(WorkspaceAgentProtocol.ACTION.encodeResponse(agentView))<=262144,"Agent activity view exceeded message bound");
 		var query = WorkspaceProtocol.QUERY.encodeRequest({workspace: "w"});
-		vector(Hello(1, 1, "test/1", [WorkspaceProtocol.READ]), "8101940101a6746573742f3191ae776f726b73706163652e72656164");
-		vector(Welcome(1, 1, "agent/1", [WorkspaceProtocol.READ]), "8102940101a76167656e742f3191ae776f726b73706163652e72656164");
-		vector(Refused(error), "8103918301ae756e6b6e6f776e5f6d6574686f6402ae756e6b6e6f776e5f6d6574686f6403c2");
-		vector(Request(1, RpcMethodKey.Id(100), 1000, query), "8104940181019164cd03e8c4048101a177");
-		vector(Response(1, Bytes.alloc(0)), "81059201c400");
-		vector(Failed(1, error), "810692018301ae756e6b6e6f776e5f6d6574686f6402ae756e6b6e6f776e5f6d6574686f6403c2");
-		vector(Cancel(1), "81079101");
-		vector(Notification(200, Bytes.alloc(0)), "810892ccc8c400");
 		require(query.compare(bytes("8101a177")) == 0, "Workspace query vector changed");
 		require(WorkspaceProtocol.QUERY.decodeRequest(bytes("8101a177")).workspace == "w", "Workspace query decode changed");
 		var identity:WorkspaceIdentity = {workspace: "w", root: "/w", instance: "i"};
@@ -115,9 +110,8 @@ class RpcCompatibilityTests {
 		// A paged-snapshot query writes its optional fields (token, offset, history, historyLimit) as nil; an older service
 		// skips the ones it does not know, and a request from an older client (the bare
 		// terminal target) still decodes, with no token, as a request for the whole snapshot.
-		require(RpcProtocol.encode(Request(1, RpcMethodKey.Id(119), 1000, snapshotRequest), 4096)
-			.compare(bytes("8104940181019177cd03e8c4128701a17702a16903a17404c005c006c007c0")) == 0,
-			"Terminal screen snapshot RPC vector changed");
+		require(snapshotRequest.compare(bytes("8701a17702a16903a17404c005c006c007c0")) == 0,
+			"Terminal screen snapshot request vector changed");
 		var olderQuery = WorkspaceTerminalProtocol.SNAPSHOT.decodeRequest(bytes("8301a17702a16903a174"));
 		require(olderQuery.id == "t" && olderQuery.token == null && olderQuery.offset == null, "An older snapshot request no longer decodes");
 		require(WorkspaceTerminalProtocol.TERMINATE.encodeRequest(target).compare(bytes("8301a17702a16903a174"))==0,"Terminal target vector changed");
@@ -250,8 +244,6 @@ class RpcCompatibilityTests {
 		rejects(function() WorkspaceProtocol.QUERY.decodeRequest(bytes("810101")), "Wrong workspace type accepted");
 		rejects(function() WorkspaceProtocol.QUERY.decodeRequest(bytes("8101a17700")), "Trailing data accepted");
 		require(WorkspaceProtocol.QUERY.decodeResponse(bytes("8201a1650200")).groups.length == 0, "Missing array default changed");
-		rejects(function() RpcProtocol.decode(bytes("816390"), 4096), "Unknown envelope variant accepted");
-		rejects(function() RpcProtocol.decode(bytes("81079201c0"), 4096), "Changed constructor arity accepted");
 		rejects(function() MessagePackFrame.unpack(bytes("484d504b0200000000048101a177")), "Unsupported frame version accepted");
 		rejects(function() MessagePackFrame.unpack(bytes("484d504b0101000000048101a177")), "Reserved flags accepted");
 		var legacy:WorkspaceGroup = MessagePack.decode(bytes("8301a16702a4576f726b0401"));
@@ -261,7 +253,6 @@ class RpcCompatibilityTests {
 		catalogVectors();
 		machineDirectoryVectors();
 		orderVectors();
-		versionRefusal();
 		methodErrors();
 		missingIdentity();
 	}
@@ -440,7 +431,7 @@ class RpcCompatibilityTests {
 			available: true, revision: maxRevision, agentProvider: wideId, attention: 0x7fffffff};
 		var relayBound = workspace.transport.RelaySocketLink.MAX_MESSAGE_BYTES;
 		var envelope = function(page:WorkspaceCatalog):Int {
-			return RpcProtocol.encode(Response(0x7fffffff, WorkspaceCatalogProtocol.CATALOG.encodeResponse(page)), 262144).length;
+			return response(WorkspaceCatalogProtocol.CATALOG.encodeResponse(page));
 		};
 		require(WorkspaceCatalogProtocol.PAGE_BYTES + 64 <= relayBound, "Catalog page budget exceeds the relay message bound");
 		// One item of each kind fits with the workspace's own fields, so a page always makes progress.
@@ -505,8 +496,8 @@ class RpcCompatibilityTests {
 			}
 		]);
 		var pair = MemoryTransport.pair(4096, 16);
-		var client = new RpcConnection(pair.client, function() return 0.0, 1024, 8, 4096);
-		var server = new RpcConnection(pair.server, function() return 0.0, 1024, 8, 4096);
+		var client = new RpcConnection(pair.client, new ManualTime(), 1024, 8, 4096);
+		var server = new RpcConnection(pair.server, new ManualTime(), 1024, 8, 4096);
 		service.bind(server, [WorkspaceProtocol.READ]);
 		var unknown = new RpcMethod<WorkspaceQuery, WorkspaceSnapshot>(999, WorkspaceProtocol.QUERY.encodeRequest, WorkspaceProtocol.QUERY.decodeRequest,
 			WorkspaceProtocol.QUERY.encodeResponse, WorkspaceProtocol.QUERY.decodeResponse);
@@ -553,28 +544,6 @@ class RpcCompatibilityTests {
 		server.close();
 	}
 
-	static function versionRefusal():Void {
-		// RpcPeerOptions no longer takes versions: an older or newer peer is a Hello written by hand.
-		for (codec in [false, true]) {
-			var pair = MemoryTransport.pair(4096, 16);
-			var offered = [WorkspaceProtocol.READ];
-			var b = RpcHandshake.server(pair.server, function() return 0.0, new RpcPeerOptions("new/1", offered, [], 100, 1024, 4, 4096));
-			require(pair.client.send(RpcProtocol.encode(Hello(codec ? RpcProtocol.VERSION : RpcProtocol.VERSION - 1,
-				codec ? RpcProtocol.CODEC_VERSION + 1 : RpcProtocol.CODEC_VERSION, "other/1", offered), 1024)), "Hello not sent");
-			for (_ in 0...8)
-				b.poll();
-			var refusal = pair.client.receive();
-			require(refusal != null && b.connection == null, "Version refusal changed");
-			switch RpcProtocol.decode(refusal, 1024) {
-				case Refused(error):
-					require(error.code == (codec ? "unsupported_codec" : "unsupported_protocol"), "Version refusal changed");
-				default:
-					throw "Version refusal changed";
-			}
-			b.close();
-		}
-	}
-
 	static function missingIdentity():Void {
 		var service = new workspace.service.WorkspaceService("w", "e", [
 			{
@@ -585,8 +554,8 @@ class RpcCompatibilityTests {
 			}
 		]);
 		var pair = MemoryTransport.pair(4096, 16);
-		var client = new RpcConnection(pair.client, function() return 0.0, 1024, 8, 4096);
-		var server = new RpcConnection(pair.server, function() return 0.0, 1024, 8, 4096);
+		var client = new RpcConnection(pair.client, new ManualTime(), 1024, 8, 4096);
+		var server = new RpcConnection(pair.server, new ManualTime(), 1024, 8, 4096);
 		service.bind(server, [WorkspaceProtocol.READ, WorkspaceProtocol.WRITE, WorkspaceProtocol.TREE]);
 		var failures = 0;
 		var failure = function(error:RpcError) {

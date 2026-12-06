@@ -11,6 +11,7 @@ import workspace.runtime.WorkspaceTerminalManager;
 import terminalsession.TerminalSession;
 import terminalkit.Emulator;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 class TerminalHistoryTests {
   static function historyEndpoint(root:String):TestEndpoint {
@@ -78,9 +79,9 @@ class TerminalHistoryTests {
       if (endpoint.connection != null) endpoint.connection.close();
       if (server != null) server.close();
       var pair = MemoryTransport.pair(), clock = function() return Sys.time()*1000;
-      endpoint.connection = new RpcConnection(pair.client,clock);
+      endpoint.connection = new RpcConnection(pair.client,new ClockTimeSource(clock));
       endpoint.generation = generation;
-      server = new RpcConnection(pair.server,clock);
+      server = new RpcConnection(pair.server,new ClockTimeSource(clock));
       manager.bind(server,[WorkspaceTerminalProtocol.READ,WorkspaceTerminalProtocol.CONTROL,WorkspaceTerminalProtocol.CATALOG]);
     };
     connect("history-first");
@@ -120,7 +121,7 @@ class TerminalHistoryTests {
     require(!backend.canControl() && backend.controlAction()=="Restart Terminal","An ended shell was writable or lacked its restart action");
     // Read-only peers cannot start a shell over the ended one.
     var pair = MemoryTransport.pair(), clock = function() return Sys.time()*1000;
-    var reader = new RpcConnection(pair.client,clock), readServer = new RpcConnection(pair.server,clock);
+    var reader = new RpcConnection(pair.client,new ClockTimeSource(clock)), readServer = new RpcConnection(pair.server,new ClockTimeSource(clock));
     manager.bind(readServer,[WorkspaceTerminalProtocol.READ]);
     error = "";
     RpcCalls.call(reader, WorkspaceTerminalProtocol.RESTART,{workspace:"workspace",instance:"history-second",id:"history-shell"},1000,
@@ -170,7 +171,7 @@ class TerminalHistoryTests {
     var manager = TestTerminals.manager("workspace","gone-current",root,16777216,store);
     require(manager.snapshot().terminals[0].available && manager.snapshot().terminals[0].state=="lost","A terminal whose host is gone is not shown lost");
     var pair = MemoryTransport.pair(), clock = function() return Sys.time()*1000;
-    var client = new RpcConnection(pair.client,clock), server = new RpcConnection(pair.server,clock);
+    var client = new RpcConnection(pair.client,new ClockTimeSource(clock)), server = new RpcConnection(pair.server,new ClockTimeSource(clock));
     manager.bind(server,[WorkspaceTerminalProtocol.READ,WorkspaceTerminalProtocol.CONTROL,WorkspaceTerminalProtocol.CATALOG]);
     var endpoint = historyEndpoint(root); endpoint.connection=client; endpoint.generation="gone-current";
     var backend = new RpcTerminalBackend(function() return endpoint,"gone-shell",root,false);

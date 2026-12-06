@@ -5,6 +5,7 @@ import haxeon.rpc.RpcConnection;
 import workspace.runtime.WorkspaceTerminalManager;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 /** Who holds a terminal's control lease when attachments are replaced, leaked or dropped. */
 class TerminalControlTests {
@@ -26,7 +27,7 @@ class TerminalControlTests {
     };
     var connect = function(scope:String) {
       var pair = MemoryTransport.pair();
-      var peer = {client: new RpcConnection(pair.client, clock), server: new RpcConnection(pair.server, clock)};
+      var peer = {client: new RpcConnection(pair.client, new ClockTimeSource(clock)), server: new RpcConnection(pair.server, new ClockTimeSource(clock))};
       manager.bind(peer.server, grants, scope);
       peers.push(peer);
       return peer.client;

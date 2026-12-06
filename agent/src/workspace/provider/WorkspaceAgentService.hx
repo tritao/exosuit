@@ -2,6 +2,7 @@ package workspace.provider;
 
 import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcError;
+import haxeon.rpc.RpcMethod;
 import workspace.service.WorkspaceAgents;
 import workspace.service.WorkspaceAgentPersistence;
 import workspace.service.WorkspaceAgentProtocol;
@@ -121,7 +122,7 @@ class WorkspaceAgentService implements WorkspaceAgents {
   for(provider in providers) found=found.concat(provider.records());
   return found;
  }
- public function bind(connection:RpcConnection,capabilities:Array<String>):Void {
+ public function bind(connection:RpcConnection,capabilities:Array<String>,?maxMessageBytes:Int):Void {
   function allowed(w:String,i:String,control:Bool):Bool return w == workspace && i == instance
    && capabilities.contains(WorkspaceAgentProtocol.READ) && (!control || capabilities.contains(WorkspaceAgentProtocol.CONTROL));
   connection.register(WorkspaceAgentProtocol.LIST,function(q,ctx) {
@@ -168,8 +169,12 @@ class WorkspaceAgentService implements WorkspaceAgents {
    provider.action(q,ctx);
   }
   // A view is one page of a session (8 items, each cut to a few KiB). Over a forwarded stream (about 64 KiB) a page of
-  // long or non-ASCII texts can still be too large: `fitted` cuts its texts further, so one reply always carries it.
-  connection.register(WorkspaceAgentProtocol.ACTION,function(q,ctx) action(q,new FittedViewContext(ctx,function(view) return fitted(view,connection.maxMessageBytes - 1024))));
+  // long or non-ASCII texts can still be too large: `fitted` cuts its texts further, so one reply always carries it. ACTION
+  // is served with a response encoder that fits the view first. Without a bound, it is RpcConnection's default (4 MiB).
+  var replyBytes=(maxMessageBytes == null ? 4 * 1024 * 1024 : maxMessageBytes) - 1024, protocol=WorkspaceAgentProtocol.ACTION;
+  var fittedAction=new RpcMethod<AgentAction, AgentView>(protocol.id,protocol.encodeRequest,protocol.decodeRequest,
+   function(view) return protocol.encodeResponse(fitted(view,replyBytes)),protocol.decodeResponse);
+  connection.register(fittedAction,function(q,ctx) action(q,ctx));
   connection.register(WorkspaceAgentProtocol.MESSAGE_CONTENT,function(q,ctx) {
    if (!allowed(q.workspace,q.instance,false)) {ctx.fail(new RpcError("unauthorized", "Message content denied", false));return;}
    if (q.session == null || q.session.length == 0 || q.session.length > 128 || q.turn == null || q.item == null || q.token == null
@@ -264,19 +269,4 @@ class WorkspaceAgentService implements WorkspaceAgents {
   var count=0;for(p in providers) count+=p.updateActivityCount();return count;
  }
  public function dispose():Void {for(p in providers) p.dispose(); var made=staging; if(made != null) made.dispose();}
-}
-
-/** Hands the view a provider answers ACTION with through `fit` before it is sent; cancellation and failure pass through. */
-private class FittedViewContext extends haxeon.rpc.RpcContext<AgentView> {
- final source:haxeon.rpc.RpcContext<AgentView>;
- final fit:AgentView->AgentView;
- public function new(source:haxeon.rpc.RpcContext<AgentView>,fit:AgentView->AgentView) {
-  super(null,null,null);
-  this.source=source;
-  this.fit=fit;
- }
- override public function deadline():Float return source.deadline();
- override public function isCancelled():Bool return source.isCancelled();
- override public function respond(value:AgentView):Bool return source.respond(fit(value));
- override public function fail(error:haxeon.rpc.RpcError):Bool return source.fail(error);
 }

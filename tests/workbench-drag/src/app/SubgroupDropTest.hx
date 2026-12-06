@@ -10,6 +10,7 @@ import haxeon.ui.core.UiEvent.UiEventKind;
 import workspace.client.RpcWorkspaceWorkbenchClient;
 import workspace.service.WorkspaceAgentProtocol;
 import workspace.service.WorkspaceTerminalProtocol;
+import workspace.transport.ClockTimeSource;
 
 /** An exohost-on Workbench: dragging a terminal and a session out of a sub-group into a top-level group sends the menu's move calls. */
 class SubgroupDropTest {
@@ -18,7 +19,7 @@ class SubgroupDropTest {
   var now=1000.0;
   var clock=function() { return now; };
   var pair=MemoryTransport.pair();
-  var connection=new RpcConnection(pair.client,clock), server=new RpcConnection(pair.server,clock);
+  var connection=new RpcConnection(pair.client,new ClockTimeSource(clock)), server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   var terminal:TerminalRecord={id:"term",name:"Claude Code",group:"sub",cwd:"/workspace",instance:"owner",state:"running",exitCode:0,
    available:true,revision:Int64.ofInt(1),workspaceRoot:"/workspace"};
   var agent:AgentRecord={id:"agent",name:"Codex",group:"sub",cwd:"/workspace",thread:"thread",

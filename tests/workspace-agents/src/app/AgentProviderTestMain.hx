@@ -12,6 +12,7 @@ import haxeon.rpc.RpcError;
 import process.ProcessManager;
 import platform.Platform;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 class AgentProviderTestMain {
 	/** A client's connection to a service that grants agent reading and control. */
@@ -24,8 +25,8 @@ class AgentProviderTestMain {
 	static function clientActionPriorityTest():Void {
 		var clock = function() return Sys.time() * 1000;
 		var pair = MemoryTransport.pair();
-		var clientConnection = new RpcConnection(pair.client, clock);
-		var serverConnection = new RpcConnection(pair.server, clock);
+		var clientConnection = new RpcConnection(pair.client, new ClockTimeSource(clock));
+		var serverConnection = new RpcConnection(pair.server, new ClockTimeSource(clock));
 		var pendingRead:Null<haxeon.rpc.RpcContext<WorkspaceAgentProtocol.AgentView>> = null;
 		serverConnection.register(WorkspaceAgentProtocol.ACTION, function(q, ctx) {
 			if (q.action == "read") pendingRead = ctx;
@@ -80,8 +81,8 @@ class AgentProviderTestMain {
 		var now:Float = 1000;
 		var clock = function() return now;
 		var pair = MemoryTransport.pair();
-		var connection = new RpcConnection(pair.client, clock);
-		var server = new RpcConnection(pair.server, clock);
+		var connection = new RpcConnection(pair.client, new ClockTimeSource(clock));
+		var server = new RpcConnection(pair.server, new ClockTimeSource(clock));
 		var providers:Null<Array<String>> = null;
 		var creates = 0, succeed = false, opened = false;
 		server.register(WorkspaceAgentProtocol.LIST, function(q, ctx) {
@@ -130,7 +131,7 @@ class AgentProviderTestMain {
 	static function clientCreationRaceTest():Void {
 		var now:Float=1000,creates=0,opened=0;
 		var clock=function() return now;
-		var pair=MemoryTransport.pair(),connection=new RpcConnection(pair.client,clock),server=new RpcConnection(pair.server,clock);
+		var pair=MemoryTransport.pair(),connection=new RpcConnection(pair.client,new ClockTimeSource(clock)),server=new RpcConnection(pair.server,new ClockTimeSource(clock));
 		var pages:Array<haxeon.rpc.RpcContext<AgentCatalog>>=[];
 		var saved:Array<AgentRecord>=[];
 		var prompt:Null<haxeon.rpc.RpcContext<AgentView>>=null;
@@ -178,7 +179,7 @@ class AgentProviderTestMain {
 	static function clientCreationLifecycleTest():Void {
 		var now:Float=1000,calls=0,opened=0;
 		var clock=function() return now;
-		var pair=MemoryTransport.pair(),connection=new RpcConnection(pair.client,clock),server=new RpcConnection(pair.server,clock);
+		var pair=MemoryTransport.pair(),connection=new RpcConnection(pair.client,new ClockTimeSource(clock)),server=new RpcConnection(pair.server,new ClockTimeSource(clock));
 		var held:Null<haxeon.rpc.RpcContext<AgentRecord>>=null;
 		var query:Null<AgentCreate>=null;
 		var id="",mode="starting";
@@ -359,8 +360,8 @@ class AgentProviderTestMain {
 			});
 		}
 		var clock = function() return clientNow;
-		var pairA = MemoryTransport.pair(), clientA = new RpcConnection(pairA.client, clock), serverA = new RpcConnection(pairA.server, clock);
-		var pairB = MemoryTransport.pair(), clientB = new RpcConnection(pairB.client, clock), serverB = new RpcConnection(pairB.server, clock);
+		var pairA = MemoryTransport.pair(), clientA = new RpcConnection(pairA.client, new ClockTimeSource(clock)), serverA = new RpcConnection(pairA.server, new ClockTimeSource(clock));
+		var pairB = MemoryTransport.pair(), clientB = new RpcConnection(pairB.client, new ClockTimeSource(clock)), serverB = new RpcConnection(pairB.server, new ClockTimeSource(clock));
 		serve(serverA);
 		serve(serverB);
 		var watch = workspace.client.WorkspaceCatalogWatch.shared({machine: "local", workspace: "workspace"}, clock, true);
@@ -422,12 +423,12 @@ class AgentProviderTestMain {
 		var store = new WorkspaceSqliteStore(root + "/agents.sqlite", "w", seed.snapshot(), root);
 		var provider = new workspace.provider.WorkspaceAgentService("w", "owner", new WorkspaceDirectories(root).root, workspace.provider.AgentProviderFactory.built([new workspace.provider.CodexProvider("owner", new WorkspaceDirectories(root), function() return seed.snapshot().groups, processes, clock, store, executable, bridge, codexScript)]), store);
 		var pair = MemoryTransport.pair(),
-			client = new RpcConnection(pair.client, clock),
-			server = new RpcConnection(pair.server, clock);
+			client = new RpcConnection(pair.client, new ClockTimeSource(clock)),
+			server = new RpcConnection(pair.server, new ClockTimeSource(clock));
 		provider.bind(server, [WorkspaceAgentProtocol.READ, WorkspaceAgentProtocol.CONTROL]);
 		var pair2 = MemoryTransport.pair(),
-			observer = new RpcConnection(pair2.client, clock),
-			observerServer = new RpcConnection(pair2.server, clock);
+			observer = new RpcConnection(pair2.client, new ClockTimeSource(clock)),
+			observerServer = new RpcConnection(pair2.server, new ClockTimeSource(clock));
 		provider.bind(observerServer, [WorkspaceAgentProtocol.READ]);
 		function pump():Void {
 			client.poll();
@@ -615,8 +616,8 @@ class AgentProviderTestMain {
 		require(saved.length == 4
 			&& [for (r in saved) if (r.thread == thread) r].length == 1, "Thread identity did not survive workspace restart");
 		var recoveryPair = MemoryTransport.pair(),
-			recoveryClient = new RpcConnection(recoveryPair.client, clock),
-			recoveryServer = new RpcConnection(recoveryPair.server, clock);
+			recoveryClient = new RpcConnection(recoveryPair.client, new ClockTimeSource(clock)),
+			recoveryServer = new RpcConnection(recoveryPair.server, new ClockTimeSource(clock));
 		provider.bind(recoveryServer, [WorkspaceAgentProtocol.READ, WorkspaceAgentProtocol.CONTROL]);
 		function recoveryPump():Void {
 			recoveryClient.poll();
@@ -684,8 +685,8 @@ class AgentProviderTestMain {
 		sys.io.File.saveContent(root + "/newer-version", "1");
 		provider = new workspace.provider.WorkspaceAgentService("w", "bad-version", new WorkspaceDirectories(root).root, workspace.provider.AgentProviderFactory.built([new workspace.provider.CodexProvider("bad-version", new WorkspaceDirectories(root), function() return seed.snapshot().groups, processes, clock, null, executable, bridge, codexScript)]), null);
 		var badPair = MemoryTransport.pair(),
-			badClient = new RpcConnection(badPair.client, clock),
-			badServer = new RpcConnection(badPair.server, clock);
+			badClient = new RpcConnection(badPair.client, new ClockTimeSource(clock)),
+			badServer = new RpcConnection(badPair.server, new ClockTimeSource(clock));
 		provider.bind(badServer, [WorkspaceAgentProtocol.READ, WorkspaceAgentProtocol.CONTROL]);
 		var newerVersionCode = "", newerVersionDone = false;
 		RpcCalls.call(badClient, WorkspaceAgentProtocol.CREATE, {

@@ -4,7 +4,6 @@ import haxe.io.Bytes;
 import haxeon.platform.event.EventPump;
 import haxeon.rpc.MessageTransport;
 import haxeon.rpc.RpcConnectAttempt;
-import haxeon.rpc.RpcConnectResult;
 import haxeon.rpc.RpcConnector;
 import haxeon.rpc.RpcError;
 
@@ -15,7 +14,7 @@ private class CompletedDeviceAttempt implements RpcConnectAttempt {
 
 private class DeviceConnectAttempt implements RpcConnectAttempt {
 	final owner:DeviceRpcConnector;
-	final done:RpcConnectResult->Void;
+	final done:Result<MessageTransport, RpcError>->Void;
 	var finished:Bool = false;
 	var ticket:Null<RelayTicketAttempt>;
 	var socket:Null<RpcConnectAttempt>;
@@ -23,7 +22,7 @@ private class DeviceConnectAttempt implements RpcConnectAttempt {
 	var secure:Null<NoiseMessageTransport>;
 	var channel:Null<RelayDeviceTransport>;
 
-	public function new(owner:DeviceRpcConnector, done:RpcConnectResult->Void) {
+	public function new(owner:DeviceRpcConnector, done:Result<MessageTransport, RpcError>->Void) {
 		this.owner = owner;
 		this.done = done;
 	}
@@ -84,17 +83,17 @@ private class DeviceConnectAttempt implements RpcConnectAttempt {
 		var transport = secure;
 		secure = null;
 		channel = null;
-		finish(haxeon.rpc.RpcConnectResult.Opened(transport));
+		finish(Ok(transport));
 	}
 
 	function fail(code:String, retryable:Bool):Void
-		finish(haxeon.rpc.RpcConnectResult.Failed(new RpcError(code, code, false), retryable));
+		finish(Err(ConnectFailed(code, retryable)));
 
-	function finish(result:RpcConnectResult):Void {
+	function finish(result:Result<MessageTransport, RpcError>):Void {
 		if (finished) {
 			switch result {
-				case Opened(transport): transport.close();
-				case Failed(_, _):
+				case Ok(transport): transport.close();
+				case Err(_):
 			}
 			return;
 		}
@@ -169,20 +168,20 @@ class DeviceRpcConnector implements RpcConnector {
 		tickets = new RelayTicketClient(events, endpoint.isLoopbackHttp);
 	}
 
-	public function connect(complete:RpcConnectResult->Void):RpcConnectAttempt {
+	public function connect(complete:Result<MessageTransport, RpcError>->Void):RpcConnectAttempt {
 		if (complete == null) throw "Device RPC completion callback cannot be null";
 		if (disposed) {
-			complete(haxeon.rpc.RpcConnectResult.Failed(new RpcError("connector_closed", "connector_closed", false), false));
+			complete(Err(ConnectFailed("connector_closed", false)));
 			return new CompletedDeviceAttempt();
 		}
 		var initial = first;
 		if (initial != null) {
 			first = null;
-			complete(haxeon.rpc.RpcConnectResult.Opened(initial));
+			complete(Ok(initial));
 			return new CompletedDeviceAttempt();
 		}
 		if (pending.length >= 4) {
-			complete(haxeon.rpc.RpcConnectResult.Failed(new RpcError("connector_overloaded", "connector_overloaded", false), true));
+			complete(Err(ConnectFailed("connector_overloaded", true)));
 			return new CompletedDeviceAttempt();
 		}
 		var attempt = new DeviceConnectAttempt(this, complete);

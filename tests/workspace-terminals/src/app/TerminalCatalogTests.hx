@@ -7,6 +7,7 @@ import workspace.service.WorkspaceTerminalProtocol;
 import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceService;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 private class FaultyTerminalStore implements workspace.service.WorkspaceTerminalPersistence {
   public final records:Array<TerminalRecord> = [];
@@ -31,9 +32,9 @@ class TerminalCatalogTests {
       var clock = function() return Sys.time() * 1000;
       var store = new FaultyTerminalStore(failAt);
       var manager = TestTerminals.manager("w", "fault", root, 65536, store);
-      var pair = MemoryTransport.pair(), client = new RpcConnection(pair.client, clock), server = new RpcConnection(
+      var pair = MemoryTransport.pair(), client = new RpcConnection(pair.client, new ClockTimeSource(clock)), server = new RpcConnection(
         pair.server,
-        clock
+        new ClockTimeSource(clock)
       );
       manager.bind(
         server,
@@ -98,9 +99,9 @@ class TerminalCatalogTests {
       function() return service.snapshot().groups,
       "catalog"
     );
-    var pair = MemoryTransport.pair(), client = new RpcConnection(pair.client, clock), server = new RpcConnection(
+    var pair = MemoryTransport.pair(), client = new RpcConnection(pair.client, new ClockTimeSource(clock)), server = new RpcConnection(
       pair.server,
-      clock
+      new ClockTimeSource(clock)
     );
     manager.bind(
       server,
@@ -186,8 +187,8 @@ class TerminalCatalogTests {
     client.close();
     server.close();
     pair = MemoryTransport.pair();
-    client = new RpcConnection(pair.client, clock);
-    server = new RpcConnection(pair.server, clock);
+    client = new RpcConnection(pair.client, new ClockTimeSource(clock));
+    server = new RpcConnection(pair.server, new ClockTimeSource(clock));
     manager.bind(server, [WorkspaceTerminalProtocol.READ, WorkspaceTerminalProtocol.CATALOG]);
     done = false;
     RpcCalls.call(client, WorkspaceTerminalProtocol.LIST, {workspace: "w", instance: "first", after: null}, 1000, function(list) {
@@ -241,8 +242,8 @@ class TerminalCatalogTests {
       "The next service did not take back the shell its host kept, or lost its metadata"
     );
     pair = MemoryTransport.pair();
-    client = new RpcConnection(pair.client, clock);
-    server = new RpcConnection(pair.server, clock);
+    client = new RpcConnection(pair.client, new ClockTimeSource(clock));
+    server = new RpcConnection(pair.server, new ClockTimeSource(clock));
     manager.bind(
       server,
       [
@@ -314,8 +315,8 @@ class TerminalCatalogTests {
     );
     manager = TestTerminals.manager("w", "third", root, 65536, store, function() return groups, "catalog");
     pair = MemoryTransport.pair();
-    client = new RpcConnection(pair.client, clock);
-    server = new RpcConnection(pair.server, clock);
+    client = new RpcConnection(pair.client, new ClockTimeSource(clock));
+    server = new RpcConnection(pair.server, new ClockTimeSource(clock));
     manager.bind(server, [WorkspaceTerminalProtocol.READ, WorkspaceTerminalProtocol.CATALOG]);
     var after:Null<String> = null, seen = 0, pages = 0;
     do {

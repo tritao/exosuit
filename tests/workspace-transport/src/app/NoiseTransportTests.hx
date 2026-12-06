@@ -14,6 +14,7 @@ import workspace.transport.NoisePrologue;
 import workspace.transport.NoiseServerHandshake;
 import workspace.transport.WorkspaceRpcServer;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 private typedef HandshakePair = {
     var server:Null<NoiseMessageTransport>;
@@ -88,7 +89,7 @@ class NoiseTransportTests {
         rpcServer.acceptTestLocal(cast rpcPair.server);
         var clientOptions = new RpcPeerOptions("exosuit-agent/1",
             [WorkspaceProtocol.READ, WorkspaceProtocol.WRITE], [], 1000, 262144, 32, 1048576);
-        var rpcHandshake = RpcHandshake.client(rpcClientTransport, rpcClock, clientOptions, clientOptions.offered());
+        var rpcHandshake = RpcHandshake.client(rpcClientTransport, new ClockTimeSource(rpcClock), clientOptions, clientOptions.offered());
         for (_ in 0...8) {
             rpcHandshake.poll();
             rpcServer.poll();

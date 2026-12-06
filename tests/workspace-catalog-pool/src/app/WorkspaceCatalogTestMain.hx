@@ -3,7 +3,7 @@ package app;
 import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.RpcClient;
 import haxeon.rpc.RpcConnectAttempt;
-import haxeon.rpc.RpcConnectResult;
+import haxeon.rpc.MessageTransport;
 import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcConnector;
 import haxeon.rpc.RpcHandshake;
@@ -21,6 +21,7 @@ import workspace.service.WorkspaceCatalogProtocol.CatalogTerminal;
 import workspace.service.WorkspaceCatalogProtocol.WorkspaceCatalog;
 import workspace.service.WorkspaceCatalogProtocol.WorkspaceRef;
 import workspace.service.WorkspaceProtocol.WorkspaceGroup;
+import workspace.transport.ClockTimeSource;
 
 private class NoAttempt implements RpcConnectAttempt {
 	public function new() {}
@@ -102,7 +103,7 @@ private class FakeService {
 		// The watch's owner asks for the catalog plus the three read grants (Holder), and a service that lacks one refuses it.
 		var granted = [WorkspaceCatalogProtocol.CAPABILITY, workspace.service.WorkspaceProtocol.READ, workspace.service.WorkspaceAgentProtocol.READ, workspace.service.WorkspaceTerminalProtocol.READ];
 		var options = new RpcPeerOptions("exosuit-agent/1", granted, [], 2000, 262144, 8, 1048576);
-		handshakes.push({handshake: RpcHandshake.server(transport, clock, options), transport: transport});
+		handshakes.push({handshake: RpcHandshake.server(transport, new ClockTimeSource(clock), options), transport: transport});
 	}
 
 	/** Takes the service down: every connection closes, as a killed process's would. */
@@ -278,16 +279,16 @@ private class Dial implements RpcConnector {
 		this.endpoint = endpoint;
 	}
 
-	public function connect(complete:RpcConnectResult->Void):RpcConnectAttempt {
+	public function connect(complete:Result<MessageTransport, RpcError>->Void):RpcConnectAttempt {
 		var service = network.services.get(endpoint);
 		if (service == null || !service.up) {
-			complete(Failed(new RpcError("connect_failed", "connect_failed", false), true));
+			complete(Err(ConnectFailed("connect_failed", true)));
 			return new NoAttempt();
 		}
 		var pair = MemoryTransport.pair(262144, 64);
 		network.opened++;
 		service.accept(pair.server);
-		complete(Opened(pair.client));
+		complete(Ok(pair.client));
 		return new NoAttempt();
 	}
 }
@@ -309,7 +310,7 @@ private class Holder {
 		// The connection holds the three read grants along with the catalog, as a link's client does.
 		var granted = [WorkspaceCatalogProtocol.CAPABILITY, workspace.service.WorkspaceProtocol.READ, workspace.service.WorkspaceAgentProtocol.READ,
 			workspace.service.WorkspaceTerminalProtocol.READ];
-		client = new RpcClient(network.connector(endpoint), clock, function() return 0.5,
+		client = new RpcClient(network.connector(endpoint), new ClockTimeSource(clock), function() return 0.5,
 			new RpcPeerOptions("exosuit-editor/1", granted, granted, 2000, 262144, 8, 1048576), function(connection, _, _) {
 				held = connection;
 				attached++;

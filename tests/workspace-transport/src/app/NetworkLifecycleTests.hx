@@ -8,6 +8,7 @@ import workspace.service.*;
 import workspace.service.WorkspaceProtocol;
 import workspace.transport.*;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 private typedef Link = {var stream:MessageTransport; var client:RpcConnection; var server:RpcConnection;}
 
@@ -52,7 +53,7 @@ class NetworkLifecycleTests {
 		});
 		var ready = 0, snapshots = 0;
 		var grants:Array<Array<String>> = [];
-		var client = new RpcClient(new NativeRpcConnector(hub, NativeRpcHub.local(path)), clock, function() return 1.0, policy(all),
+		var client = new RpcClient(new NativeRpcConnector(hub, NativeRpcHub.local(path)), new ClockTimeSource(clock), function() return 1.0, policy(all),
 			function(connection, _, accepted) {
 				ready++;
 				grants.push(accepted);
@@ -140,10 +141,10 @@ class NetworkLifecycleTests {
 		var open = function():Link {
 			var stream:Null<MessageTransport> = null;
 			var attempt = hub.connect(NativeRpcHub.local(path), function(result) switch result {
-				case Opened(transport):
+				case Ok(transport):
 					stream = transport;
-				case Failed(error, _):
-					throw "Socket connect failed: " + error.code;
+				case Err(error):
+					throw "Socket connect failed: " + error.code();
 			});
 			var deadline = clock() + 5000;
 			while (stream == null || admitted.length == 0) {
@@ -156,8 +157,8 @@ class NetworkLifecycleTests {
 			var outgoing = stream;
 			attempt.cancel(); // A completed attempt must no longer own the transferred stream.
 			require(outgoing.isOpen(), "Completed-attempt cancel closed the adopted transport");
-			var a = RpcHandshake.client(outgoing, clock, options, options.offered());
-			var b = RpcHandshake.server(remote, clock, options);
+			var a = RpcHandshake.client(outgoing, new ClockTimeSource(clock), options, options.offered());
+			var b = RpcHandshake.server(remote, new ClockTimeSource(clock), options);
 			while (!a.isFinished() || !b.isFinished()) {
 				require(clock() < deadline, "Socket handshake timed out");
 				events(runtime);

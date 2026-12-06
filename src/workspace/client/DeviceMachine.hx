@@ -3,7 +3,6 @@ package workspace.client;
 import haxeon.rpc.MessageTransport;
 import haxeon.rpc.RpcClient;
 import haxeon.rpc.RpcConnectAttempt;
-import haxeon.rpc.RpcConnectResult;
 import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcConnector;
 import haxeon.rpc.RpcError;
@@ -14,6 +13,7 @@ import workspace.service.MachineDirectoryProtocol.MachineWorkspaceEntry;
 import workspace.service.MachineDirectoryProtocol.WorkspaceStream;
 import workspace.service.WorkspaceCatalogProtocol;
 import workspace.service.WorkspaceCatalogProtocol.WorkspaceRef;
+import workspace.transport.ClockTimeSource;
 import workspace.transport.StreamMultiplexer;
 import workspace.transport.RpcCalls;
 
@@ -42,18 +42,18 @@ private class MachineStreamConnector implements RpcConnector {
 		this.channel = channel;
 	}
 
-	public function connect(complete:RpcConnectResult->Void):RpcConnectAttempt
+	public function connect(complete:Result<MessageTransport, RpcError>->Void):RpcConnectAttempt
 		return channel.connect(function(result) {
 			switch result {
-				case Opened(transport):
+				case Ok(transport):
 					var stream = owner.adopt(transport);
 					if (stream == null) {
 						transport.close();
-						complete(Failed(new RpcError("disconnected", "disconnected", false), true));
+						complete(Err(Disconnected(false)));
 					} else
-						complete(Opened(stream));
-				case Failed(error, retryable):
-					complete(Failed(error, retryable));
+						complete(Ok(stream));
+				case Err(error):
+					complete(Err(error));
 			}
 		});
 }
@@ -75,17 +75,18 @@ private class WorkspaceStreamConnector implements RpcConnector {
 		this.first = first;
 	}
 
-	public function connect(complete:RpcConnectResult->Void):RpcConnectAttempt {
+	public function connect(complete:Result<MessageTransport, RpcError>->Void):RpcConnectAttempt {
 		var ready = first;
 		first = null;
 		if (ready != null && ready.isOpen()) {
-			complete(Opened(ready));
+			complete(Ok(ready));
 			return new Finished();
 		}
 		var attempt = new WaitingAttempt();
 		var machine = owner.machineId;
 		if (machine == null) {
-			complete(Failed(new RpcError("disconnected", "The machine has not answered yet", false), true));
+			// The machine has not answered yet.
+			complete(Err(Disconnected(false)));
 			return attempt;
 		}
 		owner.openStream({machine: machine, workspace: workspace}, false, function(stream, _, error) {
@@ -95,11 +96,15 @@ private class WorkspaceStreamConnector implements RpcConnector {
 				return;
 			}
 			if (stream != null)
-				complete(Opened(stream));
+				complete(Ok(stream));
 			else {
-				var failure = error == null ? new RpcError("disconnected", "disconnected", false) : error;
+				if (error == null) {
+					complete(Err(Disconnected(false)));
+					return;
+				}
+				var code = error.code();
 				// A refusal about the workspace (not granted, not available, too many streams) may change; the client backs off and asks again.
-				complete(Failed(failure, failure.code != "invalid_request" && failure.code != "machine_mismatch"));
+				complete(Err(ConnectFailed(code, code != "invalid_request" && code != "machine_mismatch")));
 			}
 		});
 		return attempt;
@@ -156,7 +161,7 @@ class DeviceMachine {
 		this.clock = clock;
 		this.pump = pump;
 		var capabilities = [MachineDirectoryProtocol.CAPABILITY];
-		client = new RpcClient(new MachineStreamConnector(this, channel), clock, random,
+		client = new RpcClient(new MachineStreamConnector(this, channel), new ClockTimeSource(clock), random,
 			new RpcPeerOptions("exosuit-editor/1", capabilities, capabilities, 5000, 262144, 16, 1048576),
 			function(connection, _, _) established(connection));
 	}
@@ -385,7 +390,10 @@ class DeviceMachine {
 		client.poll();
 		if (client.state == Closed && refusal == null) {
 			var last = client.lastError;
-			refusal = last == null ? "closed" : last.code;
+			refusal = last == null ? "closed" : switch last {
+				case ConnectFailed(reason, _): reason;
+				default: last.code();
+			};
 			error = refusal;
 			revision++;
 			return;

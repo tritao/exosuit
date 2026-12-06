@@ -8,6 +8,7 @@ import haxeon.rpc.RpcError;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.client.RpcWorkspaceWorkbenchClient;
 import haxeon.ui.widgets.overlays.Menu.MenuItem;
+import workspace.transport.ClockTimeSource;
 
 @:access(ui.ExosuitApp)
 @:access(ui.TerminalTabs)
@@ -16,7 +17,7 @@ class TerminalCloseTests {
  static function require(ok:Bool,why:String):Void {if(!ok) throw why;}
  public static function run(app:ui.ExosuitApp):Void {
   var pair=MemoryTransport.pair(),clock=function() return Sys.time()*1000;
-  var connection=new RpcConnection(pair.client,clock),server=new RpcConnection(pair.server,clock);
+  var connection=new RpcConnection(pair.client,new ClockTimeSource(clock)),server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   var endpoint=new TestEndpoint(connection);endpoint.root="/tmp";endpoint.generation="owner";endpoint.events=false;
   endpoint.grants=[WorkspaceTerminalProtocol.READ,WorkspaceTerminalProtocol.CONTROL,WorkspaceTerminalProtocol.CATALOG];
   var client=new RpcWorkspaceWorkbenchClient(endpoint,clock);

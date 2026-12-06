@@ -9,6 +9,7 @@ import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.RpcConnection;
 import process.ProcessManager;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 class PiProviderTestMain {
  static function require(ok:Bool,why:String):Void {if(!ok) throw why;}
@@ -34,7 +35,7 @@ class PiProviderTestMain {
   require([for(i in whole.snapshot()) i].length==5,"A Pi conversation read from its session file was not kept whole");
   var pi=new PiProvider(dirs,function() return seed.snapshot().groups,processes,clock,root,store,python,script);
   var provider=new workspace.provider.WorkspaceAgentService("w", "owner", dirs.root, workspace.provider.AgentProviderFactory.built([new workspace.provider.CodexProvider("owner", dirs, function() return seed.snapshot().groups, processes, clock, store, "missing-codex", null, null), pi]), store);
-  var pair=MemoryTransport.pair(),client=new RpcConnection(pair.client,clock),server=new RpcConnection(pair.server,clock);
+  var pair=MemoryTransport.pair(),client=new RpcConnection(pair.client,new ClockTimeSource(clock)),server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   provider.bind(server,[WorkspaceAgentProtocol.READ,WorkspaceAgentProtocol.CONTROL]);
   function pump():Void {server.poll();provider.poll();client.poll();Sys.sleep(0.002);}
   function wait(done:Void->Bool):Void {
@@ -123,13 +124,13 @@ class PiProviderTestMain {
   client.close();server.close();
   for(_ in 0...10) {provider.poll();Sys.sleep(0.002);}
   require(processes.activeCount()==1,"Editor detachment killed Pi");
-  pair=MemoryTransport.pair();client=new RpcConnection(pair.client,clock);server=new RpcConnection(pair.server,clock);
+  pair=MemoryTransport.pair();client=new RpcConnection(pair.client,new ClockTimeSource(clock));server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   provider.bind(server,[WorkspaceAgentProtocol.READ,WorkspaceAgentProtocol.CONTROL]);
   action("prompt","crash");until("uncertain");
   action("prompt","must-not-send");require(code=="disconnected","Prompt allowed after uncertain delivery");
   var persisted=store.loadAgents();require(persisted[0].thread==id && persisted[0].provider=="pi" && persisted[0].replay != null,"Persisted session/replay missing");
   provider.dispose();client.close();server.close();
-  pair=MemoryTransport.pair();client=new RpcConnection(pair.client,clock);server=new RpcConnection(pair.server,clock);
+  pair=MemoryTransport.pair();client=new RpcConnection(pair.client,new ClockTimeSource(clock));server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   pi=new PiProvider(dirs,function() return seed.snapshot().groups,processes,clock,root,store,python,script);
   provider=new workspace.provider.WorkspaceAgentService("w", "owner", dirs.root, workspace.provider.AgentProviderFactory.built([new workspace.provider.CodexProvider("owner", dirs, function() return seed.snapshot().groups, processes, clock, store, "missing-codex", null, null), pi]), store);
   provider.bind(server,[WorkspaceAgentProtocol.READ,WorkspaceAgentProtocol.CONTROL]);
@@ -141,7 +142,7 @@ class PiProviderTestMain {
   // An idle session whose service stops (editor closed, workspace switched, rebuild): the row stays, and one message
   // starts Pi again in the same session file and is sent.
   provider.dispose();client.close();server.close();
-  pair=MemoryTransport.pair();client=new RpcConnection(pair.client,clock);server=new RpcConnection(pair.server,clock);
+  pair=MemoryTransport.pair();client=new RpcConnection(pair.client,new ClockTimeSource(clock));server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   pi=new PiProvider(dirs,function() return seed.snapshot().groups,processes,clock,root,store,python,script);
   provider=new workspace.provider.WorkspaceAgentService("w", "owner", dirs.root, workspace.provider.AgentProviderFactory.built([new workspace.provider.CodexProvider("owner", dirs, function() return seed.snapshot().groups, processes, clock, store, "missing-codex", null, null), pi]), store);
   provider.bind(server,[WorkspaceAgentProtocol.READ,WorkspaceAgentProtocol.CONTROL]);
@@ -160,7 +161,7 @@ class PiProviderTestMain {
   sys.FileSystem.deleteFile(id);
   action("connect");require(currentView().connectionState=="disconnected" && currentView().error.indexOf("missing")>=0,"Missing native session silently created a replacement");
   // A read-only attachment cannot mutate Pi through the Codex routing boundary.
-  var roPair=MemoryTransport.pair(),ro=new RpcConnection(roPair.client,clock),roServer=new RpcConnection(roPair.server,clock),denied=false;
+  var roPair=MemoryTransport.pair(),ro=new RpcConnection(roPair.client,new ClockTimeSource(clock)),roServer=new RpcConnection(roPair.server,new ClockTimeSource(clock)),denied=false;
   provider.bind(roServer,[WorkspaceAgentProtocol.READ]);
   RpcCalls.call(ro, WorkspaceAgentProtocol.ACTION,{workspace:"w",instance:"owner",id:"a",action:"connect",text:"",request:null},5000,function(_) throw "Read-only control succeeded",function(e) {require(e.code=="unauthorized","Wrong permission error");denied=true;});
   roServer.poll();ro.poll();require(denied,"Missing read-only rejection");

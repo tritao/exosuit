@@ -8,6 +8,7 @@ import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceTerminalPersistence;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 /** The terminal service keeps a terminal in the workspace root (no group) across a restart and moves it in and out. */
 class TerminalRootTest {
@@ -23,7 +24,7 @@ class TerminalRootTest {
   var manager=new WorkspaceTerminalManager("w","owner",root,hosts(),65536,store,function() { return groups; });
   var clock=function() { return Sys.time()*1000; };
   var pair=MemoryTransport.pair();
-  var client=new RpcConnection(pair.client,clock), server=new RpcConnection(pair.server,clock);
+  var client=new RpcConnection(pair.client,new ClockTimeSource(clock)), server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   manager.bind(server,[WorkspaceTerminalProtocol.READ,WorkspaceTerminalProtocol.CATALOG,WorkspaceTerminalProtocol.CONTROL]);
   var moved:Array<String>=[], code="";
   function move(group:String):Void {
