@@ -22,7 +22,7 @@ class BrandingIcon implements View {
 		style.width = LayoutAxis.fixed(22);
 		style.height = LayoutAxis.fixed(22);
 		var node = new RenderNode(context.id("exosuit-brand-icon"), LayoutVisualKind.Custom, style);
-		node.setStyleIdentity("brand-icon", "exosuit-brand-icon");
+		node.setStyleIdentity(new haxeon.ui.style.StyleIdentity("brand-icon", "exosuit-brand-icon"));
 		node.hitTestSelf = false;
 		node.onPaint(function(canvas, geometry) {
 			canvas.withState(function(target) {

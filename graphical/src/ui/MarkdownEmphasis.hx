@@ -85,7 +85,7 @@ class MarkdownEmphasisText implements View {
   var offset = state.offset;
   var style=new LayoutStyle(); style.width=LayoutAxis.fixed(state.width); style.height=LayoutAxis.fixed(metrics.height);
   var node=new RenderNode(context.id("emphasis-text"),LayoutVisualKind.Custom,style);
-  node.setStyleIdentity("markdown-emphasis",null,null,null,["markdown-emphasis"]);
+  node.setStyleIdentity(new haxeon.ui.style.StyleIdentity("markdown-emphasis",null,null,null,["markdown-emphasis"]));
   node.semantics=new Semantics(AccessibilityRole.Text,text);
   node.onPaint(function(canvas,_) canvas.drawText(layout,-offset,0),"markdown-emphasis:" + signature);
   return node;

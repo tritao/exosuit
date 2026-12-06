@@ -84,7 +84,7 @@ class EditorMinimap implements View {
 		layoutStyle.clipHorizontal = true;
 		layoutStyle.clipVertical = true;
 		var built = new RenderNode(context.id("editor-minimap:" + document.id), LayoutVisualKind.Custom, layoutStyle);
-		built.setStyleIdentity("editor-minimap", "editor-minimap:" + document.id);
+		built.setStyleIdentity(new haxeon.ui.style.StyleIdentity("editor-minimap", "editor-minimap:" + document.id));
 		node = built;
 		built.focusable = true;
 		// The overlay and the preview tile are painted from the scroll offset and the overlay's opacity, read when the node

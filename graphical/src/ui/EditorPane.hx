@@ -508,7 +508,7 @@ class EditorPane implements View {
 		containerStyle.clipHorizontal = true;
 		containerStyle.clipVertical = true;
 		var container = new haxeon.ui.core.RenderNode(context.id("editor-container:" + document.id), LayoutVisualKind.Box, containerStyle);
-		container.setStyleIdentity("editor-container", "editor-container:" + document.id);
+		container.setStyleIdentity(new haxeon.ui.style.StyleIdentity("editor-container", "editor-container:" + document.id));
 		var viewport = new ScrollView("editor-scroll:" + document.id, area, scrollStyle, editSettings.wordWrap ? ScrollAxis.Vertical : ScrollAxis.Both, scrollController,
 			fillViewport: true, contentExtentProvider: function(width, height) {
 				viewportGeometry.setViewport(width, height);
