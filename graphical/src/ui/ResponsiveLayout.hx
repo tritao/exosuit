@@ -35,7 +35,7 @@ class ResponsiveLayout {
 						Math.min(extent,Math.max(DockWorkspace.MinimumHorizontalExtent,width-DockWorkspace.MinimumHorizontalExtent)));
 					secondWidth = Math.max(0,width-firstWidth-DockWorkspace.DividerExtent);
 				}
-				haxeon.ui.docking.DockNodeTools.contains(first,app.host.activePane.id)
+				first.contains(app.host.activePane.id)
 					? preferredContentWidth(first,firstWidth) : preferredContentWidth(second,secondWidth);
 			case _: width;
 		};
@@ -56,8 +56,8 @@ class ResponsiveLayout {
 	function contextRegionWidth(node:DockNode, width:Float, parentWidth:Float):Float {
 		return switch node {
 			case Split(axis, ratio, first, second):
-				var inFirst = haxeon.ui.docking.DockNodeTools.contains(first,"context-panel");
-				if (!inFirst && !haxeon.ui.docking.DockNodeTools.contains(second,"context-panel")) return width;
+				var inFirst = first.contains("context-panel");
+				if (!inFirst && !second.contains("context-panel")) return width;
 				var firstWidth = width;
 				var secondWidth = width;
 				if (axis == DockSplitAxis.Horizontal) {
@@ -87,38 +87,38 @@ class ResponsiveLayout {
 			if (!app.phoneLayoutActive) {
 				app.desktopSidebarWidth = app.sidebar.width;
 				app.desktopSidebarVisible = app.sidebar.visible;
-				app.desktopDockRoot = haxeon.ui.docking.DockNodeTools.clone(app.dock.root);
+				app.desktopDockRoot = app.dock.root.clone();
 				app.desktopDockActivePanel = app.dock.activePanelId;
-				app.phoneContentRoot = haxeon.ui.docking.DockNodeTools.remove(haxeon.ui.docking.DockNodeTools.remove(app.desktopDockRoot, "explorer"), "context-panel");
+				app.phoneContentRoot = app.desktopDockRoot.remove("explorer").remove("context-panel");
 				app.phoneLayoutActive = true;
 				// An open editor/agent/terminal remains the task when the window narrows.
 				if ((app.host.activeTab() != null && app.desktopDockActivePanel != "explorer") || app.desktopDockActivePanel == "terminal") app.sidebar.setVisible(false);
 			} else if (!app.sidebar.visible) {
-				app.phoneContentRoot = haxeon.ui.docking.DockNodeTools.clone(app.dock.root);
+				app.phoneContentRoot = app.dock.root.clone();
 			}
 			syncPhoneDockRoot();
 			return;
 		}
 		if (!app.phoneLayoutActive) return;
 
-		if (!app.sidebar.visible) app.phoneContentRoot = haxeon.ui.docking.DockNodeTools.clone(app.dock.root);
+		if (!app.sidebar.visible) app.phoneContentRoot = app.dock.root.clone();
 		app.phoneLayoutActive = false;
 		app.phoneModeApplying = true;
 		app.sidebar.setVisible(app.desktopSidebarVisible);
 		app.sidebar.rememberWidth(app.desktopSidebarWidth);
 		app.phoneModeApplying = false;
 		var restored = app.sidebar.visible ?
-			(app.desktopDockRoot == null ? haxeon.ui.docking.DockNodeTools.clone(app.dock.root) :
-				haxeon.ui.docking.DockNodeTools.clone(app.desktopDockRoot)) :
-			(app.phoneContentRoot == null ? haxeon.ui.docking.DockNodeTools.remove(app.dock.root, "explorer") :
-				haxeon.ui.docking.DockNodeTools.clone(app.phoneContentRoot));
-		if (!app.sidebar.visible) restored = haxeon.ui.docking.DockNodeTools.remove(restored, "explorer");
-		if (app.desktopDockRoot != null && haxeon.ui.docking.DockNodeTools.contains(app.desktopDockRoot, "context-panel") && !haxeon.ui.docking.DockNodeTools.contains(restored, "context-panel"))
+			(app.desktopDockRoot == null ? app.dock.root.clone() :
+				app.desktopDockRoot.clone()) :
+			(app.phoneContentRoot == null ? app.dock.root.remove("explorer") :
+				app.phoneContentRoot.clone());
+		if (!app.sidebar.visible) restored = restored.remove("explorer");
+		if (app.desktopDockRoot != null && app.desktopDockRoot.contains("context-panel") && !restored.contains("context-panel"))
 			restored = app.layoutControls.withRight(restored);
-		if (!haxeon.ui.docking.DockNodeTools.same(app.dock.root, restored)) app.dock.setRoot(restored);
+		if (!app.dock.root.same(restored)) app.dock.setRoot(restored);
 		if (app.sidebar.visible && !app.dock.isOpen("explorer")) {
 			var target = app.dock.isOpen(app.host.activePane.id) ? app.host.activePane.id :
-				haxeon.ui.docking.DockNodeTools.firstPanel(app.dock.root);
+				app.dock.root.firstPanel();
 			if (target == null) app.dock.open("explorer");
 			else app.dock.dock("explorer", target, DockDropZone.Left);
 		} else if (!app.sidebar.visible && app.desktopDockActivePanel != null && app.dock.isOpen(app.desktopDockActivePanel)) {
@@ -131,20 +131,20 @@ class ResponsiveLayout {
 	function syncPhoneDockRoot():Void {
 		if (!app.phoneLayoutActive) return;
 		var target = app.sidebar.visible ? DockNode.Panel("explorer") :
-			(app.phoneContentRoot == null ? haxeon.ui.docking.DockNodeTools.remove(app.dock.root, "explorer") :
-				haxeon.ui.docking.DockNodeTools.clone(app.phoneContentRoot));
-		if (!haxeon.ui.docking.DockNodeTools.same(app.dock.root, target)) app.dock.setRoot(target);
+			(app.phoneContentRoot == null ? app.dock.root.remove("explorer") :
+				app.phoneContentRoot.clone());
+		if (!app.dock.root.same(target)) app.dock.setRoot(target);
 	}
 	function captureDockLayout():String {
 		if (!app.phoneLayoutActive || app.desktopDockRoot == null) return app.dock.snapshotJson();
 		var layout:DockNode;
 		var active:Null<String>;
 		if (app.desktopSidebarVisible) {
-			layout = haxeon.ui.docking.DockNodeTools.clone(app.desktopDockRoot);
-			if (!haxeon.ui.docking.DockNodeTools.contains(layout, "explorer")) {
+			layout = app.desktopDockRoot.clone();
+			if (!layout.contains("explorer")) {
 				var content = app.phoneContentRoot == null ?
-					haxeon.ui.docking.DockNodeTools.remove(layout, "explorer") :
-					haxeon.ui.docking.DockNodeTools.clone(app.phoneContentRoot);
+					layout.remove("explorer") :
+					app.phoneContentRoot.clone();
 				var width = Math.max(1.0, 1280.0 - ActivityBar.WIDTH - DockWorkspace.DividerExtent);
 				layout = DockNode.Split(DockSplitAxis.Horizontal, Math.min(0.9, app.desktopSidebarWidth / width),
 					DockNode.Panel("explorer"), content);
@@ -152,14 +152,14 @@ class ResponsiveLayout {
 			active = "explorer";
 		} else {
 			layout = app.phoneContentRoot == null ?
-				haxeon.ui.docking.DockNodeTools.remove(app.desktopDockRoot, "explorer") :
-				haxeon.ui.docking.DockNodeTools.clone(app.phoneContentRoot);
+				app.desktopDockRoot.remove("explorer") :
+				app.phoneContentRoot.clone();
 			active = app.desktopDockActivePanel;
 		}
-		if (haxeon.ui.docking.DockNodeTools.contains(app.desktopDockRoot, "context-panel") && !haxeon.ui.docking.DockNodeTools.contains(layout, "context-panel"))
+		if (app.desktopDockRoot.contains("context-panel") && !layout.contains("context-panel"))
 			layout = app.layoutControls.withRight(layout);
-		if (active != null && !haxeon.ui.docking.DockNodeTools.contains(layout, active))
-			active = haxeon.ui.docking.DockNodeTools.firstPanel(layout);
+		if (active != null && !layout.contains(active))
+			active = layout.firstPanel();
 		return haxeon.ui.docking.DockWorkspaceSnapshot.DockWorkspaceSnapshotCodec.encode(
 			new haxeon.ui.docking.DockWorkspaceSnapshot(layout, active));
 	}

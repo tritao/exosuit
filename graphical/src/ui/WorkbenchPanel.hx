@@ -1368,11 +1368,9 @@ private class WorkbenchNameEditor implements View {
     public function build(context:BuildContext):RenderNode {
         var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.fixed(28);
         style.padding = new Insets(4, 2, 4, 2);
-        var field = new haxeon.ui.widgets.text.TextField(kind + "-name-" + id, value, function(next) { value = next; change(next); }, style, label);
-        field.placeholder = kind == "agent" ? "Session name" : "New group";
-		field.selectionProvider = function() return selection;
-		field.onSelectionChange = function(value) selection = value;
-        field.enabled = enabled;
+        var field = new haxeon.ui.widgets.text.TextField(kind + "-name-" + id, value, function(next) { value = next; change(next); }, style, label,
+          placeholder:kind == "agent" ? "Session name" : "New group", enabled:enabled,
+          onSelectionChange:function(value) selection = value, selectionProvider:function() return selection);
         var input = field.build(context);
 		var blur = function(_:UiEvent) {
 			var handler = onBlur;

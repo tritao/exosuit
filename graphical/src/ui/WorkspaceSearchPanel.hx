@@ -111,8 +111,7 @@ class WorkspaceSearchPanel implements View {
 			var replaceStyle = new LayoutStyle(); replaceStyle.width = LayoutAxis.grow();
 			var replace = new TextField("workspace-search-replacement", replacement, function(value) {
 				replacement = value; previewVisible = false; application.search.clearReplacementPreview(); requestFrame();
-			}, replaceStyle);
-			replace.placeholder = "Replace with…";
+			}, replaceStyle, placeholder:"Replace with…");
 			var previewButton = new Button("Preview replacement", null, function() preview(replacement), "workspace-search-preview",
 				search.complete && !search.capped && search.errors.length == 0 && search.results.length > 0);
 			rows.push(new KeyedView("replacement", replace));

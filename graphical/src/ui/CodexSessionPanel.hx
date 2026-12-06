@@ -424,12 +424,10 @@ class CodexSessionPanel implements View {
       promptRevision++;
       suggestionIndex = 0;dismissSuggestions = false;
       invalidate();
-    }, inputStyle, null, null, null, true);
-    // Enter sends (Shift+Enter is the newline), so the on-screen keyboard's action key is Send.
-    field.imeAction = 5;
-    field.label = providerName(view.record.provider) + " prompt";
-    field.placeholder = "Message " + providerName(view.record.provider) + "…";
-    field.enabled = client.canControlAgents() && (connectionReady || promptResumes);
+    }, inputStyle, providerName(view.record.provider) + " prompt", multiline:true,
+      // Enter sends (Shift+Enter is the newline), so the on-screen keyboard's action key is Send.
+      imeAction:5, placeholder:"Message " + providerName(view.record.provider) + "…",
+      enabled:client.canControlAgents() && (connectionReady || promptResumes));
     var stop = new Button("Stop", null,
       function() client.agentAction(id, "stop", "", null), "codex-stop", control && connectionReady);
     var headerStyle = new LayoutStyle();
@@ -1242,9 +1240,8 @@ class CodexSessionPanel implements View {
       contextActions.push(new KeyedView("add", addContext));
       if (addingContext) {
         var pathStyle = new LayoutStyle(); pathStyle.width = LayoutAxis.grow(); pathStyle.height = LayoutAxis.fixed(32);
-        var pathField = new TextField("agent-context-path", contextPath, function(value) { contextPath = value; contextError = null; invalidate(); }, pathStyle);
-        pathField.label = "Workspace text path"; pathField.placeholder = "Path relative to session directory";
-        pathField.enabled = !contextLoading;
+        var pathField = new TextField("agent-context-path", contextPath, function(value) { contextPath = value; contextError = null; invalidate(); }, pathStyle,
+          "Workspace text path", placeholder:"Path relative to session directory", enabled:!contextLoading);
         contextRows.push(new KeyedView("path", pathField));
         var load = quietButton(contextLoading ? "Reading…" : "Include text", function() {
           var path = StringTools.trim(contextPath);

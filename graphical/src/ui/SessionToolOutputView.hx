@@ -20,7 +20,7 @@ import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.scroll.ScrollView.ScrollAxis;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.text.Text;
-import haxeon.ui.widgets.text.TextArea;
+import haxeon.ui.widgets.text.TextField;
 
 /** Selectable, bounded output with a verbatim copy action. */
 class SessionToolOutputView implements View {
@@ -41,8 +41,7 @@ class SessionToolOutputView implements View {
   var lines=source.split("\n"),longest=0;for (line in lines) if (line.length>longest) longest=line.length;
   var body=new LayoutStyle();body.width=LayoutAxis.fixed(Math.max(280,longest*8+24));
   body.height=LayoutAxis.fixed(Math.max(40,lines.length*21+12));body.padding=new Insets(8,6,8,6);
-  var field=new TextArea(key+"-text",source,null,body,"Tool output",new TextStyle(13,FontFamily.Monospace),tokens.textPrimary);
-  field.readOnly=true;
+  var field=new TextField(key+"-text",source,null,body,"Tool output",new TextStyle(13,FontFamily.Monospace),tokens.textPrimary,multiline:true,readOnly:true);
   var viewport=new LayoutStyle();viewport.width=LayoutAxis.grow();viewport.height=LayoutAxis.fixed(Math.min(280,Math.max(40,lines.length*21+12)));
   var scroll=new ScrollView(key+"-scroll",field,viewport,ScrollAxis.Both);scroll.fillViewport=true;
   var card=new LayoutStyle();card.width=LayoutAxis.grow();card.childGap=4;card.padding=new Insets(8,6,8,6);card.background=tokens.surfaceSunken;

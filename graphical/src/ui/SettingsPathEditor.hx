@@ -32,9 +32,8 @@ class SettingsPathEditor implements PropertyEditorExtension {
 		context:BuildContext, enabled:Bool, apply:PropertyValue->Void):View {
 		var path = switch value { case Custom(_, data): Std.string(data); default: ""; };
 		var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.childGap = 4;
-		var field = new TextField(key + ":path", path, function(text) previewPath.update(text), style, descriptor.label);
-		field.enabled = enabled;
-		field.onSubmit = text -> apply(Custom(TYPE, text));
+		var field = new TextField(key + ":path", path, function(text) previewPath.update(text), style, descriptor.label,
+			enabled:enabled, onSubmit:text -> apply(Custom(TYPE, text)));
 		var children = [new KeyedView("path", field)];
 		var chooser = dialogs;
 		if (chooser != null) {

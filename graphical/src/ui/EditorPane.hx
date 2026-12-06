@@ -37,16 +37,15 @@ import haxeon.ui.theme.Theme;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.scroll.ScrollView;
-import haxeon.ui.widgets.text.TextArea;
+import haxeon.ui.widgets.text.TextField;
 import haxeon.ui.editing.EditHistory.EditTransaction;
 import editor.Document;
 import editor.BufferSelection;
 import editor.BufferRange;
 import haxeon.ui.widgets.text.TextEditorLayout;
-import haxeon.ui.widgets.text.TextNavigationIntent;
 
 /**
- * One editor tab: a line-number gutter next to a `TextArea` sharing the
+ * One editor tab: a line-number gutter next to a multiline `TextField` sharing the
  * active document's `TextBuffer.document` EditorKit document. Gutter and
  * text share resolved source coordinates; the gutter stays fixed horizontally.
  *
@@ -89,7 +88,7 @@ class EditorPane implements View {
 	public var onDefinition:Null<Void->Void> = null;
 	public var onContextMenu:Null<haxeon.ui.core.UiEvent->Void> = null;
 	public var onCaretRectChanged:Null<Void->Void> = null;
-	public var onEditorAction:Null<haxeon.ui.widgets.text.TextEditorAction->Bool>;
+	public var onEditorAction:Null<TextEditorAction->Bool>;
 	public var requestCursorReveal:Void->Void = function() {};
 	public var consumeCursorReveal:Void->Bool = function() return false;
 	public var applyRestoredScroll:Void->Bool = function() return false;
@@ -158,7 +157,6 @@ class EditorPane implements View {
 	var widgetSelection:TextSelection;
 	final additionalProvider:Void->Array<TextSelection>;
 	final editIntentHandler:(TextEditIntent, TextEditorLayout)->Bool;
-	final navigationIntentHandler:(TextNavigationIntent, TextEditorLayout)->Bool;
 	final selectedTextProvider:Void->Null<String>;
 	var desiredVerticalXs:Array<Float> = [];
 
@@ -183,7 +181,6 @@ class EditorPane implements View {
 		selectionHandler = handleSelection;
 		additionalProvider = provideAdditionalSelections;
 		editIntentHandler = handleEditIntent;
-		navigationIntentHandler = handleNavigationIntent;
 		selectedTextProvider = provideSelectedText;
 	}
 
@@ -351,6 +348,16 @@ class EditorPane implements View {
 		return true;
 	}
 
+	/** The lines a page key moves by, keeping one line of overlap, as the text field does for its own selection. */
+	function pageStep(direction:Int):Int {
+		var layout = editingLayout;
+		if (layout == null) return direction;
+		var caret = layout.caret(new TextPosition(EditorCoordinates.codepoint(document, selection.cursor), 0));
+		var step = Math.max(1.0, layout.paragraphStyle.lineHeight == null ? Math.abs(caret.descender - caret.ascender) : layout.paragraphStyle.lineHeight);
+		var height = scrollController.viewportHeight;
+		return direction * (Math.isFinite(height) && height > 0 ? Std.int(Math.max(1, Math.floor(height / step) - 1)) : 1);
+	}
+
 	function handleEdit(transaction:EditTransaction):Void {
 		desiredVerticalXs = [];
 		document.buffer.applyEditTransaction(selection, transaction);
@@ -391,24 +398,13 @@ class EditorPane implements View {
 		editorStyle.height = viewportGeometry.viewportHeight > 0 ? LayoutAxis.fixed(viewportGeometry.contentHeight) : LayoutAxis.grow();
 		editorStyle.padding = new Insets(0, 0, viewportGeometry.rightPadding(), viewportGeometry.trailingSpace());
 		editorStyle.background = color(editorTheme.editorBackground);
-		var area = TextArea.withDocument("editor:" + document.id, document.buffer.document,
-			handleEdit, editorStyle, null, new TextStyle(fontSize, FontFamily.Monospace), color(editorTheme.editorForeground));
-		area.readOnly = readOnly;
-		area.codeWordBoundaries = true;
-		area.wrap = editSettings.wordWrap ? haxeon.ui.TextStyle.TextWrap.WordCharacter : haxeon.ui.TextStyle.TextWrap.None;
 		if (previousWrap != null && previousWrap != editSettings.wordWrap) {
 			if (editingLayout != null && editingLayout.paragraphCount > 0)
 				wrapAnchorLine = editingLayout.paragraphIndexAtY(scrollController.offsetY + editingLayout.paragraphCaret(0).y);
 			scrollController.jumpTo(0.0, scrollController.offsetY);
 		}
 		previousWrap = editSettings.wordWrap;
-		area.renderWhitespace = editSettings.renderWhitespace;
-		area.whitespaceColor = color(editorTheme.foregroundSubtle);
-		area.tabWidth = Std.int(Math.max(1, editSettings.tabWidth));
-		area.colorRangeProvider = foregroundProvider;
-		area.decorationProvider = decorationProvider;
-		area.selectionProvider = selectionProvider;
-		area.onLayoutResolved = function(layout, geometry) {
+		var layoutResolved = function(layout:TextEditorLayout, geometry:haxeon.ui.ResolvedLayoutItem):Void {
 			editingLayout = layout;
 			editingRevision = document.buffer.document.revision;
 			gutter.resolveTextLayout(layout, geometry);
@@ -434,7 +430,7 @@ class EditorPane implements View {
 				caret.y + Math.max(caret.ascender, caret.descender), scrollController.offsetX, scrollController.offsetY);
 			if (scrollController.jumpTo(target.x, target.y)) context.requestLayoutFeedback();
 		};
-		area.onCaretRect = function(rect) {
+		var caretRectChanged = function(rect:Null<Rect>):Void {
 			var previous = caretRect;
 			caretRect = rect;
 			var changed = previous == null ? rect != null : rect == null ||
@@ -442,11 +438,11 @@ class EditorPane implements View {
 			if (changed && onCaretRectChanged != null)
 				onCaretRectChanged();
 		};
-		area.onTextPointerMove = function(offset, event) {
+		var textPointerMove = function(offset:Int, event:haxeon.ui.core.UiEvent):Void {
 			pointerOffset = offset;
 			if (updateDefinitionUnderline(definitionModifier(event.modifiers))) onEdited();
 		};
-		area.onTextPointerDown = function(offset, event) {
+		var textPointerDown = function(offset:Int, event:haxeon.ui.core.UiEvent):Bool {
 			var definition = event.button == 0 && definitionModifier(event.modifiers);
 			if (event.button != 1 && !definition) return false;
 			if (onActivated != null) onActivated();
@@ -461,16 +457,6 @@ class EditorPane implements View {
 			else if (onContextMenu != null) onContextMenu(event);
 			return true;
 		};
-		area.onSelectionChange = selectionHandler;
-		area.onEditorAction = onEditorAction;
-		area.onCaretRevealRequest = requestCursorReveal;
-		area.additionalSelectionProvider = additionalProvider;
-		area.onSelectionDragScroll = function(delta) return scrollController.jumpTo(scrollController.offsetX, scrollController.offsetY + delta);
-		area.historyManagedExternally = true;
-		area.onEditIntent = editIntentHandler;
-		area.onNavigationIntent = navigationIntentHandler;
-		area.pageHeightProvider = function() return scrollController.viewportHeight;
-		area.selectionTextProvider = selectedTextProvider;
 		var current = [document.buffer.stateId, decorations.revision, searchRevision(), editorTheme.styleRevision,
 			editorTheme.searchMatch, editorTheme.editorForeground, definitionStart, definitionEnd, definitionState, semanticRevision];
 		for (kind in 0...8) current.push(editorTheme.tokenColor(kind));
@@ -483,7 +469,19 @@ class EditorPane implements View {
 			presentationRevision++;
 			previousPresentation = current;
 		}
-		area.presentationRevision = presentationRevision;
+		var area = new TextField("editor:" + document.id, "", null, editorStyle, null, new TextStyle(fontSize, FontFamily.Monospace),
+			color(editorTheme.editorForeground), multiline:true, document:document.buffer.document, onEdit:handleEdit, readOnly:readOnly,
+			renderWhitespace:editSettings.renderWhitespace, whitespaceColor:color(editorTheme.foregroundSubtle),
+			tabWidth:Std.int(Math.max(1, editSettings.tabWidth)),
+			wrap:editSettings.wordWrap ? haxeon.ui.TextStyle.TextWrap.WordCharacter : haxeon.ui.TextStyle.TextWrap.None,
+			codeWordBoundaries:true, historyManagedExternally:true, presentationRevision:presentationRevision,
+			onSelectionChange:selectionHandler, onCaretRect:caretRectChanged, onLayoutResolved:layoutResolved,
+			onCaretRevealRequest:requestCursorReveal,
+			onSelectionDragScroll:function(delta) return scrollController.jumpTo(scrollController.offsetX, scrollController.offsetY + delta),
+			onEditIntent:editIntentHandler, onTextPointerDown:textPointerDown, onTextPointerMove:textPointerMove,
+			selectionProvider:selectionProvider, additionalSelectionProvider:additionalProvider,
+			selectionTextProvider:selectedTextProvider, colorRangeProvider:foregroundProvider,
+			decorationProvider:decorationProvider, pageHeightProvider:function() return scrollController.viewportHeight);
 		var scrollStyle = new LayoutStyle();
 		scrollStyle.width = LayoutAxis.grow();
 		scrollStyle.height = LayoutAxis.grow();
@@ -537,6 +535,17 @@ class EditorPane implements View {
 		container.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, function(event) {
 			var handler = onNavigationKey;
 			if (handler != null && handler(event)) { event.preventDefault(); event.stopPropagation(); }
+		}, UiEventPhase.Capture);
+		// The editor's keys for all of its selections, read before the text field's own single-selection handling (EditorKeys).
+		container.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, function(event) {
+			if (event.defaultPrevented || editorNode == null || !event.target.equals(editorNode.id) || EditorKeys.applicationNavigation(event)) return;
+			var action = EditorKeys.action(event), handler = onEditorAction;
+			var consumed = action != null && handler != null && (!readOnly || action == TextEditorAction.Copy || action == TextEditorAction.ClearSelection) && handler(action);
+			if (!consumed && editingLayout != null && selection.rangeCount() > 1) {
+				var navigation = EditorKeys.navigation(event, pageStep);
+				consumed = navigation != null && handleNavigationIntent(navigation, editingLayout);
+			}
+			if (consumed) { event.preventDefault(); event.stopPropagation(); }
 		}, UiEventPhase.Capture);
 		container.on(haxeon.ui.core.UiEvent.UiEventKind.FocusLost, function(_) {
 			if (updateDefinitionUnderline(false)) onEdited();

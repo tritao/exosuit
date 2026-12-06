@@ -17,14 +17,14 @@ import view.View;
  * `command.CommandContext.requireView()` (undo, redo, select-all, indent,
  * line operations, ...) mutate the same buffer state the widget displays.
  *
- * EditorPane imports this view's primary selection through TextArea's
+ * EditorPane imports this view's primary selection through TextField's
  * controlled-selection API. Keyboard and pointer movement in the widget
  * report back to the same model after text edits synchronize the buffer.
  * Additional normalized selections render through the widget; text insertion,
  * clipboard operations and deletion are delegated to the buffer as one undo unit.
  *
  * Clipboard actions share the application clipboard bridge across keyboard, menu,
- * and palette dispatch. Pointer input remains owned by TextArea.
+ * and palette dispatch. Pointer input remains owned by TextField.
  */
 class UiDocumentView extends View {
 	static var lineClipboardText:Null<String>;
@@ -176,7 +176,7 @@ class UiDocumentView extends View {
 	override public function toggleLineComment():Bool
 		return !readOnly && EditorActions.toggleLineComment(document.buffer, selection, document.syntax);
 
-	public function performEditorAction(action:haxeon.ui.widgets.text.TextEditorAction):Bool {
+	public function performEditorAction(action:TextEditorAction):Bool {
 		if (readOnly) return switch action { case Copy: copy(); case _: false; };
 		return switch action {
 			case Copy: copy();

@@ -1,7 +1,6 @@
 package ui;
 
 import haxeon.ui.docking.DockNode;
-import haxeon.ui.docking.DockNodeTools;
 import haxeon.ui.docking.DockNode.DockSplitAxis;
 import haxeon.ui.docking.DockWorkspaceModel;
 import haxeon.ui.docking.DockWorkspaceSnapshot;
@@ -31,18 +30,18 @@ class WorkbenchLayoutControls {
 	public function bottomOpen():Bool { for (id in tools) if (model.isOpen(id)) return true; return false; }
 	public function rightOpen():Bool return model.isOpen("context-panel");
 	function onlyTools(node:DockNode):Bool {
-		var ids = DockNodeTools.panelIds(node);
+		var ids = node.panelIds();
 		if (ids.length == 0) return false;
 		for (id in ids) if (tools.indexOf(id) < 0) return false;
 		return true;
 	}
 	function onlyRight(node:DockNode):Bool {
-		var ids = DockNodeTools.panelIds(node); return ids.length == 1 && ids[0] == "context-panel";
+		var ids = node.panelIds(); return ids.length == 1 && ids[0] == "context-panel";
 	}
 	function remember(node:DockNode):Void {
 		switch node {
 			case Split(axis, ratio, first, second):
-				if (axis == DockSplitAxis.Vertical && onlyTools(second)) { bottom = DockNodeTools.clone(second); bottomRatio = ratio; }
+				if (axis == DockSplitAxis.Vertical && onlyTools(second)) { bottom = second.clone(); bottomRatio = ratio; }
 				if (axis == DockSplitAxis.Horizontal && onlyRight(second)) rightRatio = ratio;
 				remember(first); remember(second);
 			case _:
@@ -78,7 +77,7 @@ class WorkbenchLayoutControls {
 				Split(Horizontal, ratio, Panel("explorer"), insertBottom(second));
 			case Split(Horizontal, ratio, first, Panel("context-panel")):
 				Split(Horizontal, ratio, insertBottom(first), Panel("context-panel"));
-			case _: Split(Vertical, bottomRatio, DockNodeTools.clone(node), DockNodeTools.clone(bottom));
+			case _: Split(Vertical, bottomRatio, node.clone(), bottom.clone());
 		};
 	}
 	public function toggleRight():Void {
@@ -89,14 +88,14 @@ class WorkbenchLayoutControls {
 		changing = false;
 	}
 	public function withRight(root:DockNode):DockNode {
-		var hasSidebar = DockNodeTools.contains(root, "explorer");
+		var hasSidebar = root.contains("explorer");
 		var leftRatio = switch root { case Split(Horizontal, ratio, Panel("explorer"), _): ratio; case _: 0.22; };
-		var main = DockNode.Split(Horizontal, rightRatio, DockNodeTools.remove(root, "explorer"), Panel("context-panel"));
+		var main = DockNode.Split(Horizontal, rightRatio, root.remove("explorer"), Panel("context-panel"));
 		return hasSidebar ? Split(Horizontal, leftRatio, Panel("explorer"), main) : main;
 	}
 	public function capture():String {
 		remember(model.root);
-		var snapshot = DockWorkspaceSnapshotCodec.encode(new DockWorkspaceSnapshot(bottom, DockNodeTools.firstPanel(bottom)));
+		var snapshot = DockWorkspaceSnapshotCodec.encode(new DockWorkspaceSnapshot(bottom, bottom.firstPanel()));
 		return "L\tregions\t1\t" + bottomRatio + "\t" + rightRatio + "\t" + haxe.crypto.Base64.encode(haxe.io.Bytes.ofString(snapshot));
 	}
 	public function restore(lines:Array<String>):Void {
@@ -110,7 +109,7 @@ class WorkbenchLayoutControls {
 				var saved = DockWorkspaceSnapshotCodec.decode(haxe.crypto.Base64.decode(fields[5]).toString());
 				if (saved == null || !onlyTools(saved.root)) continue;
 				var valid = true;
-				for (id in DockNodeTools.panelIds(saved.root)) if (model.get(id) == null) valid = false;
+				for (id in saved.root.panelIds()) if (model.get(id) == null) valid = false;
 				if (!valid) continue;
 				bottom = saved.root; bottomRatio = below; rightRatio = right;
 			} catch (_:Dynamic) { /* Invalid optional region metadata falls back to the live dock layout. */ }

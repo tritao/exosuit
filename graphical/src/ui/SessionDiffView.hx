@@ -19,7 +19,7 @@ import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.scroll.ScrollView.ScrollAxis;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.text.Text;
-import haxeon.ui.widgets.text.TextArea;
+import haxeon.ui.widgets.text.TextField;
 import workspace.client.SessionDiff;
 import workspace.client.SessionDiff.SessionDiffFile;
 import workspace.service.WorkspaceAgentProtocol.AgentFileChange;
@@ -102,9 +102,8 @@ class SessionDiffView implements View {
           var lineStyle = new LayoutStyle(); lineStyle.width = LayoutAxis.grow(contentWidth); lineStyle.height = LayoutAxis.fixed(24); lineStyle.background = tint;
           var numberStyle = new LayoutStyle(); numberStyle.width = LayoutAxis.fixed(72); numberStyle.padding = new Insets(6, 3, 4, 3);
           var lineTextStyle = new LayoutStyle(); lineTextStyle.width = LayoutAxis.grow(); lineTextStyle.height = LayoutAxis.fixed(24); lineTextStyle.padding = new Insets(2, 3, 4, 3); lineTextStyle.background = tint;
-          var field = new TextArea("diff-line-" + index + "-" + lineIndex, line.text, null, lineTextStyle,
-            "Diff line " + (lineIndex + 1), new TextStyle(13, FontFamily.Monospace), tokens.textPrimary);
-          field.readOnly = true;
+          var field = new TextField("diff-line-" + index + "-" + lineIndex, line.text, null, lineTextStyle,
+            "Diff line " + (lineIndex + 1), new TextStyle(13, FontFamily.Monospace), tokens.textPrimary, multiline:true, readOnly:true);
           lineRows.push(new KeyedView("line-" + lineIndex, new Row("diff-row-" + index + "-" + lineIndex, [
             new KeyedView("numbers", new Text((line.oldLine < 0 ? "" : Std.string(line.oldLine)) + "  " + (line.newLine < 0 ? "" : Std.string(line.newLine)), numberStyle, color, TextStyleOverride.text(11, null, null, FontFamily.Monospace))),
             new KeyedView("text", field)
