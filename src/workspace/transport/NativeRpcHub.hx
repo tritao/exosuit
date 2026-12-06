@@ -82,6 +82,8 @@ class NativeRpcHub {
 			throw "RPC transport hub unavailable";
 		var opened = NativeKit.nk_transport_connect(options);
 		if (opened.status != NativeResult.Ok) {
+			// The callers show their own message for connect_failed; the native reason goes to the log.
+			Sys.println('exosuit-transport: connect failed (${(cast opened.status : Int)}): ${NativeKit.nk_last_error()}');
 			done(null, "connect_failed");
 			return new CompletedAttempt();
 		}
@@ -193,6 +195,7 @@ class NativeRpcHub {
 						pending.remove(key);
 						connecting.attempt.complete = true;
 						byteStream.close();
+						Sys.println('exosuit-transport: connect failed: ${byteStream.failure ?? "closed"}');
 						connecting.done(null, "connect_failed");
 					} else
 						byteStream.close();
