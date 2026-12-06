@@ -10,24 +10,33 @@ import haxeon.ui.Rect;
 import haxeon.ui.Color;
 
 import haxeon.ui.LayoutAxis;
+import haxeon.ui.LayoutNode.LayoutVisualKind;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.LayoutStyle.LayoutPositioning;
 import haxeon.ui.TextLayout;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.editor.TextDocument;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
+import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.State;
 import haxeon.ui.core.TextStyleOverride;
+import haxeon.ui.core.UiEvent.UiEventKind;
+import haxeon.ui.core.UiEvent.UiEventPhase;
 import haxeon.ui.core.View;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.widgets.controls.Tabs;
-import haxeon.ui.widgets.scroll.ScrollView.ScrollAxis;
-import haxeon.ui.widgets.scroll.ScrollController;
-import haxeon.ui.widgets.scroll.ScrollView;
+import haxeon.ui.widgets.controls.Tabs.TabItem;
 import haxeon.ui.widgets.text.Text;
 
-/** Editor headers keep their natural widths inside a horizontally scrollable rail. */
+/**
+	Editor tabs: haxeon's Tabs, whose strip scrolls horizontally and keeps the active tab in view, with labels shortened
+	to share the rail's width, file icons, decoration tints and a tooltip per tab. Tabs descriptions are read-only, so
+	this describes the strip again from the caller's, with its own items and an onTabHeaderBuilt that tints each header
+	and hangs its tooltip there.
+**/
 class EditorTabsView implements View {
 	static inline final LABEL_WIDTH = 180.0;
 	final tabs:Tabs;
@@ -59,33 +68,11 @@ class EditorTabsView implements View {
 			hover.delaySeconds = tooltipDelay;
 			var atlas = context.resourceState(context.id("seti-atlas"), function() return new SetiIconAtlas(),
 				function(value) value.dispose()).value;
-			var state = context.state(context.id("tab-scroll-state"), new TabScrollState()).value;
-			// The rail's width at the last layout. Labels are ellipsized to it here, so a resize the rail's onResolved writes
-			// is a tracked change that rebuilds them in the same frame.
+			var rail = context.state(context.id("tab-rail"), new TabRailState()).value;
+			// The rail's width at the last layout. Labels are ellipsized to it here; afterBuild writes a new width, which is a
+			// tracked change that rebuilds them before the frame is published.
 			var labelViewport = context.state(context.id("tab-label-viewport-width"), -1.0);
 			var labelViewportWidth = labelViewport.value;
-			tabs.headerRevision = function() {
-				var revision = dark + ":" + tooltipDelay + ":" + decorationRevision + ":" + visibleTooltip.value + ":" + context.animations.revision + ":" +
-					state.controller.offsetX + ":" + state.controller.viewportWidth + ":" + labelViewportWidth;
-				for (item in tabs.items) {
-					var filename = filenames.get(item.key);
-					var tint = tabColors.get(item.key);
-					revision += ":" + item.key.length + ":" + item.key + ":" + item.label.length + ":" + item.label +
-						":" + item.enabled + ":" + item.icon + ":" + filename + ":" + tooltips.get(item.key) + ":" + (item.onClose != null) +
-						":" + (tint == null ? "" : tint.red + "," + tint.green + "," + tint.blue + "," + tint.alpha);
-				}
-				return revision;
-			};
-			var previousHeaderBuilt = tabs.onTabHeaderBuilt;
-			tabs.onTabHeaderBuilt = function(key, node) {
-				if (previousHeaderBuilt != null) previousHeaderBuilt(key, node);
-				var tint = tabColors.get(key);
-				if (tint == null) return;
-				node.walk(function(part) {
-					if (part.layout.text != null && part.layout.text.length > 0)
-						part.layout.textColor = tint;
-				});
-			};
 			var memo = context.state(context.id("tab-labels"), new Map<String, String>()).value;
 			var typography = context.resolveTextRole(TextRole.Button, new TextStyleOverride(null, context.theme.tokens.tabHeaderFontSize, null, TextWrap.None));
 			var widths = context.state(context.id("tab-natural-widths"), new Map<String, Float>()).value;
@@ -98,7 +85,7 @@ class EditorTabsView implements View {
 				if (width == null) {
 					width = item.label.length * 8.0;
 					if (context.fonts != null) {
-						var layout = TextLayout.createStyled(context.fonts, item.label, 100000.0, textStyle, typography.paragraphStyle);
+						var layout = TextLayout.create(context.fonts, item.label, 100000.0, textStyle, typography.paragraphStyle);
 						width = layout.measure().width;
 						layout.dispose();
 					}
@@ -119,15 +106,15 @@ class EditorTabsView implements View {
 				if (total <= available) low = candidate; else high = candidate;
 			}
 			var labelWidth = Math.floor(low);
-			for (index in 0...tabs.items.length) {
-				var item = tabs.items[index];
+			var items:Array<TabItem> = [];
+			for (item in tabs.items) {
 				var filename = filenames.get(item.key);
 				var iconView:Null<View> = filename != null ? new SetiFileIcon(atlas, filename, dark) : item.iconView;
 				var textStyle = typography.textStyle;
 				var cacheKey = labelWidth + ":" + item.label + ":" + textStyle.font + ":" + textStyle.fontSize + ":" + textStyle.letterSpacing;
 				var label = memo.get(cacheKey);
 				if (label == null && context.fonts != null) {
-					var layout = TextLayout.createStyled(context.fonts, item.label, 100000.0, textStyle, typography.paragraphStyle);
+					var layout = TextLayout.create(context.fonts, item.label, 100000.0, textStyle, typography.paragraphStyle);
 					label = item.label;
 					if (layout.measure().width > labelWidth) {
 						var document = new TextDocument(item.label);
@@ -144,78 +131,91 @@ class EditorTabsView implements View {
 					if ([for (_ in memo.keys()) 1].length > 128) memo.clear();
 					memo.set(cacheKey, label);
 				}
-				var displayed = new haxeon.ui.widgets.controls.Tabs.TabItem(item.key, item.label, item.content, item.enabled, item.icon, label,
-					item.badgeCount, iconView, item.onClose);
-				tabs.items[index] = displayed;
+				items.push(new TabItem(item.key, item.label, item.content, item.enabled, item.icon, label, item.badgeCount, iconView,
+					item.onClose));
 			}
-			tabs.transformHeaderStrip = function(strip, buildContext) return buildRail(strip, buildContext, state,
-				labelViewport, hover, visibleTooltip.value);
-			return tabs.build(context);
+			var visible = visibleTooltip.value;
+			var headerBuilt = tabs.onTabHeaderBuilt;
+			var bounds = function() return rail.bounds == null ? new Rect(0, 0, context.viewportWidth, context.viewportHeight) : rail.bounds;
+			var described = new Tabs(tabs.key, items, tabs.selectedKey, tabs.onChange, tabs.style, tabs.onTabDragStart,
+				tabs.onTabDragMove, tabs.onTabDragEnd, tabs.onTabDragCancel, tabs.selectionMode, function(key, header) {
+					if (headerBuilt != null) headerBuilt(key, header);
+					tint(key, header);
+					hangTooltip(context, key, header, hover, visible, bounds);
+				}, tabs.onTabContextMenu, tabs.headerTrailing);
+			var root = context.build(described);
+			context.afterBuild(function() {
+				if (root.resolved == null) return;
+				var area = root.globalBounds();
+				rail.bounds = area;
+				if (Math.abs(labelViewport.value - area.width) < 0.01) return;
+				labelViewport.update(area.width);
+			});
+			return root;
 		});
 	}
-	function buildRail(strip:RenderNode, context:BuildContext, state:TabScrollState, labelViewport:State<Float>,
-			hover:TooltipHoverGroup, visibleTooltip:Null<String>):RenderNode {
-		strip.layout.style.width = LayoutAxis.fit();
-		var headers = strip.children.copy();
-		var active:Null<RenderNode> = null;
-		var viewport:Null<RenderNode> = null;
-		for (index in 0...headers.length) {
-			var header = headers[index].detach();
-			if (tabs.items[index].key == tabs.selectedKey) active = header;
-			var textStyle = new LayoutStyle();
-			var tooltip = new TabTooltip("tab-tooltip:" + tabs.items[index].key,
-				new BuiltTabView(header), new Text(tooltips.exists(tabs.items[index].key) ? tooltips.get(tabs.items[index].key) : tabs.items[index].label, textStyle, null,
-					TextStyleOverride.paragraph(TextWrap.WordCharacter)),
-				function() return viewport == null ? new Rect(0, 0, context.viewportWidth, context.viewportHeight) : viewport.globalBounds(),
-				tooltipDelay, Below, hover, visibleTooltip == "tab-tooltip:" + tabs.items[index].key);
-			tooltip.startAtAnchorMiddle = true;
-			var built = tooltip.build(context);
-			strip.add(built);
-		}
+
+	/** Draws a decorated file's tab title in its decoration color. */
+	function tint(key:String, header:RenderNode):Void {
+		var tint = tabColors.get(key);
+		if (tint == null) return;
+		header.walk(function(part) {
+			if (part.layout.text != null && part.layout.text.length > 0)
+				part.layout.textColor = tint;
+		});
+	}
+
+	/**
+		Hangs the tab's tooltip in its header, over the whole header and never hit, so the strip's button keeps its pointer
+		events. The header's hover drives the shared group, which shows the tooltip, as a tooltip wrapped around the header
+		did.
+	**/
+	function hangTooltip(context:BuildContext, key:String, header:RenderNode, hover:TooltipHoverGroup, visible:Null<String>,
+			bounds:Void->Rect):Void {
+		var tooltipKey = "tab-tooltip:" + key;
+		header.on(UiEventKind.HoverEnter, function(event) {
+			if (event.target.equals(header.id)) hover.enter(tooltipKey);
+		});
+		header.on(UiEventKind.HoverLeave, function(event) {
+			if (event.target.equals(header.id)) hover.leave(tooltipKey);
+		});
+		header.on(UiEventKind.PointerDown, function(_) hover.cancel(), UiEventPhase.Capture);
+		var tooltip = new TabTooltip(tooltipKey, new TabTooltipAnchor(),
+			new Text(tooltips.exists(key) ? tooltips.get(key) : labelOf(key), new LayoutStyle(), null,
+				TextStyleOverride.paragraph(TextWrap.WordCharacter)),
+			bounds, tooltipDelay, Below, hover, visible == tooltipKey, startAtAnchorMiddle: true);
+		var modifier = new RootModifier();
+		modifier.positioning = LayoutPositioning.Absolute;
+		modifier.positionX = 0;
+		modifier.positionY = 0;
+		modifier.width = LayoutAxis.grow();
+		modifier.height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight);
+		modifier.clipToParent = false;
+		modifier.hitTestSelf = false;
+		header.add(context.withScope(new Key(tooltipKey), function() return context.build(tooltip, modifier)));
+	}
+
+	function labelOf(key:String):String {
+		for (item in tabs.items) if (item.key == key) return item.label;
+		return key;
+	}
+}
+
+/** Where the rail was at the last layout: the area tab tooltips stay within. Read when they build; never tracked. */
+private class TabRailState {
+	public var bounds:Null<Rect> = null;
+	public function new() {}
+}
+
+/** The box a tab's tooltip hangs from: the header's whole area, drawn over it and never hit. */
+private class TabTooltipAnchor implements View {
+	public function new() {}
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.fixed(context.theme.tokens.tabHeaderHeight);
-		var scroll = new ScrollView("editor-tab-scroll", new BuiltTabView(strip), style, ScrollAxis.Horizontal, state.controller);
-		scroll.showScrollbar = false;
-		scroll.onScroll = function(event) {
-			if (event.deltaX == 0 && state.controller.scrollBy(event.deltaY, 0)) {
-				event.preventDefault();
-				event.stopPropagation();
-			}
-		};
-		viewport = scroll.build(context);
-		viewport.setStyleIdentity("scroll-view", "editor-tab-scroll");
-		viewport.onResolved(function(_) {
-			var width = viewport.globalBounds().width;
-			if (Math.abs(labelViewport.value - width) < 0.01) return;
-			labelViewport.update(width);
-		});
-		if (active != null) active.onResolved(function(_) {
-			if (active == null || viewport.resolved == null || active.resolved == null) return;
-			var bounds = viewport.globalBounds();
-			if (state.selected == tabs.selectedKey && state.width == bounds.width) return;
-			state.selected = tabs.selectedKey;
-			state.width = bounds.width;
-			var tab = active.globalBounds();
-			var next = state.controller.offsetX;
-			if (tab.x < bounds.x) next += tab.x - bounds.x;
-			else if (tab.x + tab.width > bounds.x + bounds.width) next += tab.x + tab.width - bounds.x - bounds.width;
-			if (state.controller.jumpTo(next, 0)) context.requestLayoutFeedback();
-		});
-		return viewport;
+		style.height = LayoutAxis.grow();
+		var node = context.createNode(context.rootId("tab-tooltip-anchor"), LayoutVisualKind.Box, style);
+		node.hitTestSelf = false;
+		return node;
 	}
-
-}
-
-private class BuiltTabView implements View {
-	final node:RenderNode;
-	public function new(node:RenderNode) this.node = node;
-	public function build(context:BuildContext):RenderNode return node;
-}
-
-private class TabScrollState {
-	public final controller = new ScrollController();
-	public var selected:String = "";
-	public var width:Float = -1;
-	public function new() {}
 }
