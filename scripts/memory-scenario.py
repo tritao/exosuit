@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""A repeatable memory measurement of the desktop editor and its workspace service (macOS; Linux reads /proc).
+"""A repeatable memory measurement of the desktop editor and its workspace service (macOS; Linux reads /proc; Windows psutil).
 
     python3 scripts/memory-scenario.py [--runs 3] [--out DIR] [--settle 20] [--census]
 
@@ -16,11 +16,16 @@ What is measured, for the window and the workspace service:
                  {"collect":true}`; service: the EXOSUIT_MEMORY_STATS file it writes)
   alloc_mb_s     GC bytes allocated per second while idle after settling (the churn of a window nobody touches), over
                  --idle seconds; the window's alloc_mb is what the whole scenario allocated
+On Windows (psutil) rss_mb is the working set, private_mb the private bytes (commit), footprint_peak_mb the peak working
+set and private_peak_mb the peak private bytes; the terminals run PowerShell versions of COMMANDS, and the window is
+moved off-screen (without activating it) as soon as it appears. `processes` in each result lists every process running
+from this checkout's builds (exohost, services, compiler workers, the window) with the same numbers.
 The summary is the median of the runs. Everything goes to DIR (default build/memory-scenario/<time>): summary.json,
 run-N/result.json (with the window at each step), and each run's logs. --census records the window's allocation census
-over the idle interval to run-N/census-idle.json (read it with haxeon/scripts/alloc-sites.py). Sockets, and exohost's
+over the idle interval to run-N/census-idle.json (read it with haxeon/scripts/alloc-sites.py); --census-scenario records
+it from the window's start until the terminals finished to run-N/census-scenario.json. Sockets, and exohost's
 home that holds its socket, live under EXOSUIT_AGENT_STATE_HOME (keep it short: a Unix socket path must fit 104 bytes),
-else under a temporary folder in /tmp.
+else under a temporary folder in /tmp (the system's temporary folder on Windows).
 """
 from __future__ import annotations
 
@@ -51,6 +56,19 @@ FILES = [
     "README.md", "docs/ARCHITECTURE.md",
 ]
 COMMANDS = ["seq 1 200000", "find haxeon -name '*.hx'", "ls -laR haxeon/stdlib haxeon/packages"]
+WINDOWS = os.name == "nt"
+if WINDOWS:  # the terminals run PowerShell
+    import ctypes
+    from ctypes import wintypes
+    import psutil
+    COMMANDS = ["1..200000", "Get-ChildItem -Recurse -File -Filter *.hx haxeon | ForEach-Object FullName",
+                "Get-ChildItem -Recurse haxeon/stdlib, haxeon/packages"]
+
+
+def terminal_line(command: str, marker: Path) -> str:
+    if WINDOWS:
+        return f"cd '{ROOT}'; {command}; New-Item -ItemType File '{marker}' | Out-Null\r"
+    return f"cd {ROOT} && {command}; touch {marker}\n"
 
 
 def library_variable() -> str:
@@ -85,9 +103,11 @@ def environment(run: Path, sockets: Path) -> dict[str, str]:
         "HAXEON_SDK": str(HAXEON / "out" / "sdk"),
         library_variable(): os.pathsep.join([str(p) for p in libraries] + ([inherited] if inherited else [])),
     })
-    for folder in (run / "xdg-state", sockets / "exohost", run / "portable"):
+    # exohost refuses a home other users can read; on Windows it makes the home itself, private by its access list,
+    # and refuses one that inherits its parent's.
+    for folder in (run / "xdg-state", run / "portable") + (() if WINDOWS else (sockets / "exohost",)):
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-        folder.chmod(0o700)  # exohost refuses a home other users can read
+        folder.chmod(0o700)
     return env
 
 
@@ -103,7 +123,12 @@ def call(env: dict[str, str], method: str, params: dict | None = None, timeout: 
     return json.loads(ctl(env, "--output", "json", "call", method, json.dumps(params or {}), timeout=timeout))
 
 
+def progress(text: str) -> None:
+    print(f"{time.strftime('%H:%M:%S')} {text}", file=sys.stderr, flush=True)
+
+
 def wait(what: str, check, seconds: float, step: float = 0.5):
+    progress(f"waiting for {what}")
     deadline = time.time() + seconds
     while True:
         try:
@@ -117,7 +142,25 @@ def wait(what: str, check, seconds: float, step: float = 0.5):
         time.sleep(step)
 
 
+def mentions(line: str, path: Path) -> bool:
+    """Whether a command line names the path (Windows command lines may spell it with either slash)."""
+    if WINDOWS:
+        return str(path).replace("\\", "/").lower() in line.replace("\\", "/").lower()
+    return str(path) in line
+
+
 def children(pid: int) -> list[tuple[int, str]]:
+    if WINDOWS:
+        found = []
+        try:
+            for child in psutil.Process(pid).children(recursive=True):
+                try:
+                    found.append((child.pid, " ".join(child.cmdline())))
+                except psutil.Error:
+                    pass
+        except psutil.Error:
+            pass
+        return found
     listed = subprocess.run(["ps", "-axo", "pid=,ppid=,command="], capture_output=True, text=True).stdout
     table = [line.split(None, 2) for line in listed.splitlines() if len(line.split(None, 2)) == 3]
     found, frontier = [], {pid}
@@ -131,8 +174,26 @@ def children(pid: int) -> list[tuple[int, str]]:
     return found
 
 
+def command_line(pid: int) -> str:
+    if WINDOWS:
+        try:
+            return " ".join(psutil.Process(pid).cmdline())
+        except psutil.Error:
+            return ""
+    return subprocess.run(["ps", "-p", str(pid), "-o", "command="], capture_output=True, text=True).stdout
+
+
 def measure_process(pid: int) -> dict:
     out: dict = {"pid": pid}
+    if WINDOWS:
+        try:
+            info = psutil.Process(pid).memory_info()
+        except psutil.Error:
+            return out
+        for key, value in (("rss_mb", info.wset), ("private_mb", info.private), ("footprint_peak_mb", info.peak_wset),
+                           ("private_peak_mb", info.peak_pagefile)):
+            out[key] = round(value / 2**20, 1)
+        return out
     rss = subprocess.run(["ps", "-o", "rss=", "-p", str(pid)], capture_output=True, text=True).stdout.strip()
     out["rss_mb"] = round(int(rss) / 1024, 1) if rss else None
     if sys.platform == "darwin":
@@ -180,6 +241,71 @@ def service_stats(run: Path, pid: int) -> dict | None:
     return json.loads(path.read_text()) if path.is_file() else None
 
 
+def checkout_processes(state: Path) -> list[dict]:
+    """Every process running from this checkout or the run's state (terminal hosts run from copies there), and the
+    programs the terminal hosts run, with their memory (Windows)."""
+    if not WINDOWS:
+        return []
+    found, hosts = [], []
+    roots = [str(ROOT).lower() + os.sep, str(state).lower() + os.sep]
+    for process in psutil.process_iter(["pid", "exe", "cmdline"]):
+        exe, arguments = process.info["exe"] or "", process.info["cmdline"] or []
+        if not any(exe.lower().startswith(root) for root in roots):
+            continue
+        line = " ".join(arguments)
+        role = ("window" if mentions(line, WINDOW) else "workspace service" if mentions(line, AGENT) else
+                "exohost" if mentions(line, EXOHOST) else "terminal host" if "--terminal-host" in line else
+                "compiler worker" if "compiler" in line else
+                Path(arguments[1]).name if len(arguments) > 1 else Path(exe).name)
+        entry = {"role": role, "command": line[:300]}
+        entry.update(measure_process(process.info["pid"]))
+        found.append(entry)
+        if role == "terminal host":
+            hosts.append(process.info["pid"])
+    for host in hosts:
+        for pid, line in children(host):
+            entry = {"role": "terminal program", "command": line[:300]}
+            entry.update(measure_process(pid))
+            found.append(entry)
+    return found
+
+
+def park_window(pid: int) -> bool:
+    """Moves the process's top-level windows left of every monitor, without activating them (Windows)."""
+    user32 = ctypes.windll.user32
+    left = user32.GetSystemMetrics(76)  # SM_XVIRTUALSCREEN
+    moved = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def each(window, _):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(window, ctypes.byref(owner))
+        if owner.value == pid and user32.IsWindowVisible(window):
+            rect = wintypes.RECT()
+            user32.GetWindowRect(window, ctypes.byref(rect))
+            # SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE
+            user32.SetWindowPos(window, None, left - (rect.right - rect.left) - 200, rect.top, 0, 0, 0x0001 | 0x0004 | 0x0010)
+            moved.append(window)
+        return True
+    user32.EnumWindows(each, 0)
+    return bool(moved)
+
+
+def kill_tree(pid: int) -> None:
+    if not WINDOWS:
+        os.killpg(pid, 9)
+        return
+    try:
+        root = psutil.Process(pid)
+        for process in root.children(recursive=True) + [root]:
+            try:
+                process.kill()
+            except psutil.Error:
+                pass
+    except psutil.Error:
+        pass
+
+
 def screen_locked() -> bool:
     if sys.platform != "darwin":
         return False
@@ -187,7 +313,8 @@ def screen_locked() -> bool:
     return bool(re.search(r'"CGSSessionScreenIsLocked"\s*=\s*Yes', shown))
 
 
-def scenario(index: int, out: Path, sockets: Path, settle: float, idle: float, census: bool) -> dict:
+def scenario(index: int, out: Path, sockets: Path, settle: float, idle: float, census: bool,
+             census_scenario: bool = False) -> dict:
     run = out / f"run-{index}"
     run.mkdir(parents=True, exist_ok=True)
     state = sockets / f"r{index}"
@@ -198,19 +325,24 @@ def scenario(index: int, out: Path, sockets: Path, settle: float, idle: float, c
     log = open(run / "window.log", "w")
     # The window starts as scripts/run.py starts it (through `haxeon run`, which finds the build up to date).
     launcher = subprocess.Popen([sys.executable, str(ROOT / "scripts" / "run.py"), str(ROOT)], env=env, cwd=ROOT,
-                                stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+                                stdout=log, stderr=subprocess.STDOUT, start_new_session=not WINDOWS,
+                                creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if WINDOWS else 0)
     started = time.time()
     try:
         def window_pid() -> int | None:
             for pid, command in children(launcher.pid):
-                if str(WINDOW) in command:
+                if mentions(command, WINDOW):
                     return pid
             return None
-        pid = wait("the window process", window_pid, 300, 1.0)
+        pid = wait("the window process", window_pid, 300, 1.0 if not WINDOWS else 0.1)
+        if WINDOWS:
+            result["window_parked"] = bool(wait("the window to park", lambda: park_window(pid), 60, 0.05))
         wait("the window", lambda: f"pid {pid} " in ctl(env, "list", timeout=10), 180, 1.0)
         result["phases"]["window"] = round(time.time() - started, 1)
         time.sleep(5)
         result["window_at"] = {"start": measure_process(pid)}
+        if census_scenario:
+            call(env, "exosuit.memory", {"census": "start"})
 
         def service() -> int | None:
             # The service may be the adopted warm spare (`--spare` on its command line): it is the one that serves,
@@ -218,7 +350,7 @@ def scenario(index: int, out: Path, sockets: Path, settle: float, idle: float, c
             # exohost (detached, so not under the window) starts it; only this run's service writes this run's stats.
             for stats in (run / "memory-stats").glob("service-*.json"):
                 child = int(stats.stem.split("-")[1])
-                if subprocess.run(["ps", "-p", str(child), "-o", "command="], capture_output=True, text=True).stdout.find(str(AGENT)) >= 0:
+                if mentions(command_line(child), AGENT):
                     return child
             return None
         for name in FILES:
@@ -234,7 +366,7 @@ def scenario(index: int, out: Path, sockets: Path, settle: float, idle: float, c
             # The command marks its end with a file: `exosuit.terminal.read` shows only the screen's first rows.
             marker = run / f"terminal-{number}.done"
             wait("the terminal's prompt", lambda: any(row.strip() for row in call(env, "exosuit.terminal.read", {"id": terminal})["rows"]), 60)
-            call(env, "exosuit.terminal.send", {"id": terminal, "text": f"cd {ROOT} && {command}; touch {marker}\n"})
+            call(env, "exosuit.terminal.send", {"id": terminal, "text": terminal_line(command, marker)})
         for number in range(len(terminals)):
             try:
                 wait(f"terminal {number}'s output", (run / f"terminal-{number}.done").is_file, 180, 1.0)
@@ -242,6 +374,8 @@ def scenario(index: int, out: Path, sockets: Path, settle: float, idle: float, c
                 result.setdefault("unfinished", []).append(number)
         result["phases"]["terminals"] = round(time.time() - started, 1)
         result["window_at"]["terminals"] = measure_process(pid)
+        if census_scenario:
+            call(env, "exosuit.memory", {"census": "dump", "path": str(run / "census-scenario.json")})
         agent = wait("the workspace service", service, 30)
         time.sleep(settle)
         before_window = call(env, "exosuit.memory", {"census": "start"} if census else None)
@@ -263,6 +397,7 @@ def scenario(index: int, out: Path, sockets: Path, settle: float, idle: float, c
                                                   / 2**20 / (after_service["at"] - before_service["at"]), 3)
             service_now["alloc_mb"] = round(after_service["allocatedBytes"] / 2**20, 1)
         result["window"], result["service"] = window_now, service_now
+        result["processes"] = checkout_processes(state)
     finally:
         try:
             subprocess.run([sys.executable, str(ROOT / "scripts" / "exohost.py"), "quit"], env=env, capture_output=True,
@@ -272,13 +407,20 @@ def scenario(index: int, out: Path, sockets: Path, settle: float, idle: float, c
         try:
             launcher.wait(30)
         except subprocess.TimeoutExpired:
-            os.killpg(launcher.pid, 9)
+            kill_tree(launcher.pid)
         log.close()
+        if WINDOWS:  # what `exohost quit` left: recorded, then stopped
+            time.sleep(2)
+            left = checkout_processes(state)
+            if left:
+                result["left_running"] = left
+                for entry in left:
+                    kill_tree(entry["pid"])
     (run / "result.json").write_text(json.dumps(result, indent=2))
     return result
 
 
-KEYS = ["rss_mb", "footprint_mb", "footprint_peak_mb", "graphics_mb", "malloc_mb", "gc_heap_mb", "collections",
+KEYS = ["rss_mb", "private_mb", "private_peak_mb", "footprint_mb", "footprint_peak_mb", "graphics_mb", "malloc_mb", "gc_heap_mb", "collections",
         "alloc_mb_s", "alloc_mb"]
 
 
@@ -289,6 +431,7 @@ def main() -> int:
     parser.add_argument("--settle", type=float, default=20)
     parser.add_argument("--idle", type=float, default=10)
     parser.add_argument("--census", action="store_true")
+    parser.add_argument("--census-scenario", action="store_true")
     options = parser.parse_args()
     for built in (WINDOW, AGENT, EXOHOST):
         if not built.is_file():
@@ -297,10 +440,10 @@ def main() -> int:
     out = (options.out or ROOT / "build" / "memory-scenario" / time.strftime("%Y%m%d-%H%M%S")).resolve()
     out.mkdir(parents=True, exist_ok=True)
     named = os.environ.get("EXOSUIT_AGENT_STATE_HOME")
-    sockets = Path(named) if named else Path(tempfile.mkdtemp(prefix="exm", dir="/tmp"))
+    sockets = Path(named) if named else Path(tempfile.mkdtemp(prefix="exm", dir=None if WINDOWS else "/tmp"))
     runs = []
     for index in range(1, options.runs + 1):
-        result = scenario(index, out, sockets, options.settle, options.idle, options.census)
+        result = scenario(index, out, sockets, options.settle, options.idle, options.census, options.census_scenario)
         runs.append(result)
         print(json.dumps({"run": index, "window": result.get("window"), "service": result.get("service"),
                           "screen_locked": result["screen_locked"], "unfinished": result.get("unfinished")}))
