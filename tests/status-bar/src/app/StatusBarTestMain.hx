@@ -65,7 +65,7 @@ class StatusBarTestMain {
 					openRemote: function() connections++, showNotification: function(_) details++,
 					dismissNotification: function() dismissals++, toggleNotifications: function() toggles++
 				});
-				var fixture = new StatusFixture(new haxeon.ui.core.RetainedView("retained-status", function(_) return view, function() return remote + ":" + toast + ":" + unread));
+				var fixture = new StatusFixture(new ui.RevisionScope("retained-status", function() return view, remote + ":" + toast + ":" + unread));
 				for (width in [180.0, 64.0, 120.0, 320.0, 1000.0, 520.0, 280.0, 32.0]) {
 					fixture.width = width;
 					var root = context.submit(fixture, new LayoutFrame(1000, 200)).children[1];

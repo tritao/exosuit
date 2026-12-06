@@ -122,7 +122,7 @@ class EditorTabsView implements View {
 			for (index in 0...tabs.items.length) {
 				var item = tabs.items[index];
 				var filename = filenames.get(item.key);
-				if (filename != null) item.iconView = new SetiFileIcon(atlas, filename, dark);
+				var iconView:Null<View> = filename != null ? new SetiFileIcon(atlas, filename, dark) : item.iconView;
 				var textStyle = typography.textStyle;
 				var cacheKey = labelWidth + ":" + item.label + ":" + textStyle.font + ":" + textStyle.fontSize + ":" + textStyle.letterSpacing;
 				var label = memo.get(cacheKey);
@@ -144,10 +144,8 @@ class EditorTabsView implements View {
 					if ([for (_ in memo.keys()) 1].length > 128) memo.clear();
 					memo.set(cacheKey, label);
 				}
-				var displayed = new haxeon.ui.widgets.controls.Tabs.TabItem(item.key, item.label, item.content, item.enabled, item.icon, label);
-				displayed.onClose = item.onClose;
-				displayed.iconView = item.iconView;
-			displayed.badgeCount = item.badgeCount;
+				var displayed = new haxeon.ui.widgets.controls.Tabs.TabItem(item.key, item.label, item.content, item.enabled, item.icon, label,
+					item.badgeCount, iconView, item.onClose);
 				tabs.items[index] = displayed;
 			}
 			tabs.transformHeaderStrip = function(strip, buildContext) return buildRail(strip, buildContext, state,

@@ -31,15 +31,15 @@ class ExosuitSettingsPanel extends SettingsPanel {
 		editorRegistry.register(lists);
 		pathEditor = new SettingsPathEditor(dialogs);
 		editorRegistry.register(pathEditor);
-		var fonts = new haxeon.ui.properties.StructuredPropertyEditor.ListPropertyEditor("exosuit.font-list");
+		var fonts = new FontListEditor();
 		var chooser = dialogs;
-		if (chooser != null) fonts.chooseItems = function(handler) {
+		if (chooser != null) fonts.list.chooseItems = function(handler) {
 			chooser.openFile(function(accepted, paths) { if (accepted) handler(paths); }, "Choose fallback fonts", null, true);
 		};
-		trackDrafts(fonts);
+		trackDrafts(fonts.list);
 		editorRegistry.register(fonts);
 		for (path in ["editor/fonts/font_fallback_paths", "files/explorer/excluded_names", "languages/haxeon/command"])
-			installEditor(path, path == "editor/fonts/font_fallback_paths" ? "exosuit.font-list" : haxeon.ui.properties.StructuredPropertyEditor.ListPropertyEditor.TYPE);
+			installEditor(path, path == "editor/fonts/font_fallback_paths" ? FontListEditor.TYPE : haxeon.ui.properties.StructuredPropertyEditor.ListPropertyEditor.TYPE);
 		installEditor("editor/fonts/font_path", SettingsPathEditor.TYPE);
 		// A saved font path replaces whatever was typed over the previous one.
 		unsubscribeFontPath = store.onChanged("editor/fonts/font_path", function(_) pathEditor.previewPath.update(null));
@@ -97,22 +97,26 @@ class ExosuitSettingsPanel extends SettingsPanel {
 		options.restartRequired = definition.restartRequired;
 		options.modified = function() return !store.isDefault(path);
 		options.reset = function() store.reset(path);
+		// A list setting is saved as JSON text; its editor edits the std.json value.
 		function decode(value:PropertyValue):PropertyValue {
 			var text = switch value { case Text(data): data; default: ""; };
-			return PropertyValue.Custom(typeId, typeId == SettingsPathEditor.TYPE ? text : haxe.Json.parse(text));
+			if (typeId == SettingsPathEditor.TYPE) return PropertyValue.Custom(typeId, text);
+			return PropertyValue.Custom(typeId, switch std.json.Json.parse(text) { case Ok(list): list; case Err(_): std.json.JsonValue.List([]); });
 		}
+		function encode(data:Dynamic):PropertyValue
+			return PropertyValue.Text(typeId == SettingsPathEditor.TYPE || !(data is std.json.JsonValue) ? Std.string(data) : std.json.Json.print(data));
 		options.defaultValue = decode(definition.defaultValue);
 		if (typeId != SettingsPathEditor.TYPE)
 			options.structure = haxeon.ui.properties.PropertyValue.PropertyStructure.List(
 				haxeon.ui.properties.PropertyValue.PropertyStructure.Value(PropertyType.Text), null, null, path == "editor/fonts/font_fallback_paths" ? "Font" : path == "files/explorer/excluded_names" ? "Name" : "Command part");
 		options.validator = function(_, value) return switch value {
-			case Custom(_, data): definition.validate(PropertyValue.Text(typeId == SettingsPathEditor.TYPE ? cast data : haxe.Json.stringify(data)));
+			case Custom(_, data): definition.validate(encode(data));
 			default: "Invalid setting value";
 		};
 		catalog.setDescriptor(path, new PropertyDescriptor(path, definition.label, PropertyType.Custom(typeId),
 			function() return decode(store.get(path)), function(_, value) switch value {
 				case Custom(_, data):
-					var error = store.set(path, PropertyValue.Text(typeId == SettingsPathEditor.TYPE ? cast data : haxe.Json.stringify(data)));
+					var error = store.set(path, encode(data));
 					if (error != null) throw error;
 				default:
 			}, options));

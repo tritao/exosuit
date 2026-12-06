@@ -49,8 +49,8 @@ class DevToolsApp implements UiApplication implements UiDiagnosticsProvider {
 	}
 
 	public function context():UiContext return ui;
-	public function diagnosticState():Dynamic return {status:client.status, snapshot:client.snapshot,
-		profiler:profiler == null ? null : profiler.snapshot, profilerStatus:profiler == null ? "" : profiler.status};
+	public function diagnosticState():std.json.JsonValue return devtools.DiagnosticJson.of({status:client.status, snapshot:client.snapshot,
+		profiler:profiler == null ? null : profiler.snapshot, profilerStatus:profiler == null ? "" : profiler.status});
 	public function hasInspection():Bool return client.snapshot != null;
 	public function saveInspection(path:String):Void client.saveCapture(path);
 	public function startSampling():Void { if (profiler != null) profiler.command("start", {sampleRate:250, pollIntervalMs:250}); }
