@@ -213,6 +213,12 @@ class LanguageController {
 		root.getProblems().removeOwner(entry.owner + ":status");
 	}
 
+	/** Whether any language server has a request in flight or input not yet written (LanguageServiceClient.busy). */
+	public function busy():Bool {
+		for (session in sessions) if (session.service.busy()) return true;
+		return false;
+	}
+
 	public function update(now:Float):Void {
 		if (pendingDefinition != null) pendingDefinition(now);
 		var index = retiring.length;

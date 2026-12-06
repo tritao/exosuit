@@ -1617,13 +1617,24 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	/**
 		The host's wait between polls with no event. Every event runs the poll at once (transport data, terminal output,
 		input, file watches), so polling every frame only matters while things move: for ACTIVE_POLL_SECONDS after an
-		event and while a workspace connects. Idle, the window polls IDLE_POLL_SECONDS apart instead of 60 times a second;
+		event, while a workspace connects, and while polled work runs (hasPolledWork: a build, a language request's
+		first 2 s, scheduled jobs, an incomplete workspace search), which no event wakes. Idle, the window polls IDLE_POLL_SECONDS apart instead of 60 times a second;
 		the timers polled here (SCM 0.5 s, explorer 0.5 s, the frame-rate reading 1 s) keep their cadence within that.
 	**/
 	function pollInterval(now:Float):Void {
 		var context = hostContext;
 		if (context == null) return;
-		context.pollIntervalSeconds = now - lastEventAt < ACTIVE_POLL_SECONDS || now < eagerPollUntil ? 0.0 : IDLE_POLL_SECONDS;
+		context.pollIntervalSeconds = now - lastEventAt < ACTIVE_POLL_SECONDS || now < eagerPollUntil || hasPolledWork() ? 0.0 : IDLE_POLL_SECONDS;
+	}
+
+	/**
+		Work that moves only when polled, with no event to wake the window: a build's output and exit, a language server's
+		answers and queued input, scheduled jobs (Git, a local workspace search). While any runs the window keeps its
+		active cadence, so none of it waits for the idle poll.
+	**/
+	function hasPolledWork():Bool {
+		var app = application;
+		return app.build.active != null || app.workspace.jobs.activeCount() > 0 || !app.workspaceSearch.complete || app.language.busy();
 	}
 
 	/** Drain services without requesting a render merely because they are running. */

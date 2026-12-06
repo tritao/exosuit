@@ -43,7 +43,7 @@ class JsonRpcTransport {
 	public function request(method:String, params:Dynamic, now:Float, timeout:Float, complete:JsonRpcResponse->Void):Int {
 		if (timeout <= 0) throw "JSON-RPC timeout must be positive";
 		var id = nextId++;
-		pending.set(id, new JsonRpcPending(id, now + timeout, complete));
+		pending.set(id, new JsonRpcPending(id, now + timeout, complete, now));
 		if (!enqueue({jsonrpc: "2.0", id: id, method: method, params: params})) {
 			pending.remove(id);
 			complete(new JsonRpcResponse(null, failure == null ? "JSON-RPC output queue is full" : failure));
@@ -97,6 +97,11 @@ class JsonRpcTransport {
 	}
 
 	public function pendingCount():Int return countPending();
+	/** Whether a request sent within the last `seconds` still waits for its answer. */
+	public function waitingSince(now:Float, seconds:Float):Bool {
+		for (request in pending) if (request.sentAt >= now - seconds) return true;
+		return false;
+	}
 	public function queuedBytes():Int return outboundBytes;
 
 	function enqueue(message:Dynamic):Bool {

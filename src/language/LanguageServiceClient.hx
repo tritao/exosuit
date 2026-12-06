@@ -135,6 +135,17 @@ class LanguageServiceClient {
 		return true;
 	}
 
+	/**
+		Whether a request sent in the last BUSY_SECONDS awaits its answer or bytes wait to be written: the server's pipes
+		are polled, not evented. An older request (a server still indexing) no longer counts: its answer may come up to one
+		idle poll late, instead of the window polling at its active cadence for as long as the server takes.
+	**/
+	public function busy():Bool {
+		var session = transport;
+		return session != null && (session.queuedBytes() > 0 || session.waitingSince(Sys.time(), BUSY_SECONDS));
+	}
+	static inline final BUSY_SECONDS = 2.0;
+
 	public function update(now:Float):Void {
 		clock = now;
 		if (ready && readySince >= 0 && now - readySince >= 30) restartCount = 0;
