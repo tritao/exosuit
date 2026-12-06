@@ -30,20 +30,30 @@ class QuickPickView implements View {
 	final model:CommandView;
 	final provider:CommandViewProvider;
 	final configureKeybinding:Null<String->Void>;
-	final picker:SearchPicker;
+	final pickerModel:CommandViewPickerModel;
+	final dismiss:Void->Void;
+	final changed:Void->Void;
+	final placeholder:String;
+	final prefix:String;
+	final label:String;
+	final emptyText:String;
+	/** The picker's row height at the last build, which the rows are built to. */
+	var rowHeight:Float = 32;
+	/** Whether the picker opens with the query selected; settled at the first build. */
+	var selectQuery = false;
 	var atlas:SetiIconAtlas;
 	var prefillChecked = false;
 	public function new(model:CommandView, provider:CommandViewProvider, dismiss:Void->Void,
 			changed:Void->Void, ?configureKeybinding:String->Void) {
 		this.model = model; this.provider = provider; this.configureKeybinding = configureKeybinding;
-		picker = new SearchPicker("command-view", new CommandViewPickerModel(model), buildRow, dismiss, changed);
-		picker.width = 720;
-		picker.placeholder = provider.prompt.length == 0 ? "Search files by name" : provider.prompt == "> " ? "Type a command" : provider.prompt;
-		picker.prefix = provider.prompt == "> " ? ">" : "";
-		picker.label = provider.prompt.length == 0 ? "Quick Open" : "Command Palette";
+		this.dismiss = dismiss; this.changed = changed;
+		pickerModel = new CommandViewPickerModel(model);
+		placeholder = provider.prompt.length == 0 ? "Search files by name" : provider.prompt == "> " ? "Type a command" : provider.prompt;
+		prefix = provider.prompt == "> " ? ">" : "";
+		label = provider.prompt.length == 0 ? "Quick Open" : "Command Palette";
 		// A prompt for a free text (Rename Terminal: ) has nothing to match: say what Enter does where the results would be.
-		if (provider.entries.length == 0 && provider.prompt.length > 0 && provider.prompt != "> ")
-			picker.emptyText = promptTitle(provider.prompt) + " · Enter to confirm, Escape to cancel";
+		emptyText = provider.entries.length == 0 && provider.prompt.length > 0 && provider.prompt != "> "
+			? promptTitle(provider.prompt) + " · Enter to confirm, Escape to cancel" : "No matching results";
 	}
 
 	static function promptTitle(prompt:String):String {
@@ -54,13 +64,16 @@ class QuickPickView implements View {
 	public function build(context:BuildContext):RenderNode {
 		return context.withScope(new Key("quick-pick"), function() {
 			var width = Math.max(1.0, Math.min(720.0, context.viewportWidth - 24.0));
-			picker.rowHeight = provider.prompt.length == 0 && width < 520 ? 52 : 32;
+			rowHeight = provider.prompt.length == 0 && width < 520 ? 52 : 32;
 			// A value the opener filled in and selected (a rename's current name) is shown selected, so typing replaces it.
 			if (!prefillChecked) {
 				prefillChecked = true;
-				picker.selectQuery = model.query.length > 0 && model.input.selection.hasSelection();
+				selectQuery = model.query.length > 0 && model.input.selection.hasSelection();
 			}
 			atlas = context.resourceState(context.id("cv-icons"), function() return new SetiIconAtlas(), function(value) value.dispose()).value;
+			// A description each build; the picker keeps its own state by key (haxeon ea22992f5).
+			var picker = new SearchPicker("command-view", pickerModel, buildRow, dismiss, changed, width: 720, rowHeight: rowHeight,
+				label: label, placeholder: placeholder, prefix: prefix, emptyText: emptyText, selectQuery: selectQuery);
 			return picker.build(context);
 		});
 	}
@@ -69,7 +82,7 @@ class QuickPickView implements View {
 		var tokens = context.theme.tokens;
 		var width = Math.max(1.0, Math.min(720.0, context.viewportWidth - 24.0));
 		var narrow = width < 520, files = provider.prompt.length == 0, commands = provider.prompt == "> ";
-		var rowHeight = picker.rowHeight;
+		var rowHeight = this.rowHeight;
 		var dark = context.environment.colorScheme == haxeon.ui.style.StyleEnvironment.EnvironmentColorScheme.Dark;
 		var entry = model.results[index];
 		var foreground = !entry.enabled ? tokens.textSecondary : selected ? tokens.textOnAccent : tokens.textPrimary;
@@ -114,9 +127,8 @@ class QuickPickView implements View {
 				var tooltip = new haxeon.ui.widgets.overlays.Tooltip("configure-keybinding-tooltip",
 					new QuickPickGear(foreground, function() {
 						var configure:String->Void = cast configureKeybinding; configure(entry.value);
-					}), new Text("Configure Keybinding"), -150.0, -32.0);
-				tooltip.requirePointerMovement = true;
-				tooltip.dismissRevision = tooltipDismissRevision;
+					}), new Text("Configure Keybinding"), -150.0, -32.0, requirePointerMovement: true,
+					dismissRevision: tooltipDismissRevision);
 				cells.push(new KeyedView("configure", tooltip));
 			}
 		}
@@ -137,7 +149,7 @@ private class CommandViewPickerModel implements SearchPickerModel {
 	public function enabledAt(index:Int):Bool return model.results[index].enabled;
 	public function setQuery(value:String):Void model.setQuery(value);
 	public function activate(index:Int):Void model.activate(index);
-	public function navigate(key:Int, modifiers:UiModifier, pageSize:Int):Void {
+	public function navigate(key:UiKey, modifiers:UiModifier, pageSize:Int):Void {
 		var legacy = switch key {
 			case UiKey.Up, UiKey.PageUp: Platform.KEY_UP;
 			case UiKey.Down, UiKey.PageDown: Platform.KEY_DOWN;
