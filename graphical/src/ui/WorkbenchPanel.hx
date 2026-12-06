@@ -1390,11 +1390,14 @@ private class WorkbenchNameEditor implements View {
 		editing.on(haxeon.ui.core.UiEvent.UiEventKind.FocusLost, blur);
 		var inputId:Null<haxeon.ui.core.WidgetId> = null;
 		editing.onRoot(function(root) inputId = root.id);
-		editing.onResolved(function(_) {
-			var focus = inputId;
-			if (!focusRequested && focus != null) focusRequested = context.requestFocus(focus);
-		});
 		var input = context.build(field, editing);
+		// A field built this frame is not focusable until it is laid out: a request from its geometry callback is
+		// refused, so the editor asks for focus once layout has placed it.
+		var focus = inputId;
+		if (!focusRequested && focus != null) {
+			focusRequested = true;
+			context.requestFocusAfterLayout(focus);
+		}
         var containerStyle = new LayoutStyle(); containerStyle.width = LayoutAxis.grow(); containerStyle.height = LayoutAxis.fixed(28);
         var node = new RenderNode(context.id(kind + "-name-editor"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, containerStyle);
         node.add(input);
