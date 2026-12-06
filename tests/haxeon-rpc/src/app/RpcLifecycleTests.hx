@@ -2,6 +2,7 @@ package app;
 
 import haxeon.rpc.*;
 import haxe.io.Bytes;
+import std.wire.WireError;
 import workspace.transport.RpcCalls;
 import workspace.transport.ClockTimeSource;
 
@@ -101,8 +102,8 @@ class RpcLifecycleTests {
 		var service = server.connection;
 		if (service == null)
 			throw "missing server connection";
-		var method = new RpcMethod<String, String>(100, function(value:String) return Bytes.ofString(value), function(bytes:Bytes) return bytes.toString(), function(value:String) return Bytes.ofString(value),
-			function(bytes:Bytes) return bytes.toString());
+		var method = new RpcMethod<String, String>(100, function(value:String) return Bytes.ofString(value), function(bytes:Bytes):Result<String, WireError> return Ok(bytes.toString()), function(value:String) return Bytes.ofString(value),
+			function(bytes:Bytes):Result<String, WireError> return Ok(bytes.toString()));
 		service.register(method, function(_, _) {});
 		var failed:Null<RpcError> = null;
 		RpcCalls.call(connection, method, "pending", 1000, function(_) throw "A dropped call completed", function(error) failed = error);
@@ -164,8 +165,8 @@ class RpcLifecycleTests {
 			"policy widened or hook mutated it");
 		var first = ready[0];
 		require(client.isCurrent(1), "fresh generation guard false");
-		var method = new RpcMethod<String, String>(100, function(value:String) return Bytes.ofString(value), function(bytes:Bytes) return bytes.toString(), function(value:String) return Bytes.ofString(value),
-			function(bytes:Bytes) return bytes.toString());
+		var method = new RpcMethod<String, String>(100, function(value:String) return Bytes.ofString(value), function(bytes:Bytes):Result<String, WireError> return Ok(bytes.toString()), function(value:String) return Bytes.ofString(value),
+			function(bytes:Bytes):Result<String, WireError> return Ok(bytes.toString()));
 		var service = server.connection;
 		if (service == null)
 			throw "missing server connection";
