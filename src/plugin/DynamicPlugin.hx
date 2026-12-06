@@ -1,12 +1,12 @@
 package plugin;
 
+import build.HaxeonSdk;
 import command.CommandContext;
 import compiler.Compiler;
 import compiler.Compiler.CompileResult;
-import compiler.runtime.CompilerIntrinsics;
 import compiler.compilation.BackendArtifact.BackendArtifacts;
 import compiler.core.Diagnostic.CompileError;
-import compiler.hl.HlWriter;
+import config.LanguageServerCommand;
 import runtime.LoadedModule;
 import runtime.PatchSet;
 import runtime.Runtime;
@@ -24,7 +24,6 @@ class DynamicPlugin implements Plugin {
 	final contents:Array<String> = [];
 	final sourceStamps:Array<String> = [];
 	var module:Null<LoadedModule>;
-	var functionIds:Map<String, Int> = [];
 	var context:Null<PluginContext>;
 	var nextPollAt:Float = 0.0;
 	var changedAt:Float = -1.0;
@@ -41,7 +40,7 @@ class DynamicPlugin implements Plugin {
 
 	public function new(manifest:PluginManifest) {
 		this.manifest = manifest;
-		compiler = new Compiler(null, CompilerIntrinsics.configuration());
+		compiler = new Compiler(standardLibrary());
 		compiler.addFfiInterface("PluginHost.hxi", DynamicEditorApiSource.NATIVE_INTERFACE);
 		compiler.enablePublicationTracking();
 		compiler.update("pragtical/Editor.hx", DynamicEditorApiSource.CONTENT);
@@ -52,8 +51,7 @@ class DynamicPlugin implements Plugin {
 			compiler.update(modulePath(source), content);
 		}
 		var build = compilePlugin(), artifact = BackendArtifacts.hashLink(build.artifact);
-		module = Runtime.load(HlWriter.encode(artifact.module).flatten(), artifact.runtimeIdentity);
-		functionIds = artifact.functionIds;
+		module = Runtime.load(BackendArtifacts.hashLinkBytes(artifact).flatten(), artifact.runtimeIdentity);
 		revision = build.revision;
 		compiler.acknowledgePublication(build.revision);
 	}
@@ -199,7 +197,6 @@ class DynamicPlugin implements Plugin {
 			if (patchBytes != null && !build.requiresReload) {
 				try {
 					Runtime.patchSet(requireModule(), new PatchSet(revision, build.revision, patchBytes, build.changedFunctions));
-					functionIds = artifact.functionIds;
 					revision = build.revision;
 					compiler.acknowledgePublication(build.revision);
 				} catch (error:RuntimeError) {
@@ -266,13 +263,11 @@ class DynamicPlugin implements Plugin {
 	function reload(build:CompileResult):Void {
 		var artifact = BackendArtifacts.hashLink(build.artifact),
 			previous = requireModule(),
-			previousIds = functionIds,
 			previousRevision = revision,
 			previousStateVersion = Runtime.callInt(previous, functionId("stateVersion")),
 			state = Runtime.callString(previous, functionId("saveState")),
-			replacement = Runtime.load(HlWriter.encode(artifact.module).flatten(), artifact.runtimeIdentity),
-			nextIds = artifact.functionIds,
-			nextStateVersion = Runtime.callInt(replacement, requiredId(nextIds, "stateVersion"));
+			replacement = Runtime.load(BackendArtifacts.hashLinkBytes(artifact).flatten(), artifact.runtimeIdentity),
+			nextStateVersion = Runtime.callInt(replacement, requiredId(replacement, "stateVersion"));
 		if (context == null) {
 			Runtime.dispose(replacement);
 			compiler.rejectPublication(build.revision);
@@ -284,16 +279,14 @@ class DynamicPlugin implements Plugin {
 			activeContext.dispose();
 			activeContext.reset();
 			module = replacement;
-			functionIds = nextIds;
 			revision = build.revision;
 			if (previousStateVersion == nextStateVersion)
-				Runtime.callStringArg(replacement, requiredId(nextIds, "restoreState"), state);
+				Runtime.callStringArg(replacement, requiredId(replacement, "restoreState"), state);
 			activate(activeContext);
 		} catch (error:Dynamic) {
 			activeContext.dispose();
 			activeContext.reset();
 			module = previous;
-			functionIds = previousIds;
 			revision = previousRevision;
 			Runtime.dispose(replacement);
 			compiler.rejectPublication(build.revision);
@@ -310,14 +303,15 @@ class DynamicPlugin implements Plugin {
 	}
 
 	function functionId(name:String):Int
-		return requiredId(functionIds, name);
+		return requiredId(requireModule(), name);
 
-	function requiredId(ids:Map<String, Int>, name:String):Int {
-		var direct = ids.get(name);
+	/** The stable id of `name` in `loaded`, as the module names it: a module-level function plainly, else qualified. */
+	function requiredId(loaded:LoadedModule, name:String):Int {
+		var direct = Runtime.functionId(loaded, name);
 		if (direct != null)
 			return direct;
 		var qualified = manifest.entry + "." + name;
-		var resolved = ids.get(qualified);
+		var resolved = Runtime.functionId(loaded, qualified);
 		if (resolved != null)
 			return resolved;
 		throw 'plugin is missing exported function "$qualified"';
@@ -327,6 +321,21 @@ class DynamicPlugin implements Plugin {
 		if (module == null)
 			throw 'plugin "${manifest.id}" has no loaded module';
 		return module;
+	}
+
+	/**
+		The standard library the plugin compiler reads, which is the one of the Haxeon this program was built with: the
+		SDK's it runs from (`HAXEON_SDK`, which Haxeon's launcher and scripts/haxeon_cli.py set), else the Haxeon
+		checkout's (`HAXEON_ROOT`, or the `haxeon` folder above the working directory).
+	**/
+	static function standardLibrary():String {
+		var sdk = HaxeonSdk.current();
+		if (sdk != null)
+			return HaxeonSdk.stdlib(sdk);
+		var root = Sys.getEnv("HAXEON_ROOT");
+		if (root == null || root.length == 0)
+			root = LanguageServerCommand.findCompilerRoot(Sys.getCwd());
+		return haxe.io.Path.join([root == null ? "haxeon" : root, "stdlib"]);
 	}
 
 	static function modulePath(path:String):String {

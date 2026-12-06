@@ -344,7 +344,7 @@ class ExohostDaemon {
 				var current = tray;
 				if (current == null)
 					return;
-				if ((kind == EventKind.TrayMenuRequested || kind == EventKind.TrayActivated) && current.owns(source.rawValue()))
+				if ((kind == EventKind.TrayMenuRequested || kind == EventKind.TrayActivated) && current.owns(source.rawValue))
 					menuRequested = true; // Shown from the loop, not inside the event pump.
 				else if (kind == EventKind.MenuItemActivated && data != null && data.length >= 8)
 					current.activate(data.getInt32(0));

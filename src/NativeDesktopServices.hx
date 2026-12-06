@@ -167,7 +167,7 @@ class NativeDesktopServices implements platform.HostFileDialogs {
 	}
 
 	function parentHandle():Handle
-		return new Handle(host.window.rawValue());
+		return new Handle(host.window.rawValue);
 
 	static function require(result:Result, operation:String):Void
 		if (result != Result.Ok)

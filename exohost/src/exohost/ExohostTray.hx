@@ -87,7 +87,7 @@ class ExohostTray {
 	}
 
 	public function owns(source:Int):Bool
-		return source == tray.rawValue();
+		return source == tray.rawValue;
 
 	public function setTooltip(text:String):Void {
 		if (text == tooltip)

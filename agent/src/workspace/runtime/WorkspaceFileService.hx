@@ -8,6 +8,8 @@ import haxeon.filesystem.FileSystemRoot;
 import haxeon.filesystem.FileSystemDirectory;
 import haxeon.filesystem.FileSystemDirectory.FileSystemDirectoryEntry;
 import haxeon.filesystem.FileSystemFile;
+import haxeon.platform.BindingError;
+import haxeon.platform.NativeKitException;
 import haxeon.platform.event.EventPump;
 import haxeon.platform.event.EventSubscription;
 import haxeon.platform.event.PlatformEvent;
@@ -1123,7 +1125,7 @@ class WorkspaceFileService {
 	function onNativeEvent(event:PlatformEvent):Void {
 		try switch event {
 			case Raw(kind, source, _, _, _, _, data) if (fileWatch != null
-				&& source.rawValue() == fileWatch.borrow().rawValue()):
+				&& source.rawValue == fileWatch.borrow().rawValue):
 				if (kind == EventKind.FileWatchOverflow) markAllRootsChanged();
 				else if (kind == EventKind.FileChanged) {
 					if (data == null || data.length < 28) { markAllRootsChanged(); return; }
@@ -1270,8 +1272,7 @@ class WorkspaceFileService {
 		var revision = new StringBuf();
 		addHashField(revision, workspace);
 		addHashField(revision, root);
-		var kind:Int = cast entry.get_kind();
-		addHashField(revision, Std.string(kind));
+		addHashField(revision, Std.string(entry.get_kind().rawValue));
 		addHashField(revision, Int64.toStr(entry.get_size()));
 		addHashField(revision, Int64.toStr(entry.get_modified_unix_ns()));
 		addHashField(revision, Int64.toStr(entry.get_changed_unix_ns()));
@@ -1319,12 +1320,25 @@ class WorkspaceFileService {
 		return true;
 	}
 
+	/**
+		The NativeKit result a filesystem call failed with, or null for any other failure. The filesystem package throws
+		what NativeKitStatus.failure makes of it: a NativeKitException with the code, or a BindingError for the codes that
+		are the caller's mistake, of which the filesystem returns ErrorInvalidArgument (not a regular file, or a path it
+		refuses) and ErrorInvalidRequest (a handle the change of its file invalidated).
+	**/
 	static function nativeResult(error:Dynamic):Null<Result> {
-		try {
-			var value:Dynamic = Reflect.field(error, "result");
-			return value == null ? null : cast value;
-		} catch (_:Dynamic)
-			return null;
+		if (error is NativeKitException)
+			return Result.fromRaw((error : NativeKitException).code);
+		if (error is BindingError) {
+			var mistake:BindingError = error;
+			return switch mistake.kind {
+				case InvalidArgument: Result.ErrorInvalidArgument;
+				case InvalidState: Result.ErrorInvalidRequest;
+				case Disposed: Result.ErrorInvalidHandle;
+				case InvalidData: Result.ErrorInvalidData;
+			};
+		}
+		return null;
 	}
 
 	static function fileErrorResult(result:Result):RpcError {

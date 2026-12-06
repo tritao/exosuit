@@ -63,7 +63,7 @@ class AgentTabs {
     githubPullRequest: function() openSessionGithub(resource, root, true),
     previewArtifact: artifactPreviewAvailable ? function(_, source) {
      var desktopHost:haxeon.ui.host.UiHostContext.DesktopUiHostContext = cast app.hostContext;
-     if (!SessionArtifactPreview.open(desktopHost.window.rawValue(), source))
+     if (!SessionArtifactPreview.open(desktopHost.window.rawValue, source))
       app.application.reportError("agent", "Static artifact preview is unavailable or the source exceeds 512 KiB");
     } : null
    }, function() return app.hostContext == null || !app.hostContext.touchPrimary));

@@ -66,16 +66,16 @@ class AndroidUiHost {
 
 	function handleEvent(value:PlatformEvent):Void {
 		switch value {
-			case SurfaceReady(source) if (source.rawValue() == surface.rawValue()):
+			case SurfaceReady(source) if (source.rawValue == surface.rawValue):
 				ready = true;
 				runtime.setSurfaceReady(true);
-			case SurfaceLost(source) if (source.rawValue() == surface.rawValue()):
+			case SurfaceLost(source) if (source.rawValue == surface.rawValue):
 				ready = false;
 				runtime.setSurfaceReady(false);
-			case Touch(source, _, action, _, _, _, _, _, _, _) if (source.rawValue() == surface.rawValue()):
+			case Touch(source, _, action, _, _, _, _, _, _, _) if (source.rawValue == surface.rawValue):
 				if (action == TouchAction.Begin) touchesDown++;
 				else if ((action == TouchAction.End || action == TouchAction.Cancel) && touchesDown > 0) touchesDown--;
-			case SurfaceResize(source, width, height, fbWidth, fbHeight) if (source.rawValue() == surface.rawValue()):
+			case SurfaceResize(source, width, height, fbWidth, fbHeight) if (source.rawValue == surface.rawValue):
 				runtime.resize(width, height, fbWidth, fbHeight);
 			case _:
 		}
