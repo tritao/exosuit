@@ -27,6 +27,11 @@ Rules:
   `Import-Module docs/benchmarks/perf-harness/guard.psm1; [PerfHarness.Windows]::Visible() | ? ClassName -eq '#32770'`
 - GUI captures (which move the real mouse) run only through `docs/benchmarks/perf-harness/measure.ps1` or the capture
   queue (`request-capture.ps1`), one at a time.
+- Scenarios that use synthetic input only (the gui_driver control plane) need no screen lock: run several at once, each
+  in an isolated instance of one build, with `docs/benchmarks/perf-harness/instances.py` (`parallel --count N
+  --scenarios a,b`, or `start`/`run`/`ctl`/`stop --instance N`; see its docstring). Run `parallel` under the guard;
+  run `start` directly, not under run-guarded.ps1: its keeper process is the instance's guard (error mode, dialogs,
+  TTL), and the guard would kill the keeper when `start` returns.
 
 ## Live mode
 
