@@ -25,3 +25,10 @@ values without the screen erase and SGR reset performed by its palette setters.
 It updates OSC 10/11 replies and retains application palette overrides. Host
 defaults survive VT resets and are configured by the terminal owner rather than
 included in output history.
+
+Scrollback lines are packed when they leave the screen (`line_pack` in
+`tsm-screen.c`): trailing blanks are dropped and their attributes kept as the
+line's tail, symbols take one byte per cell when all are narrow and below 256,
+and attributes are stored as runs. The window and every terminal host keep a
+full scrollback, so this bounds both by what was written: 10,000 lines of shell
+output take 0.15-0.25 KB each instead of about 2 KB at 80 written columns.

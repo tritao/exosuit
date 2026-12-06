@@ -208,6 +208,129 @@ static int history_contract(void) {
     return 0;
 }
 
+/* Row `a_row` of a's snapshot draws exactly like row `b_row` of b's; with `styled` 0, the same text and widths. */
+static int same_row(terminalkit_handle *a, int a_row, terminalkit_handle *b, int b_row, int styled) {
+    int columns = terminalkit_columns(a);
+    if (columns != terminalkit_columns(b)) return 0;
+    if (terminalkit_snapshot(a) < 0 || terminalkit_snapshot(b) < 0) return 0;
+    const terminalkit_cell *ac = terminalkit_cells(a) + a_row * columns;
+    const terminalkit_cell *bc = terminalkit_cells(b) + b_row * columns;
+    const uint8_t *at = terminalkit_text(a), *bt = terminalkit_text(b);
+    for (int i = 0; i < columns; ++i) {
+        if (ac[i].width != bc[i].width || (styled && ac[i].style != bc[i].style) ||
+            ac[i].text_length != bc[i].text_length ||
+            memcmp(at + ac[i].text_offset, bt + bc[i].text_offset, ac[i].text_length)) {
+            fprintf(stderr, "row %d/%d cell %d: width %u/%u style %llx/%llx text %.*s/%.*s\n",
+                a_row, b_row, i, ac[i].width, bc[i].width, (unsigned long long)ac[i].style,
+                (unsigned long long)bc[i].style, (int)ac[i].text_length, at + ac[i].text_offset,
+                (int)bc[i].text_length, bt + bc[i].text_offset);
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/* Every row of `small`'s scrollback and screen draws like the same row of `tall`, a terminal tall enough that
+   nothing scrolled off it. */
+static int same_history(terminalkit_handle *small, terminalkit_handle *tall, int styled) {
+    int current = 0, total = 0, rows = terminalkit_rows(small);
+    terminalkit_scrollback(small, -1, &current, &total);
+    for (int top = 0; top <= total; ++top) {
+        terminalkit_scrollback(small, total - top, &current, NULL);
+        for (int row = 0; row < rows; ++row)
+            if (!same_row(small, row, tall, top + row, styled)) {
+                fprintf(stderr, "scrolled to row %d of %d\n", top, total);
+                return 0;
+            }
+    }
+    terminalkit_scrollback(small, 0, &current, NULL);
+    return 1;
+}
+
+/* Scrollback lines keep only their written cells, packed (narrow symbols in a byte each, attributes as runs): they
+   draw, select and come back to the screen exactly as they were written. */
+static int packed_scrollback_contract(void) {
+    static const char *const lines[] = {
+        "plain ascii",
+        "\033[31mred\033[0m and \033[1;44mbold blue\033[0m",
+        "wide \xe4\xb8\xad\xe6\x96\x87 chars",                  /* 中文 */
+        "emoji \xf0\x9f\x98\x80 end",                           /* 😀 */
+        "\xe2\x9e\xa1\xef\xb8\x8f widened",                     /* ➡️ */
+        "e\xcc\x81 combining",                                  /* e + U+0301 */
+        "\033[42mgreen tail\033[K\033[0m",                      /* erased to the end in green */
+        "\033[4munder   \033[0m",                               /* underlined blanks are content */
+        "\033[48;2;1;2;3mtrue\033[0m latin \xc3\xa9\xc3\xbf",   /* é ÿ: below 256, one byte each */
+        "",
+        "0123456789abcdefghijklmnopqrstuvwxyzABCD",             /* soft-wraps */
+        "1234567890123456789012\xe4\xb8\xad",                   /* a wide character in the last two columns */
+        "\033[7minverse\033[0m",
+        "last",
+    };
+    terminalkit_handle *small = NULL, *tall = NULL;
+    REQUIRE(terminalkit_open(24, 4, 64, "xterm-256color", &small));
+    REQUIRE(terminalkit_open(24, 40, 0, "xterm-256color", &tall));
+    REQUIRE(feed(small, "\033[?25l") >= 0 && feed(tall, "\033[?25l") >= 0);
+    for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); ++i) {
+        REQUIRE(feed(small, lines[i]) >= 0 && feed(small, "\r\n") >= 0);
+        REQUIRE(feed(tall, lines[i]) >= 0 && feed(tall, "\r\n") >= 0);
+    }
+    int current = 0, total = 0;
+    terminalkit_scrollback(small, -1, &current, &total);
+    REQUIRE(total == 12);
+    REQUIRE(same_history(small, tall, 1));
+    /* A colour set now does not reach the blank ends of lines written before it. */
+    REQUIRE(feed(small, "\033[44m") >= 0 && feed(tall, "\033[44m") >= 0);
+    REQUIRE(same_history(small, tall, 1));
+    REQUIRE(feed(small, "\033[0m") >= 0 && feed(tall, "\033[0m") >= 0);
+    /* Selection reads packed lines: words with wide characters, and text across the scrollback and the screen. */
+    terminalkit_scrollback(small, total, &current, NULL);
+    REQUIRE(terminalkit_selection(small, 6, 2, 3) == 0);       /* the word under 中 */
+    uint8_t copied[512]; uint32_t size = sizeof(copied);
+    REQUIRE(terminalkit_selection_copy(small, copied, &size) == 0);
+    REQUIRE(size == 6 && !memcmp(copied, "\xe4\xb8\xad\xe6\x96\x87", 6));
+    REQUIRE(terminalkit_selection(small, 0, 0, 1) == 0);
+    terminalkit_scrollback(small, 0, &current, NULL);
+    REQUIRE(terminalkit_selection(small, 3, 1, 2) == 0);
+    size = sizeof(copied);
+    REQUIRE(terminalkit_selection_copy(small, copied, &size) == 0);
+    REQUIRE(terminalkit_selection(tall, 0, 0, 1) == 0 && terminalkit_selection(tall, 3, total + 1, 2) == 0);
+    uint8_t expected[512]; uint32_t expected_size = sizeof(expected);
+    REQUIRE(terminalkit_selection_copy(tall, expected, &expected_size) == 0);
+    REQUIRE(size == expected_size && !memcmp(copied, expected, size));
+    REQUIRE(terminalkit_selection(small, 0, 0, 0) == 0 && terminalkit_selection(tall, 0, 0, 0) == 0);
+
+    /* Resizing brings packed lines back to the screen and sends them back, wide characters and tails intact. */
+    terminalkit_resize(small, 24, 12);
+    terminalkit_scrollback(small, -1, &current, &total);
+    REQUIRE(total == 4);
+    REQUIRE(same_history(small, tall, 1));
+    terminalkit_resize(small, 24, 3);
+    REQUIRE(same_history(small, tall, 1));
+    terminalkit_resize(small, 16, 3);
+    terminalkit_resize(small, 24, 12);
+    REQUIRE(same_history(small, tall, 1));
+    /* Columns a widening adds are drawn in a style of their own (before packing too): compare their text. */
+    terminalkit_resize(small, 30, 3);
+    terminalkit_resize(tall, 30, 40);
+    REQUIRE(same_history(small, tall, 0));
+    terminalkit_resize(small, 24, 20);
+    terminalkit_resize(tall, 24, 40);
+    REQUIRE(same_history(small, tall, 1));
+    /* The history export of packed lines replays to the same rows. */
+    uint32_t length = 0;
+    REQUIRE(terminalkit_history_copy(small, NULL, &length) == 1);
+    uint8_t *history = malloc(length);
+    REQUIRE(history && terminalkit_history_copy(small, history, &length) == 0);
+    terminalkit_handle *restored = NULL;
+    REQUIRE(terminalkit_open(24, 20, 64, "xterm-256color", &restored));
+    REQUIRE(terminalkit_feed(restored, history, length) >= 0);
+    REQUIRE(feed(restored, "\033[?25l") >= 0);
+    REQUIRE(same_screen(small, restored));
+    free(history);
+    terminalkit_close(restored); terminalkit_close(small); terminalkit_close(tall);
+    return 0;
+}
+
 /* VS16 (U+FE0F) makes a narrow character two columns wide, as ConPTY measures it ("➡️" in Claude Code's answers).
    Counted as one column, every later cursor move on the row landed one column off and left stale characters. */
 static int emoji_presentation_contract(void) {
@@ -267,6 +390,7 @@ int main(void) {
     REQUIRE(terminalkit_synchronized_output_generation(sync) != generation);
     terminalkit_close(sync);
     REQUIRE(history_contract() == 0);
+    REQUIRE(packed_scrollback_contract() == 0);
     REQUIRE(row_fingerprints() == 0);
     terminalkit_handle *kit = NULL, *restored = NULL;
     REQUIRE(terminalkit_open(20, 4, 8, "xterm-256color", &kit));
