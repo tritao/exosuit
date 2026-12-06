@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 from exohost import library_path, library_variable
-from haxeon_cli import cli_command, run_cli
+from haxeon_cli import cli_command, run_cli, with_msvc_environment
 from prepare_agent_naming import prepare
 import toolchain_repair
 
@@ -133,8 +133,11 @@ def main() -> int:
         if launch_plan is None:
             return run_cli(root_dir, arguments, environment)
         launch_plan.unlink(missing_ok=True)
-        command, environment = cli_command(root_dir, arguments, environment)
-        status = subprocess.run(command, env=environment, check=False).returncode
+        # The app gets the environment without the MSVC developer variables the CLI is given (with_msvc_environment).
+        command, environment = cli_command(root_dir, arguments, environment, msvc=False)
+        cli_environment = dict(environment)
+        with_msvc_environment(cli_environment)
+        status = subprocess.run(command, env=cli_environment, check=False).returncode
         agent_status = agent_build.wait() if agent_build is not None else 0
         if agent_status != 0:
             print("Unable to build the workspace agent", file=sys.stderr)

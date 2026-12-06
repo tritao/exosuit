@@ -25,6 +25,7 @@ def cli_command(
     project_root: Path,
     arguments: list[str],
     environment_overrides: dict[str, str] | None = None,
+    msvc: bool = True,
 ) -> tuple[list[str], dict[str, str]]:
     """The command line and environment that run the Haxeon CLI with `arguments`. On Windows it first brings the CLI's
     bytecode up to date, as scripts/haxeon does on POSIX each time it starts."""
@@ -83,8 +84,16 @@ def cli_command(
                 f"{build.stdout}Rebuilding the Haxeon CLI ({cli}) failed; run scripts/build-windows.ps1"
             )
     _prepend_vm(environment, haxeon_root)
-    msvc_environment(environment, haxeon_root / "out" / "msvc-environment")
+    if msvc:
+        with_msvc_environment(environment)
     return [str(hashlink), str(cli), *arguments], environment
+
+
+def with_msvc_environment(environment: dict[str, str]) -> None:
+    """Adds the cached MSVC environment (msvc_environment) to an environment cli_command made. For the CLI process only: a
+    program the CLI's caller launches itself (run.py's app) gets cli_command(..., msvc=False)'s environment, so the
+    terminals, agents and language servers it starts do not inherit the developer prompt's PATH and variables."""
+    msvc_environment(environment, Path(environment["HAXEON_ROOT"]) / "out" / "msvc-environment")
 
 
 def _prepend_vm(environment: dict[str, str], haxeon_root: Path) -> None:
