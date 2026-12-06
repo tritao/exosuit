@@ -75,6 +75,9 @@ class EditorControl {
 		this.dialogs = dialogs;
 		ui = app.context();
 		input.requestFrame = app.requestFrame;
+		// Driven input reaches the window as if it were the active one, as a person's click or key would make it: an
+		// inactive window cleared its keyboard focus (UiContext.windowFocusLost), and gets it back here.
+		input.activate = ui.windowFocusGained;
 		link.onRequest = handle;
 		var host = app.hostContext;
 		// The window took the OS focus: it is now the most recently used window, where exohost routes calls without a target.

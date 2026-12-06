@@ -45,6 +45,14 @@ class SyntheticInput {
 	final pressed:Array<{button:Int, x:Float, y:Float}> = [];
 	/** Called after a step was delivered, so the window draws what it changed. */
 	public var requestFrame:Void->Void = function() {};
+	/**
+		Called before a key, text or pointer press is delivered: makes the UI treat the window as the active one. A person's
+		key goes only to the active window and a click activates it; driven input reaches a window that is not active
+		(several driven windows side by side, or one behind the user's), whose keyboard focus the UI cleared when it was
+		deactivated, so typed text went nowhere. Restores the focus the window had (UiContext.windowFocusGained); the OS's
+		next activation change still applies. The window itself is not raised.
+	**/
+	public var activate:Void->Void = function() {};
 
 	public function new(events:EventPump, window:WindowHandle) {
 		this.events = events;
@@ -282,6 +290,11 @@ class SyntheticInput {
 		injecting = true;
 		try {
 			for (value in step) {
+				switch value {
+					case Key(_, _, _, _, _) | TextInput(_, _): activate();
+					case PointerButton(_, _, action, _, _, _) if (action == InputAction.Press): activate();
+					default:
+				}
 				switch value {
 					case PointerButton(_, button, action, _, x, y):
 						var which:Int = cast button;
