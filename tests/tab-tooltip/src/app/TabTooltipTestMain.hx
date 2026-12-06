@@ -292,6 +292,15 @@ class TabTooltipTestMain {
 		var fonts = haxeon.ui.FontCollection.create();
 		fonts.add(Sys.getCwd() + "/../../haxeon/packages/ui/assets/fonts/IBMPlexSans-Regular.ttf");
 		checkTooltipTypography(fonts);
+		// The window's tooltip host keeps every lifted tooltip's anchor before it while components run again alone and drop
+		// tooltips; haxeon's TooltipOverlayHost keeps the dropped ones and the layout fails (LiftedTooltipHost).
+		for (seed in 1...6) {
+			var fuzz = OverlayLiftFuzz.run(fonts, 2000, seed);
+			require(fuzz == null, "lifted tooltips, seed " + seed + ": " + fuzz);
+		}
+		var upstream = OverlayLiftFuzz.run(fonts, 2000, 1, true);
+		require(upstream != null && upstream.indexOf("layout anchor must name a node before") >= 0,
+			"the fuzz no longer finds TooltipOverlayHost's dropped tooltips; LiftedTooltipHost may be unneeded: " + upstream);
 		var session = haxeon.ui.LayoutSession.create();
 		var light = ui.ExosuitPalette.theme(false);
 		var context = new haxeon.ui.core.UiContext(session, fonts, light);
