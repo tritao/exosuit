@@ -56,9 +56,22 @@ try { $acquired = $lock.WaitOne([TimeSpan]::FromMinutes($LockWaitMinutes)) } cat
 if (-not $acquired) { Note "screen lock not free after $LockWaitMinutes min"; exit 124 }
 # A previous capture's exohost daemon (idle timeout 150 s) or editor of this checkout still running makes this run's
 # exohost start fail; the lock is ours, so nothing of this checkout belongs to a running capture. Compiler workers stay.
+# Instances that instances.py holds (isolated editors running side by side, of any checkout) are not leftovers: their
+# editors, exohost daemons and everything those started stay (instances.py, REGISTRY).
+function Get-ParallelInstanceProcesses {
+	$keep = [System.Collections.Generic.HashSet[int]]::new()
+	$folder = Join-Path ([IO.Path]::GetTempPath()) 'exosuit-par-instances'
+	foreach ($file in @(Get-ChildItem $folder -Filter *.json -ErrorAction SilentlyContinue)) {
+		try { $entry = Get-Content $file.FullName -Raw | ConvertFrom-Json } catch { continue }
+		if (-not (Get-Process -Id $entry.keeper -ErrorAction SilentlyContinue)) { continue }
+		foreach ($id in @($entry.pids)) { foreach ($p in (Get-ProcessTree ([int]$id))) { [void]$keep.Add($p) } }
+	}
+	return , $keep
+}
+$parallel = Get-ParallelInstanceProcesses
 $rootPattern = [regex]::Escape(($root -replace '\\', '/')) + '/(exohost|graphical)/build[^/]*/host/main\.hl'
 Get-CimInstance Win32_Process -Filter "Name='hl.exe'" | Where-Object {
-	$_.CommandLine -and (($_.CommandLine -replace '\\', '/') -match $rootPattern) -and $_.CommandLine -notmatch 'compiler'
+	-not $parallel.Contains([int]$_.ProcessId) -and $_.CommandLine -and (($_.CommandLine -replace '\\', '/') -match $rootPattern) -and $_.CommandLine -notmatch 'compiler'
 } | ForEach-Object { Note "stopping leftover hl.exe $($_.ProcessId)"; Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 $exit = 0
 function Get-CpuLoad { [int]((Get-Counter '\Processor(_Total)\% Processor Time' -SampleInterval 1 -MaxSamples 3).CounterSamples | Measure-Object CookedValue -Average).Average }
@@ -252,7 +265,8 @@ public static class PreviewWindowBounds {
 } finally {
 	# Compile servers and workspace agents of this checkout outlive the run; leave other checkouts' processes alone.
 	if (-not $UiPreviewExecutable) {
-		Get-CimInstance Win32_Process -Filter "Name='hl.exe'" | Where-Object { $_.CommandLine -and ($_.CommandLine -replace '\\', '/').Contains(($root -replace '\\', '/')) } |
+		$parallel = Get-ParallelInstanceProcesses
+		Get-CimInstance Win32_Process -Filter "Name='hl.exe'" | Where-Object { -not $parallel.Contains([int]$_.ProcessId) -and $_.CommandLine -and ($_.CommandLine -replace '\\', '/').Contains(($root -replace '\\', '/')) } |
 			ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 	}
 	$lock.ReleaseMutex()

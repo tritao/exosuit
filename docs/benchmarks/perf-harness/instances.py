@@ -4,9 +4,9 @@ Every instance has its own state, configuration, agent state, scratch, Claude/Co
 exohost daemon, control pipe, workspace services and terminal hosts). Nothing is shared with the user's session or with
 another instance, and nothing is built: the editor is the checkout's built graphical/build/host/main.hl, started
 directly with hl (no `haxeon run`, no launch-plan.json, no compiler worker). Synthetic input only, so no screen lock
-(measure.ps1's mutex) is taken and any number of instances run side by side. Scenarios that move the real mouse
-(REAL_INPUT = True, main(run, real_input=True)) are refused: they still go through measure.ps1.
-Windows open at the system's default size, as under measure.ps1 (--window tile tiles them 2x2).
+(measure.ps1's mutex) is taken and any number of instances run side by side (measure.ps1 leaves running instances
+alone). Scenarios that move the real mouse (REAL_INPUT = True, main(run, real_input=True)) are refused: they still go
+through measure.ps1. Windows open at the system's default size, as under measure.ps1 (--window tile tiles them 2x2).
 Only one window is the active one; driven input makes the UI treat its window as active (SyntheticInput.activate).
 
     python -I instances.py start    --instance N [--scenario S] [--root CHECKOUT] [--ttl SECONDS]
@@ -44,6 +44,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -57,6 +58,9 @@ DEFAULT_BASE = HERE / "runs" / "par"
 kernel32, user32 = ctypes.windll.kernel32, ctypes.windll.user32
 SEM_FAILCRITICALERRORS, SEM_NOGPFAULTERRORBOX, SEM_NOOPENFILEERRORBOX = 0x1, 0x2, 0x8000
 CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW = 0x200, 0x08000000
+# Running instances, wherever their folders are: measure.ps1 leaves these processes (and what they started) alone when it
+# stops a checkout's leftover editors and services.
+REGISTRY = Path(tempfile.gettempdir()) / "exosuit-par-instances"  # GetTempPath's folder too (TMP first), as measure.ps1 reads it
 
 
 def opt(args, name, default=None):
@@ -237,6 +241,17 @@ class Instance:
         temporary = self.info_path.with_suffix(".tmp")
         temporary.write_text(json.dumps(info, indent=1), encoding="utf-8")
         os.replace(temporary, self.info_path)
+        if info.get("keeper") == os.getpid():
+            entry = REGISTRY / ("%d.json" % os.getpid())
+            if info.get("phase") == "stopped" or info.get("phase") == "failed":
+                try:
+                    entry.unlink()
+                except OSError:
+                    pass
+            else:
+                REGISTRY.mkdir(parents=True, exist_ok=True)
+                entry.write_text(json.dumps({"keeper": os.getpid(), "dir": str(self.dir),
+                                             "pids": [p for p in (info.get("pid"), info.get("daemon")) if p]}))
 
     def environment(self):
         """The instance's environment: this process's, without the inherited EXOSUIT_*/HAXEON_* variables (they may name
@@ -477,7 +492,10 @@ def cleanup(inst, info, note, editor=None):
             pass
     info.update(phase="stopped", stopped_at=now_iso(), killed=sorted(left))
     inst.write_info(info)
-
+    try:  # a keeper that died left its entry; nothing of the instance runs any more
+        (REGISTRY / ("%d.json" % info.get("keeper", 0))).unlink()
+    except OSError:
+        pass
     note("stopped; killed %s" % sorted(left))
 
 
