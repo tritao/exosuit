@@ -247,14 +247,16 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	final frameTick = new std.reactive.Signal<Int>(0);
 	/** The plain values the root build shows, compared before each frame (see submit). */
 	final rootChanges = new RootChangeDetector();
-	/** `view` as one closure for every frame: the cached submission reuses an idle frame only with the same build callback. */
-	final viewBuilder:Void->View;
+	/**
+		The root every frame submits, made once: haxeon reuses an idle frame only for a root component equal to the last
+		one submitted (UiContext.submit), and this one always is, so what invalidates it is `frameTick` and the tracked
+		reads of its build.
+	**/
+	final rootView:View;
 	/** The problems revision the Problems tab's badge counts; the count is taken again only when it moves. */
 	var badgedProblems:Int = -1;
 	/** Whether a frame was built yet; a repaint-only frame before the first one builds in full. */
 	var rootSubmitted:Bool = false;
-	/** The cache key of every root submission: what invalidates the root is `frameTick` and the tracked reads of its build. */
-	static inline final ROOT_KEY = "exosuit-root";
 	/** The title bar's frames-per-second reading, written once a second by pollBackground and read by the toolbar. */
 	final frameRateLabel = new std.reactive.Signal<String>("");
 	var nextBackgroundPoll:Float = 0.0;
@@ -293,7 +295,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			?createWorkspaceTerminal:(String, String, Bool, Void->Void, TerminalPalette, Null<String>, Null<String>)->TerminalPanel) {
 		this.createTerminal = createTerminal;
 		this.createWorkspaceTerminal = createWorkspaceTerminal;
-		viewBuilder = view;
+		rootView = new ExosuitRoot(view);
 		workbenchActions = new WorkbenchActions(this);
 		sourceControl = new ScmPanelController(this);
 		agentTabs = new AgentTabs(this);
@@ -1160,7 +1162,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			host.commandView.input.writeClipboard = function(value) { ui.clipboard.writeText(value); return true; };
 		}
 		if (hostContext != null && hostContext.repaintOnly && rootSubmitted)
-			return ui.submitCached(viewBuilder, frame, ROOT_KEY);
+			return ui.submit(rootView, frame);
 		// The application's viewport is the safe area: system bars, a cutout and the keyboard are not ours to draw under.
 		var safeWidth = hostContext == null ? frame.width : Math.max(1.0, frame.width - hostContext.safeLeft - hostContext.safeRight);
 		var safeHeight = hostContext == null ? frame.height : Math.max(1.0, frame.height - hostContext.safeTop - hostContext.safeBottom);
@@ -1196,7 +1198,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			responsiveRightHidden, overlayOpen))
 			frameTick.value = frameTick.value + 1;
 		rootSubmitted = true;
-		var root = ui.submitCached(viewBuilder, frame, ROOT_KEY);
+		var root = ui.submit(rootView, frame);
 		if (explorerReturnPath != null && explorerRename == null && trashConfirmationHandler == null) {
 			var target:Null<RenderNode> = null;
 			root.walk(function(node) {
@@ -3012,6 +3014,27 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	public function scheduleFrame():Void {
 		if (hostContext != null) hostContext.requestFrame();
 	}
+}
+
+/**
+	The application's root component: its body is ExosuitApp.view, and every instance equals the last, so a frame where
+	nothing its build read changed reuses the submitted one. haxeon removed submitCached, the keyed reuse ExosuitApp
+	submitted with before (4904057d8); its key never changed, so this keeps what it did.
+**/
+private class ExosuitRoot implements View {
+	final make:Void->View;
+
+	public function new(@:escaping make:Void->View)
+		this.make = make;
+
+	public function scopeKey():Null<String>
+		return "exosuit-root";
+
+	public function inputsEqual(previous:View):Bool
+		return previous is ExosuitRoot && (cast previous:ExosuitRoot).make == make;
+
+	public function body(context:haxeon.ui.core.BuildContext):ViewRoot
+		return make().build(context);
 }
 
 /**
