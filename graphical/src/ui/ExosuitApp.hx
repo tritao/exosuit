@@ -1,6 +1,5 @@
 package ui;
 
-import haxeon.ui.widgets.overlays.Tooltip.TooltipOverlayHost;
 
 import haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement;
 import haxeon.ui.widgets.overlays.Menu.MenuItem;
@@ -1145,7 +1144,9 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				layers.push(new StackChild("context-menu", menu, 0.0, 0.0, 40));
 			}
 		}
-		var result:View = new TooltipOverlayHost(new Stack("exosuit-overlay-host", layers));
+		// LiftedTooltipHost, not haxeon's TooltipOverlayHost: the status bar, the tabs and the panels run again alone and drop
+		// tooltips, which TooltipOverlayHost would keep lifted with no anchor and fail the next layout.
+		var result:View = new LiftedTooltipHost(new Stack("exosuit-overlay-host", layers));
 		return hostContext != null && hostContext.windowControls != null
 			? new haxeon.ui.widgets.WindowFrame("exosuit-window", result, hostContext.windowControls) : result;
 	}
