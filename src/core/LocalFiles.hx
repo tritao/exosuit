@@ -5,6 +5,15 @@ import std.fs.Files;
 import sys.FileSystem;
 
 /**
+	The runtime's no-replace atomic publish (native/runtime/fs.c): `content` goes to a temporary beside `path`, reaches the
+	disk, and is linked (POSIX) or moved (Windows) into place only when nothing is there. std.fs keeps it internal and its
+	public `Files.create` writes the final path in place, so it is bound here as Exosuit binds other runtime natives.
+**/
+@:hlNative("haxeon_runtime", "__fs_write_atomic")
+extern function nativeWriteAtomic(root:Null<hl.Abstract<"realtime_fs_root">>, path:String, content:Bytes,
+	replace:Bool):Bool;
+
+/**
 	What Exosuit read and wrote through haxeon's additions to `sys.FileSystem` and `sys.io.AtomicFile`, which haxeon took
 	out of Haxe's names (its ADR 0007): the same calls, on `std.fs` and Haxe's own `FileSystem.stat`. Each throws where
 	those did, and `metadata` answers null where it did.
@@ -55,19 +64,17 @@ class LocalFiles {
 			case Err(error): throw 'Could not atomically write "$path": ${error.describe()}';
 		}
 
-	/** Creates the file `path` holding `content` unless something is there. Throws when it cannot, or when one is. */
+	/**
+		Creates the file `path` holding `content` unless something is there, in one step as sys.io.AtomicFile.create did:
+		a reader or a crash sees no file or the whole one, never part of it. Throws when it cannot, or when one is there.
+	**/
 	public static function createBytes(path:String, content:Bytes):Void
-		switch Files.create(path, content) {
-			case Ok(_):
-			case Err(error): throw 'Could not create "$path": ${error.describe()}';
-		}
+		if (!nativeWriteAtomic(null, (path : std.fs.Path).toString(), content, false))
+			throw FileSystem.exists(path) ? 'Could not create "$path": something is already there' : 'Could not create "$path"';
 
-	/** Creates the file `path` holding `content`'s UTF-8 bytes unless something is there. Throws when it cannot, or when one is. */
+	/** `createBytes` with `content`'s UTF-8 bytes. */
 	public static function create(path:String, content:String):Void
-		switch Files.create(path, Bytes.ofString(content)) {
-			case Ok(_):
-			case Err(error): throw 'Could not create "$path": ${error.describe()}';
-		}
+		createBytes(path, Bytes.ofString(content));
 
 	/** Size and change times of `path`, enough to tell whether a file changed, or null when it is unavailable. */
 	public static function metadata(path:String):Null<FileMetadata> {
