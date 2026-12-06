@@ -24,12 +24,15 @@ class SyntaxPresentation {
 		var last = text.paragraphIndexAtOffset(end - 1);
 		for (line in first...last + 1) {
 			var paragraph = text.paragraphRangeAtIndex(line);
-			var utf16Start = text.utf16OffsetForCodepoint(paragraph.start);
+			var lineText = text.sliceCodepoints(paragraph.start, paragraph.end);
 			for (token in highlighter.line(line).tokens) {
 				var color = theme.tokenColor(token.kind, token.scopes);
 				if (token.kind == HighlightToken.NORMAL && color == theme.editorForeground) continue;
-				var from = Std.int(Math.max(start, text.codepointOffsetForUtf16(utf16Start + token.start)));
-				var to = Std.int(Math.min(end, text.codepointOffsetForUtf16(utf16Start + token.start + token.length)));
+				// A token reaching past its line ends with it.
+				var tokenEnd = Std.int(Math.min(lineText.length, token.start + token.length));
+				var from = Std.int(Math.max(start,
+					paragraph.start + Utf16Columns.codepointsBefore(lineText, Std.int(Math.min(lineText.length, token.start)))));
+				var to = Std.int(Math.min(end, paragraph.start + Utf16Columns.codepointsBefore(lineText, tokenEnd)));
 				if (from < to) {
 					var previous = result.length == 0 ? null : result[result.length - 1];
 					if (previous != null && previous.end == from && previous.color == color)

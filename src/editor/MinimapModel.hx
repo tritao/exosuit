@@ -59,7 +59,7 @@ class MinimapModel {
 			var sourceLine = visualRows == null ? line : document.buffer.document.paragraphIndexAtOffset(visualRows[line].start);
 			var text = document.buffer.line(sourceLine);
 			var startOffset = visualRows == null ? 0 : EditorCoordinates.position(document, visualRows[line].start).column;
-			var endOffset = visualRows == null ? text.length : document.buffer.document.utf16OffsetForCodepoint(visualRows[line].end) - document.buffer.document.utf16OffsetForCodepoint(document.buffer.document.paragraphRangeAtIndex(sourceLine).start);
+			var endOffset = visualRows == null ? text.length : rowEndColumn(text, visualRows[line].end, document.buffer.document.paragraphRangeAtIndex(sourceLine));
 			var key = colored ? null : startOffset + ":" + endOffset + ":" + text;
 			if (key != null) {
 				var known = reusable.get(key);
@@ -123,6 +123,10 @@ class MinimapModel {
 		}
 		return {width: MAX_COLUMNS, height: pixelHeight, pixels: pixels};
 	}
+
+	/** The UTF-16 column in `text`, the paragraph's line, where a visual row ending at code point `end` ends. */
+	static function rowEndColumn(text:String, end:Int, paragraph:haxeon.editor.TextRange):Int
+		return Utf16Columns.unitsBefore(text, Std.int(Math.min(end, paragraph.end)) - paragraph.start);
 }
 
 typedef MinimapRow = {var line:Int; var spans:Array<MinimapSpan>;}

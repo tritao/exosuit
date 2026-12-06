@@ -226,9 +226,9 @@ class TextBuffer {
 		if ((direction < 0 && at.column == 0) || (direction > 0 && at.column == value.length))
 			return positionOffset(at, direction);
 		var offsets = new haxeon.editor.TextOffsetMap(value);
-		var point = offsets.codepointOffsetForUtf16(at.column);
+		var point = Utf16Columns.codepointsBefore(value, at.column);
 		var next:Int = direction < 0 ? offsets.previousGraphemeBoundary(point - 1) : offsets.nextGraphemeBoundary(point);
-		return new BufferPosition(at.line, offsets.utf16OffsetForCodepoint(next));
+		return new BufferPosition(at.line, Utf16Columns.unitsBefore(value, next));
 	}
 
 	public function positionOffset(position:BufferPosition, offset:Int):BufferPosition {
