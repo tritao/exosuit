@@ -302,13 +302,19 @@ class WorkbenchPanel implements View {
 
 	/** The workspaces whose rows are expanded now (the window keeps a link to each that runs, for its rows). */
 	public function expandedWorkspaceIds():Array<String> {
+		// The window asks on every poll: the list is made again only after a row was expanded or collapsed.
+		if (expandedIdsRevision == expandRevision) return expandedIds;
 		var ids:Array<String> = [];
 		for (key in expandedWorkspaces.keys()) {
 			var id = WorkbenchRowKey.workspaceId(key);
 			if (id != null) ids.push(id);
 		}
+		expandedIds = ids; expandedIdsRevision = expandRevision;
 		return ids;
 	}
+
+	var expandedIds:Array<String> = [];
+	var expandedIdsRevision = -1;
 
 	function createWorkspace():Void {
 		var act = actions;

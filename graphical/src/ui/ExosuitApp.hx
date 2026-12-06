@@ -1467,20 +1467,28 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		project's folder. `target` is null when exohost knows no workspace for it (the folder is then opened as one:
 		`openFolderWorkspace`). `waiting` is true while exohost's answer is awaited.
 	**/
-	function workspaceServiceTarget(projectRoot:Null<String>):{target:Null<workspace.client.WorkspaceServiceTarget>, waiting:Bool} {
+	function workspaceServiceTarget(projectRoot:Null<String>):Null<workspace.client.WorkspaceServiceTarget> {
+		// Asked on every poll: whether it is still waiting goes in a field rather than a new result object.
 		var open = application.savedWorkspaces.current, machine = machineClient;
-		var none:{target:Null<workspace.client.WorkspaceServiceTarget>, waiting:Bool} = {target: null, waiting: false};
-		if (machine == null) return none;
-		if (machine.machine == null) return {target: null, waiting: machine.error == null && (open != null || projectRoot != null)};
+		serviceTargetWaiting = false;
+		if (machine == null) return null;
+		if (machine.machine == null) {
+			serviceTargetWaiting = machine.error == null && (open != null || projectRoot != null);
+			return null;
+		}
 		var known:Null<exohost.MachineCatalog.MachineWorkspace> = open == null ? null : machine.workspaceById(open.id);
 		if (known == null && projectRoot != null) known = machine.workspaceHolding(projectRoot);
-		if (known == null) return none;
+		if (known == null) return null;
 		if (known.folders.length == 0 && machine.scratchOf(known) == null) {
 			if (!machine.busy()) workbenchActions.scratch(known, function(_) requestFrame());
-			return {target: null, waiting: true};
+			serviceTargetWaiting = true;
+			return null;
 		}
-		return {target: machine.serviceTarget(known), waiting: false};
+		return machine.serviceTarget(known);
 	}
+
+	/** Set by `workspaceServiceTarget`: no target yet, but one is on its way (the machine's list or a scratch folder). */
+	var serviceTargetWaiting = false;
 
 	/** Whether the machine's workspaces are not known yet, so a root cannot say yet which service it belongs to. */
 	public function machineWorkspacesPending():Bool {
@@ -1696,11 +1704,10 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				// A folder the window shows with no workspace open (the command line, Open Folder, an older session) opens
 				// the workspace that holds it, or a new one; until then the window serves the folder's workspace, if any.
 				if (project != null && application.savedWorkspaces.current == null) openFolderWorkspace(project.root);
-				var service = workspaceServiceTarget(project == null ? null : project.root);
-				var target = service.target;
+				var target = workspaceServiceTarget(project == null ? null : project.root);
 				// The window's workspace: its link, kept connected; a switch is a change of focus to another link.
 				if (target != null) focusLink(all.use(target, true));
-				else if (!service.waiting) focusLink(all.none);
+				else if (!serviceTargetWaiting) focusLink(all.none);
 				attachment = workspaceAttachment;
 			}
 			attachment.poll();
@@ -1716,7 +1723,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			workspaceError = failure;
 			var label = attachment.statusLabel();
 			if (workbenchClient != null && workbenchClient.terminalCatalog() != null)
-				if (workspace.client.ConnectTimeline.markOnce("rows-own:" + currentWorkspaceName(), "rows-visible", currentWorkspaceName(), "own"))
+				if (workspace.client.ConnectTimeline.markOnce(timelineKeys().rows, "rows-visible", currentWorkspaceName(), "own"))
 					workspace.client.ConnectTimeline.markAtNextFrame("rows-frame", currentWorkspaceName(), "own");
 			markFirstViews(attachment);
 			if (workspaceStatus != label) {
@@ -1733,23 +1740,46 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	}
 
 	/**
+		The connect timeline's keys for the open workspace (`rows-own:`, `files:` and `scm:` plus its name), made once per
+		name: they are checked on every poll.
+	**/
+	function timelineKeys():TimelineKeys {
+		var name = currentWorkspaceName(), keys = timelineKeysValue;
+		if (keys == null || keys.name != name) timelineKeysValue = keys = new TimelineKeys(name);
+		return keys;
+	}
+
+	var timelineKeysValue:Null<TimelineKeys>;
+
+	/**
 		Marks in the connect timeline when the open workspace's file tree first lists its root and when its source control
 		first has a snapshot (terminal tabs mark their screens themselves, document tabs their reads: `tab-file-read`).
 	**/
 	function markFirstViews(attachment:workspace.client.WorkspaceAttachment):Void {
-		var name = currentWorkspaceName();
-		if (!workspace.client.ConnectTimeline.marked("files:" + name) && Std.isOfType(explorerModel, WorkspaceFileTreeModel)
+		var name = currentWorkspaceName(), keys = timelineKeys();
+		if (!workspace.client.ConnectTimeline.marked(keys.files) && Std.isOfType(explorerModel, WorkspaceFileTreeModel)
 			&& (cast(explorerModel, WorkspaceFileTreeModel)).rootListed())
-			workspace.client.ConnectTimeline.markOnce("files:" + name, "files-visible", name);
-		if (!workspace.client.ConnectTimeline.marked("scm:" + name)) {
+			workspace.client.ConnectTimeline.markOnce(keys.files, "files-visible", name);
+		if (!workspace.client.ConnectTimeline.marked(keys.scm)) {
 			var source = attachment.sourceControlSource();
 			if (source != null)
 				for (repository in source.repositories())
 					if (source.snapshot(repository.id) != null) {
-						workspace.client.ConnectTimeline.markOnce("scm:" + name, "scm-visible", name, source.repositories().length + " repositories");
+						workspace.client.ConnectTimeline.markOnce(keys.scm, "scm-visible", name, source.repositories().length + " repositories");
 						break;
 					}
 		}
+	}
+
+	/** Gives the terminal tabs of `client`'s workspace the names and folders of its catalog, when that changed. */
+	function syncTerminalNames(client:workspace.client.WorkspaceWorkbenchClient):Void {
+		var catalog = client.terminalCatalog();
+		var root = catalog == null || catalog.workspaceRoot == null ? "" : catalog.workspaceRoot;
+		if (catalog == null || terminalNameRevisions.get(root) == client.terminalCatalogRevision()) return;
+		terminalNameRevisions.set(root, client.terminalCatalogRevision());
+		for (record in catalog.terminals) for (tab in host.allTerminalTabs())
+			if (tab.remote && tab.resourceId == record.id && tab.workspaceRoot == record.workspaceRoot) { tab.updateWorkspaceName(record.name); tab.cwd = record.cwd; }
+		requestFrame();
 	}
 
 	function pumpApplication():Void {
@@ -1769,22 +1799,14 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
    }
   }
 		// Terminal names and folders reach the tabs of every workspace the window holds a link to, not only the open one.
-		var clients:Array<workspace.client.WorkspaceWorkbenchClient> = workbenchClient == null ? [] : [workbenchClient];
+		// Every poll: the links are walked without a list of them.
+		if (workbenchClient != null) syncTerminalNames(workbenchClient);
 		var held = links;
 		if (held != null)
-			for (id in held.ids()) {
+			for (id in held.heldIds()) {
 				var link = held.get(id);
-				if (link != null && link != workbenchClient) clients.push(link);
+				if (link != null && link != workbenchClient) syncTerminalNames(link);
 			}
-		for (client in clients) {
-			var catalog = client.terminalCatalog();
-			var root = catalog == null || catalog.workspaceRoot == null ? "" : catalog.workspaceRoot;
-			if (catalog == null || terminalNameRevisions.get(root) == client.terminalCatalogRevision()) continue;
-			terminalNameRevisions.set(root, client.terminalCatalogRevision());
-			for (record in catalog.terminals) for (tab in host.allTerminalTabs())
-				if (tab.remote && tab.resourceId == record.id && tab.workspaceRoot == record.workspaceRoot) { tab.updateWorkspaceName(record.name); tab.cwd = record.cwd; }
-			requestFrame();
-		}
 		var previousLanguageStatus = application.language.statusLabel();
 		var previousProblems = host.getProblems().revision;
 		var previousNotification = visibleNotification;
@@ -3017,5 +3039,17 @@ private class SidebarHoverRebuild implements View {
 		node.on(UiEventKind.Focus, changed, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
 		node.on(UiEventKind.Blur, changed, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
 		return node;
+	}
+}
+
+/** The connect timeline's keys for one workspace name (see ExosuitApp.timelineKeys). */
+private class TimelineKeys {
+	public final name:String;
+	public final rows:String;
+	public final files:String;
+	public final scm:String;
+
+	public function new(name:String) {
+		this.name = name; rows = "rows-own:" + name; files = "files:" + name; scm = "scm:" + name;
 	}
 }
