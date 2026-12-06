@@ -1,7 +1,7 @@
 package ui;
 
 import haxeon.ui.core.UiEvent;
-import nativekit.ffi.NativeKit;
+import haxeon.platform.PlatformClock;
 
 /**
 	Counts a primary-button click on the same key within half a second and 5 px of the last as a double click, for the
@@ -17,7 +17,7 @@ class PointerClickSequence {
 
 	/** 2 when this click on `key` makes a double click, else 1. */
 	public function register(key:String, event:UiEvent):Int {
-		var now = event.timestamp >= 0 ? event.timestamp : NativeKit.nk_time_seconds();
+		var now = event.timestamp >= 0 ? event.timestamp : PlatformClock.now();
 		var dx = event.x - previousX, dy = event.y - previousY;
 		var doubleClick = event.button == 0 && key == previousKey && previousTime >= 0
 			&& now >= previousTime && now - previousTime <= 0.5 && dx * dx + dy * dy <= 25;
