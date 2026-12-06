@@ -383,6 +383,7 @@ def scenario(index: int, out: Path, sockets: Path, settle: float, idle: float, c
                                 stdout=log, stderr=subprocess.STDOUT, start_new_session=not WINDOWS,
                                 creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if WINDOWS else 0)
     started = time.time()
+    exit_handle = None
     try:
         def window_pid() -> int | None:
             for pid, command in children(launcher.pid):
@@ -524,6 +525,8 @@ def scenario(index: int, out: Path, sockets: Path, settle: float, idle: float, c
         except subprocess.TimeoutExpired:
             kill_tree(launcher.pid)
         log.close()
+        if exit_handle:
+            ctypes.windll.kernel32.CloseHandle(exit_handle)
         if WINDOWS:  # what `exohost quit` left: recorded, then stopped
             time.sleep(2)
             left = checkout_processes(state, launcher.pid if launcher.poll() is None else None)
@@ -550,6 +553,8 @@ def main() -> int:
     parser.add_argument("--regions", action="store_true", help="Windows: region breakdowns at 0, 1, 5 and 10 files and at the end")
     parser.add_argument("--regions-at", default="1,5,10", help="with --regions: after how many opened files to snapshot")
     options = parser.parse_args()
+    if options.regions and not WINDOWS:
+        parser.error("--regions reads the window's memory regions with scripts/memory-regions.py, which needs Windows")
     for built in (WINDOW, AGENT, EXOHOST):
         if not built.is_file():
             print(f"{built} is not built; run python3 scripts/build.py", file=sys.stderr)
