@@ -3,6 +3,7 @@ package workspace.provider;
 import haxeon.rpc.RpcError;
 import workspace.service.WorkspaceAgentProtocol;
 import workspace.service.AgentNames;
+import workspace.service.WorkspaceErrorCodes;
 
 typedef NativeNameReadDone = (Null<String>, Null<RpcError>)->Void;
 typedef NativeNameRead = ((Null<String>, Null<RpcError>)->Void)->Void;
@@ -49,7 +50,7 @@ class AgentNameSync {
   try observed(nativeName) catch(_:Dynamic) {}
  }
  public function inspect(done:Void->Void,failed:RpcError->Void):Void {
-  if(disposed || busy) {failed(error("busy","Session naming is busy; try again shortly"));return;}
+  if(disposed || busy) {failed(error(WorkspaceErrorCodes.AGENT_BUSY, "Session naming is busy; try again shortly"));return;}
   busy=true;nextRead=clock()+5000;
   read(function(name,problem) {
    if(disposed) return;
@@ -64,7 +65,7 @@ class AgentNameSync {
   inspect(function() {},function(_) {});return true;
  }
  public function rename(expectedLocal:String,expectedNative:Null<String>,value:String,done:Void->Void,failed:RpcError->Void):Void {
-  if(disposed || busy) {failed(error("busy","Session naming is busy; try again shortly"));return;}
+  if(disposed || busy) {failed(error(WorkspaceErrorCodes.AGENT_BUSY, "Session naming is busy; try again shortly"));return;}
   var target=AgentNames.normalize(value);
   if(target==null) {failed(error("invalid_name","Enter a name of 1–256 characters without control characters"));return;}
   if(record.name!=expectedLocal) {failed(error("conflict","The session label changed. Reopen Rename before saving."));return;}

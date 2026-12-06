@@ -94,7 +94,7 @@ class WorkspaceLinks {
 		while (index > 0) {
 			var id = linkIds[--index];
 			var link = links.get(id), at = usedAt.get(id);
-			if (link.ended || at == null || now - at >= LINGER_MS) {
+			if (link == null || link.ended || at == null || now - at >= LINGER_MS) {
 				close(id);
 				continue;
 			}

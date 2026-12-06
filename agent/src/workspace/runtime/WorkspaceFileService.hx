@@ -48,6 +48,7 @@ import workspace.service.WorkspaceFileProtocol.FileSearchCancelResult;
 import workspace.service.WorkspaceProtocol.WorkspaceQuery;
 import search.LiteralSearch;
 import workspace.PathKey;
+import workspace.service.WorkspaceErrorCodes;
 
 private typedef FileListSnapshot = {
 	var id:String;
@@ -158,7 +159,7 @@ private class WorkspaceFileBinding {
 		if (!authorized(context))
 			return;
 		if (request == null || !service.validRef(request.workspace, request.root)) {
-			context.fail(Remote("invalid_request", "Invalid workspace file reference", false));
+			context.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid workspace file reference", false));
 			return;
 		}
 		if (!service.validPath(request.path)) {
@@ -180,7 +181,7 @@ private class WorkspaceFileBinding {
 		if (!authorized(context)) return;
 		if (request == null || !service.validRef(request.workspace, request.root)
 			|| request.limit < 1 || request.limit > WorkspaceFileService.PAGE_LIMIT) {
-			context.fail(Remote("invalid_request", "Invalid workspace directory request", false));
+			context.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid workspace directory request", false));
 			return;
 		}
 		if (!service.validPath(request.path)) {
@@ -198,7 +199,7 @@ private class WorkspaceFileBinding {
 	function onReadOpen(request:FileReadOpenRequest, context:RpcContext<FileReadOpenResult>):Void {
 		if (!authorized(context)) return;
 		if (request == null || !service.validRef(request.workspace, request.root)) {
-			context.fail(Remote("invalid_request", "Invalid workspace file reference", false));
+			context.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid workspace file reference", false));
 			return;
 		}
 		if (!service.validPath(request.path)) {
@@ -206,7 +207,7 @@ private class WorkspaceFileBinding {
 			return;
 		}
 		if (request.expectedRevision != null && request.expectedRevision.length > 128) {
-			context.fail(Remote("invalid_request", "Invalid file revision", false));
+			context.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid file revision", false));
 			return;
 		}
 		if (request.initialBytesLimit != null && (request.initialBytesLimit < 0 || request.initialBytesLimit > WorkspaceFileService.READ_CHUNK_BYTES)) {
@@ -319,7 +320,7 @@ private class WorkspaceFileBinding {
 		if (!authorized(context)) return;
 		if (request == null || request.workspace != service.workspace || request.handle == null
 			|| request.handle.length == 0 || request.handle.length > 128) {
-			context.fail(Remote("invalid_request", "Invalid workspace file handle", false));
+			context.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid workspace file handle", false));
 			return;
 		}
 		context.respond({closed: closeReadHandle(request.handle)});
@@ -329,7 +330,7 @@ private class WorkspaceFileBinding {
 		if (!authorized(context)) return;
 		if (request == null || !service.validRef(request.workspace, request.root) || request.cursor < 0
 			|| request.epoch != null && request.epoch.length > 128) {
-			context.fail(Remote("invalid_request", "Invalid workspace file watch", false));
+			context.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid workspace file watch", false));
 			return;
 		}
 		if (!service.watching(request.root)) {
@@ -343,7 +344,7 @@ private class WorkspaceFileBinding {
 	function onUnwatch(request:FileUnwatchRequest, context:RpcContext<FileUnwatchResult>):Void {
 		if (!authorized(context)) return;
 		if (request == null || !service.validRef(request.workspace, request.root)) {
-			context.fail(Remote("invalid_request", "Invalid workspace file watch", false));
+			context.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid workspace file watch", false));
 			return;
 		}
 		if (watchedRoots.exists(request.root)) {
@@ -407,7 +408,7 @@ private class WorkspaceFileBinding {
 		if (request == null || request.workspace != service.workspace || request.searchId == null
 			|| request.searchId.length == 0 || request.searchId.length > 128 || request.limit < 1
 			|| request.limit > MAX_SEARCH_PAGE_SIZE || !service.validRef(request.workspace, request.root)) {
-			context.fail(Remote("invalid_request", "Invalid workspace search page", false));
+			context.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid workspace search page", false));
 			return;
 		}
 		pruneSearches();
@@ -434,7 +435,7 @@ private class WorkspaceFileBinding {
 		if (request == null || request.workspace != service.workspace || request.searchId == null
 			|| request.searchId.length == 0 || request.searchId.length > 128
 			|| !service.validRef(request.workspace, request.root)) {
-			context.fail(Remote("invalid_request", "Invalid workspace search cancellation", false));
+			context.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid workspace search cancellation", false));
 			return;
 		}
 		var state = searches.get(request.searchId);
@@ -806,7 +807,7 @@ private class WorkspaceFileBinding {
 	function continueList(request:FileListRequest, context:RpcContext<FileListPage>):Void {
 		var token = request.cursor;
 		if (token == null || token.length == 0 || token.length > 128) {
-			context.fail(Remote("invalid_request", "Invalid directory cursor", false));
+			context.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid directory cursor", false));
 			return;
 		}
 		var state = cursors.get(token);

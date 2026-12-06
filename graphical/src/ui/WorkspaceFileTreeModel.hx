@@ -24,6 +24,7 @@ import workspace.service.WorkspaceFileProtocol.FileListPage;
 import workspace.service.WorkspaceFileProtocol.FileWatchResult;
 import workspace.service.WorkspaceFileProtocol.FileChangeEvent;
 import workspace.service.WorkspaceFileProtocol.WorkspaceFileEntry;
+import workspace.transport.RpcFailures;
 
 private class WorkspaceDirectoryListing {
 	public var entries:Array<WorkspaceFileEntry> = [];
@@ -434,7 +435,7 @@ class WorkspaceFileTreeModel implements ExplorerTreeModel {
 		}, function(error) {
 			if (!requestCurrent(client, requestGeneration)) return;
 			rootsRequested = false;
-			rootError = error == null ? "Could not read workspace roots" : error.message;
+			rootError = error == null ? "Could not read workspace roots" : RpcFailures.message(error);
 			rootsRetryAt = Sys.time() + 1.0;
 			noteChange();
 		});
@@ -623,13 +624,13 @@ class WorkspaceFileTreeModel implements ExplorerTreeModel {
 				}
 			}, function(error) {
 				if (!current() || superseded()) return;
-				if (!replacing && error != null && error.code == "cursor_expired") {
+				if (!replacing && error != null && error.code() == "cursor_expired") {
 					listing.loading = false;
 					listing.stale = true;
 					requestPage(path, null);
 					return;
 				}
-				fail(error == null ? "Could not list folder" : error.message);
+				fail(error == null ? "Could not list folder" : RpcFailures.message(error));
 			});
 		}
 		fetch(cursor);

@@ -6,6 +6,7 @@ import haxeon.rpc.RpcMethod;
 import workspace.service.WorkspaceAgents;
 import workspace.service.WorkspaceAgentPersistence;
 import workspace.service.WorkspaceAgentProtocol;
+import workspace.service.WorkspaceErrorCodes;
 
 /**
  * Workspace authorization, provider routing and resource limits; adapters own only their protocols.
@@ -138,7 +139,7 @@ class WorkspaceAgentService implements WorkspaceAgents {
   connection.register(WorkspaceAgentProtocol.CREATE,function(q,ctx) {
    if(!allowed(q.workspace,q.instance,true)) {ctx.fail(Remote("unauthorized", "Agent creation denied", false));return;}
    if(q.id == null || q.id.length == 0 || q.id.length>128 || q.name == null || q.name.length == 0 || q.name.length>256) {
-    ctx.fail(Remote("invalid_request", "Invalid agent identity", false));return;
+    ctx.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid agent identity", false));return;
    }
    var kind=q.provider == null ? "codex" : q.provider;
    var provider=provider(kind);

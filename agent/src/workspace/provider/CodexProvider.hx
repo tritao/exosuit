@@ -12,6 +12,7 @@ import workspace.client.CodexPermissions;
 import workspace.client.CodexPermissions.CodexPermissionProfile;
 import haxeon.rpc.RpcContext;
 import haxeon.rpc.RpcError;
+import workspace.service.WorkspaceErrorCodes;
 
 private typedef Session = {
 	var record:AgentRecord;
@@ -863,7 +864,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		}
 		var cwd = directory(q.group);
 		if (cwd == null || (q.cursor != null && q.cursor.length > 2048)) {
-			ctx.fail(Remote("invalid_request", "Invalid thread discovery directory or cursor", false));
+			ctx.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid thread discovery directory or cursor", false));
 			return;
 		}
 		if (phase != "ready") {
@@ -912,7 +913,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			return;
 		}
 		if (!valid(q.id, 128) || !valid(q.name, 256) || (q.thread != null && !valid(q.thread, 128))) {
-			ctx.fail(Remote("invalid_request", "Invalid agent identity", false));
+			ctx.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid agent identity", false));
 			return;
 		}
 		var cwd = directories.forAgent(groups(), q.group, q.directory, error -> ctx.fail(error));
@@ -1079,7 +1080,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			if(!nativeNamingSupported()) {ctx.fail(Remote("unsupported_operation", "This Codex version does not support native naming. Use Rename in Workbench or update Codex.", false));return;}
 			var sync=names(s);
 			if(q.action == "inspect-name") sync.inspect(function() ctx.respond(view(s)),function(problem) ctx.fail(problem));
-			else if(q.request==null) ctx.fail(Remote("invalid_request", "Reopen Rename before saving", false));
+			else if(q.request==null) ctx.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Reopen Rename before saving", false));
 			else sync.rename(q.request,q.expectedNativeName,q.text,function() ctx.respond(view(s)),function(problem) ctx.fail(problem));
 			return;
 		}
@@ -1117,7 +1118,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		}
 		if (q.action == "delete") {
 			if (s.busy || s.record.state == "working" || s.record.state == "needs-attention") {
-				ctx.fail(Remote("busy", "Wait for this Codex turn to finish before removing its Workbench leaf", false));
+				ctx.fail(Remote(WorkspaceErrorCodes.AGENT_BUSY, "Wait for this Codex turn to finish before removing its Workbench leaf", false));
 				return;
 			}
 			var result = view(s);
@@ -1192,7 +1193,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				return;
 			}
 			if (s.busy || s.record.state == "working" || s.record.state == "needs-attention") {
-				ctx.fail(Remote("busy", "Wait for the Codex turn to finish before changing permissions", false));
+				ctx.fail(Remote(WorkspaceErrorCodes.AGENT_BUSY, "Wait for the Codex turn to finish before changing permissions", false));
 				return;
 			}
 			s.record.sandboxPolicy = profile.sandboxPolicy;
@@ -1211,7 +1212,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				return;
 			}
 			if (s.busy) {
-				ctx.fail(Remote("busy", "Agent request in progress", false));
+				ctx.fail(Remote(WorkspaceErrorCodes.AGENT_BUSY, "Agent request in progress", false));
 				return;
 			}
 			if (startupBlocked) for (other in sessions) {
@@ -1280,14 +1281,14 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			return;
 		}
 		if (!s.attached || phase != "ready") {
-			ctx.fail(Remote("disconnected", "Reconnect this agent before sending requests", false));
+			ctx.fail(Remote(WorkspaceErrorCodes.AGENT_DISCONNECTED, "Reconnect this agent before sending requests", false));
 			return;
 		}
 		if (q.action == "prompt") {
 			if (q.text == null || q.text.length > 8192 || (q.text.length == 0 && imagePaths.length == 0)
 				|| s.busy
 				|| (s.record.state != "idle" && s.record.state != "completed" && s.record.state != "failed" && s.record.state != "interrupted")) {
-				ctx.fail(Remote("busy", "Agent is busy or prompt is invalid", false));
+				ctx.fail(Remote(WorkspaceErrorCodes.AGENT_BUSY, "Agent is busy or prompt is invalid", false));
 				return;
 			}
 			var effectiveModel = q.model == null ? s.record.preferredModel : q.model;
@@ -1357,7 +1358,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			return;
 		}
 		if (q.text == null || haxe.io.Bytes.ofString(q.text).length > 8192) {
-			ctx.fail(Remote("invalid_request", "Answer exceeds limit", false));
+			ctx.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Answer exceeds limit", false));
 			return;
 		}
 		if (q.action == "approve" && !pending.reviewable) {
@@ -1367,13 +1368,13 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		var result:Dynamic = null;
 		if (pending.method == "item/commandExecution/requestApproval" || pending.method == "item/fileChange/requestApproval") {
 			if (q.action != "approve" && q.action != "decline") {
-				ctx.fail(Remote("invalid_request", "Choose approve or decline", false));
+				ctx.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Choose approve or decline", false));
 				return;
 			}
 			result = {decision: q.action == "approve" ? "accept" : "decline"};
 		} else if (pending.method == "item/tool/requestUserInput" && q.action == "answer-questions") {
 			var validated = pending.reviewable ? StructuredQuestions.answers(pending.structured, q.text, "codex") : null;
-			if (validated == null) { ctx.fail(Remote("invalid_request", "Review and answer every question", false)); return; }
+			if (validated == null) { ctx.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Review and answer every question", false)); return; }
 			var answers:Dynamic = {};
 			for (id => values in validated) Reflect.setField(answers, id, {answers:values});
 			result = {answers:answers};
@@ -1383,18 +1384,18 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			for (line in q.text.split("\n")) {
 				var at = line.indexOf("=");
 				if (at <= 0) {
-					ctx.fail(Remote("invalid_request", "Answer each question as id=value", false));
+					ctx.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Answer each question as id=value", false));
 					return;
 				}
 				var id = line.substring(0, at);
 				if (pending.questions.indexOf(id) < 0 || Reflect.hasField(answers, id)) {
-					ctx.fail(Remote("invalid_request", "Unknown or duplicate question", false));
+					ctx.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Unknown or duplicate question", false));
 					return;
 				}
 				Reflect.setField(answers, id, {answers: [line.substring(at + 1)]});
 			}
 			if (Reflect.fields(answers).length != pending.questions.length) {
-				ctx.fail(Remote("invalid_request", "Answer every question", false));
+				ctx.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Answer every question", false));
 				return;
 			}
 			result = {answers: answers};

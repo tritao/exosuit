@@ -52,7 +52,7 @@ handshake refusal (`unsupported_protocol`/`unsupported_codec`). HMPK framing
 version and flags are checked independently before payload decode. Invalid types,
 missing required structured objects, null non-null values and trailing bytes
 fail decode.
-An absent/defaulted workspace id is rejected by service validation as `invalid_request`.
+An absent/defaulted workspace id is rejected by service validation as `invalid_input` (Exosuit's own code, so the client keeps the message; haxeon's `invalid_request` decodes to a case without text).
 
 After handshake, unknown method, invalid request body, absent workspace and denied
 grant produce `unknown_method`, `invalid_request`, `unknown_workspace` and
@@ -247,7 +247,7 @@ Rules:
   `TerminalRecord.cwd`.
 - A session's `attention` counts its pending requests, plus one when its state is `needs-attention`. The page's
   `attention` counts the whole workspace.
-- A ref with an empty or over-long id, or an empty or over-long `resume`, is `invalid_request` (`validQuery`). A ref the service does not serve is
+- A ref with an empty or over-long id, or an empty or over-long `resume`, is `invalid_input` (`validQuery`). A ref the service does not serve is
   `unknown_workspace`. A service treats workspace id `"workspace"` on its own machine as itself and replies with its
   real ref.
 
@@ -309,7 +309,7 @@ Rules:
   a stream, with `"workspace"` accepted as the alias of the stream's own service, and `ref.machine` the machine's id.
 - Changing or revoking a device's grants for a workspace closes that workspace's streams (the device sees a close
   frame); revoking the device closes the channel.
-- Errors: `machine_mismatch`, `unknown_workspace`, `workspace_unavailable`, `too_many_streams`, `invalid_request`.
+- Errors: `machine_mismatch`, `unknown_workspace`, `workspace_unavailable`, `too_many_streams`, `invalid_input`.
   Never reuse ids.
 
 | Value | Canonical hex |

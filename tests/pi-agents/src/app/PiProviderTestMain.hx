@@ -11,6 +11,7 @@ import process.ProcessManager;
 import workspace.transport.RpcCalls;
 import workspace.transport.ClockTimeSource;
 import workspace.transport.RpcFailures;
+import workspace.service.WorkspaceErrorCodes;
 
 class PiProviderTestMain {
  static function require(ok:Bool,why:String):Void {if(!ok) throw why;}
@@ -95,7 +96,7 @@ class PiProviderTestMain {
   wait(function() {action("read");return currentView().currentModel=="fixture/other-model";});
   until("idle");
   action("model-settings","",null,null,"high");until("idle");require(currentView().currentEffort=="high","Thinking setting was not applied");
-  action("model-settings","",null,null,"max");require(code=="invalid_request","Unsupported thinking level accepted");
+  action("model-settings","",null,null,"max");require(code==WorkspaceErrorCodes.INVALID_INPUT,"Unsupported thinking level accepted");
   action("permissions","acceptEdits");until("idle");require(currentView().record.permissionMode=="acceptEdits","Permission choice was not saved");
   action("permissions","auto");require(code=="invalid_permissions","Unsupported mode accepted");
   action("prompt","approval");until("needs-attention");var request=currentView().requests[0].id;
@@ -107,7 +108,7 @@ class PiProviderTestMain {
   action("decline","",request);until("completed");
   action("prompt","select");until("needs-attention");request=currentView().requests[0].id;
   require(currentView().requests[0].inputKind=="select" && currentView().requests[0].options[0]=="Blue","Typed selection dialog missing");
-  action("answer","Green",request);require(code=="invalid_request","Unknown selection accepted");
+  action("answer","Green",request);require(code==WorkspaceErrorCodes.INVALID_INPUT,"Unknown selection accepted");
   action("answer","Blue",request);require(code=="","Selection response failed");until("completed");
   for(kind in ["input","editor"]) {
    action("prompt",kind);until("needs-attention");request=currentView().requests[0].id;
@@ -128,7 +129,7 @@ class PiProviderTestMain {
   pair=MemoryTransport.pair();client=new RpcConnection(pair.client,new ClockTimeSource(clock));server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   provider.bind(server,[WorkspaceAgentProtocol.READ,WorkspaceAgentProtocol.CONTROL]);
   action("prompt","crash");until("uncertain");
-  action("prompt","must-not-send");require(code=="disconnected","Prompt allowed after uncertain delivery");
+  action("prompt","must-not-send");require(code==WorkspaceErrorCodes.AGENT_DISCONNECTED,"Prompt allowed after uncertain delivery");
   var persisted=store.loadAgents();require(persisted[0].thread==id && persisted[0].provider=="pi" && persisted[0].replay != null,"Persisted session/replay missing");
   provider.dispose();client.close();server.close();
   pair=MemoryTransport.pair();client=new RpcConnection(pair.client,new ClockTimeSource(clock));server=new RpcConnection(pair.server,new ClockTimeSource(clock));
@@ -186,7 +187,7 @@ class PiProviderTestMain {
   require(currentView().error.indexOf("permission extension")>=0,"Missing hook did not fail closed");
   var refused=false;
   RpcCalls.call(client, WorkspaceAgentProtocol.ACTION,{workspace:"w",instance:"owner",id:"unverified",action:"prompt",text:"must-not-send",request:null},5000,
-   function(_) throw "Prompt delivered without permission hook",function(e) {require(e.code()=="disconnected","Wrong missing-hook error");refused=true;});
+   function(_) throw "Prompt delivered without permission hook",function(e) {require(e.code()==WorkspaceErrorCodes.AGENT_DISCONNECTED,"Wrong missing-hook error");refused=true;});
   wait(function() return refused);
   // Replay evictions invalidate cursors, and persistence snapshots remain bounded.
   var c=new workspace.provider.AgentConversation("Pi");

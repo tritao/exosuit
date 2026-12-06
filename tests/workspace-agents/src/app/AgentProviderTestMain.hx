@@ -14,6 +14,7 @@ import platform.Platform;
 import workspace.transport.RpcCalls;
 import workspace.transport.ClockTimeSource;
 import workspace.transport.RpcFailures;
+import workspace.service.WorkspaceErrorCodes;
 
 class AgentProviderTestMain {
 	/** A client's connection to a service that grants agent reading and control. */
@@ -567,7 +568,7 @@ class AgentProviderTestMain {
 		// A rejected action leaves no view, so keep the request id for the retry.
 		var question = snapshot().requests[0].id;
 		action("answer-questions", '[{"id":"unknown","answers":["yes"]}]', question);
-		require(code == "invalid_request", "Unknown question accepted");
+		require(code == WorkspaceErrorCodes.INVALID_INPUT, "Unknown question accepted");
 		action("answer-questions", '[{"id":"choice","answers":["yes"]}]', question);
 		require(code == "", "Structured Codex answer rejected");
 		wait(function() {

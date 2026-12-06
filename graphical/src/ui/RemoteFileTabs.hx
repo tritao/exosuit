@@ -7,6 +7,7 @@ package ui;
 import sys.io.File;
 import haxeon.ui.widgets.collections.TreeView;
 import workspace.service.WorkspaceFileProtocol.FileSearchMatch;
+import workspace.transport.RpcFailures;
 
 /**
 	Files of a workspace the window reaches through its service (a remote or linked workspace): opening one in a tab,
@@ -99,7 +100,7 @@ class RemoteFileTabs {
 				WorkspaceFileReader.previewSize(stat.entry.size), false, match);
 		}, function(error) {
 			if (app.workspaceAttachment == attachment)
-				app.application.reportError("search", error == null ? "Could not open workspace search result" : error.message);
+				app.application.reportError("search", error == null ? "Could not open workspace search result" : RpcFailures.message(error));
 		});
 	}
 	function openWorkspaceFileSnapshot(attachment:Null<workspace.client.WorkspaceAttachment>, workspace:String,
@@ -230,7 +231,7 @@ class RemoteFileTabs {
 					file.refreshing = false;
 					if (app.host.replaceWorkspaceFileSnapshot(file, updated)) app.requestFrame();
 				});
-		}, function(error) fail((error == null ? "Could not refresh file" : error.message) +
+		}, function(error) fail((error == null ? "Could not refresh file" : RpcFailures.message(error)) +
 			"; showing the last loaded snapshot"));
 	}
 	function workspaceFileReadCount():Int {

@@ -6,6 +6,7 @@ import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceTerminals;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.transport.ForwardedStream.PushbackTransport;
+import workspace.service.WorkspaceErrorCodes;
 
 /** Registers the catalog watch on a connection with its grants; returns the connection's cleanup. */
 typedef CatalogBinding = RpcConnection->Array<String>->CatalogCleanup;
@@ -78,7 +79,7 @@ class WorkspaceRpcServer {
 	static function answerFolders(change:Array<String>->Array<String>, request:workspace.service.WorkspaceFoldersProtocol.FoldersSetRequest,
 			context:haxeon.rpc.RpcContext<workspace.service.WorkspaceFoldersProtocol.FoldersSetResult>):Void {
 		if (request == null || request.folders == null) {
-			context.fail(Remote("invalid_request", "Invalid folder list", false));
+			context.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid folder list", false));
 			return;
 		}
 		try {
@@ -252,7 +253,7 @@ class WorkspaceRpcServer {
 								return;
 							}
 							if (request.workspace != service.id) {
-								context.fail(Remote("invalid_request", "Invalid workspace identity query", false));
+								context.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid workspace identity query", false));
 								return;
 							}
 							context.respond({workspace: currentIdentity.workspace, root: currentIdentity.root, instance: currentIdentity.instance});

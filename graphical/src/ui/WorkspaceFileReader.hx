@@ -8,6 +8,7 @@ import workspace.client.WorkspaceFileClient;
 import workspace.service.WorkspaceFileProtocol;
 import workspace.service.WorkspaceFileProtocol.FileReadChunkResult;
 import workspace.service.WorkspaceFileProtocol.FileReadOpenResult;
+import workspace.transport.RpcFailures;
 
 /** Bounded, revision-checked read that never materializes data until EOF. */
 class WorkspaceFileReader {
@@ -60,7 +61,7 @@ class WorkspaceFileReader {
 				if (closed) { done(null); return; }
 				closed = true;
 				client.closeRead(workspace, handle, function(_) done(null), function(error)
-					done(error == null ? "Could not close workspace file handle" : error.message));
+					done(error == null ? "Could not close workspace file handle" : RpcFailures.message(error)));
 			};
 			var fail = function(message:String):Void {
 				if (finished) return;
@@ -106,7 +107,7 @@ class WorkspaceFileReader {
 					} else if (Int64.compare(next, size) >= 0) {
 						fail("Workspace returned an invalid end-of-file marker");
 					} else readNext(next);
-				}, function(error) fail(error == null ? "Could not read workspace file" : error.message));
+				}, function(error) fail(error == null ? "Could not read workspace file" : RpcFailures.message(error)));
 			};
 			if (opened.initialBytes != null) {
 				if (opened.initialBytes.length != sizeBytes || sizeBytes > CHUNK_BYTES) {
@@ -117,14 +118,14 @@ class WorkspaceFileReader {
 				readNext(size);
 			} else readNext(Int64.ofInt(0));
 		}, function(error) {
-			if (error != null && error.code == "revision_changed" && expectedRevision != null) {
+			if (error != null && error.code() == "revision_changed" && expectedRevision != null) {
 				// The listing became stale before open. Re-open against a fresh observed revision;
 				// subsequent chunks still have to match that exact revision.
 				read(client, workspace, root, path, null, complete, wanted);
 				return;
 			}
 			complete({contents: null, revision: null, sizeBytes: 0,
-				error: error == null ? "Could not open workspace file" : error.message});
+				error: error == null ? "Could not open workspace file" : RpcFailures.message(error)});
 		}, 5000, CHUNK_BYTES);
 	}
 

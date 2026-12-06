@@ -17,6 +17,7 @@ import workspace.service.WorkspaceCatalogProtocol.WorkspaceRef;
 import workspace.transport.ClockTimeSource;
 import workspace.transport.StreamMultiplexer;
 import workspace.transport.StreamMultiplexer.MuxStream;
+import workspace.service.WorkspaceErrorCodes;
 
 /** What a device session asks of the machine it serves; MachineRemote implements it, tests fake it. */
 interface MachineSessionHost {
@@ -224,7 +225,7 @@ class MachineDeviceSession {
 		});
 		current.register(MachineDirectoryProtocol.OPEN, function(request, context) {
 			if (!MachineDirectoryProtocol.validOpen(request)) {
-				context.fail(Remote("invalid_request", "Invalid workspace reference", false));
+				context.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid workspace reference", false));
 				return;
 			}
 			var ref:WorkspaceRef = request.ref;

@@ -16,6 +16,7 @@ import workspace.service.WorkspaceCatalogProtocol.WorkspaceRef;
 import workspace.transport.ClockTimeSource;
 import workspace.transport.StreamMultiplexer;
 import workspace.transport.RpcCalls;
+import workspace.service.WorkspaceErrorCodes;
 
 private class Finished implements RpcConnectAttempt {
 	public function new() {}
@@ -104,7 +105,7 @@ private class WorkspaceStreamConnector implements RpcConnector {
 				}
 				var code = error.code();
 				// A refusal about the workspace (not granted, not available, too many streams) may change; the client backs off and asks again.
-				complete(Err(ConnectFailed(code, code != "invalid_request" && code != "machine_mismatch")));
+				complete(Err(ConnectFailed(code, code != "invalid_request" && code != WorkspaceErrorCodes.INVALID_INPUT && code != "machine_mismatch")));
 			}
 		});
 		return attempt;

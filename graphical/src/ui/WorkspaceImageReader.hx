@@ -4,6 +4,7 @@ import haxe.Int64;
 import haxe.io.Bytes;
 import haxe.io.BytesBuffer;
 import workspace.client.WorkspaceFileClient;
+import workspace.transport.RpcFailures;
 
 /** Reads a revision-pinned remote raster without exposing a host path to local I/O. */
 class WorkspaceImageReader {
@@ -56,13 +57,13 @@ class WorkspaceImageReader {
                 || Int64.compare(chunk.offset, Int64.ofInt(offset)) != 0 || chunk.bytes == null || chunk.bytes.length != count
                 || chunk.eof != (offset + count == size)) { fail("Image changed or returned an invalid read chunk"); return; }
             buffer.addBytes(chunk.bytes, 0, count); next(offset + count);
-          }, function(error) fail(error == null ? "Could not read workspace image" : error.message));
+          }, function(error) fail(error == null ? "Could not read workspace image" : RpcFailures.message(error)));
         };
         if (opened.initialBytes != null) {
           if (opened.initialBytes.length != size || size > CHUNK) { fail("Workspace returned invalid image bytes"); return; }
           buffer.addBytes(opened.initialBytes, 0, size); next(size);
         } else next(0);
-      }, function(error) finish(null, error == null ? "Could not open workspace image" : error.message), 5000, CHUNK);
-    }, function(error) finish(null, error == null ? "Could not inspect workspace image" : error.message));
+      }, function(error) finish(null, error == null ? "Could not open workspace image" : RpcFailures.message(error)), 5000, CHUNK);
+    }, function(error) finish(null, error == null ? "Could not inspect workspace image" : RpcFailures.message(error)));
   }
 }

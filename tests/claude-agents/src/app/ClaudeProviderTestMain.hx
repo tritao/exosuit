@@ -11,6 +11,7 @@ import process.ProcessManager;
 import workspace.transport.RpcCalls;
 import workspace.transport.ClockTimeSource;
 import workspace.transport.RpcFailures;
+import workspace.service.WorkspaceErrorCodes;
 
 @:access(workspace.provider.ClaudeProvider)
 @:access(workspace.provider.AgentImageStaging)
@@ -94,7 +95,7 @@ class ClaudeProviderTestMain {
   action("prompt","invalid image",null,null,[StringTools.lpad("missing","0",32)]);require(code=="image_unavailable","Invalid Claude image accepted");
   action("model-settings","",null,"test-model");require(code=="","set_model failed");
   action("permissions","plan");require(currentView().record.permissionMode=="plan","Permission choice was not saved");
-  action("permissions","bypassPermissions");require(code=="invalid_request","Unsafe unsupported mode accepted");
+  action("permissions","bypassPermissions");require(code==WorkspaceErrorCodes.INVALID_INPUT,"Unsafe unsupported mode accepted");
   action("prompt","approval");until("needs-attention");var request=currentView().requests[0].id;
   action("approve","",request);require(code=="","Approval reply failed");until("completed");
   action("approve","",request);require(code=="resolved","Duplicate approval accepted");
@@ -103,13 +104,13 @@ class ClaudeProviderTestMain {
   action("approve","",request);require(code=="unsupported_request","Truncated approval accepted");
   action("decline","",request);until("completed");
   action("prompt","question");until("needs-attention");request=currentView().requests[0].id;
-  action("answer","0=Blue\n0=Red",request);require(code=="invalid_request","Duplicate question answer accepted");
+  action("answer","0=Blue\n0=Red",request);require(code==WorkspaceErrorCodes.INVALID_INPUT,"Duplicate question answer accepted");
   action("answer","0=Blue",request);require(code=="","Question response failed");until("completed");
   action("prompt","question-structured");until("needs-attention");request=currentView().requests[0].id;
   var questions=currentView().requests[0].questions;
   require(questions != null && questions.length==2 && questions[1].multiple,"Structured Claude questions missing");
   action("answer-questions",'[{"id":"0","answers":["Blue"]},{"id":"1","answers":["Red, Green"]}]',request);
-  require(code=="invalid_request","Ambiguous multiselect accepted");
+  require(code==WorkspaceErrorCodes.INVALID_INPUT,"Ambiguous multiselect accepted");
   action("answer-questions",'[{"id":"0","answers":["Blue"]},{"id":"1","answers":["Red","Green"]}]',request);
   require(code=="","Structured Claude response failed");until("completed");
   action("prompt","wait");until("needs-attention");action("stop");require(code=="","Interrupt failed");until("interrupted");
@@ -125,7 +126,7 @@ class ClaudeProviderTestMain {
   var uncertainTurn="";
   for(item in items()) if(item.kind=="userMessage" && item.images!=null && item.images.length==1 && item.images[0].id==uncertainImage) uncertainTurn=item.turn;
   require(uncertainTurn!="","Uncertain image identity was not retained before delivery");until("uncertain");
-  action("prompt","must-not-send");require(code=="disconnected","Prompt allowed after uncertain delivery");
+  action("prompt","must-not-send");require(code==WorkspaceErrorCodes.AGENT_DISCONNECTED,"Prompt allowed after uncertain delivery");
   var persisted=store.loadAgents();require(persisted[0].thread==id && persisted[0].provider=="claude" && persisted[0].replay != null,"Persisted session/replay missing");
   provider.dispose();client.close();server.close();
   pair=MemoryTransport.pair();client=new RpcConnection(pair.client,new ClockTimeSource(clock));server=new RpcConnection(pair.server,new ClockTimeSource(clock));
@@ -206,10 +207,10 @@ class ClaudeProviderTestMain {
   sid="c";action("read");
   require(currentView().record.state=="reconnect-failed" && currentView().error!=null && currentView().error.indexOf("conversation id")>=0,"An invalid record is not explained");
   action("connect");require(code=="session_unavailable","An invalid record was resumed");
-  action("prompt","nothing");require(code=="disconnected","An invalid record took a prompt");
+  action("prompt","nothing");require(code==WorkspaceErrorCodes.AGENT_DISCONNECTED,"An invalid record took a prompt");
   // A conversation that had messages but lost Claude's record is not replaced by an empty one.
   sid="d";var startedBefore=launches().length;
-  action("prompt","hello again");require(code=="" || code=="disconnected","Unexpected refusal: "+code);
+  action("prompt","hello again");require(code=="" || code==WorkspaceErrorCodes.AGENT_DISCONNECTED,"Unexpected refusal: "+code);
   wait(function() {action("read");return currentView().error!=null;});
   require(currentView().error.indexOf("no longer has this conversation's record")>=0 && currentView().error.indexOf("not sent")>=0,"A lost record was not reported: "+currentView().error);
   require(launches().length==startedBefore && (function() {var lost=claude.sessions.get("d");return lost!=null && lost.transport==null;})(),"A lost conversation was begun again under the same id");

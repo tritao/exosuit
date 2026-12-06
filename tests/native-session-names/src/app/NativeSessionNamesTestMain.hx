@@ -9,6 +9,7 @@ import process.ProcessManager;
 import workspace.transport.RpcCalls;
 import workspace.transport.ClockTimeSource;
 import workspace.transport.RpcFailures;
+import workspace.service.WorkspaceErrorCodes;
 
 @:access(workspace.provider.CodexProvider)
 @:access(workspace.provider.AgentNameSync)
@@ -53,7 +54,7 @@ class NativeSessionNamesTestMain {
      function(result) {value=result;done=true;},function(error) {code=error.code();done=true;});
     wait(function() return done);
    }
-   wait(function() {action("inspect-name");return code!="busy";});
+   wait(function() {action("inspect-name");return code!=WorkspaceErrorCodes.AGENT_BUSY;});
    require(code=="" && view().record.name=="Existing local label" && view().record.nameMetadata!=null,"inspection did not preserve legacy local label");
    var initial=view().record.nameMetadata;if(initial==null) throw "missing inspected metadata";
    action("rename-native","Synced α","Existing local label",initial.nativeName);

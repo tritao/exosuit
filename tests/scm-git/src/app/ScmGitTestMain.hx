@@ -1488,10 +1488,12 @@ class ScmGitTestMain {
 		deadline = Sys.time() + 10.0;
 		while (gitScheduler.activeCount() > 0 && Sys.time() < deadline) { gitScheduler.update(32); Sys.sleep(0.001); }
 		FileSystem.deleteDirectory(nonRepository);
-		if (repositoryError == null || repositoryError.error == null) throw "non-repository Git command unexpectedly succeeded";
-		require(repositoryError.error.code == "not_a_repository" && processManager.activeCount() == 0,
-			"Git error mapping or process cleanup was incorrect: " + repositoryError.error.code + ", active=" + processManager.activeCount()
-				+ ", message=" + repositoryError.error.message);
+		var repositoryResult = repositoryError;
+		var repositoryFailure = repositoryResult == null ? null : repositoryResult.error;
+		if (repositoryFailure == null) throw "non-repository Git command unexpectedly succeeded";
+		require(repositoryFailure.code == "not_a_repository" && processManager.activeCount() == 0,
+			"Git error mapping or process cleanup was incorrect: " + repositoryFailure.code + ", active=" + processManager.activeCount()
+				+ ", message=" + repositoryFailure.message);
 		var repositoryRootResult:Null<ScmJobResult<scm.git.GitCommandResult>> = null;
 		git.run(["rev-parse", "--show-toplevel"], Sys.getCwd(), 54, value -> repositoryRootResult = value);
 		deadline = Sys.time() + 10.0;

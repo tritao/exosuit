@@ -9,6 +9,7 @@ import haxeon.ui.Path;
 import sys.FileSystem;
 import sys.io.File;
 import workspace.service.WorkspaceFileProtocol.FileSearchMatch;
+import workspace.transport.RpcFailures;
 
 /**
 	The window's agent session tabs: making a session's tab and the controls its panel uses (folder, branch, worktree,
@@ -174,7 +175,7 @@ class AgentTabs {
      else if (result.error != null || result.sizeBytes > 4096) done(null, result.error == null ? "File is too large" : result.error);
      else done(result.contents, null);
     }, wanted);
-   }, function(error) done(null, error == null ? "Could not read workspace file" : error.message));
+   }, function(error) done(null, error == null ? "Could not read workspace file" : RpcFailures.message(error)));
   } else try {
    var fs = app.application.workspace.fileSystem;
    if (!fs.exists(path) || fs.isDirectory(path)) { done(null, "File is unavailable"); return; }
@@ -499,7 +500,7 @@ class AgentTabs {
     app.remoteFileTabs.openWorkspaceFileSnapshot(attachment, workspaceId, scope, "root", scope, scopedPath, stat.entry.revision,
      WorkspaceFileReader.previewSize(stat.entry.size), false, match);
     app.requestFrame();
-   }, function(error) { if (app.workspaceAttachment == attachment) app.application.reportError("agent", error == null ? "Could not open workspace file" : error.message); app.requestFrame(); });
+   }, function(error) { if (app.workspaceAttachment == attachment) app.application.reportError("agent", error == null ? "Could not open workspace file" : RpcFailures.message(error)); app.requestFrame(); });
   } else {
    try {
     if (!app.application.workspace.fileSystem.exists(path) || app.application.workspace.fileSystem.isDirectory(path)) {
