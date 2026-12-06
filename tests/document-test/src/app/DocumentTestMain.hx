@@ -3,6 +3,8 @@ package app;
 import editor.TextBuffer;
 import editor.Document;
 import editor.BufferPosition;
+import editor.EditorCoordinates;
+import language.SemanticTokenCodec;
 import editor.BufferSelection;
 import editor.BufferReplacement;
 import editor.EditorActions;
@@ -12,7 +14,6 @@ import syntax.SyntaxRegistry;
 import search.DocumentSearch;
 import search.SearchOptions;
 import editor.ExternalState;
-import haxeon.ui.editing.EditHistory.EditTransaction;
 import sys.io.File;
 import haxe.io.Bytes;
 import sys.FileSystem;
@@ -293,6 +294,28 @@ class DocumentTestMain {
 		require(unicodeSelection.cursor.column == 3, "cursor split a surrogate pair");
 		unicode.deleteBackward(unicodeSelection);
 		require(unicode.text == "AB" && unicodeSelection.cursor.column == 1, "backspace split a surrogate pair");
+		// Astral code points: buffer and LSP columns count UTF-16 code units (an emoji is two), the shared document code
+		// points. Exosuit converts between them itself (Utf16Columns); the editor package offers code points only.
+		var astral = new Document("astral.txt", "a😀b\n😀😀c\n", syntaxes);
+		require(EditorCoordinates.codepoint(astral, new BufferPosition(0, 3)) == 2
+			&& EditorCoordinates.codepoint(astral, new BufferPosition(1, 4)) == 6
+			&& EditorCoordinates.codepoint(astral, new BufferPosition(1, 5)) == 7
+			&& EditorCoordinates.codepoint(astral, new BufferPosition(0, 2)) == 1, "UTF-16 column to code point failed on astral text");
+		require(EditorCoordinates.position(astral, 2).equals(new BufferPosition(0, 3))
+			&& EditorCoordinates.position(astral, 6).equals(new BufferPosition(1, 4))
+			&& EditorCoordinates.position(astral, 8).equals(new BufferPosition(2, 0)), "code point to UTF-16 column failed on astral text");
+		for (offset in 0...astral.buffer.document.codepointCount + 1)
+			require(EditorCoordinates.codepoint(astral, EditorCoordinates.position(astral, offset)) == offset,
+				"astral code point did not round-trip through a UTF-16 position");
+		require(astral.buffer.graphemeOffset(new BufferPosition(0, 1), 1).equals(new BufferPosition(0, 3))
+			&& astral.buffer.graphemeOffset(new BufferPosition(0, 3), -1).equals(new BufferPosition(0, 1)),
+			"grapheme step split an astral code point");
+		var astralTokens = SemanticTokenCodec.decode(astral, [0, 3, 1, 0, 0, 1, 2, 2, 0, 0], ["function"], []);
+		require(astralTokens != null && astralTokens.length == 2 && astralTokens[0].start == 2 && astralTokens[0].end == 3
+			&& astralTokens[1].start == 5 && astralTokens[1].end == 6, "LSP semantic tokens after an emoji landed on the wrong code points");
+		require(SemanticTokenCodec.decode(astral, [1, 1, 1, 0, 0], ["function"], []) == null
+			&& SemanticTokenCodec.decode(astral, [1, 0, 1, 0, 0], ["function"], []) == null,
+			"an LSP semantic token splitting a surrogate pair was accepted");
 		var combining = new TextBuffer("é"), combiningSelection = new BufferSelection();
 		combiningSelection.setCursor(combining, new BufferPosition(0, 2));
 		combiningSelection.move(combining, -1);
@@ -424,14 +447,14 @@ class DocumentTestMain {
 		// --- editor.TextBuffer <-> haxeon.editor.TextDocument bridge ---
 		// A TextField with a document: mutates the shared TextDocument itself (see
 		// TextEditorState.applyTransaction) and hands the resulting
-		// EditTransaction to TextBuffer.applyEditTransaction, which must fold
+		// TextEditTransaction to TextBuffer.applyEditTransaction, whose replay
+		// (applyDocumentEdit; only the widget can make a transaction) must fold
 		// it into this buffer's own undo history without re-mirroring back
 		// into the document it was already applied to.
 		var bridged = new TextBuffer("hello world"), bridgedSelection = new BufferSelection();
 		require(bridged.document.text == "hello world", "TextDocument was not seeded with the buffer's initial text");
 		bridged.document.replace(6, 11, "haxeon"); // simulates the widget's own in-place edit
-		var widgetEdit = new EditTransaction(6, 11, "haxeon", 12, 12);
-		require(bridged.applyEditTransaction(bridgedSelection, widgetEdit) && bridged.text == "hello haxeon"
+		require(bridged.applyDocumentEdit(bridgedSelection, 6, 11, "haxeon") && bridged.text == "hello haxeon"
 			&& bridged.document.text == "hello haxeon", "widget-originated edit did not mirror into the buffer");
 		require(bridgedSelection.cursor.equals(new BufferPosition(0, 12)),
 			"widget-originated edit did not move the buffer selection to the replacement end");
@@ -447,7 +470,7 @@ class DocumentTestMain {
 			"a buffer-originated edit stopped mirroring into the document after a prior widget-originated edit");
 		var bridgedChanges = 0, bridgedRelease = bridged.subscribe(change -> bridgedChanges++);
 		bridged.document.replace(0, 0, "so ");
-		require(bridged.applyEditTransaction(bridgedSelection, new EditTransaction(0, 0, "so ", 3, 3)) && bridgedChanges == 1,
+		require(bridged.applyDocumentEdit(bridgedSelection, 0, 0, "so ") && bridgedChanges == 1,
 			"widget-originated edit did not notify buffer subscribers exactly once");
 		bridgedRelease.release();
 		require(bridged.undo(bridgedSelection) && bridged.text == "hello haxeon!" && bridged.document.text == "hello haxeon!",
@@ -456,7 +479,7 @@ class DocumentTestMain {
 		// on the correct line/column even across a surrogate pair.
 		var unicodeBridge = new TextBuffer("A😀B"), unicodeBridgeSelection = new BufferSelection();
 		unicodeBridge.document.replace(1, 2, "X");
-		require(unicodeBridge.applyEditTransaction(unicodeBridgeSelection, new EditTransaction(1, 2, "X", 2, 2)) && unicodeBridge.text == "AXB"
+		require(unicodeBridge.applyDocumentEdit(unicodeBridgeSelection, 1, 2, "X") && unicodeBridge.text == "AXB"
 			&& unicodeBridge.document.text == "AXB", "widget-originated edit mishandled a surrogate pair codepoint offset");
 		// Replay at every boundary across complete lines and surrogate pairs,
 		// including line ends and the document end, then round-trip history.
@@ -467,7 +490,7 @@ class DocumentTestMain {
 			var expected = replay.document.sliceCodepoints(0, offset) + "X" +
 				replay.document.sliceCodepoints(offset, replayCount);
 			replay.document.replace(offset, offset, "X");
-			require(replay.applyEditTransaction(replaySelection, new EditTransaction(offset, offset, "X", offset + 1, offset + 1)) &&
+			require(replay.applyDocumentEdit(replaySelection, offset, offset, "X") &&
 				replay.text == expected && replay.document.text == expected,
 				"widget replay at multiline Unicode boundary failed");
 			require(replay.undo(replaySelection) && replay.text == replaySource && replay.document.text == replaySource,
@@ -487,13 +510,13 @@ class DocumentTestMain {
 			}
 		});
 		nestedBridge.document.replace(0, 6, "typed");
-		nestedBridge.applyEditTransaction(nestedSelection, new EditTransaction(0, 6, "typed", 5, 5));
+		nestedBridge.applyDocumentEdit(nestedSelection, 0, 6, "typed");
 		require(nestedBridge.text == "typed // plugin" && nestedBridge.document.text == nestedBridge.text,
 			"nested subscriber edit during widget replay did not update the shared document");
 		var bridgedDocument = new Document("unused", "saved text", syntaxes), bridgedDocumentSelection = new BufferSelection();
 		require(!bridgedDocument.dirty, "freshly constructed document was dirty before any edit");
 		bridgedDocument.buffer.document.replace(0, 5, "typed");
-		require(bridgedDocument.buffer.applyEditTransaction(bridgedDocumentSelection, new EditTransaction(0, 5, "typed", 5, 5))
+		require(bridgedDocument.buffer.applyDocumentEdit(bridgedDocumentSelection, 0, 5, "typed")
 			&& bridgedDocument.dirty && bridgedDocument.buffer.text == "typed text", "widget-originated edit did not dirty the owning document");
 		bridgedDocument.undo(bridgedDocumentSelection);
 		require(!bridgedDocument.dirty && bridgedDocument.buffer.text == "saved text" && bridgedDocument.buffer.document.text == "saved text",

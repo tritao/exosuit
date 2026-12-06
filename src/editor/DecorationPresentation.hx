@@ -38,9 +38,9 @@ class DecorationPresentation {
 		if (last.before(first) || first.equals(last) && kind != WholeLineBackground) return;
 		var text = buffer.document;
 		var paragraph = text.paragraphRangeAtIndex(line);
-		var utf16Start = text.utf16OffsetForCodepoint(paragraph.start);
-		var rangeStart = text.codepointOffsetForUtf16(utf16Start + first.column);
-		var rangeEnd = text.codepointOffsetForUtf16(utf16Start + last.column);
+		var lineText = buffer.line(line);
+		var rangeStart = paragraph.start + Utf16Columns.codepointsBefore(lineText, first.column);
+		var rangeEnd = paragraph.start + Utf16Columns.codepointsBefore(lineText, last.column);
 		if (rangeStart == rangeEnd ? rangeStart >= start && rangeStart <= end : rangeStart < end && rangeEnd > start)
 			result.push(new DecorationRange(rangeStart, rangeEnd, color, kind));
 	}

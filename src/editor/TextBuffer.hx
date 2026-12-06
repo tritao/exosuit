@@ -20,7 +20,7 @@ class TextBuffer {
 	 * same text. Every mutation applied through this buffer's own API (insert,
 	 * replace, undo, redo, ...) mirrors into this document from the single
 	 * `replaceRaw` choke point. A mutation that arrives the other way, as a
-	 * widget-originated `EditTransaction` from `applyEditTransaction`, has
+	 * widget-originated `TextEditTransaction` from `applyEditTransaction`, has
 	 * already been applied to this document by the widget itself, so mirroring
 	 * is suppressed for that one call to avoid a feedback loop.
 	 */
@@ -226,9 +226,9 @@ class TextBuffer {
 		if ((direction < 0 && at.column == 0) || (direction > 0 && at.column == value.length))
 			return positionOffset(at, direction);
 		var offsets = new haxeon.editor.TextOffsetMap(value);
-		var point = offsets.codepointOffsetForUtf16(at.column);
+		var point = Utf16Columns.codepointsBefore(value, at.column);
 		var next:Int = direction < 0 ? offsets.previousGraphemeBoundary(point - 1) : offsets.nextGraphemeBoundary(point);
-		return new BufferPosition(at.line, offsets.utf16OffsetForCodepoint(next));
+		return new BufferPosition(at.line, Utf16Columns.unitsBefore(value, next));
 	}
 
 	public function positionOffset(position:BufferPosition, offset:Int):BufferPosition {
@@ -365,10 +365,18 @@ class TextBuffer {
 	 * mirror back into it.
 	 */
 	public function applyEditTransaction(selection:BufferSelection,
-			transaction:haxeon.ui.editing.EditHistory.EditTransaction):Bool {
-		var from = positionFromCodepointOffset(transaction.replacementStart);
-		var to = positionFromCodepointOffset(transaction.replacementEnd);
-		var value = transaction.replacementText == null ? "" : transaction.replacementText;
+			transaction:haxeon.ui.widgets.text.TextEditorState.TextEditTransaction):Bool
+		return applyDocumentEdit(selection, transaction.replacementStart, transaction.replacementEnd,
+			transaction.replacementText);
+
+	/**
+	 * Replays one edit already applied to `document`: code points `start` to `end` replaced by `text` (null deletes).
+	 * `applyEditTransaction` is this for a widget's transaction, which only the widget can make.
+	 */
+	public function applyDocumentEdit(selection:BufferSelection, start:Int, end:Int, text:Null<String>):Bool {
+		var from = positionFromCodepointOffset(start);
+		var to = positionFromCodepointOffset(end);
+		var value = text == null ? "" : text;
 		// Suppress only this replay's mirror: subscriber edits are new operations
 		// and must still update the shared document, even when they are nested.
 		return replace(selection, from, to, value, "typing", false);

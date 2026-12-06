@@ -2,6 +2,7 @@ package language;
 
 import editor.Document;
 import editor.EditorCoordinates;
+import editor.Utf16Columns;
 
 /** Decodes LSP relative UTF-16 tokens, rejecting malformed or overlapping data. */
 class SemanticTokenCodec {
@@ -27,10 +28,10 @@ class SemanticTokenCodec {
 				to = LspPositionCodec.decode(document.buffer, {line: line, character: column + length});
 			if (from == null || to == null) return null;
 			var start = EditorCoordinates.codepoint(document, from), end = EditorCoordinates.codepoint(document, to);
-			var text = document.buffer.document, paragraph = text.paragraphRangeAtIndex(line);
-			var utf16Start = text.utf16OffsetForCodepoint(paragraph.start);
-			if (start < previousEnd || end <= start || text.utf16OffsetForCodepoint(start) != utf16Start + column ||
-				text.utf16OffsetForCodepoint(end) != utf16Start + column + length) return null;
+			var paragraph = document.buffer.document.paragraphRangeAtIndex(line), lineText = document.buffer.line(line);
+			if (start < previousEnd || end <= start || start < paragraph.start || end > paragraph.end ||
+				Utf16Columns.unitsBefore(lineText, start - paragraph.start) != column ||
+				Utf16Columns.unitsBefore(lineText, end - paragraph.start) != column + length) return null;
 			var flags:Array<String> = [];
 			for (bit in 0...31) if ((mask & (1 << bit)) != 0) {
 				if (bit >= modifiers.length) return null;
