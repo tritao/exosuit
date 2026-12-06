@@ -218,6 +218,12 @@ class MachineRemoteUnitTests {
 			check(sys.FileSystem.stat(folder).mode & 511 == 448, "the folder is 0700");
 			var files = sys.FileSystem.readDirectory(folder);
 			check(files.length == 1 && sys.FileSystem.stat(haxe.io.Path.join([folder, files[0]])).mode & 511 == 384, "a secret's file is 0600");
+			// A file an earlier build left readable by others (its atomic write took the umask) is private once written again.
+			var secretFile = haxe.io.Path.join([folder, files[0]]);
+			Sys.command("chmod", ["644", secretFile]);
+			store.write("relay:https://a.example/machine/1", Bytes.ofString("bearer2"));
+			check(sys.FileSystem.stat(secretFile).mode & 511 == 384 && store.read("relay:https://a.example/machine/1").toString() == "bearer2",
+				"a secret file readable by others is made 0600 when written again");
 			var open = haxe.io.Path.join([base, "open"]);
 			sys.FileSystem.createDirectory(open);
 			Sys.command("chmod", ["755", open]);

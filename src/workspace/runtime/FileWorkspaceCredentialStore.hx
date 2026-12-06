@@ -8,6 +8,16 @@ import sys.FileSystem;
 @:hlNative("haxeon_runtime", "__host_prepare_private_directory")
 extern function preparePrivateDirectory(path:String):Bool;
 
+@:hlNative("haxeon_runtime", "__host_check_private_file")
+extern function isPrivateFile(path:String):Bool;
+
+/** Opens `path` as an exclusive lock, creating it empty with mode 0600 (user-only on Windows) when it is missing. */
+@:hlNative("haxeon_runtime", "__host_file_lock_acquire")
+extern function acquirePrivateFile(path:String):Null<hl.Abstract<"realtime_file_lock">>;
+
+@:hlNative("haxeon_runtime", "__host_file_lock_release")
+extern function releasePrivateFile(lock:hl.Abstract<"realtime_file_lock">):Void;
+
 /**
 	Secrets as one hex file per account in a directory: exohost's private `credentials` folder on macOS
 	(`privateIn`), or a directory a test owns (`EXOSUIT_RELAY_TEST_CREDENTIALS_DIR`). `WorkspaceCredentialStores`
@@ -45,7 +55,29 @@ class FileWorkspaceCredentialStore implements WorkspaceCredentialStore {
 	public function write(account:String, secret:Bytes):Void {
 		if (secret == null || secret.length == 0)
 			throw "credential secret must contain at least one byte";
-		core.LocalFiles.writeAtomic(pathFor(account), toHex(secret) +"\n");
+		var path = pathFor(account);
+		if (Sys.systemName() != "Windows")
+			preparePrivateFile(path);
+		core.LocalFiles.writeAtomic(path, toHex(secret) +"\n");
+	}
+
+	/**
+		Leaves `path` an empty or existing file with mode 0600, whose mode the atomic write then gives its replacement:
+		`LocalFiles.writeAtomic` creates a new file 0666 less the umask (0644 in exohost and the editor) and keeps only an
+		existing file's mode. A secret file another build left readable by others is removed and made again. On Windows a
+		file is kept private by the user-only entries it inherits from the folder.
+	**/
+	static function preparePrivateFile(path:String):Void {
+		if (FileSystem.exists(path) && !isPrivateFile(path))
+			FileSystem.deleteFile(path);
+		if (!FileSystem.exists(path)) {
+			var created = acquirePrivateFile(path);
+			if (created == null)
+				throw "Could not create the credential file " + path;
+			releasePrivateFile(created);
+		}
+		if (!isPrivateFile(path))
+			throw "The credential file " + path + " cannot be made readable only by this user";
 	}
 
 	function pathFor(account:String):String
