@@ -64,9 +64,14 @@ def main() -> int:
         if os.name == "nt" and "HAXEON_BIN" not in os.environ:
             toolchain_repair.ensure(Path(os.environ.get("HAXEON_ROOT") or root_dir / "haxeon").expanduser().resolve())
         prepare(root_dir)
-        status = run_cli(root_dir, agent_arguments)
-        if status != 0:
-            return status
+        # A plain run builds the agent beside the app (below): both are usually up to date, and each check takes seconds.
+        agent_command, agent_environment = cli_command(root_dir, agent_arguments)
+        agent_build = subprocess.Popen(agent_command, env=agent_environment)
+        if not _plain_run(sys.argv[1:]):
+            status = agent_build.wait()
+            agent_build = None
+            if status != 0:
+                return status
     except OSError as error:
         print(f"Unable to build the workspace agent: {error}", file=sys.stderr)
         return 127
@@ -130,6 +135,10 @@ def main() -> int:
         launch_plan.unlink(missing_ok=True)
         command, environment = cli_command(root_dir, arguments, environment)
         status = subprocess.run(command, env=environment, check=False).returncode
+        agent_status = agent_build.wait() if agent_build is not None else 0
+        if agent_status != 0:
+            print("Unable to build the workspace agent", file=sys.stderr)
+            return agent_status
         if status != 0:
             return status
         return _launch(json.loads(launch_plan.read_text(encoding="utf-8")), environment)
@@ -139,6 +148,16 @@ def main() -> int:
     except RuntimeError as error:
         print(f"Unable to prepare the Haxeon CLI: {error}", file=sys.stderr)
         return 127
+    finally:
+        # The agent build started beside a plain run is never left running behind a run that ended early.
+        if agent_build is not None and agent_build.poll() is None:
+            agent_build.wait()
+
+
+def _plain_run(arguments: list[str]) -> bool:
+    """Whether this run builds the app and launches it itself (no --watch, --live or --profile, see main)."""
+    return not any(argument in ("--watch", "--live", "--strict-live") or argument == "--profile"
+                   or argument.startswith("--profile=") or argument.startswith("--profile-") for argument in arguments)
 
 
 def _launch(plan: dict, environment: dict[str, str]) -> int:
