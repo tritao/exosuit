@@ -1,0 +1,142 @@
+"""render_cost_report.py RUN_DIR [RUN_DIR ...] [--json OUT]: per stage of a gui_scenarios/render_cost.py run, what the
+window rendered and what it cost.
+
+Reads RUN_DIR/result (switch.txt, marks.txt, samples.json, results.json; see port_frames.py) and RUN_DIR/dxgi.csv when
+render_cost.ps1 recorded DXGI's ETW events (clock: QueryPerformanceCounter, like the marks). Per stage:
+
+  fps          frames the app rendered per second (switch.txt)
+  presents/s   IDXGISwapChain::Present calls of the editor process per second (ETW), when recorded
+  input ms     input -> first frame p50/p90 (marks.txt inputs), as port_frames.py measures it
+  interval ms  frame interval p50/p90
+  cpu %        editor process CPU (user+kernel) over the stage, of one core; `others` the run's other hl.exe
+  per frame    renderer counter deltas divided by the frames: draw calls, uploaded KB, glyphs rasterized, plan compiles
+
+Several RUN_DIRs: each stage's median over the runs (repeat noisy measurements), and every run's value."""
+import csv
+import json
+import os
+import statistics
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import port_frames  # noqa: E402
+
+COUNTERS = [("gpuFrames", "gpu frames"), ("drawCalls", "draws"), ("uploadBytes", "upload B"), ("glyphsRasterized", "glyphs"),
+            ("glyphUploads", "glyph uploads"), ("atlasRebuilds", "atlas rebuilds"), ("planCompiles", "plan compiles"),
+            ("planReuses", "plan reuses"), ("displayListBytes", "display list B"), ("textLayoutMisses", "text layout misses")]
+
+
+def dxgi_presents(run_dir, pid):
+    """QPC ticks of the editor's Present calls, from dxgi.csv (tracerpt of the DXGI provider, perf clock)."""
+    path = os.path.join(run_dir, "dxgi.csv")
+    if not os.path.isfile(path):
+        return None
+    ticks = []
+    with open(path, encoding="utf-8", errors="replace") as f:
+        reader = csv.reader(f)
+        header = None
+        for row in reader:
+            row = [c.strip() for c in row]
+            if header is None:
+                if row and row[0] == "Event Name":
+                    header = row
+                continue
+            if len(row) < len(header):
+                continue
+            item = dict(zip(header, row))
+            name, opcode = item.get("Event Name", ""), item.get("Type", "")
+            if "Present" not in name or opcode not in ("Start", "win:Start", "1"):
+                continue
+            try:
+                if pid is not None and int(item.get("Process ID", "0"), 0) != pid:
+                    continue
+                ticks.append(int(item.get("Clock-Time", "0")))
+            except ValueError:
+                continue
+    return ticks
+
+
+def analyze(run_dir):
+    result_dir = os.path.join(run_dir, "result")
+    frames = port_frames.analyze(result_dir)
+    samples = json.load(open(os.path.join(result_dir, "samples.json"))) if os.path.isfile(os.path.join(result_dir, "samples.json")) else []
+    results = json.load(open(os.path.join(result_dir, "results.json"))) if os.path.isfile(os.path.join(result_dir, "results.json")) else {}
+    pid = samples[0].get("pid") if samples else None
+    presents = dxgi_presents(run_dir, pid)
+    frequency = port_frames.qpc_frequency()
+    stages, _ = port_frames.stages_of(result_dir)
+    spans = {name: (start, stop) for name, start, stop, _ in stages}
+    by_label = {s["label"]: s for s in samples}
+    out = {}
+    for stage in frames["stages"]:
+        name = stage["stage"]
+        if name.startswith("~"):
+            continue
+        row = {"seconds": stage["seconds"], "frames": stage["frames"], "fps": stage["fps"],
+               "input_p50": (stage["input_ms"] or {}).get("p50"), "input_p90": (stage["input_ms"] or {}).get("p90"),
+               "interval_p50": (stage["interval_ms"] or {}).get("p50"), "interval_p90": (stage["interval_ms"] or {}).get("p90"),
+               "inputs_without_frame": stage["inputs_without_frame"]}
+        if presents is not None and name in spans:
+            start, stop = spans[name]
+            row["presents_per_s"] = round(sum(1 for t in presents if start <= t < stop) / stage["seconds"], 2)
+        before, after = by_label.get("before " + name), by_label.get("after " + name)
+        if before and after:
+            wall = after["wall"] - before["wall"]
+            for group in ("editor", "others"):
+                if group in before["cpu"] and group in after["cpu"]:
+                    row["cpu_%s_pct" % group] = round(100.0 * (after["cpu"][group] - before["cpu"][group]) / wall, 1)
+            rb, ra = before.get("renderer") or {}, after.get("renderer") or {}
+            gpu_frames = (ra.get("gpuFrames") or 0) - (rb.get("gpuFrames") or 0)
+            row["gpu_frames"] = gpu_frames
+            for key, _ in COUNTERS[1:]:
+                if key in ra and key in rb:
+                    delta = ra[key] - rb[key]
+                    row[key + "_per_frame"] = round(delta / gpu_frames, 1) if gpu_frames > 0 else (0 if delta == 0 else delta)
+        out[name] = row
+    extra = {r.get("check"): r for r in (results.get("results", []) if isinstance(results, dict) else [])}
+    if "stream seconds" in extra:
+        out.setdefault("stream-term", {})["stream_seconds"] = extra["stream seconds"].get("seconds")
+    failed = [r.get("check") for r in (results.get("results", []) if isinstance(results, dict) else []) if not r.get("ok", True)]
+    return {"run": run_dir, "stages": out, "failed_checks": failed}
+
+
+def main():
+    args = sys.argv[1:]
+    json_out = None
+    if "--json" in args:
+        i = args.index("--json")
+        json_out = args[i + 1]
+        del args[i:i + 2]
+    runs = [analyze(a) for a in args]
+    names = []
+    for r in runs:
+        for n in r["stages"]:
+            if n not in names:
+                names.append(n)
+    summary = {}
+    for name in names:
+        rows = [r["stages"].get(name) for r in runs if r["stages"].get(name)]
+        keys = []
+        for row in rows:
+            for k in row:
+                if k not in keys:
+                    keys.append(k)
+        summary[name] = {}
+        print("[%s]" % name)
+        for k in keys:
+            values = [row[k] for row in rows if isinstance(row.get(k), (int, float))]
+            if not values:
+                continue
+            med = statistics.median(values)
+            summary[name][k] = med
+            print("  %-26s %10s   %s" % (k, round(med, 2), " ".join(str(v) for v in values) if len(values) > 1 else ""))
+    for r in runs:
+        if r["failed_checks"]:
+            print("FAILED checks in %s: %s" % (r["run"], r["failed_checks"]))
+    if json_out:
+        with open(json_out, "w") as f:
+            json.dump({"runs": runs, "median": summary}, f, indent=1)
+
+
+if __name__ == "__main__":
+    main()

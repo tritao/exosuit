@@ -35,7 +35,9 @@ param(
 	[int]$DriveSeconds = 100,
 	# Time `python scripts/run.py` (what a user runs after building) to the window's first drawn frame; writes
 	# first-frame.json (launch, editor process start, the app's startup marks) and stops the editor. No input, no profiler.
-	[switch]$FirstFrame
+	[switch]$FirstFrame,
+	# With -Drive: record the run with the profiler (sampling or instrument); the trace path goes to trace.txt.
+	[ValidateSet('', 'sampling', 'instrument')][string]$DriveProfile = ''
 )
 $ErrorActionPreference = 'Stop'
 # A whole capture takes at most 7 minutes. Instrumented runs build and export more slowly; after a clean build, build
@@ -245,9 +247,10 @@ public static class PreviewWindowBounds {
 		$cfg = Get-Content (Join-Path $out 'ENV.json') -Raw | ConvertFrom-Json
 		foreach ($p in $cfg.env.PSObject.Properties) { Set-Item -Path "env:$($p.Name)" -Value $p.Value }
 		Note "driving $root with $Drive (isolated state under $out)"
-		$runArgs = @('scripts/run.py') + $(if ($Live) { @('--live') } else { @() }) + @($cfg.appArgs) + @($cfg.open)
+		# -DriveProfile records the driven run with the profiler: the scenario quits the app, run.py exports the trace.
+		$runArgs = @('scripts/run.py') + $(if ($Live) { @('--live') } else { @() }) + $(if ($DriveProfile) { @("--profile=$DriveProfile") } else { @() }) + @($cfg.appArgs) + @($cfg.open)
 		$log = Join-Path $out 'run.log'
-		$state = @{ editor = $null; editorAt = 0; scenario = $null; stopped = $false }
+		$state = @{ editor = $null; editorAt = 0; scenario = $null; stopped = $false; finishedAt = 0 }
 		$appPattern = [regex]::Escape(($root -replace '\\', '/')) + '/graphical/build[^/]*/host/'
 		$tickDrive = {
 			param($process, $elapsed, $tree)
@@ -265,6 +268,13 @@ public static class PreviewWindowBounds {
 			}
 			if (-not $state.editor -and $elapsed -gt $editorLimit) { return "no editor process recognized after $editorLimit s" }
 			if ($state.editor -and -not $state.stopped -and $elapsed - $state.editorAt -gt $editorSeconds) { return "the editor ran over $editorSeconds s" }
+			if ($DriveProfile -and $state.scenario -and $state.scenario.HasExited) {
+				# The profiler exports after the app exits: wait for its trace (at most 90 s) before stopping anything.
+				if (-not $state.finishedAt) { $state.finishedAt = $elapsed; Note "scenario finished (exit $($state.scenario.ExitCode)); waiting for the trace" }
+				$text = (Get-Content $log -Raw -ErrorAction SilentlyContinue) + (Get-Content "$log.err" -Raw -ErrorAction SilentlyContinue)
+				if ($text -match 'profile written to|Perfetto trace:') { $state.stopped = $true; return 'trace written' }
+				if ($elapsed - $state.finishedAt -lt 90) { return $null }
+			}
 			if ($state.scenario -and -not $state.stopped -and $state.scenario.HasExited) {
 				Note "scenario finished (exit $($state.scenario.ExitCode)); stopping the editor"
 				Stop-Process -Id $state.editor.ProcessId -Force -ErrorAction SilentlyContinue
@@ -281,6 +291,11 @@ public static class PreviewWindowBounds {
 		if ($state.scenario -and -not $state.scenario.HasExited) { Stop-Process -Id $state.scenario.Id -Force -ErrorAction SilentlyContinue }
 		if ($state.scenario) { Get-Content (Join-Path $out 'scenario.log') -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ } }
 		if ($result.ExitCode -in 124, 125) { Note "run ended by the guard (exit $($result.ExitCode))" }
+		if ($DriveProfile) {
+			$text = (Get-Content $log -Raw -ErrorAction SilentlyContinue) + (Get-Content "$log.err" -Raw -ErrorAction SilentlyContinue)
+			if ($text -match '(?:profile written to|Perfetto trace:) (\S+\.pftrace)') { $Matches[1] | Set-Content (Join-Path $out 'trace.txt'); Note "trace $($Matches[1])" }
+			else { Note 'no trace was written' }
+		}
 		$code = if ($state.scenario -and $state.scenario.HasExited) { $state.scenario.ExitCode } else { 3 }
 		Note "scenario exit $code"
 		exit $code

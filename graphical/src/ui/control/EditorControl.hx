@@ -566,14 +566,29 @@ class EditorControl {
 	/**
 		The GPU resources the window's renderer holds, from haxeon's public counters (UiHostContext.rendererStats): image
 		bytes (glyph atlas pages and uploaded images), render-target bytes, the raster cache, and live resources (created
-		less destroyed) beside those its bounded caches hold, which is what a leak would grow. Null before the first frame.
+		less destroyed) beside those its bounded caches hold, which is what a leak would grow; and its cumulative frame work
+		(frames, draw calls, uploaded bytes, glyphs, render-plan compiles). Null before the first frame.
 	**/
 	function rendererCounters():Null<Dynamic> {
 		var host = app.hostContext;
 		var stats = host == null ? null : host.rendererStats();
 		if (stats == null) return null;
 		var created = haxe.Int64.toFloat(stats.resourceCreations), destroyed = haxe.Int64.toFloat(stats.resourceDestructions);
+		// Cumulative frame work: a reader takes deltas between two samples (docs/benchmarks/perf-harness/render_cost.py).
+		var work = host.rendererWorkCounters();
+		if (work == null) return null;
 		return {
+			gpuFrames: work.gpuFrames,
+			drawCalls: work.drawCalls,
+			uploadBytes: work.uploadBytes,
+			glyphsRasterized: work.glyphsRasterized,
+			glyphUploads: work.glyphUploads,
+			atlasRebuilds: work.atlasRebuilds,
+			planCompiles: work.planCompiles,
+			planReuses: work.planReuses,
+			displayListBytes: work.displayListBytes,
+			textLayoutMisses: work.textLayoutMisses,
+			pathPreparations: work.pathPreparations,
 			imageBytes: haxe.Int64.toFloat(stats.imageBytes),
 			renderTargetBytes: haxe.Int64.toFloat(stats.renderTargetBytes),
 			rasterCacheBytes: haxe.Int64.toFloat(stats.rasterCacheBytes),
