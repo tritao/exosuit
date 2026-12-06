@@ -152,7 +152,7 @@ private class RootView implements View {
 		style.width = LayoutAxis.fixed(harness.frame.width);
 		style.height = LayoutAxis.fixed(harness.frame.height);
 		style.direction = LayoutDirection.TopToBottom;
-		var node = context.createNode(context.id("probe-root"), LayoutVisualKind.Box, style);
+		var node = context.createNode(context.rootId("probe-root"), LayoutVisualKind.Box, style);
 		var index = 0;
 		for (child in harness.body(context)) {
 			var key = "child-" + index++;
