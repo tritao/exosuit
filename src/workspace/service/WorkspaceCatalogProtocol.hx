@@ -4,6 +4,7 @@ import haxe.Int64;
 import haxe.io.Bytes;
 import haxeon.rpc.RpcMethod;
 import std.wire.MessagePack;
+import std.wire.WireError;
 import workspace.service.WorkspaceAgentProtocol.AgentRecord;
 import workspace.service.WorkspaceTerminalProtocol.TerminalRecord;
 
@@ -119,8 +120,8 @@ class WorkspaceCatalogProtocol {
 	public static inline final ID_LIMIT = 256;
 	public static inline final CHANGED = 172;
 	public static final CATALOG = new RpcMethod<CatalogQuery, WorkspaceCatalog>(170, function(v:CatalogQuery) return MessagePack.encode(v),
-		function(b:Bytes):CatalogQuery return MessagePack.decode(b), function(v:WorkspaceCatalog) return MessagePack.encode(v),
-		function(b:Bytes):WorkspaceCatalog return MessagePack.decode(b));
+		function(b:Bytes):Result<CatalogQuery, WireError> return MessagePack.decode(b), function(v:WorkspaceCatalog) return MessagePack.encode(v),
+		function(b:Bytes):Result<WorkspaceCatalog, WireError> return MessagePack.decode(b));
 	/** Stops this connection's notifications for the workspace; disconnecting also stops them. */
 	public static final UNWATCH = new RpcMethod<WorkspaceRef, WorkspaceRef>(171, encodeRef, decodeRef, encodeRef, decodeRef);
 
@@ -133,19 +134,22 @@ class WorkspaceCatalogProtocol {
 	public static function encodeSnapshot(value:WorkspaceCatalog):Bytes
 		return MessagePack.encode(value);
 
-	public static function decodeSnapshot(bytes:Bytes):WorkspaceCatalog
-		return MessagePack.decode(bytes);
+	/** Throws on bytes that are no catalog page, as callers reading the file expect. */
+	public static function decodeSnapshot(bytes:Bytes):WorkspaceCatalog {
+		var result:Result<WorkspaceCatalog, WireError> = MessagePack.decode(bytes);
+		return result.unwrap();
+	}
 
 	public static function encodeRef(value:WorkspaceRef):Bytes
 		return MessagePack.encode(value);
 
-	public static function decodeRef(bytes:Bytes):WorkspaceRef
+	public static function decodeRef(bytes:Bytes):Result<WorkspaceRef, WireError>
 		return MessagePack.decode(bytes);
 
 	public static function encodeChange(value:CatalogChange):Bytes
 		return MessagePack.encode(value);
 
-	public static function decodeChange(bytes:Bytes):CatalogChange
+	public static function decodeChange(bytes:Bytes):Result<CatalogChange, WireError>
 		return MessagePack.decode(bytes);
 
 	/** Both ids are present and bounded; anything else is an `invalid_request`. */

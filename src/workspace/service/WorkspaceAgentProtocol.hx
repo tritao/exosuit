@@ -3,6 +3,7 @@ package workspace.service;
 import haxe.io.Bytes;
 import haxeon.rpc.RpcMethod;
 import std.wire.MessagePack;
+import std.wire.WireError;
 
 /** Durable intent written before changing a native tool's title. */
 @:wire typedef AgentRenameIntent = {
@@ -300,27 +301,27 @@ class WorkspaceAgentProtocol {
 	public static inline final READ = "workspace.agents.read";
 	public static inline final CONTROL = "workspace.agents.control";
 	public static final MODELS = new RpcMethod<AgentModelsQuery, AgentModelsPage>(124, function(v:AgentModelsQuery) return MessagePack.encode(v),
-		function(b:Bytes):AgentModelsQuery return MessagePack.decode(b), function(v:AgentModelsPage) return MessagePack.encode(v),
-		function(b:Bytes):AgentModelsPage return MessagePack.decode(b));
+		function(b:Bytes):Result<AgentModelsQuery, WireError> return MessagePack.decode(b), function(v:AgentModelsPage) return MessagePack.encode(v),
+		function(b:Bytes):Result<AgentModelsPage, WireError> return MessagePack.decode(b));
 	public static final DISCOVER = new RpcMethod<AgentDiscoveryQuery, AgentDiscovery>(123, function(v:AgentDiscoveryQuery) return MessagePack.encode(v),
-		function(b:Bytes):AgentDiscoveryQuery return MessagePack.decode(b), function(v:AgentDiscovery) return MessagePack.encode(v),
-		function(b:Bytes):AgentDiscovery return MessagePack.decode(b));
+		function(b:Bytes):Result<AgentDiscoveryQuery, WireError> return MessagePack.decode(b), function(v:AgentDiscovery) return MessagePack.encode(v),
+		function(b:Bytes):Result<AgentDiscovery, WireError> return MessagePack.decode(b));
 	public static final LIST = new RpcMethod<AgentQuery, AgentCatalog>(120, function(v:AgentQuery) return MessagePack.encode(v),
-		function(b:Bytes):AgentQuery return MessagePack.decode(b), function(v:AgentCatalog) return MessagePack.encode(v),
-		function(b:Bytes):AgentCatalog return MessagePack.decode(b));
+		function(b:Bytes):Result<AgentQuery, WireError> return MessagePack.decode(b), function(v:AgentCatalog) return MessagePack.encode(v),
+		function(b:Bytes):Result<AgentCatalog, WireError> return MessagePack.decode(b));
 	public static final CREATE = new RpcMethod<AgentCreate, AgentRecord>(121, function(v:AgentCreate) return MessagePack.encode(v),
-		function(b:Bytes):AgentCreate return MessagePack.decode(b), function(v:AgentRecord) return MessagePack.encode(v),
-		function(b:Bytes):AgentRecord return MessagePack.decode(b));
+		function(b:Bytes):Result<AgentCreate, WireError> return MessagePack.decode(b), function(v:AgentRecord) return MessagePack.encode(v),
+		function(b:Bytes):Result<AgentRecord, WireError> return MessagePack.decode(b));
 	public static final ACTION = new RpcMethod<AgentAction, AgentView>(122, function(v:AgentAction) return MessagePack.encode(v),
-		function(b:Bytes):AgentAction return MessagePack.decode(b), function(v:AgentView) return MessagePack.encode(v),
-		function(b:Bytes):AgentView return MessagePack.decode(b));
+		function(b:Bytes):Result<AgentAction, WireError> return MessagePack.decode(b), function(v:AgentView) return MessagePack.encode(v),
+		function(b:Bytes):Result<AgentView, WireError> return MessagePack.decode(b));
 	public static final MESSAGE_CONTENT = new RpcMethod<AgentContentQuery, AgentContentChunk>(126,
-        function(v:AgentContentQuery) return MessagePack.encode(v), function(b:Bytes):AgentContentQuery return MessagePack.decode(b),
-        function(v:AgentContentChunk) return MessagePack.encode(v), function(b:Bytes):AgentContentChunk return MessagePack.decode(b));
+        function(v:AgentContentQuery) return MessagePack.encode(v), function(b:Bytes):Result<AgentContentQuery, WireError> return MessagePack.decode(b),
+        function(v:AgentContentChunk) return MessagePack.encode(v), function(b:Bytes):Result<AgentContentChunk, WireError> return MessagePack.decode(b));
 	public static final MESSAGE_IMAGE = new RpcMethod<AgentContentQuery, AgentContentChunk>(129,
-        function(v:AgentContentQuery) return MessagePack.encode(v), function(b:Bytes):AgentContentQuery return MessagePack.decode(b),
-        function(v:AgentContentChunk) return MessagePack.encode(v), function(b:Bytes):AgentContentChunk return MessagePack.decode(b));
+        function(v:AgentContentQuery) return MessagePack.encode(v), function(b:Bytes):Result<AgentContentQuery, WireError> return MessagePack.decode(b),
+        function(v:AgentContentChunk) return MessagePack.encode(v), function(b:Bytes):Result<AgentContentChunk, WireError> return MessagePack.decode(b));
 	public static final IMAGE_UPLOAD = new RpcMethod<AgentImageUpload, AgentImageUploadResult>(125,
-		function(v:AgentImageUpload) return MessagePack.encode(v), function(b:Bytes):AgentImageUpload return MessagePack.decode(b),
-		function(v:AgentImageUploadResult) return MessagePack.encode(v), function(b:Bytes):AgentImageUploadResult return MessagePack.decode(b));
+		function(v:AgentImageUpload) return MessagePack.encode(v), function(b:Bytes):Result<AgentImageUpload, WireError> return MessagePack.decode(b),
+		function(v:AgentImageUploadResult) return MessagePack.encode(v), function(b:Bytes):Result<AgentImageUploadResult, WireError> return MessagePack.decode(b));
 }
