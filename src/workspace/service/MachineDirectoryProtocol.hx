@@ -3,6 +3,7 @@ package workspace.service;
 import haxe.io.Bytes;
 import haxeon.rpc.RpcMethod;
 import std.wire.MessagePack;
+import std.wire.WireError;
 import workspace.service.WorkspaceCatalogProtocol.WorkspaceRef;
 
 /** Asks for the machine's directory; `machine`, when set, must be this machine's id or the call fails with `machine_mismatch`. */
@@ -112,23 +113,23 @@ class MachineDirectoryProtocol {
 	public static inline final CHANGED = 183;
 
 	public static final DIRECTORY = new RpcMethod<MachineQuery, MachineDirectory>(180, function(v:MachineQuery) return MessagePack.encode(v),
-		function(b:Bytes):MachineQuery return MessagePack.decode(b), function(v:MachineDirectory) return MessagePack.encode(v),
-		function(b:Bytes):MachineDirectory return MessagePack.decode(b));
+		function(b:Bytes):Result<MachineQuery, WireError> return MessagePack.decode(b), function(v:MachineDirectory) return MessagePack.encode(v),
+		function(b:Bytes):Result<MachineDirectory, WireError> return MessagePack.decode(b));
 	/** Sessions of the device's readable, running workspaces; exohost asks each service, as its own `sessions` op does. */
 	public static final SESSIONS = new RpcMethod<MachineQuery, MachineSessions>(184, function(v:MachineQuery) return MessagePack.encode(v),
-		function(b:Bytes):MachineQuery return MessagePack.decode(b), function(v:MachineSessions) return MessagePack.encode(v),
-		function(b:Bytes):MachineSessions return MessagePack.decode(b));
+		function(b:Bytes):Result<MachineQuery, WireError> return MessagePack.decode(b), function(v:MachineSessions) return MessagePack.encode(v),
+		function(b:Bytes):Result<MachineSessions, WireError> return MessagePack.decode(b));
 	public static final OPEN = new RpcMethod<OpenWorkspace, WorkspaceStream>(181, function(v:OpenWorkspace) return MessagePack.encode(v),
-		function(b:Bytes):OpenWorkspace return MessagePack.decode(b), function(v:WorkspaceStream) return MessagePack.encode(v),
-		function(b:Bytes):WorkspaceStream return MessagePack.decode(b));
+		function(b:Bytes):Result<OpenWorkspace, WireError> return MessagePack.decode(b), function(v:WorkspaceStream) return MessagePack.encode(v),
+		function(b:Bytes):Result<WorkspaceStream, WireError> return MessagePack.decode(b));
 	public static final CLOSE = new RpcMethod<CloseWorkspace, CloseWorkspace>(182, function(v:CloseWorkspace) return MessagePack.encode(v),
-		function(b:Bytes):CloseWorkspace return MessagePack.decode(b), function(v:CloseWorkspace) return MessagePack.encode(v),
-		function(b:Bytes):CloseWorkspace return MessagePack.decode(b));
+		function(b:Bytes):Result<CloseWorkspace, WireError> return MessagePack.decode(b), function(v:CloseWorkspace) return MessagePack.encode(v),
+		function(b:Bytes):Result<CloseWorkspace, WireError> return MessagePack.decode(b));
 
 	public static function encodeChange(value:DirectoryChange):Bytes
 		return MessagePack.encode(value);
 
-	public static function decodeChange(bytes:Bytes):DirectoryChange
+	public static function decodeChange(bytes:Bytes):Result<DirectoryChange, WireError>
 		return MessagePack.decode(bytes);
 
 	/** Whether a request names a bounded workspace on a bounded machine; anything else is `invalid_request`. */

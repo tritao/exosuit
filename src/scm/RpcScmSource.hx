@@ -9,6 +9,7 @@ import workspace.service.WorkspaceScmProtocol;
 import workspace.service.WorkspaceScmProtocol.ScmWatchEvent;
 import workspace.service.WorkspaceScmProtocol.WorkspaceScmRepository;
 import workspace.service.WorkspaceScmProtocol.WorkspaceScmSnapshot;
+import workspace.transport.RpcFailures;
 
 private typedef SourceListener = ScmRepository->Null<ScmSnapshot>->Void;
 
@@ -532,6 +533,6 @@ class RpcScmSource implements ScmSource implements ScmRemoteReader {
 		return new ScmError(value.code, value.message, value.retryable);
 
 	static function fromRpcError(value:RpcError):ScmError
-		return new ScmError(value.code == null ? "operation_failed" : value.code,
-			value.message == null ? "Workspace SCM request failed" : value.message, value.ambiguous);
+		return new ScmError(value.code() ?? "operation_failed", RpcFailures.message(value) ?? "Workspace SCM request failed",
+			value.mayHaveRun());
 }

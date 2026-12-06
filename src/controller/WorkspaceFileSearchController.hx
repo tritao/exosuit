@@ -6,6 +6,7 @@ import workspace.client.WorkspaceFileClient;
 import workspace.service.WorkspaceFileProtocol.FileSearchHandle;
 import workspace.service.WorkspaceFileProtocol.FileSearchMatch;
 import workspace.service.WorkspaceFileProtocol.FileSearchPageResult;
+import workspace.transport.RpcFailures;
 
 /**
 	Owns the cancellable, paged RPC lifecycle for a connected workspace search. A workspace serving several folders is
@@ -183,7 +184,7 @@ class WorkspaceFileSearchController {
 		}, function(rpcError) {
 			if (!isCurrent(token, attachment, client)) return;
 			if (rootGone(rpcError) && skipRoot(token, attachment, client)) return;
-			fail(token, rpcError == null ? "Workspace search could not start" : rpcError.message);
+			fail(token, rpcError == null ? "Workspace search could not start" : RpcFailures.message(rpcError));
 		});
 	}
 
@@ -233,13 +234,13 @@ class WorkspaceFileSearchController {
 		}, function(rpcError) {
 			if (!isCurrent(token, attachment, client)) return;
 			if (rootGone(rpcError) && skipRoot(token, attachment, client)) return;
-			fail(token, rpcError == null ? "Workspace search failed" : rpcError.message);
+			fail(token, rpcError == null ? "Workspace search failed" : RpcFailures.message(rpcError));
 		});
 	}
 
 	/** The service says the root is not attached (it was detached mid-search); any other error is a real failure. */
 	static function rootGone(rpcError:Null<haxeon.rpc.RpcError>):Bool
-		return rpcError != null && rpcError.code == "unknown_root";
+		return rpcError != null && rpcError.code() == "unknown_root";
 
 	/**
 		A root that was detached while others are queued is left out and the search goes on with the next. True when it

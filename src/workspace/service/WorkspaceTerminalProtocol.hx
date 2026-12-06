@@ -4,6 +4,7 @@ import haxe.io.Bytes;
 import haxe.Int64;
 import haxeon.rpc.RpcMethod;
 import std.wire.MessagePack;
+import std.wire.WireError;
 
 @:wire typedef TerminalTheme = {
 @:id(1) var foreground:Int;
@@ -174,12 +175,12 @@ import std.wire.MessagePack;
 class WorkspaceTerminalProtocol {
   public static final RESTART = new RpcMethod<TerminalRestart, TerminalInfo>(156,
     function(v:TerminalRestart) return MessagePack.encode(v),
-    function(b:Bytes):TerminalRestart return MessagePack.decode(b),
+    function(b:Bytes):Result<TerminalRestart, WireError> return MessagePack.decode(b),
     function(v:TerminalInfo) return MessagePack.encode(v),
-    function(b:Bytes):TerminalInfo return MessagePack.decode(b));
+    function(b:Bytes):Result<TerminalInfo, WireError> return MessagePack.decode(b));
   public static inline final CHANGED = 139;
   public static function encodeChange(value:TerminalTarget):Bytes return MessagePack.encode(value);
-  public static function decodeChange(bytes:Bytes):TerminalTarget return MessagePack.decode(bytes);
+  public static function decodeChange(bytes:Bytes):Result<TerminalTarget, WireError> return MessagePack.decode(bytes);
   public static final UNWATCH = new RpcMethod<TerminalTarget, TerminalTarget>(155,
     encodeChange, decodeChange, encodeChange, decodeChange);
   public static inline final CATALOG_PAGE_LIMIT = 6;
@@ -189,71 +190,71 @@ class WorkspaceTerminalProtocol {
   public static final LIST = new RpcMethod<TerminalCatalogQuery, TerminalCatalog>(
     115,
     function(v:TerminalCatalogQuery) return MessagePack.encode(v),
-    function(b:Bytes):TerminalCatalogQuery return MessagePack.decode(b),
+    function(b:Bytes):Result<TerminalCatalogQuery, WireError> return MessagePack.decode(b),
     function(v:TerminalCatalog) return MessagePack.encode(v),
-    function(b:Bytes):TerminalCatalog return MessagePack.decode(b)
+    function(b:Bytes):Result<TerminalCatalog, WireError> return MessagePack.decode(b)
   );
   public static final RENAME = new RpcMethod<TerminalRename, TerminalRecord>(
     116,
     function(v:TerminalRename) return MessagePack.encode(v),
-    function(b:Bytes):TerminalRename return MessagePack.decode(b),
+    function(b:Bytes):Result<TerminalRename, WireError> return MessagePack.decode(b),
     function(v:TerminalRecord) return MessagePack.encode(v),
-    function(b:Bytes):TerminalRecord return MessagePack.decode(b)
+    function(b:Bytes):Result<TerminalRecord, WireError> return MessagePack.decode(b)
   );
   public static final FORGET = new RpcMethod<TerminalForget, TerminalTarget>(
     117,
     function(v:TerminalForget) return MessagePack.encode(v),
-    function(b:Bytes):TerminalForget return MessagePack.decode(b),
+    function(b:Bytes):Result<TerminalForget, WireError> return MessagePack.decode(b),
     function(v:TerminalTarget) return MessagePack.encode(v),
-    function(b:Bytes):TerminalTarget return MessagePack.decode(b)
+    function(b:Bytes):Result<TerminalTarget, WireError> return MessagePack.decode(b)
   );
   public static final OPEN = new RpcMethod<TerminalOpen, TerminalInfo>(
     110,
     function(v:TerminalOpen) return MessagePack.encode(v),
-    function(b:Bytes):TerminalOpen return MessagePack.decode(b),
+    function(b:Bytes):Result<TerminalOpen, WireError> return MessagePack.decode(b),
     function(v:TerminalInfo) return MessagePack.encode(v),
-    function(b:Bytes):TerminalInfo return MessagePack.decode(b)
+    function(b:Bytes):Result<TerminalInfo, WireError> return MessagePack.decode(b)
   );
   public static final INPUT = new RpcMethod<TerminalInput, TerminalInfo>(
     112,
     function(v:TerminalInput) return MessagePack.encode(v),
-    function(b:Bytes):TerminalInput return MessagePack.decode(b),
+    function(b:Bytes):Result<TerminalInput, WireError> return MessagePack.decode(b),
     function(v:TerminalInfo) return MessagePack.encode(v),
-    function(b:Bytes):TerminalInfo return MessagePack.decode(b)
+    function(b:Bytes):Result<TerminalInfo, WireError> return MessagePack.decode(b)
   );
   public static final RESIZE = new RpcMethod<TerminalResize, TerminalInfo>(
     113,
     function(v:TerminalResize) return MessagePack.encode(v),
-    function(b:Bytes):TerminalResize return MessagePack.decode(b),
+    function(b:Bytes):Result<TerminalResize, WireError> return MessagePack.decode(b),
     function(v:TerminalInfo) return MessagePack.encode(v),
-    function(b:Bytes):TerminalInfo return MessagePack.decode(b)
+    function(b:Bytes):Result<TerminalInfo, WireError> return MessagePack.decode(b)
   );
   public static final TERMINATE = new RpcMethod<TerminalTarget, TerminalInfo>(
     114,
     function(v:TerminalTarget) return MessagePack.encode(v),
-    function(b:Bytes):TerminalTarget return MessagePack.decode(b),
+    function(b:Bytes):Result<TerminalTarget, WireError> return MessagePack.decode(b),
     function(v:TerminalInfo) return MessagePack.encode(v),
-    function(b:Bytes):TerminalInfo return MessagePack.decode(b)
+    function(b:Bytes):Result<TerminalInfo, WireError> return MessagePack.decode(b)
   );
   public static final SET_CONTROL = new RpcMethod<TerminalControl, TerminalInfo>(
     118,
     function(v:TerminalControl) return MessagePack.encode(v),
-    function(b:Bytes):TerminalControl return MessagePack.decode(b),
+    function(b:Bytes):Result<TerminalControl, WireError> return MessagePack.decode(b),
     function(v:TerminalInfo) return MessagePack.encode(v),
-    function(b:Bytes):TerminalInfo return MessagePack.decode(b)
+    function(b:Bytes):Result<TerminalInfo, WireError> return MessagePack.decode(b)
   );
   public static final REPLAY = new RpcMethod<TerminalReplayQuery, TerminalReplay>(
     138,
     function(v:TerminalReplayQuery) return MessagePack.encode(v),
-    function(b:Bytes):TerminalReplayQuery return MessagePack.decode(b),
+    function(b:Bytes):Result<TerminalReplayQuery, WireError> return MessagePack.decode(b),
     function(v:TerminalReplay) return MessagePack.encode(v),
-    function(b:Bytes):TerminalReplay return MessagePack.decode(b)
+    function(b:Bytes):Result<TerminalReplay, WireError> return MessagePack.decode(b)
   );
   public static final SNAPSHOT = new RpcMethod<TerminalSnapshotQuery, TerminalScreenSnapshot>(
     119,
     function(v:TerminalSnapshotQuery) return MessagePack.encode(v),
-    function(b:Bytes):TerminalSnapshotQuery return MessagePack.decode(b),
+    function(b:Bytes):Result<TerminalSnapshotQuery, WireError> return MessagePack.decode(b),
     function(v:TerminalScreenSnapshot) return MessagePack.encode(v),
-    function(b:Bytes):TerminalScreenSnapshot return MessagePack.decode(b)
+    function(b:Bytes):Result<TerminalScreenSnapshot, WireError> return MessagePack.decode(b)
   );
 }

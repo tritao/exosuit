@@ -78,14 +78,14 @@ class WorkspaceRpcServer {
 	static function answerFolders(change:Array<String>->Array<String>, request:workspace.service.WorkspaceFoldersProtocol.FoldersSetRequest,
 			context:haxeon.rpc.RpcContext<workspace.service.WorkspaceFoldersProtocol.FoldersSetResult>):Void {
 		if (request == null || request.folders == null) {
-			context.fail(new RpcError("invalid_request", "Invalid folder list", false));
+			context.fail(Remote("invalid_request", "Invalid folder list", false));
 			return;
 		}
 		try {
 			var folders = change(request.folders);
 			context.respond({folders: folders, roots: folders.length == 0 ? 1 : folders.length});
 		} catch (error:Dynamic) {
-			context.fail(new RpcError("invalid_folders", Std.string(error), false));
+			context.fail(Remote("invalid_folders", Std.string(error), false));
 		}
 	}
 
@@ -248,11 +248,11 @@ class WorkspaceRpcServer {
 					if (currentIdentity != null)
 						peer.connection.register(WorkspaceProtocol.IDENTITY, function(request, context) {
 							if (grants.indexOf(WorkspaceProtocol.READ) < 0 || grants.indexOf(WorkspaceProtocol.IDENTITY_CAPABILITY) < 0) {
-								context.fail(new RpcError("unauthorized", "Identity query denied", false));
+								context.fail(Remote("unauthorized", "Identity query denied", false));
 								return;
 							}
 							if (request.workspace != service.id) {
-								context.fail(new RpcError("invalid_request", "Invalid workspace identity query", false));
+								context.fail(Remote("invalid_request", "Invalid workspace identity query", false));
 								return;
 							}
 							context.respond({workspace: currentIdentity.workspace, root: currentIdentity.root, instance: currentIdentity.instance});
