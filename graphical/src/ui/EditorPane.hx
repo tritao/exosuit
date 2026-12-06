@@ -370,6 +370,21 @@ class EditorPane implements View {
 	 * edit is announced (willEditRetained): otherwise the feedback pass does not send it to native layout, which keeps the old
 	 * size and trailing space until the pane is built again.
 	 */
+	/**
+		The text field's root inside the scroll view: the key target the editor's own keys match, and the node whose size
+		follows the source (applySourceGeometry). TODO(layout-feedback): that resize edits a root the text field built, after
+		layout, which haxeon main no longer allows (willEditRetained, layout feedback deleted: 606e0b9a1, 0a8e039a9); it
+		reads the node through ViewRoot until that is redesigned.
+	**/
+	@:access(haxeon.ui.core.ViewRoot)
+	function findEditor(root:haxeon.ui.core.ViewRoot):Null<haxeon.ui.core.RenderNode> {
+		var found:Null<haxeon.ui.core.RenderNode> = null;
+		root.node().walk(function(child) {
+			if (found == null && child.focusable && child.styleKey == "editor:" + document.id) found = child;
+		});
+		return found;
+	}
+
 	function applySourceGeometry(context:haxeon.ui.core.BuildContext, node:Null<haxeon.ui.core.RenderNode>):Bool {
 		if (node == null) return false;
 		var latest = haxeon.ui.core.RenderNode.latest(node), style = latest.layout.style;
@@ -384,8 +399,8 @@ class EditorPane implements View {
 		return changed;
 	}
 
-	public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.RenderNode {
-		var viewportNode:Null<haxeon.ui.core.RenderNode> = null;
+	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
+		var viewportNode:Null<haxeon.ui.core.ViewRoot> = null;
 		var editorNode:Null<haxeon.ui.core.RenderNode> = null;
 		var gutter = new EditorGutter("gutter:" + document.id, document.buffer,
 			color(editorTheme.foregroundMuted), color(editorTheme.surface), fontSize, selection.cursor.line,
@@ -501,19 +516,12 @@ class EditorPane implements View {
 			return {width: viewportGeometry.contentWidth, height: viewportGeometry.contentHeight};
 		};
 		viewport.scrollbarOverlayHost = container;
-		var node = viewport.build(context);
-		viewportNode = node;
-		node.walk(function(child) {
-			if (child.focusable && child.styleKey == "editor:" + document.id) editorNode = child;
-		});
-
-		node.onResolved(function(_) {
-			var handler = onResolvedEditor;
-			if (handler == null) return;
-			node.walk(function(child) {
-				if (child.focusable && child.styleKey == "editor:" + document.id)
-					handler(node.globalBounds(), child.id);
-			});
+		var scroll = new haxeon.ui.core.RootModifier();
+		scroll.onResolved(function(_) {
+			var handler = onResolvedEditor, node = viewportNode;
+			if (handler == null || node == null) return;
+			var editor = findEditor(node);
+			if (editor != null) handler(node.globalBounds(), editor.id);
 		});
 		var activate = function(event:haxeon.ui.core.UiEvent) { if (onActivated != null) onActivated(); };
 		// Capture: focus entering the pane (the text area, a scrollbar, the minimap) activates it, as a pointer press does.
@@ -526,10 +534,10 @@ class EditorPane implements View {
 			event.preventDefault();
 			event.stopPropagation();
 		};
-		node.on(haxeon.ui.core.UiEvent.UiEventKind.PointerDown, function(event) {
+		scroll.on(haxeon.ui.core.UiEvent.UiEventKind.PointerDown, function(event) {
 			if (event.button == 1) requestMenu(event);
 		});
-		node.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, function(event) {
+		scroll.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, function(event) {
 			if (haxeon.ui.core.UiKey.isContextMenuRequest(event.key, event.modifiers)) requestMenu(event);
 		});
 		container.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, function(event) {
@@ -550,15 +558,18 @@ class EditorPane implements View {
 		container.on(haxeon.ui.core.UiEvent.UiEventKind.FocusLost, function(_) {
 			if (updateDefinitionUnderline(false)) onEdited();
 		}, UiEventPhase.Capture);
-		node.on(haxeon.ui.core.UiEvent.UiEventKind.HoverLeave, function(_) {
+		scroll.on(haxeon.ui.core.UiEvent.UiEventKind.HoverLeave, function(_) {
 			pointerOffset = -1;
 			if (updateDefinitionUnderline(false)) onEdited();
 		});
+		var node = context.build(viewport, scroll);
+		viewportNode = node;
+		editorNode = findEditor(node);
 		container.add(gutter.build(context));
 		container.add(node);
 		if (!minimapEnabled) return container;
 		minimap.applicationZoom = applicationZoom;
-		var preview = minimap.build(context);
+		var preview = minimap.makeNode(context);
 		preview.layout.style.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
 		preview.layout.style.zIndex = 10;
 		container.add(preview);

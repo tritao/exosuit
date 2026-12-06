@@ -8,6 +8,7 @@ import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceTerminalProtocol;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 
@@ -21,7 +22,7 @@ private class Item implements View {
  final key:String;
  public var duringBuild:Null<Void->Void>;
  public function new(model:WorkbenchTreeModel,key:String) {this.model=model;this.key=key;}
- public function build(context:BuildContext):RenderNode {
+ public function body(context:BuildContext):ViewRoot {
   var rows:Array<haxeon.ui.widgets.KeyedView>=[new haxeon.ui.widgets.KeyedView(key,model.buildItem(key))];
   var node=new haxeon.ui.widgets.layout.Column("wrap",rows,new haxeon.ui.LayoutStyle()).build(context);
   // A pointer event between the build and the first layout.

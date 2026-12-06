@@ -4,6 +4,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
@@ -26,7 +27,7 @@ class WorkbenchGroupLabel implements View {
 	public function new(name:String, directory:Null<String>, root:Null<String>, ?workspaceName:String, anotherWindow:Bool = false) {
 		this.name = name; this.directory = directory; this.root = root; this.workspaceName = workspaceName; this.anotherWindow = anotherWindow;
 	}
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle(); style.width = LayoutAxis.stretch(); style.childGap = 6;
 		style.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center; style.clipHorizontal = true;
 		var children = [
@@ -41,12 +42,13 @@ class WorkbenchGroupLabel implements View {
 			new Text((directory == null ? name : name + "\n" + directory) + (anotherWindow ? "\n" + WorkbenchMachineLabel.OTHER_WINDOW_TIP : "")), 0, 28);
 		tooltip.requirePointerMovement = true;
 		tooltip.fillAnchor = true;
-		var node = tooltip.build(context);
-		node.semantics = new Semantics(AccessibilityRole.Text);
-		node.semantics.label = "Group " + name + (workspaceName == null ? "" : " in workspace " + workspaceName)
+		var semantics = new Semantics(AccessibilityRole.Text);
+		semantics.label = "Group " + name + (workspaceName == null ? "" : " in workspace " + workspaceName)
 			+ (directory == null ? "" : " · " + directory);
-		if (anotherWindow) node.semantics.label += ", " + WorkbenchMachineLabel.OTHER_WINDOW_TIP.toLowerCase();
-		return node;
+		if (anotherWindow) semantics.label += ", " + WorkbenchMachineLabel.OTHER_WINDOW_TIP.toLowerCase();
+		var label = new haxeon.ui.core.RootModifier();
+		label.semantics = semantics;
+		return context.build(tooltip, label);
 	}
 
 	/**
@@ -68,9 +70,9 @@ class WorkbenchGroupLabel implements View {
 private class MutedDirectory implements View {
 	final value:String;
 	public function new(value:String) this.value = value;
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var node = new MiddleEllipsisText("group-directory", value, true,
-			new haxeon.ui.core.TextStyleOverride(null, 12)).build(context);
+			new haxeon.ui.core.TextStyleOverride(null, 12)).makeNode(context);
 		node.layout.textColor = context.theme.tokens.textSecondary;
 		return node;
 	}

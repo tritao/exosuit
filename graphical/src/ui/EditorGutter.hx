@@ -17,6 +17,7 @@ import haxeon.ui.TextStyle.ParagraphStyle;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import editor.TextBuffer;
@@ -70,7 +71,7 @@ class EditorGutter implements View {
 		this.onMarkerClick = onMarkerClick;
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		this.context = context;
 		var fonts = context.fonts;
 		if (fonts == null || fonts.isDisposed()) throw "Editor gutters require fonts";

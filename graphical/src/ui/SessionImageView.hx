@@ -9,6 +9,7 @@ import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
@@ -24,7 +25,7 @@ class SessionImageView implements View {
    ?loadImage:(String, (Null<haxe.io.Bytes>, Null<String>)->Void)->Void) {
   this.key=key; this.alt=alt; this.destination=destination; this.resolvePath=resolvePath; this.openLink=openLink; this.frame=frame; this.loadImage=loadImage;
  }
- public function build(context:BuildContext):RenderNode {
+ public function body(context:BuildContext):ViewRoot {
   return context.withScope(new Key(key), function() {
    var state = context.resourceState(context.id("image-resource"), function() return new SessionImageState(), function(value) value.dispose()).value;
    state.target(destination);
@@ -97,5 +98,5 @@ private class SessionImageState {
 private class SessionImageNode implements View {
  final node:RenderNode;
  public function new(node:RenderNode) this.node = node;
- public function build(context:BuildContext):RenderNode return node;
+ public function body(context:BuildContext):ViewRoot return node;
 }

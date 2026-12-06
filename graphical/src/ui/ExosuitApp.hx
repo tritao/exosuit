@@ -22,6 +22,7 @@ import sys.FileSystem;
 import sys.io.File;
 import haxeon.ui.core.Command;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.Shortcut;
 import haxeon.ui.core.UiContext;
@@ -3028,19 +3029,24 @@ private class SidebarHoverRebuild implements View {
 		this.rebuild = rebuild;
 	}
 
-	public function build(context:haxeon.ui.core.BuildContext):RenderNode {
-		var node = host.build(context);
+	public function body(context:haxeon.ui.core.BuildContext):ViewRoot {
 		var visible = host.headerActionsVisible;
-		if (visible == null) return node;
-		var shown = visible(node);
+		if (visible == null) return host.build(context);
+		var node:Null<ViewRoot> = null;
+		var shown = false;
 		var changed = function(_:UiEvent) {
-			if (visible(node) != shown) { shown = !shown; rebuild(); }
+			var root = node;
+			if (root != null && visible(root) != shown) { shown = !shown; rebuild(); }
 		};
-		node.on(UiEventKind.HoverEnter, changed, haxeon.ui.core.UiEvent.UiEventPhase.Target);
-		node.on(UiEventKind.HoverLeave, changed, haxeon.ui.core.UiEvent.UiEventPhase.Target);
-		node.on(UiEventKind.Focus, changed, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
-		node.on(UiEventKind.Blur, changed, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
-		return node;
+		var hover = new haxeon.ui.core.RootModifier();
+		hover.on(UiEventKind.HoverEnter, changed, haxeon.ui.core.UiEvent.UiEventPhase.Target);
+		hover.on(UiEventKind.HoverLeave, changed, haxeon.ui.core.UiEvent.UiEventPhase.Target);
+		hover.on(UiEventKind.Focus, changed, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
+		hover.on(UiEventKind.Blur, changed, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
+		var root = context.build(host, hover);
+		node = root;
+		shown = visible(root);
+		return root;
 	}
 }
 

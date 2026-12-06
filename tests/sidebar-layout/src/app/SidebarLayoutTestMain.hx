@@ -304,7 +304,7 @@ private class AlignedHeadersFixture implements haxeon.ui.core.View {
   style.width = haxeon.ui.LayoutAxis.fixed(24); style.height = haxeon.ui.LayoutAxis.fixed(24);
   return new haxeon.ui.widgets.controls.IconButton(key, haxeon.ui.icons.IconName.Plus, "Header action", null, style);
  }
- public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.RenderNode {
+ public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
   var sidebarView = new haxeon.ui.sidebar.SidebarHost("aligned-sidebar", sidebar, function(id) sidebar.select(id));
   sidebarView.headerActions = function(_) return action("sidebar-action");
   var editor = new haxeon.ui.widgets.controls.Tabs("aligned-editor", items("editor-"), "editor-Terminal 9");

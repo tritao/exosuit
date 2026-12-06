@@ -10,6 +10,8 @@ import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RootModifier;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
@@ -51,7 +53,7 @@ class QuickPickView implements View {
 		return StringTools.endsWith(title, ":") ? title.substr(0, title.length - 1) : title;
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key("quick-pick"), function() {
 			var width = Math.max(1.0, Math.min(720.0, context.viewportWidth - 24.0));
 			picker.rowHeight = provider.prompt.length == 0 && width < 520 ? 52 : 32;
@@ -158,16 +160,17 @@ private class QuickPickGear implements View {
 	public function new(color:haxeon.ui.Color, configure:Void->Void) {
 		this.color = color; this.configure = configure;
 	}
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle(); style.width = LayoutAxis.fixed(24); style.height = LayoutAxis.fixed(24);
 		style.childDistribution = haxeon.ui.LayoutStyle.LayoutDistribution.Center;
 		style.childAlignY = LayoutAlignmentY.Center;
 		var icon:View = new haxeon.ui.widgets.Icon("configure-keybinding", haxeon.ui.icons.IconName.Settings, 16, color);
-		var node = new Row("cv-configure", [new KeyedView("icon", icon)], style).build(context);
-		node.semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Button, "Configure Keybinding");
-		node.semantics.actions = haxeon.ui.semantics.Semantics.AccessibilityAction.Activate;
-		node.on(UiEventKind.Click, function(event) { event.stopPropagation(); configure(); });
-		node.on(UiEventKind.Activate, function(event) { event.stopPropagation(); configure(); });
-		return node;
+		var gear = new RootModifier();
+		var semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Button, "Configure Keybinding");
+		semantics.actions = haxeon.ui.semantics.Semantics.AccessibilityAction.Activate;
+		gear.semantics = semantics;
+		gear.on(UiEventKind.Click, function(event) { event.stopPropagation(); configure(); });
+		gear.on(UiEventKind.Activate, function(event) { event.stopPropagation(); configure(); });
+		return context.build(new Row("cv-configure", [new KeyedView("icon", icon)], style), gear);
 	}
 }

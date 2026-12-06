@@ -6,6 +6,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.KeyedView;
@@ -61,7 +62,7 @@ class SessionQuestionForm implements View {
   if (haxe.io.Bytes.ofString(encoded).length > 8192) { oversized=true; return null; }
   return encoded;
  }
- public function build(context:BuildContext):RenderNode {
+ public function body(context:BuildContext):ViewRoot {
   var tokens=context.theme.tokens, rows:Array<KeyedView> = [];
   if (questions != null) for (index in 0...questions.length) {
    var question=questions[index], draft:QuestionDraft=cast drafts.get(question.id);

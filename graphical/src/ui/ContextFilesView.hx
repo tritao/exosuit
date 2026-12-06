@@ -5,6 +5,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.widgets.text.Text;
@@ -43,7 +44,7 @@ class ContextFilesView implements View {
 		if (now >= nextRefresh) { current.refresh(); nextRefresh = now + 0.5; }
 		if (current.revision() != before) changed();
 	}
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key("context-files"), function() {
 			var paths = roots(), next = identity() + ":" + paths.join("\n");
 			if (key != next) { dispose(); key = next; }

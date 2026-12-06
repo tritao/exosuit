@@ -7,6 +7,8 @@ import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RootModifier;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
@@ -14,6 +16,7 @@ import haxeon.ui.widgets.text.TextField;
 import haxeon.ui.widgets.text.TextEditorState.TextSelection;
 
 /** One inline editing session; the controller owns the filesystem operation. */
+@:access(haxeon.ui.core.ViewRoot)
 class ExplorerRename implements View {
 	public final path:String;
 	public final directory:Bool;
@@ -52,7 +55,7 @@ class ExplorerRename implements View {
 		if (rename(destination)) done(destination);
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key("explorer-rename:" + path), function() {
 			var style = new LayoutStyle();
 			style.width = LayoutAxis.grow();
@@ -64,12 +67,15 @@ class ExplorerRename implements View {
 			}, style, "Rename file or folder", new TextStyle(fontSize), context.theme.tokens.textPrimary,
 				onSubmit:function(_) submit(), onSelectionChange:function(_) selectName = false,
 				selectionProvider:selectName ? function() return new TextSelection(0, selectionEnd) : null);
-			var node = field.build(context);
-			if (focusPending) { context.requestFocusAfterLayout(node.id); focusPending = false; }
-			node.on(UiEventKind.KeyDown, function(event) {
-				if (event.key == UiKey.Escape) {
+			var editing = new RootModifier();
+			var built:Null<ViewRoot> = null;
+			editing.onRoot(function(root) built = root);
+			editing.on(UiEventKind.KeyDown, function(event) {
+				var field = built;
+				if (event.key == UiKey.Escape && field != null) {
 					done(null); event.preventDefault();
-					var row = node.parent;
+					// Focus goes back to the tree row around the field: its ancestors, read, never changed.
+					var row = field.node().parent;
 					while (row != null && !row.focusable) row = row.parent;
 					if (row != null) {
 						context.requestFocusAfterLayout(row.id);
@@ -78,11 +84,13 @@ class ExplorerRename implements View {
 				}
 				event.stopPropagation();
 			});
-			node.on(UiEventKind.KeyRepeat, function(event) event.stopPropagation());
-			node.on(UiEventKind.Click, function(event) event.stopPropagation());
-			node.on(UiEventKind.PointerDown, function(event) event.stopPropagation());
-			node.on(UiEventKind.Blur, function(_) done(null));
-			node.on(UiEventKind.FocusLost, function(_) done(null));
+			editing.on(UiEventKind.KeyRepeat, function(event) event.stopPropagation());
+			editing.on(UiEventKind.Click, function(event) event.stopPropagation());
+			editing.on(UiEventKind.PointerDown, function(event) event.stopPropagation());
+			editing.on(UiEventKind.Blur, function(_) done(null));
+			editing.on(UiEventKind.FocusLost, function(_) done(null));
+			var node = context.build(field, editing);
+			if (focusPending) { context.requestFocusAfterLayout(node.id); focusPending = false; }
 			return node;
 		});
 	}

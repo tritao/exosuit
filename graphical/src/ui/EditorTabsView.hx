@@ -17,6 +17,7 @@ import haxeon.editor.TextDocument;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.State;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
@@ -49,7 +50,7 @@ class EditorTabsView implements View {
 		this.decorationRevision = decorationRevision;
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key("editor-tab-icons"), function() {
 			var visibleTooltip = context.resourceState(context.id("tab-tooltip-visible"),
 				function():Null<String> return null, function(_) {});
@@ -210,7 +211,7 @@ class EditorTabsView implements View {
 private class BuiltTabView implements View {
 	final node:RenderNode;
 	public function new(node:RenderNode) this.node = node;
-	public function build(context:BuildContext):RenderNode return node;
+	public function body(context:BuildContext):ViewRoot return node;
 }
 
 private class TabScrollState {

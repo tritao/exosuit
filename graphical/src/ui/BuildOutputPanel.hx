@@ -7,6 +7,7 @@ import haxeon.ui.LayoutStyle;
 import build.BuildLogLine;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.KeyedView;
@@ -33,7 +34,7 @@ class BuildOutputPanel implements View {
 		this.roots = roots;
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var output = host.currentBuildOutput;
 		if (output != null && roots != null) {
 			var included = false;

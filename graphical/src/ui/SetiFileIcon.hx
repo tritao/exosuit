@@ -5,6 +5,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.LayoutNode.LayoutVisualKind;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 
 /** Decorative glyph; the containing tree item or tab owns the accessible filename. */
@@ -21,7 +22,7 @@ class SetiFileIcon implements View {
 		this.compact = compact;
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var layout = atlas.layout(iconId, dark);
 		var metrics = layout.measure();
 		var style = new LayoutStyle();

@@ -12,6 +12,8 @@ import haxeon.ui.TextLayout.TextPosition;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RootModifier;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.RenderNode.CursorShape;
@@ -83,7 +85,7 @@ class CodexMarkdownView implements View {
     return true;
   }
 
-  public function build(context:BuildContext):RenderNode {
+  public function body(context:BuildContext):ViewRoot {
     var faces = context.resourceState(context.id("markdown-emphasis-faces"), MarkdownEmphasis.acquire, function(value) value.dispose()).value;
     var emphasisRuns = 0;
     function emphasisFace(value:String, bold:Bool, italic:Bool):Null<haxeon.ui.FontCollection> {
@@ -299,19 +301,19 @@ private class CodexMarkdownLink implements View {
     this.label = label; this.destination = destination; this.size = size; this.openLink = openLink; this.face = face; this.code = code; this.variant = variant;
   }
 
-  public function build(context:BuildContext):RenderNode {
+  public function body(context:BuildContext):ViewRoot {
     var layout = new LayoutStyle(); layout.width = LayoutAxis.fit();
     var view:View = face == null || code ? new Text(label, layout, context.theme.tokens.accent,
       TextStyleOverride.text(size, null, null, code ? FontFamily.Monospace : FontFamily.Default)) :
       new ui.MarkdownEmphasis.MarkdownEmphasisText(label, size, context.theme.tokens.accent, face, variant);
-    var node = view.build(context);
-    node.focusable = true;
-    node.cursor = CursorShape.Hand;
+    var link = new RootModifier();
+    link.focusable = true;
+    link.cursor = CursorShape.Hand;
     var semantics = new Semantics(AccessibilityRole.Link, label, destination);
     semantics.actions = AccessibilityAction.Activate;
-    node.semantics = semantics;
-    node.on(UiEventKind.Click, function(_) openLink(destination));
-    node.on(UiEventKind.Activate, function(_) openLink(destination));
-    return node;
+    link.semantics = semantics;
+    link.on(UiEventKind.Click, function(_) openLink(destination));
+    link.on(UiEventKind.Activate, function(_) openLink(destination));
+    return context.build(view, link);
   }
 }

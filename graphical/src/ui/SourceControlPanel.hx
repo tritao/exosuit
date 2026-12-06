@@ -7,6 +7,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.View;
@@ -90,7 +91,7 @@ class SourceControlPanel implements View {
 
 	public function refresh():Void model.refresh();
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var tokens = context.theme.tokens;
 		var rows:Array<KeyedView> = [];
 		var headerStyle = new LayoutStyle();
@@ -192,7 +193,21 @@ class SourceControlPanel implements View {
 			commitColumnStyle.direction = haxeon.ui.LayoutStyle.LayoutDirection.TopToBottom;
 			commitColumnStyle.childGap = 5.0;
 			commitColumnStyle.padding = new Insets(8.0, 8.0, 8.0, 8.0);
-			rows.push(new KeyedView("commit", new Column("scm-commit", [new KeyedView("editor", editor),
+			// A requested focus goes to the message field (its root, labelled "Commit message") once it is laid out.
+			var editorView:View = editor;
+			if (commitFocusRequested) {
+				var focus = new haxeon.ui.core.RootModifier();
+				var built:Null<ViewRoot> = null;
+				focus.onRoot(function(root) built = root);
+				focus.onResolved(function(_) {
+					var root = built;
+					var field = root == null ? null : ViewRoots.find(root, root.id);
+					if (commitFocusRequested && field != null && field.focusable && field.enabled && context.requestFocus(field.id))
+						commitFocusRequested = false;
+				});
+				editorView = focus.modify(editor);
+			}
+			rows.push(new KeyedView("commit", new Column("scm-commit", [new KeyedView("editor", editorView),
 				new KeyedView("subject", subjectLabel), new KeyedView("actions", commitActions)], commitColumnStyle)));
 		}
 		var style = new LayoutStyle();
@@ -200,12 +215,7 @@ class SourceControlPanel implements View {
 		style.height = LayoutAxis.grow();
 		style.direction = haxeon.ui.LayoutStyle.LayoutDirection.TopToBottom;
 		style.childGap = 2.0;
-		var node = new Column("source-control-panel", rows, style).build(context);
-		if (commitFocusRequested) node.walk(function(child) {
-			if (child.focusable && child.semantics != null && child.semantics.label == "Commit message")
-				child.onResolved(function(_) { if (commitFocusRequested && child.enabled && context.requestFocus(child.id)) commitFocusRequested = false; });
-		});
-		return node;
+		return new Column("source-control-panel", rows, style).build(context);
 	}
 
 	function message(key:String, value:String, color:haxeon.ui.Color):KeyedView {

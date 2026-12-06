@@ -6,6 +6,7 @@ import haxeon.ui.Insets;
 import core.Application;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
@@ -69,7 +70,7 @@ class WorkspaceSearchPanel implements View {
 		return previewVisible;
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var search = application.search.workspaceSearch;
 		if (!remoteSearch.active && queryValue != search.query) queryValue = search.query;
 		var remoteActive = remoteSearch.active;
@@ -82,7 +83,11 @@ class WorkspaceSearchPanel implements View {
 		}
 		var style = fill(); style.padding = new Insets(6, 8, 6, 8);
 		var input = new SearchField("workspace-search-query", queryValue, this.search, null, "Search in projects");
-		var rows:Array<KeyedView> = [new KeyedView("query", input)];
+		// The query's text field, found in its own root as the "Search in projects" field.
+		var queryRoot:Null<ViewRoot> = null;
+		var query = new haxeon.ui.core.RootModifier();
+		query.onRoot(function(root) queryRoot = root);
+		var rows:Array<KeyedView> = [new KeyedView("query", query.modify(input))];
 		if (remoteActive) {
 			var modeButton = new Button(remoteSearch.mode == "content" ? "Contents" : "File names", null, function() {
 				remoteSearch.toggleMode();
@@ -155,9 +160,10 @@ class WorkspaceSearchPanel implements View {
 				}, fill(), null, scroll)));
 		}
 		var node = new Column("workspace-search-panel", rows, style).build(context);
-		if (focusQuery) {
-			var inputNode = findQuery(node);
-			if (inputNode != null) { context.requestFocusAfterLayout(inputNode.id); focusQuery = false; }
+		var built = queryRoot;
+		if (focusQuery && built != null) {
+			var inputNode = ViewRoots.firstWithRole(built, haxeon.ui.semantics.Semantics.AccessibilityRole.TextField);
+			if (inputNode != null) { context.requestFocusAfterLayout(inputNode); focusQuery = false; }
 		}
 		return node;
 	}
@@ -180,13 +186,6 @@ class WorkspaceSearchPanel implements View {
 				haxe.io.Path.withoutDirectory(root) + "/" + relative;
 		}
 		return path;
-	}
-
-	static function findQuery(node:RenderNode):Null<RenderNode> {
-		if (node.semantics != null && node.semantics.role == haxeon.ui.semantics.Semantics.AccessibilityRole.TextField &&
-			node.semantics.label == "Search in projects") return node;
-		for (child in node.children) { var found = findQuery(child); if (found != null) return found; }
-		return null;
 	}
 
 	static function firstDifference(before:String, after:String):Int {

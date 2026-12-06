@@ -21,7 +21,7 @@ class ResourceDecorationBadge implements View {
 		this.fontSize = fontSize;
 	}
 
-	public function build(context:BuildContext):haxeon.ui.core.RenderNode {
+	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {
 		var color = colorFor(decoration, context.theme);
 		var anchor = new Text(decoration.badge, null, color,
 			new TextStyleOverride(null, fontSize, null, TextWrap.None, TextAlignment.Center));
@@ -32,9 +32,9 @@ class ResourceDecorationBadge implements View {
 				TextStyleOverride.paragraph(TextWrap.WordCharacter)),
 			function() return new Rect(0, 0, context.viewportWidth, context.viewportHeight), 0.5, Above);
 		tooltip.fillAnchor = true;
-		var node = tooltip.build(context);
-		node.layout.style.width = LayoutAxis.fixed(24.0);
-		return node;
+		var badge = new haxeon.ui.core.RootModifier();
+		badge.width = LayoutAxis.fixed(24.0);
+		return context.build(tooltip, badge);
 	}
 
 	public static function colorFor(decoration:PluginResourceDecoration, theme:haxeon.ui.theme.Theme):haxeon.ui.Color

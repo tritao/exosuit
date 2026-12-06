@@ -4,6 +4,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
@@ -78,7 +79,7 @@ class WorkbenchMachineLabel implements View {
 	public static function status(message:String, warning:Bool = false):WorkbenchMachineLabel
 		return new WorkbenchMachineLabel(warning ? IconName.AlertTriangle : null, message, null, message, true, warning);
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var tokens = context.theme.tokens;
 		var style = new LayoutStyle(); style.width = LayoutAxis.stretch(); style.height = LayoutAxis.fixed(WorkbenchSessionLabel.ROW_HEIGHT);
 		style.childGap = 6; style.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center; style.clipHorizontal = true;
@@ -86,31 +87,32 @@ class WorkbenchMachineLabel implements View {
 		var glyph = icon;
 		if (glyph != null) children.push(new KeyedView("icon", new Icon("machine-row-icon", glyph, 14, warning ? tokens.warning : null)));
 		var label = new MiddleEllipsisText("machine-row-text", text, false, TextStyleOverride.text(ExosuitPalette.WORKBENCH_TEXT_SIZE));
-		children.push(new KeyedView("text", muted ? new Muted(label) : label));
+		children.push(new KeyedView("text", muted ? new Muted(label.makeNode) : label));
 		// The marker ("this window", "running") comes before the folder: a narrow side bar cuts the folder, which the
 		// tooltip and the accessibility label still give whole, rather than the workspace's state.
 		var note = detail;
 		if (note != null) children.push(new KeyedView("detail", new Muted(new Text(note, null, null,
-			new TextStyleOverride(null, 12, null, haxeon.ui.TextStyle.TextWrap.None)))));
+			new TextStyleOverride(null, 12, null, haxeon.ui.TextStyle.TextWrap.None)).makeNode)));
 		var folder = directory;
 		if (folder != null)
 			children.push(new KeyedView("directory", new Muted(new MiddleEllipsisText("machine-row-directory",
-				WorkbenchGroupLabel.shortDirectory(folder, null), true, new TextStyleOverride(null, 12)))));
+				WorkbenchGroupLabel.shortDirectory(folder, null), true, new TextStyleOverride(null, 12)).makeNode)));
 		var row = new Row("workbench-machine-row", children, style);
 		var tooltip = new haxeon.ui.widgets.overlays.Tooltip("machine-row-tooltip", row, new Text(description), 0, 28);
 		tooltip.requirePointerMovement = true;
 		tooltip.fillAnchor = true;
-		var node = tooltip.build(context);
-		node.semantics = new Semantics(AccessibilityRole.Text, description);
-		return node;
+		var label = new haxeon.ui.core.RootModifier();
+		label.semantics = new Semantics(AccessibilityRole.Text, description);
+		return context.build(tooltip, label);
 	}
 }
 
+/** A text in the secondary color: `make` is the text's own node factory (Text.makeNode, MiddleEllipsisText.makeNode). */
 private class Muted implements View {
-	final child:View;
-	public function new(child:View) this.child = child;
-	public function build(context:BuildContext):RenderNode {
-		var node = child.build(context);
+	final make:BuildContext->RenderNode;
+	public function new(make:BuildContext->RenderNode) this.make = make;
+	public function body(context:BuildContext):ViewRoot {
+		var node = make(context);
 		node.layout.textColor = context.theme.tokens.textSecondary;
 		return node;
 	}

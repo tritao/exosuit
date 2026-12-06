@@ -25,7 +25,7 @@ private class ExplorerInputModel implements haxeon.ui.widgets.collections.TreeVi
 private class ToolbarTooltipFixture implements haxeon.ui.core.View {
 	final offset:Float;
 	public function new(offset:Float) this.offset = offset;
-	public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.RenderNode {
+	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
 		var style = new haxeon.ui.LayoutStyle();
 		style.width = haxeon.ui.LayoutAxis.fixed(24);
 		style.height = haxeon.ui.LayoutAxis.fixed(24);
@@ -44,7 +44,7 @@ private class ToolbarTooltipFixture implements haxeon.ui.core.View {
 private class TooltipTypographyFixture implements haxeon.ui.core.View {
 	final standard:Bool;
 	public function new(standard:Bool) this.standard = standard;
-	public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.RenderNode {
+	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
 		var anchorStyle = new haxeon.ui.LayoutStyle();
 		anchorStyle.width = haxeon.ui.LayoutAxis.fixed(32); anchorStyle.height = haxeon.ui.LayoutAxis.fixed(32);
 		var anchor = new haxeon.ui.widgets.controls.Button("+", anchorStyle, null, "typography-trigger");
@@ -73,7 +73,7 @@ private class NarrowTooltipFixture implements haxeon.ui.core.View {
 	public function new(placement:haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement = Below, midpoint:Bool = false) {
 		this.placement = placement; this.midpoint = midpoint;
 	}
-	public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.RenderNode {
+	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
 		var anchorStyle = new haxeon.ui.LayoutStyle();
 		anchorStyle.width = haxeon.ui.LayoutAxis.fixed(24);
 		anchorStyle.height = haxeon.ui.LayoutAxis.fixed(24);
@@ -89,7 +89,7 @@ private class NarrowTooltipFixture implements haxeon.ui.core.View {
 
 private class ClippedToolbarFixture implements haxeon.ui.core.View {
 	public function new() {}
-	public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.RenderNode {
+	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
 		var style = new haxeon.ui.LayoutStyle();
 		style.width = haxeon.ui.LayoutAxis.fixed(40);
 		style.height = haxeon.ui.LayoutAxis.fixed(40);
@@ -111,7 +111,7 @@ private class EllipsisFixture implements haxeon.ui.core.View {
 		label = new haxeon.ui.widgets.text.MiddleEllipsisText("boundary-label", value, middle,
 			new haxeon.ui.core.TextStyleOverride(null, fontSize, null, haxeon.ui.TextStyle.TextWrap.None));
 	}
-	public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.RenderNode {
+	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
 		var style = new haxeon.ui.LayoutStyle();
 		style.width = haxeon.ui.LayoutAxis.fixed(width);
 		return new haxeon.ui.widgets.layout.Row("ellipsis-boundary", [new haxeon.ui.widgets.KeyedView("label", label)], style).build(context);
@@ -124,7 +124,7 @@ private class FeedbackFixture implements haxeon.ui.core.View {
 	var extra:Int = 0;
 	final changes:Int;
 	public function new(changes:Int) this.changes = changes;
-	public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.RenderNode {
+	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
 		var style = new haxeon.ui.LayoutStyle();
 		style.width = haxeon.ui.LayoutAxis.fixed(20 + extra);
 		style.height = haxeon.ui.LayoutAxis.fixed(20);

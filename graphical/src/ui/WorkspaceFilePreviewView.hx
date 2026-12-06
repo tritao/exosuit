@@ -38,7 +38,7 @@ class WorkspaceFilePreviewView implements View {
 		this.fontSize = fontSize;
 	}
 
-	public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.RenderNode {
+	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
 		var outer = new LayoutStyle();
 		outer.width = LayoutAxis.grow();
 		outer.height = LayoutAxis.grow();

@@ -5,6 +5,7 @@ import haxeon.platform.event.EventPump;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.collections.TreeView;
 
@@ -29,7 +30,7 @@ class ExplorerTreeView implements View {
 		this.runCommand = runCommand;
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key("explorer-icons"), function() {
 			if (events != null && Std.isOfType(model, DirectoryTreeModel)) {
 				var localModel:DirectoryTreeModel = cast model;

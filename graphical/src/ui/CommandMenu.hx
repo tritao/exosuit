@@ -4,6 +4,7 @@ import command.CommandContext;
 import command.CommandRegistry;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.overlays.Menu;
 import haxeon.ui.widgets.overlays.Menu.MenuItem;
@@ -41,7 +42,7 @@ class CommandMenu implements View {
 
 	public function isCurrent():Bool return targetIsCurrent();
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var items:Array<MenuItem> = customItems == null ? [] : customItems.copy();
 		var targetValid = isCurrent();
 		for (entry in entries) {

@@ -9,6 +9,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.LayoutStyle.LayoutAlignmentY;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
@@ -69,7 +70,7 @@ class NotificationPanel implements View {
 			null, 14, accessibilityLabel);
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var headerStyle = new LayoutStyle();
 		headerStyle.width = LayoutAxis.grow();
 		headerStyle.childAlignY = LayoutAlignmentY.Center;
@@ -154,25 +155,20 @@ class NotificationPanel implements View {
 		var scrollStyle = new LayoutStyle(); scrollStyle.width = LayoutAxis.grow(); scrollStyle.height = LayoutAxis.grow();
 		var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.grow();
 		style.padding = new Insets(8, 4, 8, 4); style.childGap = 4; style.background = context.theme.tokens.surface;
-		var node = new Column("notification-center", [new KeyedView("header", header),
-			new KeyedView("history", new ScrollView("notification-history", new Column("notification-list", rows, listStyle), scrollStyle))
-		], style).build(context);
-		node.walk(function(child) {
-			if (child.styleKey == "notification-list") child.onResolved(function(geometry) {
-				var height = Math.ceil(44 + geometry.height);
-				if (Math.abs(preferredHeight - height) > 1) { preferredHeight = height; changed(); }
-			});
+		var measure = new haxeon.ui.core.RootModifier();
+		measure.onResolved(function(geometry) {
+			var height = Math.ceil(44 + geometry.height);
+			if (Math.abs(preferredHeight - height) > 1) { preferredHeight = height; changed(); }
 		});
+		var list = measure.modify(new Column("notification-list", rows, listStyle));
+		var node = new Column("notification-center", [new KeyedView("header", header),
+			new KeyedView("history", new ScrollView("notification-history", list, scrollStyle))
+		], style).build(context);
 		if (!focusRequested) {
 			focusRequested = true;
-			focusFirst(node, context);
+			var first = ViewRoots.firstFocusable(node);
+			if (first != null) context.requestFocusAfterLayout(first);
 		}
 		return node;
-	}
-
-	function focusFirst(node:RenderNode, context:BuildContext):Bool {
-		if (node.focusable && node.enabled) { context.requestFocusAfterLayout(node.id); return true; }
-		for (child in node.children) if (focusFirst(child, context)) return true;
-		return false;
 	}
 }

@@ -6,26 +6,30 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 
 /** Paint a structural edge without changing layout or intercepting input. */
 class WorkbenchBoundary implements View {
 	final child:View;
 	public function new(child:View) this.child = child;
-	public function build(context:BuildContext):RenderNode {
-		var node = child.build(context);
-		bottom(context, node);
-		return node;
+	public function body(context:BuildContext):ViewRoot {
+		var boundary = new haxeon.ui.core.RootModifier();
+		boundary.add(bottomLine(context));
+		return context.build(child, boundary);
 	}
 	public static function color(context:BuildContext):Color {
 		var background = context.theme.tokens.surface;
 		var dark = background.red + background.green + background.blue < 1.5;
 		return ExosuitPalette.hex(dark ? style.WorkbenchColors.darkDivider : style.WorkbenchColors.lightDivider);
 	}
-	public static function top(context:BuildContext, node:RenderNode):Void add(context, node, 0);
-	public static function bottom(context:BuildContext, node:RenderNode):Void add(context, node, 1);
-	public static function right(context:BuildContext, node:RenderNode):Void add(context, node, 2);
-	static function add(context:BuildContext, node:RenderNode, edge:Int):Void {
+	public static function top(context:BuildContext, node:RenderNode):Void node.add(line(context, 0));
+	public static function bottom(context:BuildContext, node:RenderNode):Void node.add(line(context, 1));
+	public static function right(context:BuildContext, node:RenderNode):Void node.add(line(context, 2));
+	/** The edges as nodes, for a RootModifier to add to a root another view built. */
+	public static function bottomLine(context:BuildContext):RenderNode return line(context, 1);
+	public static function rightLine(context:BuildContext):RenderNode return line(context, 2);
+	static function line(context:BuildContext, edge:Int):RenderNode {
 		var layout = new LayoutStyle();
 		layout.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
 		layout.width = LayoutAxis.stretch();
@@ -51,6 +55,6 @@ class WorkbenchBoundary implements View {
 				new Rect(0, start - epsilon, geometry.width, thickness + 2 * epsilon);
 			canvas.drawRectBorder(rect, 0, ink);
 		});
-		node.add(line);
+		return line;
 	}
 }

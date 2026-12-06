@@ -7,6 +7,7 @@ import haxeon.ui.LayoutNode.LayoutVisualKind;
 import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 
 /** Fits an image without upscaling, with a checkerboard for transparent pixels. */
@@ -27,7 +28,7 @@ class ImagePreviewView implements View {
 		return new Rect((availableWidth - w) / 2, (availableHeight - h) / 2, w, h);
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var surface = new LayoutStyle();
 		surface.width = LayoutAxis.stretch(); surface.height = LayoutAxis.stretch();
 		surface.clipHorizontal = true; surface.clipVertical = true;

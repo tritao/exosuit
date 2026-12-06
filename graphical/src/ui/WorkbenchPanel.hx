@@ -8,6 +8,8 @@ import haxeon.ui.Insets;
 import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RootModifier;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiEvent.UiEventPhase;
@@ -640,7 +642,7 @@ class WorkbenchPanel implements View {
 		requestFrame();
 	}
 
-	static function overPanel(node:RenderNode, x:Float, y:Float):Bool {
+	static function overPanel(node:ViewRoot, x:Float, y:Float):Bool {
 		var bounds = node.globalBounds();
 		return x >= bounds.x && x <= bounds.x + bounds.width && y >= bounds.y && y <= bounds.y + bounds.height;
 	}
@@ -1200,7 +1202,7 @@ class WorkbenchPanel implements View {
 	public function headerActions(availableWidth:Float = 260):View return new WorkbenchHeaderActions(this, availableWidth);
 
 	/** The header's buttons act in the selected row's workspace, else in the one the window shows. */
-	public function buildHeaderActions(context:BuildContext, availableWidth:Float):RenderNode {
+	public function buildHeaderActions(context:BuildContext, availableWidth:Float):ViewRoot {
 		var selectedKey = tree.selectedKey, workspace = model.workspaceOfRow(selectedKey);
 		if (workspace == null) workspace = model.openWorkspace;
 		var id = workspace, here = workspace == model.openWorkspace, known = clientOf(workspace);
@@ -1257,7 +1259,7 @@ class WorkbenchPanel implements View {
 		return open != null && id != null && model.childCount(open) == 1 && model.childKeyAt(open, 0) == WorkbenchRowKey.note(WorkbenchRowKey.NOTE_EMPTY, id);
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var rows:Array<KeyedView> = [];
 		rows.push(new KeyedView("tree", tree));
 		var creation = client.agentService().agentCreation();
@@ -1267,9 +1269,12 @@ class WorkbenchPanel implements View {
 			haxeon.ui.core.TextStyleOverride.text(12))));
 
 		var style = new LayoutStyle(); style.width = LayoutAxis.stretch(); style.height = LayoutAxis.grow();
-		var node = new Column("workbench", rows, style).build(context);
-		node.onResolved(function(_) {
-			model.layoutChanged(node);
+		var panel = new RootModifier();
+		var built:Null<ViewRoot> = null;
+		panel.onRoot(function(root) built = root);
+		panel.onResolved(function(_) {
+			var node = built;
+			if (node != null) model.layoutChanged(node);
 			var target = scrollTarget;
 			if (target != null && scrollPasses > 0) {
 				// A second layout uses the expanded tree's updated scroll extent.
@@ -1280,14 +1285,14 @@ class WorkbenchPanel implements View {
 			}
 		});
 		// The tree owns the drag; these only watch it from the capture phase to place rows between their siblings.
-		node.on(haxeon.ui.core.UiEvent.UiEventKind.PointerDown, function(event) {
+		panel.on(haxeon.ui.core.UiEvent.UiEventKind.PointerDown, function(event) {
 			if (event.button != 0) return;
 			pressX = event.x; pressY = event.y; pointerY = event.y; dragMoved = false;
 			// The row under the press is the one a drag would carry; hover queries of the tree must not decide that.
 			var pressed = model.rowAt(event.y);
 			dragSource = pressed != null && canDragRow(pressed.key) ? pressed.key : null;
 		}, UiEventPhase.Capture);
-		node.on(haxeon.ui.core.UiEvent.UiEventKind.PointerMove, function(event) {
+		panel.on(haxeon.ui.core.UiEvent.UiEventKind.PointerMove, function(event) {
 			pointerY = event.y;
 			if (dragSource == null) return;
 			if (!dragMoved) {
@@ -1296,14 +1301,15 @@ class WorkbenchPanel implements View {
 				dragMoved = true;
 			}
 			// Outside the panel nothing would be placed, so no line is shown there.
-			if (overPanel(node, event.x, event.y)) dragMovedTo(event.y);
+			var node = built;
+			if (node != null && overPanel(node, event.x, event.y)) dragMovedTo(event.y);
 			else if (model.insertion != null) { model.setInsertion(null); requestFrame(); }
 		}, UiEventPhase.Capture);
-		node.on(haxeon.ui.core.UiEvent.UiEventKind.PointerUp, function(event) {
+		panel.on(haxeon.ui.core.UiEvent.UiEventKind.PointerUp, function(event) {
 			pointerY = event.y;
-			var source = dragSource, moved = dragMoved;
+			var source = dragSource, moved = dragMoved, node = built;
 			if (event.button != 0 || source == null) return;
-			var placement = moved && overPanel(node, event.x, event.y) ? placementAt(source, event.y) : null;
+			var placement = moved && node != null && overPanel(node, event.x, event.y) ? placementAt(source, event.y) : null;
 			endDrag();
 			if (placement == null) return;
 			// The rows go between siblings, not into a row, so the tree sees no valid drop and leaves the rest to us.
@@ -1314,8 +1320,8 @@ class WorkbenchPanel implements View {
 			if (workspace != null) startPlan(workspace, placement.steps);
 			requestFrame();
 		}, UiEventPhase.Capture);
-		node.on(haxeon.ui.core.UiEvent.UiEventKind.PointerCancel, function(_) endDrag(), UiEventPhase.Capture);
-		node.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, function(event) {
+		panel.on(haxeon.ui.core.UiEvent.UiEventKind.PointerCancel, function(_) endDrag(), UiEventPhase.Capture);
+		panel.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, function(event) {
 			if (event.key == haxeon.ui.core.UiKey.Escape && dragSource != null) {
 				// The tree's own drag ends too, so a release after Escape cannot still move a row into a group.
 				endDrag(); tree.cancelDrag(); event.cancelPointerCapture();
@@ -1325,7 +1331,7 @@ class WorkbenchPanel implements View {
 				event.preventDefault(); event.stopPropagation();
 			}
 		}, UiEventPhase.Capture);
-		node.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, function(event) {
+		panel.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, function(event) {
 			if (event.key == haxeon.ui.core.UiKey.F2 && draft == null && agentDraft == null) {
 				var key = tree.selectedKey, row = WorkbenchRowKey.parse(key);
 				var workspaceId = WorkbenchRowKey.workspaceId(key), act = actions;
@@ -1342,14 +1348,14 @@ class WorkbenchPanel implements View {
 				}
 			}
 		}, UiEventPhase.Capture);
-		node.on(haxeon.ui.core.UiEvent.UiEventKind.PointerDown, function(event) {
+		panel.on(haxeon.ui.core.UiEvent.UiEventKind.PointerDown, function(event) {
 			if (event.button == 1 && !event.defaultPrevented) {
 				var open = model.openWorkspace;
 				event.preventDefault(); event.stopPropagation();
 				if (open != null && liveRows(open) != null) menu(open, null, event);
 			}
 		});
-		return node;
+		return context.build(new Column("workbench", rows, style), panel);
 	}
 }
 
@@ -1371,20 +1377,26 @@ private class WorkbenchNameEditor implements View {
         this.id = id; this.value = value; this.change = change; this.save = save; this.cancel = cancel;
 		this.kind = kind; this.label=label==null ? "Group name" : label; selection = new haxeon.ui.widgets.text.TextEditorState.TextSelection(0, new haxeon.editor.TextDocument(value).codepointCount);
     }
-    public function build(context:BuildContext):RenderNode {
+    public function body(context:BuildContext):ViewRoot {
         var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.fixed(28);
         style.padding = new Insets(4, 2, 4, 2);
         var field = new haxeon.ui.widgets.text.TextField(kind + "-name-" + id, value, function(next) { value = next; change(next); }, style, label,
           placeholder:kind == "agent" ? "Session name" : "New group", enabled:enabled,
           onSelectionChange:function(value) selection = value, selectionProvider:function() return selection);
-        var input = field.build(context);
 		var blur = function(_:UiEvent) {
 			var handler = onBlur;
 			if (handler != null) handler();
 		};
-		input.on(haxeon.ui.core.UiEvent.UiEventKind.Blur, blur);
-		input.on(haxeon.ui.core.UiEvent.UiEventKind.FocusLost, blur);
-        input.onResolved(function(_) { if (!focusRequested) focusRequested = context.requestFocus(input.id); });
+		var editing = new RootModifier();
+		editing.on(haxeon.ui.core.UiEvent.UiEventKind.Blur, blur);
+		editing.on(haxeon.ui.core.UiEvent.UiEventKind.FocusLost, blur);
+		var inputId:Null<haxeon.ui.core.WidgetId> = null;
+		editing.onRoot(function(root) inputId = root.id);
+		editing.onResolved(function(_) {
+			var focus = inputId;
+			if (!focusRequested && focus != null) focusRequested = context.requestFocus(focus);
+		});
+		var input = context.build(field, editing);
         var containerStyle = new LayoutStyle(); containerStyle.width = LayoutAxis.grow(); containerStyle.height = LayoutAxis.fixed(28);
         var node = new RenderNode(context.id(kind + "-name-editor"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, containerStyle);
         node.add(input);
@@ -1409,5 +1421,5 @@ private class WorkbenchHeaderActions implements View {
 	final panel:WorkbenchPanel;
 	final width:Float;
 	public function new(panel:WorkbenchPanel, width:Float) { this.panel = panel; this.width = width; }
-	public function build(context:BuildContext):RenderNode return panel.buildHeaderActions(context, width);
+	public function body(context:BuildContext):ViewRoot return panel.buildHeaderActions(context, width);
 }

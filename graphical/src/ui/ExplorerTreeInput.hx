@@ -2,6 +2,8 @@ package ui;
 
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RootModifier;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiEvent.UiEventPhase;
 import haxeon.ui.core.UiKey;
@@ -19,19 +21,23 @@ class ExplorerTreeInput implements View {
 		this.onFocus = onFocus;
 		this.runCommand = runCommand;
 	}
-	public function build(context:BuildContext):RenderNode {
-		var root = tree.build(context);
-		root.walk(function(node) {
-			if (node.semantics != null && node.semantics.role == AccessibilityRole.TreeItem)
-				node.on(UiEventKind.Focus, function(_) { if (onFocus != null) onFocus(); });
-		});
-		root.on(UiEventKind.PointerDown, function(_) { if (onFocus != null) onFocus(); }, UiEventPhase.Capture);
-		root.on(UiEventKind.KeyDown, function(event) {
-			var target = root.find(event.target);
-			while (target != null && target != root) {
-				if (target.semantics != null && target.semantics.role == AccessibilityRole.TextField) return;
-				target = target.parent;
-			}
+	public function body(context:BuildContext):ViewRoot {
+		var input = new RootModifier();
+		var built:Null<ViewRoot> = null;
+		input.onRoot(function(root) built = root);
+		// A tree item taking focus: the root sees it on the way down, as the items' own listeners did.
+		input.on(UiEventKind.Focus, function(event) {
+			var root = built;
+			if (root == null || onFocus == null || event.target == root.id) return;
+			var target = ViewRoots.find(root, event.target);
+			if (target != null && target.role == AccessibilityRole.TreeItem) onFocus();
+		}, UiEventPhase.Capture);
+		input.on(UiEventKind.PointerDown, function(_) { if (onFocus != null) onFocus(); }, UiEventPhase.Capture);
+		input.on(UiEventKind.KeyDown, function(event) {
+			// Keys typed into a text field in the tree (the rename field, which takes focus at its root) stay its own.
+			var root = built;
+			var target = root == null || event.target == root.id ? null : ViewRoots.find(root, event.target);
+			if (target != null && target.role == AccessibilityRole.TextField) return;
 			if (!event.modifiers.isEmpty() || runCommand == null) return;
 			var command = event.key == UiKey.Delete ? "file:delete" : event.key == UiKey.F2 ? "file:rename" : null;
 			if (command == null) return;
@@ -39,6 +45,6 @@ class ExplorerTreeInput implements View {
 			event.stopPropagation();
 			runCommand(command);
 		}, UiEventPhase.Capture);
-		return root;
+		return context.build(tree, input);
 	}
 }

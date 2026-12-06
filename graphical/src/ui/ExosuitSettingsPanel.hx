@@ -54,35 +54,37 @@ class ExosuitSettingsPanel extends SettingsPanel {
 	}
 
 	/**
-		The settings panel, with what Exosuit adds below it: a note while a list editor holds edits not applied yet, and
-		the font preview on the editor fonts page. The panel's root is UIKit's own (`ViewRoot` takes no children), so
-		these sit beside it in a column of the same gap, after its last row.
+		The settings panel, with what Exosuit adds after its own rows: a note while a list editor holds edits not applied
+		yet, and the font preview on the editor fonts page. A modifier adds each to the root the panel's body builds, in a
+		slot of its own size (a modifier adds nodes, and a column builds a root of its own).
 	**/
 	override public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
 		var unsaved = hasUnsavedChanges(), fonts = selectedCategory == "editor/fonts";
 		if (!unsaved && !fonts) return super.body(context);
-		var children = [new haxeon.ui.widgets.KeyedView("panel", new SettingsPanelBody(panelBody))];
+		var extras = new haxeon.ui.core.RootModifier();
+		var style = new haxeon.ui.LayoutStyle();
+		style.width = haxeon.ui.LayoutAxis.grow(); style.height = haxeon.ui.LayoutAxis.fit();
 		// UIKit's status row no longer says this itself (it dropped the panel's unsaved-changes members).
-		if (unsaved)
-			children.push(new haxeon.ui.widgets.KeyedView("unsaved", new haxeon.ui.widgets.text.Text("Unsaved list changes · Apply each list to save")));
+		if (unsaved) {
+			var note = context.createNode(context.id("settings-unsaved-slot"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, style);
+			note.add(new haxeon.ui.widgets.text.Text("Unsaved list changes · Apply each list to save").build(context));
+			extras.add(note);
+		}
 		if (fonts) {
-			var style = new haxeon.ui.LayoutStyle();
-			style.width = haxeon.ui.LayoutAxis.grow(); style.height = haxeon.ui.LayoutAxis.fit();
 			var path = pathEditor.previewPath.value;
-			children.push(new haxeon.ui.widgets.KeyedView("preview", new haxeon.ui.widgets.layout.Column("settings-preview", [
+			var slot = context.createNode(context.id("settings-preview-slot"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, style);
+			slot.add(new haxeon.ui.widgets.layout.Column("settings-preview", [
 				new haxeon.ui.widgets.KeyedView("label", new haxeon.ui.widgets.text.Text("Font preview · " + catalog.store.getInt("editor/fonts/font_size") + " px")),
 				new haxeon.ui.widgets.KeyedView("sample", new SettingsFontPreview(path == null ? catalog.store.getString("editor/fonts/font_path") : path,
 					catalog.store.getInt("editor/fonts/font_size")))
-			], style)));
+			], style).build(context));
+			extras.add(slot);
 		}
-		var frame = new haxeon.ui.LayoutStyle();
-		frame.width = haxeon.ui.LayoutAxis.grow(); frame.height = haxeon.ui.LayoutAxis.grow();
-		frame.direction = haxeon.ui.LayoutStyle.LayoutDirection.TopToBottom; frame.childGap = 8.0;
-		return new haxeon.ui.widgets.layout.Column("exosuit-settings:with-extras", children, frame).build(context);
+		return context.build(new SettingsPanelBody(this), extras);
 	}
 
-	function panelBody(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot
-		return super.body(context);
+	/** The settings panel's own body, which the extras are added to. */
+	function panelBody(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot return super.body(context);
 
 	function trackDrafts(editor:haxeon.ui.properties.StructuredPropertyEditor):Void {
 		editor.retainDrafts = true;
@@ -182,13 +184,10 @@ class ExosuitSettingsPanel extends SettingsPanel {
 	}
 }
 
-/** A view whose body is another view's, so a subclass can place its parent's body among other views. */
+/** The panel's own body as a view, so its root takes the extras through a modifier. */
+@:access(ui.ExosuitSettingsPanel)
 private class SettingsPanelBody implements haxeon.ui.core.View {
-	final render:haxeon.ui.core.BuildContext->haxeon.ui.core.ViewRoot;
-
-	public function new(render:haxeon.ui.core.BuildContext->haxeon.ui.core.ViewRoot)
-		this.render = render;
-
-	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot
-		return render(context);
+	final panel:ExosuitSettingsPanel;
+	public function new(panel:ExosuitSettingsPanel) this.panel = panel;
+	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot return panel.panelBody(context);
 }

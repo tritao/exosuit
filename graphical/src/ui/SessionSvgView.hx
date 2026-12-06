@@ -10,6 +10,7 @@ import haxeon.ui.Path.PathBuilder;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
@@ -21,7 +22,7 @@ import workspace.client.SessionSvg;
 class SessionSvgView implements View {
  final key:String; final source:String; final frame:Void->Void;
  public function new(key:String, source:String, frame:Void->Void) {this.key=key;this.source=source;this.frame=frame;}
- public function build(context:BuildContext):RenderNode {
+ public function body(context:BuildContext):ViewRoot {
   return context.withScope(new Key(key), function() {
    var state = context.resourceState(context.id("svg:" + Sha256.encode(source)), function() return new SvgState(), function(v) v.dispose()).value;
    var rows:Array<KeyedView> = [];
@@ -81,5 +82,5 @@ private class SvgState {
 }
 private class SvgNode implements View {
  final node:RenderNode; public function new(node:RenderNode) this.node=node;
- public function build(context:BuildContext):RenderNode return node;
+ public function body(context:BuildContext):ViewRoot return node;
 }

@@ -20,6 +20,8 @@ import haxeon.platform.input.TextEdit;
 import nativekit.ffi.NativeKitTypes.TextEditAction;
 import haxeon.ui.core.RenderNode.CachePolicy;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RootModifier;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
@@ -65,6 +67,8 @@ class TerminalPane implements AgentTerminalPanel {
 	var touchRemainder:Float = 0.0;
 	var touchMoved:Bool = false;
 	var paneNode:Null<RenderNode> = null;
+	/** Which commands a key chord still runs while the terminal has focus; null: TerminalShortcutPolicy's defaults. */
+	public var commandFilter:Null<String->Bool> = null;
 	var pasteContext:Null<BuildContext> = null;
 	public final session:TerminalSession;
 	/**
@@ -635,7 +639,7 @@ class TerminalPane implements AgentTerminalPanel {
 	}
 
 	/** The scope's body: the rows as they are now. Reads only what invalidate() covers, plus what a root build changes. */
-	function buildRows(context:BuildContext):RenderNode {
+	function buildRows(context:BuildContext):ViewRoot {
 		var highlight = focused ? context.theme.textSelection : context.theme.textSelectionInactive;
 		if (selectionColor != highlight) { selectionColor = highlight; selectionPaintChanged = true; refreshRows(false); }
 		var terminalTop = showControlNotice() ? CONTROL_BAR_HEIGHT + 4.0 : 4.0;
@@ -700,20 +704,20 @@ class TerminalPane implements AgentTerminalPanel {
 		var fill = new LayoutStyle();
 		fill.width = LayoutAxis.grow();
 		fill.height = LayoutAxis.grow();
-		var node = new Stack("terminal-rows", rows, fill).build(context);
 		// The IME caret follows the cursor, which moves with the rows alone.
-		node.onResolved(function(_) {
+		var caret = new RootModifier();
+		caret.onResolved(function(_) {
 			var sync = textInputSync;
 			if (sync != null) sync();
 		});
-		return node;
+		return context.build(new Stack("terminal-rows", rows, fill), caret);
 	}
 
 	/**
 		The pane's frame, its control strip and touch keys, and its input handlers: built by the enclosing build. The rows
 		are a scope inside it (see `scope`); everything else changes through `requestFrame()`.
 	**/
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		// Resize before creating row painters; painting must not invalidate this frame.
 		resizeToViewport(resolvedWidth, resolvedHeight);
 		var fill = new LayoutStyle();
@@ -772,10 +776,14 @@ class TerminalPane implements AgentTerminalPanel {
 				LayoutAxis.grow(), LayoutAxis.fixed(TOUCH_KEYS_HEIGHT)));
 		}
 		layers.push(new StackChild("rows", scope, 0.0, terminalTop, 1, LayoutAxis.grow(), LayoutAxis.grow()));
-		var node = new Stack("terminal-pane", layers, fill).build(context);
+		// The pane's own root, around its layers: the focus target, which carries the shortcut filter and the input
+		// handlers (a Stack's root is the Stack's to change).
+		var node = context.createNode(context.rootId("terminal-pane-root"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, fill);
+		node.add(new Stack("terminal-pane", layers, fill).build(context));
 		terminalNode = node;
 		paneNode = node;
-		node.commandShortcutFilter = function(id) return TerminalShortcutPolicy.allows(id);
+		var filter = commandFilter;
+		node.commandShortcutFilter = filter != null ? filter : function(id) return TerminalShortcutPolicy.allows(id);
 		// A terminal is an input stream, not an editable copy of its screen: it should publish an empty surrounding
 		// document, so IME edits cannot target the last editor, and its cursor as the IME caret. haxeon main keeps
 		// TextInputBridge.update and TextInputWindow internal (1ffd471a9), so nothing is published until it offers a
@@ -1297,6 +1305,6 @@ private class TerminalRowsBody implements View {
 	public function new(pane:TerminalPane)
 		this.pane = pane;
 
-	public function build(context:BuildContext):RenderNode
+	public function body(context:BuildContext):ViewRoot
 		return pane.buildRows(context);
 }

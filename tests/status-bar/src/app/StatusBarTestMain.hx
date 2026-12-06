@@ -5,6 +5,7 @@ import haxeon.ui.Rect;
 import haxeon.ui.TextLayout;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import ui.StatusBarView;
@@ -19,7 +20,7 @@ private class StatusFixture implements haxeon.ui.core.View {
 	public var width:Float = 1000;
 	final view:haxeon.ui.core.View;
 	public function new(view:haxeon.ui.core.View) this.view = view;
-	public function build(context:haxeon.ui.core.BuildContext):RenderNode {
+	public function body(context:haxeon.ui.core.BuildContext):ViewRoot {
 		var style = new haxeon.ui.LayoutStyle();
 		style.width = haxeon.ui.LayoutAxis.fixed(width); style.height = haxeon.ui.LayoutAxis.fixed(200);
 		var root = new RenderNode(context.id("status-fixture"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, style);

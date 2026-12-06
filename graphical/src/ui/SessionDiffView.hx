@@ -8,6 +8,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
@@ -44,7 +45,7 @@ class SessionDiffView implements View {
       ellipsizeLabel, iconSize, accessibilityLabel);
   }
 
-  public function build(context:BuildContext):RenderNode {
+  public function body(context:BuildContext):ViewRoot {
     var tokens = context.theme.tokens, rows:Array<KeyedView> = [];
     var copy = action("", function() context.clipboard.writeText(copySource), "copy-diff", IconName.Copy, 16, "Copy diff");
     var top = new LayoutStyle(); top.width = LayoutAxis.grow(); top.childGap = 8;

@@ -8,6 +8,7 @@ import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.widgets.text.TextField;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
@@ -303,7 +304,7 @@ class RemoteAccessPanel implements View {
 		}
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var rows:Array<KeyedView> = [];
 		addMachineRows(machine, rows, context);
 		var failure = actionError == null ? machine.error() : actionError;

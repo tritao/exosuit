@@ -9,6 +9,7 @@ import haxeon.ui.LayoutNode.LayoutVisualKind;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.ImageView;
 import haxeon.ui.widgets.ImageView.ImageFit;
@@ -17,7 +18,7 @@ import haxeon.ui.widgets.ImageView.ImageFit;
 class SessionDraftThumbnail implements View {
  final key:String; final name:String; final bytes:Bytes;
  public function new(key:String, name:String, bytes:Bytes) { this.key=key; this.name=name; this.bytes=bytes; }
- public function build(context:BuildContext):RenderNode {
+ public function body(context:BuildContext):ViewRoot {
   return context.withScope(new Key(key), function() {
    var state = context.resourceState(context.id("draft-thumbnail"), function() return new SessionDraftThumbnailState(bytes), function(value) value.dispose()).value;
    var style = new LayoutStyle(); style.width = LayoutAxis.fixed(48); style.height = LayoutAxis.fixed(48);

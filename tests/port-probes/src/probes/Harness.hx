@@ -10,6 +10,7 @@ import haxeon.ui.LayoutNode.LayoutVisualKind;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
@@ -140,7 +141,7 @@ private class RootView implements View {
 
 	public function new(harness:Harness) this.harness = harness;
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		harness.built();
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(harness.frame.width);

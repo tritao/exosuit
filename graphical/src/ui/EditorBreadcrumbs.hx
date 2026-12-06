@@ -13,6 +13,8 @@ import haxeon.ui.TextStyle.TextWrap;
 import editor.Document;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RootModifier;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.layout.Row;
@@ -38,7 +40,7 @@ class EditorBreadcrumbs implements View {
 		this.onNavigate = onNavigate;
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var atlas = context.resourceState(context.id("breadcrumb-icons"), function() return new SetiIconAtlas(),
 			function(value) value.dispose()).value;
 		var path = document.path == null ? "" : document.path;
@@ -96,17 +98,17 @@ private class BreadcrumbLabel implements View {
 	public function new(label:String, color:Color, onClick:Null<UiEvent->Void>) {
 		this.label = label; this.color = color; this.onClick = onClick;
 	}
-	public function build(context:BuildContext):RenderNode {
-		var node = new Text(label, null, color, new TextStyleOverride(null, 14, null, TextWrap.None)).build(context);
+	public function body(context:BuildContext):ViewRoot {
+		var text = new Text(label, null, color, new TextStyleOverride(null, 14, null, TextWrap.None));
 		var activate = onClick;
-		if (activate != null) {
-			node.on(UiEventKind.Click, function(event) { if (event.button == 0) activate(event); });
-			node.semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Button, label);
-			node.focusable = true;
-			node.on(UiEventKind.KeyDown, function(event) {
-				if (event.key == haxeon.ui.core.UiKey.Enter || event.key == haxeon.ui.core.UiKey.Space) { activate(event); event.preventDefault(); }
-			});
-		}
-		return node;
+		if (activate == null) return text.build(context);
+		var crumb = new RootModifier();
+		crumb.on(UiEventKind.Click, function(event) { if (event.button == 0) activate(event); });
+		crumb.semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Button, label);
+		crumb.focusable = true;
+		crumb.on(UiEventKind.KeyDown, function(event) {
+			if (event.key == haxeon.ui.core.UiKey.Enter || event.key == haxeon.ui.core.UiKey.Space) { activate(event); event.preventDefault(); }
+		});
+		return context.build(text, crumb);
 	}
 }

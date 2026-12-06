@@ -12,6 +12,8 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RootModifier;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.core.UiEvent;
@@ -51,7 +53,7 @@ class ActivityBar implements View {
 		this.manageOpen = manageOpen;
 		this.model = model; this.icons = icons; this.activate = activate; this.tooltipDelay = tooltipDelay;
 	}
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var visibleTooltip = context.resourceState(context.id("activity-tooltip-visible"),
 			function():Null<String> return null, function(_) {});
 		var hover = context.resourceState(context.id("activity-tooltip-hover"),
@@ -100,13 +102,13 @@ class ActivityBar implements View {
 			new Text("Manage"),
 			function() return new Rect(0, 0, context.viewportWidth, context.viewportHeight), tooltipDelay, Right,
 			hover, visibleTooltip.value == "activity-tooltip:manage"), manageOpen, DropMarker.None, null)));
-		var node = new Column("activity-bar", items, style).build(context);
 		var move:(String, Null<String>)->Void = function(id, before) { model.moveMode(id, before); };
 		var moved = onMove;
 		if (moved != null) move = moved;
-		drag.attach(node, order, model, move, context, onContextMenu, hover.cancel);
-		WorkbenchBoundary.right(context, node);
-		return node;
+		var rail = new RootModifier();
+		drag.attach(rail, order, model, move, context, onContextMenu, hover.cancel);
+		rail.add(WorkbenchBoundary.rightLine(context));
+		return context.build(new Column("activity-bar", items, style), rail);
 	}
 }
 
@@ -122,18 +124,18 @@ private class ActivityBarItem implements View {
 	final child:View;
 	final selected:Bool;
 	final marker:DropMarker;
-	final built:Null<RenderNode->Void>;
-	public function new(child:View, selected:Bool, marker:DropMarker, built:Null<RenderNode->Void>) {
+	final built:Null<ViewRoot->Void>;
+	public function new(child:View, selected:Bool, marker:DropMarker, built:Null<ViewRoot->Void>) {
 		this.child = child; this.selected = selected; this.marker = marker; this.built = built;
 	}
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(ActivityBar.WIDTH);
 		style.height = LayoutAxis.fixed(40);
 		style.padding = new Insets(8, 0, 8, 0);
 		style.clipToParent = false;
-		var node = new haxeon.ui.widgets.layout.Row("activity-item", [new KeyedView("content", child)], style).build(context);
-		node.hitTestSelf = false;
+		var item = new RootModifier();
+		item.hitTestSelf = false;
 		if (selected) {
 			var railStyle = new LayoutStyle();
 			railStyle.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
@@ -142,7 +144,7 @@ private class ActivityBarItem implements View {
 			railStyle.background = context.theme.tokens.accent;
 			var rail = new RenderNode(context.id("activity-selection-rail"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, railStyle);
 			rail.hitTestSelf = false;
-			node.add(rail);
+			item.add(rail);
 		}
 		if (marker != DropMarker.None) {
 			// Centered in the 6 px gap between items.
@@ -156,8 +158,9 @@ private class ActivityBarItem implements View {
 			lineStyle.clipToParent = false;
 			var line = new RenderNode(context.id("activity-drop-line"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, lineStyle);
 			line.hitTestSelf = false;
-			node.add(line);
+			item.add(line);
 		}
+		var node = context.build(new haxeon.ui.widgets.layout.Row("activity-item", [new KeyedView("content", child)], style), item);
 		if (built != null) built(node);
 		return node;
 	}
@@ -165,7 +168,7 @@ private class ActivityBarItem implements View {
 
 /** Pointer gesture that reorders the rail; the sidebar model owns the order. */
 private class ActivityBarDrag {
-	public final items:Map<String, RenderNode> = [];
+	public final items:Map<String, ViewRoot> = [];
 	/** Visible index the dragged icon would land before, or -1 when the drop would not move it. */
 	public var insertion(default, null):Int = -1;
 	var order:Array<String> = [];
@@ -199,7 +202,10 @@ private class ActivityBarDrag {
 	}
 	function itemAt(x:Float, y:Float):Null<String> {
 		var point = new Point(x, y);
-		for (id => node in items) if (node.resolved != null && node.containsGlobalPoint(point)) return id;
+		for (id => node in items) {
+			var resolved = node.resolved;
+			if (resolved != null && resolved.hitTest(point.x, point.y)) return id;
+		}
 		return null;
 	}
 	/** The rail is a column: the icon lands before the first icon whose center is below the pointer. */
@@ -215,7 +221,7 @@ private class ActivityBarDrag {
 		}
 		return index == from || index == from + 1 ? -1 : index;
 	}
-	public function attach(root:RenderNode, order:Array<String>, model:SidebarModel, move:(String, Null<String>)->Void,
+	public function attach(root:RootModifier, order:Array<String>, model:SidebarModel, move:(String, Null<String>)->Void,
 			context:BuildContext, menu:Null<(Null<String>, UiEvent)->Void>, started:Void->Void):Void {
 		this.order = order;
 		if (source != null && order.indexOf(source) < 0) clear();
@@ -264,10 +270,9 @@ private class ActivityBarDrag {
 				return;
 			}
 			if (menu == null || !UiKey.isContextMenuRequest(event.key, event.modifiers)) return;
-			var focused = root.find(event.target);
-			var key = focused == null ? null : focused.styleKey;
-			var prefix = ActivityBar.BUTTON_KEY_PREFIX;
-			var id = key != null && StringTools.startsWith(key, prefix) ? key.substr(prefix.length) : null;
+			// The focused button is inside its item's root; the manage item is not a mode and has no entry.
+			var id:Null<String> = null;
+			for (mode => item in items) if (item.contains(event.target)) id = mode;
 			menu(id != null && model.find(id) != null ? id : null, event);
 			event.preventDefault(); event.stopPropagation();
 		}, UiEventPhase.Capture);

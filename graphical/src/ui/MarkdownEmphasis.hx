@@ -12,6 +12,7 @@ import haxeon.ui.TextStyle;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.semantics.Semantics;
@@ -63,7 +64,7 @@ class MarkdownEmphasisText implements View {
  public function new(text:String, size:Float, color:Color, fonts:FontCollection, variant:String) {
   this.text=text; this.size=size; this.color=color; this.fonts=fonts; this.variant=variant;
  }
- public function build(context:BuildContext):RenderNode {
+ public function body(context:BuildContext):ViewRoot {
   var state = context.resourceState(context.id("emphasis-run"), function() return new MarkdownRunState(), function(value) value.dispose()).value;
   var signature = variant + ":" + text + "\x01" + size + ":" + color.red + ":" + color.green + ":" + color.blue + ":" + color.alpha;
   if (state.signature != signature || state.fonts != fonts) {

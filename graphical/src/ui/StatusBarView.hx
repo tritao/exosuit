@@ -13,6 +13,8 @@ import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RootModifier;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
@@ -34,7 +36,7 @@ class StatusBarView implements View {
 	final data:StatusBarData;
 	public function new(data:StatusBarData) this.data = data;
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key("exosuit-status"), function() {
 			var toast = data.notification;
 			var showToast = toast != null && !data.notificationsVisible;
@@ -52,8 +54,6 @@ class StatusBarView implements View {
 			var resolvedWidth = context.state(context.id("status-bar-width"), -1.0);
 			var sizes = allocate(resolvedWidth.value > 0 ? resolvedWidth.value : context.viewportWidth, remote, showToast, data.unread,
 				hasIndentation, leftItemsWidth, rightItemsWidth, cursorWidth(cursorText));
-			var remoteNode:RenderNode = null;
-			var dismissNode:RenderNode = null;
 
 			var style = new LayoutStyle();
 			style.width = LayoutAxis.stretch(); style.height = LayoutAxis.fixed(HEIGHT);
@@ -77,34 +77,25 @@ class StatusBarView implements View {
 					sizes.compact ? null : new Text("Remote", null, null,
 						new TextStyleOverride(null, LABEL_SIZE, null, TextWrap.None, null, null, null, context.theme.tokens.textSecondary)),
 					null, null, data.remoteDetails + ". Open Remote Access");
-				remoteNode = tooltip("remote", connection, data.remoteDetails).build(context);
-				root.add(remoteNode);
+				root.add(context.build(tooltip("remote", connection, data.remoteDetails), slot(sizes.remote)));
 			}
-			var leftItemsNode:Null<RenderNode> = null;
-			if (leftItems != null) {
-				leftItemsNode = leftItems.build(context);
-				root.add(leftItemsNode);
-			}
+			// The slots that are not buttons are sized by modifiers on the roots their views build.
+			if (leftItems != null) root.add(context.build(leftItems, slot(sizes.leftItems)));
 			var document = label("document", data.document, true, context);
 			var documentTip = tooltip("document", document, data.document);
-			var documentNode = documentTip.build(context);
-			documentNode.layout.style.width = LayoutAxis.fixed(sizes.document);
-			root.add(documentNode);
-			var cursorNode:Null<RenderNode> = null;
+			root.add(context.build(documentTip, slot(sizes.document)));
 			if (cursorText.length > 0) {
-				cursorNode = tooltip("cursor", label("cursor", cursorText, false, context),
-					data.cursorDetails == null ? cursorText : data.cursorDetails).build(context);
-				root.add(cursorNode);
+				root.add(context.build(tooltip("cursor", label("cursor", cursorText, false, context),
+					data.cursorDetails == null ? cursorText : data.cursorDetails), slot(sizes.cursor)));
 			}
-			var indentationNode:Null<RenderNode> = null;
 			if (hasIndentation) {
 				var button = new Button(data.indentation, controlStyle(sizes.indentation, 22), data.openIndentation, "status-indentation",
 					null, ButtonVariant.Navigation, null, null, null, null, null, null,
 					new MiddleEllipsisText("status-indentation-label", data.indentation, false,
 						new TextStyleOverride(null, LABEL_SIZE, null, TextWrap.None, null, null, null, context.theme.tokens.textSecondary)),
 					null, null, data.indentation + ". Choose document indentation");
-				indentationNode = tooltip("indentation", button, data.indentationDetails == null ? data.indentation : data.indentationDetails).build(context);
-				root.add(indentationNode);
+				root.add(context.build(tooltip("indentation", button,
+					data.indentationDetails == null ? data.indentation : data.indentationDetails), slot(sizes.indentation)));
 			}
 			var message:View;
 			if (showToast) {
@@ -117,14 +108,11 @@ class StatusBarView implements View {
 					label("notification-label", entry.message, false, context), null, 14, "Show notification details: " + entry.message);
 				message = tooltip("notification", button, entry.message);
 			} else message = tooltip("language", label("language", data.status, false, context), data.status);
-			var messageNode = message.build(context);
-			messageNode.layout.style.width = LayoutAxis.fixed(sizes.message);
-			root.add(messageNode);
+			root.add(context.build(message, slot(sizes.message)));
 			if (showToast) {
 				var dismiss = new Button("", slotStyle(sizes.dismiss, 22), data.dismissNotification, "notification-toast-dismiss", null,
 					ButtonVariant.Navigation, null, null, IconName.Close, null, null, null, null, null, 12, "Hide notification");
-				dismissNode = dismiss.build(context);
-				root.add(dismissNode);
+				root.add(dismiss.build(context));
 			}
 			// Compact, the bell has no count badge.
 			var bell = new Button("", controlStyle(sizes.bell, 22), data.toggleNotifications, "notifications-toggle", null,
@@ -133,19 +121,7 @@ class StatusBarView implements View {
 				null, null, 16, "Notifications, " + data.unread + " unread");
 			var bellNode = bell.build(context);
 			root.add(bellNode);
-			var rightItemsNode:Null<RenderNode> = null;
-			if (rightItems != null) {
-				rightItemsNode = rightItems.build(context);
-				root.add(rightItemsNode);
-			}
-			// The slots that are not buttons: sized on the built nodes, which this build owns.
-			sizeSlot(documentNode, sizes.document);
-			sizeSlot(messageNode, sizes.message);
-			if (cursorNode != null) sizeSlot(cursorNode, sizes.cursor);
-			if (indentationNode != null) { sizeSlot(indentationNode, sizes.indentation); indentationNode.layout.style.visible = sizes.indentation > 0; }
-			if (remoteNode != null) sizeSlot(remoteNode, sizes.remote);
-			if (leftItemsNode != null) sizeSlot(leftItemsNode, sizes.leftItems);
-			if (rightItemsNode != null) sizeSlot(rightItemsNode, sizes.rightItems);
+			if (rightItems != null) root.add(context.build(rightItems, slot(sizes.rightItems)));
 			root.onResolved(function(geometry) {
 				if (resolvedWidth.value != geometry.width) resolvedWidth.update(geometry.width);
 			});
@@ -225,14 +201,17 @@ class StatusBarView implements View {
 	static function statusItemWidth(item:PluginStatusItem):Float
 		return Math.min(132, Math.max(item.icon == null ? 34 : 30, item.text.length * 7.0 + (item.icon == null ? 18 : 36)));
 
-	static function sizeSlot(node:RenderNode, width:Float):Void {
-		node.layout.style.width = LayoutAxis.fixed(width);
-		node.layout.style.visible = width > 0;
+	/** A slot `width` wide, hidden and out of flow at width 0, for the root a view builds into it. */
+	static function slot(width:Float):RootModifier {
+		var slot = new RootModifier();
+		slot.width = LayoutAxis.fixed(width);
+		slot.visible = width > 0;
 		// Hidden controls retain intrinsic icon sizes; exclude them from flow.
-		node.layout.style.positioning = width > 0 ? LayoutPositioning.Flow : LayoutPositioning.Absolute;
+		slot.positioning = width > 0 ? LayoutPositioning.Flow : LayoutPositioning.Absolute;
+		return slot;
 	}
 
-	/** A button's style for a slot that is hidden and out of flow at width 0, as sizeSlot does for other slots. */
+	/** A button's style for a slot that is hidden and out of flow at width 0, as slot does for other slots. */
 	static function slotStyle(width:Float, height:Float):LayoutStyle {
 		var style = controlStyle(width, height);
 		style.visible = width > 0;
