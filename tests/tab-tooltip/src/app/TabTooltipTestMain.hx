@@ -290,7 +290,7 @@ class TabTooltipTestMain {
 		// Tooltip.place and placeRight are gone on haxeon main (892c37c80): a LayoutAnchor places the tooltip in the layout
 		// solve, and the fixtures below check where it lands.
 		var fonts = haxeon.ui.FontCollection.create();
-		fonts.add(Sys.getCwd() + "/../../haxeon/packages/ui/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+		fonts.add(Sys.getCwd() + "/../../haxeon/packages/ui/assets/fonts/IBMPlexSans-Regular.ttf");
 		checkTooltipTypography(fonts);
 		var session = haxeon.ui.LayoutSession.create();
 		var light = ui.ExosuitPalette.theme(false);
@@ -374,9 +374,17 @@ class TabTooltipTestMain {
 				for (available in [fullWidth + 0.5, fullWidth, fullWidth - 0.5, 1.0, 0.0]) {
 					var ellipsis = new EllipsisFixture(available, "Open", middle, fontSize);
 					for (_ in 0...4) root = context.submit(ellipsis, new haxeon.ui.LayoutFrame(800, 600));
+					// Layout cuts the label's text at the width it gives it (haxeon main: LayoutNode.truncation), so the text shown
+					// is the resolved geometry's, and the layout snaps the label's natural width: text that fits only exactly may
+					// be cut. Any overflow, subpixel included, still is.
 					var shown = "";
-					root.walk(function(node) { if (node.layout.text != null) shown = node.layout.text; });
-					require(ellipsis.label.truncated == (available < fullWidth), "ellipsis ignored subpixel overflow");
+					root.walk(function(node) {
+						if (node.layout.text == null) return;
+						var geometry = node.resolved;
+						shown = geometry == null || geometry.shownText == null ? node.layout.text : geometry.shownText;
+					});
+					if (available < fullWidth) require(ellipsis.label.truncated, "ellipsis ignored subpixel overflow");
+					if (available > fullWidth) require(!ellipsis.label.truncated, "ellipsis cut text that fits");
 					layout.setText(shown);
 					require(layout.measure().width <= available + 0.0001, "ellipsis itself exceeded available width");
 					if (available <= 1) require(shown == "", "unfittable ellipsis must not paint a clipped marker");
