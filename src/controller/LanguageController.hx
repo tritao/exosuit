@@ -12,8 +12,16 @@ import commandview.CommandViewEntry;
 import process.ProcessManager;
 import workspace.Workspace;
 
-/** User-facing ownership and commands for the optional Haxeon language server. */
+/**
+	User-facing ownership and commands for the optional Haxeon language server.
+
+	A folder's server (`haxeon lsp` and the LspMain it runs: about 200 MB) starts when a Haxe file of the folder is the
+	active document, not for every one open in the background, and stops once no Haxe file of the folder has been open
+	for IDLE_SECONDS. One started with the Start command stays until Stop.
+**/
 class LanguageController {
+	/** How long a folder's server is kept with no Haxe file of the folder open. */
+	static inline final IDLE_SECONDS = 60.0;
 
 	public final available:Bool;
 	public var onPresentationChanged:Void->Void = function() {};
@@ -135,7 +143,8 @@ class LanguageController {
 		return service.start(now);
 	}
 
-	public function start():Bool {
+	/** Starts the selected folder's server; an `explicit` start (the Start command) is not stopped when idle. */
+	public function start(explicit:Bool = true):Bool {
 		if (!available) { reportError("language", "Language services are unavailable on this host"); return false; }
 		var project = selectedProject();
 		if (project == null) { reportError("language", "Open a workspace folder before starting Haxeon"); return false; }
@@ -143,9 +152,14 @@ class LanguageController {
 		if (!value.haxeonEnabled) { reportError("language", "Haxeon language services are disabled in settings"); return false; }
 		suppressed.remove(project.root);
 		var existing = sessions.get(project.root);
-		if (existing != null && (existing.service.ready || existing.service.status == "initializing")) return true;
+		if (existing != null && (existing.service.ready || existing.service.status == "initializing")) {
+			if (explicit) existing.explicit = true;
+			return true;
+		}
 		if (existing != null) retire(existing, Sys.time());
-		return launch(project, value, commandFor(value), Sys.time());
+		var started = launch(project, value, commandFor(value), Sys.time()), entry = sessions.get(project.root);
+		if (entry != null) entry.explicit = explicit;
+		return started;
 	}
 
 	function retire(entry:FolderLanguageSession, now:Float):Void {
@@ -183,11 +197,12 @@ class LanguageController {
 			if (entry != null && (!value.haxeonEnabled || entry.configuration != fingerprint)) { retire(entry, now); entry = null; }
 			if (!value.haxeonEnabled || suppressed.exists(project.root)) continue;
 			if (entry == null && settings != null) {
-				var needed = reconfigure;
-				for (document in workspace.documents.documents)
-					if (document.path != null && StringTools.endsWith(document.path.toLowerCase(), ".hx") && projectFor(document) == project) needed = true;
-				if (needed) { launch(project, value, commandFor(value), now); entry = sessions.get(project.root); }
+				var active = activeDocument();
+				if (reconfigure || active != null && isHaxe(active.path) && projectFor(active) == project) {
+					launch(project, value, commandFor(value), now); entry = sessions.get(project.root);
+				}
 			}
+			if (entry != null && settings != null && !entry.explicit && unused(entry, project, now)) { retire(entry, now); continue; }
 			if (entry != null) {
 				entry.service.preferredDocument = activeDocument();
 				entry.service.update(now);
@@ -196,6 +211,24 @@ class LanguageController {
 				refreshDiagnostics(entry);
 			}
 		}
+	}
+
+	/** True once no Haxe file of `project` has been open for IDLE_SECONDS; looked at once a second. */
+	function unused(entry:FolderLanguageSession, project:workspace.Project, now:Float):Bool {
+		if (now < entry.idleCheckAt) return false;
+		entry.idleCheckAt = now + 1;
+		for (document in workspace.documents.documents)
+			if (isHaxe(document.path) && projectFor(document) == project) { entry.unusedSince = -1; return false; }
+		if (entry.unusedSince < 0) entry.unusedSince = now;
+		return now - entry.unusedSince >= IDLE_SECONDS;
+	}
+
+	/** A `.hx` path, compared in place: this runs every frame. */
+	static function isHaxe(path:Null<String>):Bool {
+		if (path == null || path.length < 3) return false;
+		var end = path.length;
+		return StringTools.fastCodeAt(path, end - 3) == ".".code && (StringTools.fastCodeAt(path, end - 2) | 32) == "h".code
+			&& (StringTools.fastCodeAt(path, end - 1) | 32) == "x".code;
 	}
 
 	public function stop():Void {
@@ -308,7 +341,7 @@ class LanguageController {
 		var previous = client;
 		if (previous != null) previous.cancelDefinition();
 		pendingDefinition = null; definitionProgress = "";
-		if (client == null) start();
+		if (client == null) start(false);
 		var service = client, view = context.activeView(), document = activeDocument();
 		if (view == null || document == null) return;
 		if (service == null || (service.ready && !(type ? service.typeDefinitionSupported : service.definitionSupported))) {
@@ -508,6 +541,11 @@ private class FolderLanguageSession {
 	public final configuration:String;
 	public var diagnostics:String = "";
 	public var failure:String = "";
+	/** Started by the Start command: kept while idle. */
+	public var explicit:Bool = false;
+	/** Since when no Haxe file of the folder is open (-1 while one is), and when to look again. */
+	public var unusedSince:Float = -1;
+	public var idleCheckAt:Float = 0;
 	public function new(path:String, service:LanguageServiceClient, configuration:String) {
 		this.path = path; this.service = service; this.configuration = configuration;
 		owner = "language:haxeon:" + path;
