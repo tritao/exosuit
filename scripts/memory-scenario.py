@@ -124,7 +124,7 @@ def environment(run: Path, sockets: Path) -> dict[str, str]:
 
 def ctl(env: dict[str, str], *arguments: str, timeout: float = 60) -> str:
     result = subprocess.run([sys.executable, str(ROOT / "scripts" / "exohost.py"), "--ctl", *arguments], env=env,
-                            capture_output=True, text=True, timeout=timeout)
+                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
     if result.returncode != 0:
         raise RuntimeError(f"exosuitctl {' '.join(arguments)}: {result.stderr.strip() or result.stdout.strip()}")
     return result.stdout
