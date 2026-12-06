@@ -35,6 +35,56 @@ and the status.
 - **Status:** the remaining size is the typed closure's semantic models and the GC keeping its pages mapped after the
   peak (536 MB live in 1409 MB mapped at the end before the fix).
 
+Found while timing live edits (goal 12-06, track T2, haxeon branch `goal-1206-t2-live`).
+
+### A resumed live session cannot compile: "Ordinary C pointer result ... requires @borrowed or @owned metadata"
+
+- **Symptom:** after the compiler worker of a `run.py --live` session exits (idle, a new watch, a crash), the next build
+  prints `resuming the published live module ...` and fails with `Ordinary C pointer result "NativeKit.nk_last_error"
+  requires @borrowed or @owned metadata before execution`; every later edit fails the same way until
+  `graphical/build/host/live.hl.live.state` and `.live.full` are moved aside.
+- **Repro:** a patchable build of graphical (`haxeon build --compiler-only --patchable --output .../live.hl`) with
+  `HAXEON_COMPILER_IDLE_SECONDS=15`, wait 40 s (the worker records its history and exits), edit a body, build again.
+- **Cause:** `Compiler`'s resuming constructor registered the FFI interfaces before their projections; a new session
+  (`CompilerSession.prepare`) registers the projections first.
+- **Status:** fixed in haxeon `3f29b0baa` (goal-1206-t2-live): the resumed build publishes revision 2 as a patch. Open: that
+  first resumed build took 66-80 s and its patch changes 6794 functions, so the first edit after a restart is still slow.
+
+### Adding a class to a program that calls Type.getClass reloaded instead of patching
+
+- **Symptom:** in `run.py --live`, adding `class LiveAddedLabel { public static function line():String ... }` reloaded
+  the app (`global_layout_changed runtime.TypeDescriptor.$of:ui:LiveAddedLabel`), although the live editing guide says a
+  new class patches; the window closed and reopened.
+- **Cause:** `Type.getClass`'s generated lookup gave every class a type descriptor, a static field, and a patch cannot add
+  a static field.
+- **Status:** fixed for classes with no instance member (static helpers) in haxeon `8278fdfeb`: they get no
+  descriptor from `Type.getClass` (they have no instances). Open: a new class with instances still adds a descriptor and
+  reloads; so does deleting a class (`object_removed`).
+
+### A watch rebuild returned 20-26 s after its patch applied: the client retired other workers on every compile
+
+- **Symptom:** in `run.py --live` an edit applied ~1.5 s after the save, but the watch's rebuild returned only ~26 s later
+  and the watch took no other save meanwhile (a second edit waited 16-17 s to be noticed).
+- **Cause:** after each compile `CompilerClient` took the machine-wide session lock and asked every resident worker over
+  the count limit (4; Windows cannot measure their memory) to retire, waiting up to 1 s per busy worker.
+- **Status:** fixed in haxeon `8d2ba8581`: a watch's build returns once its compile does and leaves the pass to the
+  watch's idle work, at most every 30 s, as a short pass (0.2 s for the lock, 0.1 s per answer, 0.3 s in all; a worker
+  that does not answer in time counts as retiring); a one-shot build still retires before it returns. Measured with
+  `measure.ps1 -Live -Drive live_edits`: rebuild return after the patch 26.6 s -> 67 ms (string) and
+  98 ms (body), medians of 5 (t2-final-sb-a). The pass itself took 31-39 s
+  on a machine with ~20 workers; haxeon `462d4e129` stops a one-shot build's pass after 2 s (2.07 s measured).
+
+### A live edit's compile request waited ~45 s for the machine-wide session lock
+
+- **Symptom:** in `run.py --live` a body edit applied 48.6 s after the save; its worker compiled in 1.3 s (run t2-b3-h).
+- **Cause:** every compile request took the machine-wide session lock (`CompilerClient.lockSessions`) before connecting
+  to its worker, and any build that publishes and launches a worker holds that lock, for tens of seconds when it
+  compiles a new worker's bytecode (another project's build on this machine).
+- **Status:** fixed in haxeon `e13925265`: a watch that has compiled live with its worker connects holding only that
+  worker's start lock; a live worker refuses to retire, which is what the machine-wide lock guarded the connection
+  against. In run t2-final-sb-a the longest request of 10 edits took
+  1.8 s; the 45 s wait was sporadic, so this run does not prove it gone.
+
 Found during the port to haxeon upstream `ff7e29aac` + our commits (`exosuit-upstream` 5d2c7ab19), 2026-11-17. Each
 entry has the minimal source.
 
