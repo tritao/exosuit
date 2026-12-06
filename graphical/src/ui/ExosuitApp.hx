@@ -2282,9 +2282,13 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	/**
 		The status bar, in a scope of its own: it runs in every root build, and alone when the active view's `editing` signal
 		moves (RootChangeDetector before a frame), so a caret move, a selection or typing does not build the root.
+		A TrackedScope keeps its body while the body function compares equal, and on haxeon main the bound method does in
+		every build: the status bar then kept "No document open" after a file opened. A new revision per root build runs it.
 	**/
 	function statusBar():View
-		return new TrackedScope("status-bar-scope", statusBarContent);
+		return new RevisionScope("status-bar-scope", statusBarContent, Std.string(++statusBarBuilds));
+
+	var statusBarBuilds = 0;
 
 	function statusBarContent():View {
 		var active = host.activeDocument();
