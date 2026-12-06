@@ -19,11 +19,10 @@ class ResourceViewIdentity {
 	}
 
 	public static function decode(value:String):Null<ResourceReference> {
-		try {
-			var reference:ResourceReference = JsonWire.decode(value);
-			return reference.resource != null && reference.resource.length > 0 && reference.resource.length <= 128 ? reference : null;
-		} catch (_:Dynamic) {
-			return null;
-		}
+		return switch JsonWire.decode<ResourceReference>(value) {
+			case Ok(reference):
+				reference.resource != null && reference.resource.length > 0 && reference.resource.length <= 128 ? reference : null;
+			case Err(_): null;
+		};
 	}
 }
