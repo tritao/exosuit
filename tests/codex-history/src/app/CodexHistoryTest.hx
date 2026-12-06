@@ -10,6 +10,7 @@ import workspace.runtime.WorkspaceDirectories;
 import workspace.service.WorkspaceAgentProtocol;
 import workspace.transport.RpcCalls;
 import workspace.transport.ClockTimeSource;
+import workspace.transport.RpcFailures;
 
 /** Actual native adapter and proxy bridge, deterministic peer and isolated state. */
 class CodexHistoryTest {
@@ -40,7 +41,7 @@ class CodexHistoryTest {
   function create():Void {
    var done=false;code="";
    RpcCalls.call(client, WorkspaceAgentProtocol.CREATE,{workspace:"w",instance:"owner",id:"a",name:"History",group:"work",thread:"history-thread"},20000,
-    function(r) {record=r;done=true;},function(e) {code=e.code;done=true;});
+    function(r) {record=r;done=true;},function(e) {code=e.code();done=true;});
    wait(function() return done);
   }
   create();require(code=="provider_starting","Codex did not report lazy startup");
@@ -50,7 +51,7 @@ class CodexHistoryTest {
   function action(kind:String,?after:String):AgentView {
    var done=false;code="";value=null;
    RpcCalls.call(client, WorkspaceAgentProtocol.ACTION,{workspace:"w",instance:"owner",id:"a",action:kind,text:"",request:null,after:after},20000,
-    function(v) {value=v;done=true;},function(e) {code=e.code;done=true;});
+    function(v) {value=v;done=true;},function(e) {code=e.code();done=true;});
    wait(function() return done);require(code=="" && value!=null,"Codex history action failed: "+kind+" "+code);
    return cast value;
   }
@@ -77,7 +78,7 @@ class CodexHistoryTest {
   var retainedMessage:AgentActivityItem=cast message;
   var full:Null<AgentContentChunk>=null,contentDone=false;
   RpcCalls.call(client, WorkspaceAgentProtocol.MESSAGE_CONTENT,{workspace:"w",instance:"owner",session:"a",turn:"history",item:"history-8",token:retainedMessage.contentToken,offset:0},5000,
-   function(chunk) {full=chunk;contentDone=true;},function(e) throw e.message);
+   function(chunk) {full=chunk;contentDone=true;},function(e) throw RpcFailures.message(e));
   wait(function() return contentDone);
   var fullReply:AgentContentChunk=cast full;
   var fullBytes:haxe.io.Bytes=cast fullReply.bytes;
@@ -90,7 +91,7 @@ class CodexHistoryTest {
   while(total<0 || position<total) {
    full=null;contentDone=false;
    RpcCalls.call(client, WorkspaceAgentProtocol.MESSAGE_CONTENT,{workspace:"w",instance:"owner",session:"a",turn:"history",item:"history-9",token:retainedLarge.contentToken,offset:position},5000,
-    function(chunk) {full=chunk;contentDone=true;},function(e) throw e.message);
+    function(chunk) {full=chunk;contentDone=true;},function(e) throw RpcFailures.message(e));
    wait(function() return contentDone);
    var chunk:AgentContentChunk=cast full;
    require(chunk.partial && chunk.offset==position && chunk.bytes.length<=24576 && chunk.bytes.length>0,"Large native source chunk lost its explicit display bound");

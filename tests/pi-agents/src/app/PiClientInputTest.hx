@@ -20,7 +20,7 @@ class PiClientInputTest {
   server.register(WorkspaceAgentProtocol.ACTION,function(q,ctx) {
    if(q.after!=null) {pending=ctx;return;}
    if(q.action=="read") {ctx.respond(view("token-0",false));return;}
-   if(q.text=="reject") {ctx.fail(new RpcError("busy", "Keep the draft", false));return;}
+   if(q.text=="reject") {ctx.fail(Remote("busy", "Keep the draft", false));return;}
    require(q.request=="token-"+sequence,"Submission reused a token while history was loading");
    sequence++;ctx.respond(view("token-"+sequence,sequence==1));
   });

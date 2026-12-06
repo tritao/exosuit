@@ -48,7 +48,7 @@ class TerminalResizeTests {
       var result:Null<{columns:Int,rows:Int}> = null;
       RpcCalls.call(reader, WorkspaceTerminalProtocol.SNAPSHOT,{workspace:"workspace",instance:"resize-test",id:"resize-shell",token:0,offset:0},1000,
         function(value) { result = {columns:value.terminal.columns,rows:value.terminal.rows}; },
-        function(e) { throw "Service geometry unavailable: " + e.code; });
+        function(e) { throw "Service geometry unavailable: " + e.code(); });
       until(function() return result != null,"Service geometry did not arrive");
       var found:{columns:Int,rows:Int} = result;
       return found;

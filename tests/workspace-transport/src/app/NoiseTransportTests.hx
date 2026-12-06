@@ -104,7 +104,7 @@ class NoiseTransportTests {
             workspace: "workspace", epoch: "epoch", operation: "remote-write",
             group: "work", expectedRevision: 1, name: "Denied", action: "update"
         }, 1000, function(_) throw "Remote write exceeded the device grant",
-            function(error) denied = error.code);
+            function(error) denied = error.code());
         for (_ in 0...8) {
             rpcServer.poll();
             rpcConnection.poll();

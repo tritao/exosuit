@@ -30,7 +30,7 @@ class TerminalOrderTest {
   function rename(group:String,?order:Int):Void {
    var current=store.record;code="";answered=null;
    RpcCalls.call(client, WorkspaceTerminalProtocol.RENAME,{workspace:"w",instance:"owner",id:"term",name:current.name,group:group,
-    expectedRevision:current.revision,order:order},1000,function(record) {answered=record;},function(error) {code=error.code;});
+    expectedRevision:current.revision,order:order},1000,function(record) {answered=record;},function(error) {code=error.code();});
    server.poll();client.poll();
   }
   require(store.record.order==null && manager.snapshot().terminals[0].order==null,"a terminal nobody ordered has a position");

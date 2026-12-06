@@ -10,6 +10,7 @@ import haxeon.rpc.RpcConnection;
 import process.ProcessManager;
 import workspace.transport.RpcCalls;
 import workspace.transport.ClockTimeSource;
+import workspace.transport.RpcFailures;
 
 @:access(workspace.provider.AgentImageStaging)
 class PiInputTestMain {
@@ -44,18 +45,18 @@ class PiInputTestMain {
   function action(kind:String,text:String="",?request:String,?imageIds:Array<String>):Void {
    var done=false;code="";
    RpcCalls.call(client, WorkspaceAgentProtocol.ACTION,{workspace:"w",instance:"owner",id:"pi",action:kind,text:text,request:request,imageIds:imageIds},5000,
-    function(v) {value=v;done=true;},function(e) {code=e.code;done=true;});wait(function() return done);
+    function(v) {value=v;done=true;},function(e) {code=e.code();done=true;});wait(function() return done);
   }
   function until(state:String):Void {wait(function() {action("read");return view().record.state==state;});}
   var created=false;
   RpcCalls.call(client, WorkspaceAgentProtocol.CREATE,{workspace:"w",instance:"owner",id:"pi",name:"Pi",group:"work",thread:null,provider:"pi"},5000,
-   function(_) created=true,function(e) throw e.message);wait(function() return created);until("idle");
+   function(_) created=true,function(e) throw RpcFailures.message(e));wait(function() return created);until("idle");
   function upload(bytes:haxe.io.Bytes):String {
    var id:Null<String>=null,offset=0,done=false;
    function request(operation:String,chunk:Null<haxe.io.Bytes>):AgentImageUploadResult {
     var result:Null<AgentImageUploadResult>=null;done=false;
     RpcCalls.call(client, WorkspaceAgentProtocol.IMAGE_UPLOAD,{workspace:"w",instance:"owner",session:"pi",operation:operation,upload:id,size:bytes.length,offset:offset,bytes:chunk},5000,
-     function(value) {result=value;done=true;},function(e) throw e.message);
+     function(value) {result=value;done=true;},function(e) throw RpcFailures.message(e));
     wait(function() return done);return cast result;
    }
    var first=request("begin",null);id=first.upload;
@@ -161,7 +162,7 @@ class PiInputTestMain {
   var roPair=MemoryTransport.pair(),ro=new RpcConnection(roPair.client,new ClockTimeSource(clock)),roServer=new RpcConnection(roPair.server,new ClockTimeSource(clock)),denied=false;
   provider.bind(roServer,[WorkspaceAgentProtocol.READ]);
   RpcCalls.call(ro, WorkspaceAgentProtocol.ACTION,{workspace:"w",instance:"owner",id:"pi",action:"queue",text:"unauthorized",request:view().inputToken},5000,
-   function(_) throw "Read-only queue succeeded",function(e) {require(e.code=="unauthorized","Wrong authorization failure");denied=true;});roServer.poll();ro.poll();require(denied,"Missing read-only rejection");
+   function(_) throw "Read-only queue succeeded",function(e) {require(e.code()=="unauthorized","Wrong authorization failure");denied=true;});roServer.poll();ro.poll();require(denied,"Missing read-only rejection");
   provider.dispose();client.close();server.close();ro.close();roServer.close();processes.shutdown();
   Sys.println("PASS: Pi steering, FIFO follow-ups, cancellation, idempotency, stop/restart pause, lost ACK recovery, settlement races and authorization");
  }

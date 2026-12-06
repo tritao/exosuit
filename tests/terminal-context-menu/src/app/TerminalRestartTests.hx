@@ -29,7 +29,7 @@ class TerminalRestartTests {
   });
   server.register(WorkspaceTerminalProtocol.RESTART,function(q,ctx) {
    requests++;
-   if(mode=="error") {ctx.fail(new RpcError("terminal_restart_failed", "Shell startup failed; saved history retained", true));return;}
+   if(mode=="error") {ctx.fail(Remote("terminal_restart_failed", "Shell startup failed; saved history retained", true));return;}
    state="running";record.state=state;record.revision+=1;ctx.respond(info());
   });
   server.register(WorkspaceTerminalProtocol.REPLAY,function(q,ctx) ctx.respond({terminal:info(),events:[],next:Int64.ofInt(0),end:Int64.ofInt(0)}));
