@@ -15,8 +15,12 @@ import haxeon.ui.widgets.controls.Button.ButtonVariant;
 
 class ButtonThemeTestMain {
 	static function require(value:Bool, message:String):Void { if (!value) throw message; }
-	/** Resolves styles against `theme`'s styles alone, as a node with no parent and no style sheet. */
-	static function styles(theme:Theme):BuildContext return new BuildContext(new StateStore(), null, null, null, theme);
+	/**
+		Resolves styles against `theme`'s styles and `sheet`, as a node with no parent. A build context rebuilds the theme's
+		own rules (Theme.refreshStyles), so Exosuit's workbench rules come in as the application sheet, as ExosuitApp sets them.
+	**/
+	static function styles(theme:Theme, ?sheet:haxeon.ui.style.StyleSheet):BuildContext
+		return new BuildContext(new StateStore(), null, null, null, theme, null, null, sheet);
 	static function main():Int {
 		var editor = new style.Theme(), settings = new config.Settings();
 		require(editor.editorBackground == settings.editorBackground && editor.editorForeground == settings.editorForeground,
@@ -34,12 +38,12 @@ class ButtonThemeTestMain {
 				require(Theme.contrastRatio(t.textSecondary, surface) >= 4.5, "Secondary text lacks contrast");
 			}
 			require(Theme.contrastRatio(t.textOnAccent, t.accent) >= 4.5, "Accent label lacks contrast");
-			var tab = styles(palette).resolveStyle(new StyleTarget("button", "tab", "tab", ["tab-header"], ["button"], StyleState.Selected), null);
+			var tab = styles(palette, ExosuitPalette.styleSheet(palette, dark)).resolveStyle(new StyleTarget("button", "tab", "tab", ["tab-header"], ["button"], StyleState.Selected), null);
 			var fill = tab.getColor(StyleProperty.Background);
 			var expected = ExosuitPalette.hex(dark ? style.WorkbenchColors.darkEditorBackground : style.WorkbenchColors.lightEditorBackground);
 			require(fill.red == expected.red && fill.green == expected.green && fill.blue == expected.blue,
-				"Selected tab does not match editor canvas");
-			var resolver = styles(palette);
+				"Selected tab does not match editor canvas (dark=" + dark + "): " + [fill.red, fill.green, fill.blue] + " expected " + [expected.red, expected.green, expected.blue]);
+			var resolver = styles(palette, ExosuitPalette.styleSheet(palette, dark));
 			var quiet = resolver.resolveStyle(new StyleTarget("button", "chrome", "chrome", ["navigation", "chrome-action"], ["button"], StyleState.empty()), null);
 			var hovered = resolver.resolveStyle(new StyleTarget("button", "chrome", "chrome", ["navigation", "chrome-action"], ["button"], StyleState.Hovered), null);
 			var selectedChrome = resolver.resolveStyle(new StyleTarget("button", "chrome", "chrome", ["navigation", "chrome-action"], ["button"], StyleState.Selected), null);
