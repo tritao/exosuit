@@ -9,7 +9,10 @@ import haxeon.ui.widgets.text.Text;
 /**
 	Open point 6 (stage 2, F1-F3): does a full root build re-run a `TrackedScope` body, and does a write to a signal the
 	body read schedule a frame by itself and re-run only the body (no root build)?
-	Two shapes: a scope made in every root build (new instance and closure each time) and one made once.
+	Two shapes: a scope made in every root build (a new instance of the same body function) and one made once.
+	Since haxeon 29980765e a component described again with equal inputs (TrackedScope: the same body function and
+	style) keeps its body when nothing it read changed, so a root build no longer re-runs it: a body that shows plain
+	fields must read them from signals or take them as inputs (ui.RevisionScope's revision).
 **/
 class TrackedScopeProbe {
 	public static function run(fonts:FontCollection):Void {
@@ -31,7 +34,8 @@ class TrackedScopeProbe {
 		var runs = bodyRuns, builds = harness.rootBuilds;
 		harness.requestFrame();
 		root = harness.submit();
-		Report.check(6, shape + ": a full root build re-runs the scope body", bodyRuns > runs,
+		Report.check(6, shape + ": a full root build keeps the scope body (equal description, nothing read changed; 29980765e)",
+			bodyRuns == runs,
 			"bodyRuns+=" + (bodyRuns - runs) + " rootBuilds+=" + (harness.rootBuilds - builds));
 
 		runs = bodyRuns;
