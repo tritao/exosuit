@@ -840,8 +840,8 @@ class CodexSessionPanel implements View {
           commandStyle.childGap = 8;
           commandStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
           var toggle=quietButton("",function() {expanded.set(key,expanded.get(key)!=true);invalidate();},"command-toggle-"+key,null,
-            expanded.get(key)==true ? IconName.ChevronDown : IconName.ChevronRight,16,expanded.get(key)==true ? "Hide details" : "Show details");
-          toggle.style.width=LayoutAxis.fixed(30);
+            expanded.get(key)==true ? IconName.ChevronDown : IconName.ChevronRight,16,expanded.get(key)==true ? "Hide details" : "Show details",
+            null,null,null,LayoutAxis.fixed(30));
           var status=commandStatus(item.state);
           message.push(new KeyedView("command-" + key, new Row("codex-command-" + key, [
             new KeyedView("summary", new MiddleEllipsisText("summary",
@@ -959,8 +959,8 @@ class CodexSessionPanel implements View {
             if (anchor == null || node == null || transcript == null || transcript.resolved == null) return;
             var delta = node.globalBounds().y - transcript.globalBounds().y - anchor.y;
             if (Math.abs(delta) <= 0.5) { historyAnchor = null; return; }
-            if (transcriptScroll.jumpTo(transcriptScroll.offsetX, transcriptScroll.offsetY + delta)) context.requestLayoutFeedback();
-            else historyAnchor = null;
+            // The jump lays out again on its own (the scroll view's binding); this callback measures again then.
+            if (!transcriptScroll.jumpTo(transcriptScroll.offsetX, transcriptScroll.offsetY + delta)) historyAnchor = null;
           });
           anchored = restore;
         }
@@ -1433,7 +1433,9 @@ private class AgentTranscript implements View {
     var measured = new RootModifier();
     measured.onRoot(function(root) history = root);
     measured.onResolved(function(_) {
-      if (follow && controller.jumpTo(controller.offsetX, controller.maxScrollY)) context.requestLayoutFeedback();
+      // A geometry callback changes no layout (haxeon 0a8e039a9): the jump applies on the next frame, whose layout the
+      // scroll view asks for, and this callback follows again if the history grew meanwhile.
+      if (follow) controller.jumpTo(controller.offsetX, controller.maxScrollY);
       if (forceFollow) followed();
     });
     var scroll = new ScrollView("codex-activity",measured.modify(content),style, haxeon.ui.widgets.scroll.ScrollView.ScrollAxis.Vertical, controller,

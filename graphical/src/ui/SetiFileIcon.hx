@@ -29,7 +29,7 @@ class SetiFileIcon implements View {
 		style.width = LayoutAxis.fixed(compact ? 16.0 : 20.0);
 		style.height = LayoutAxis.fixed(compact ? 18.0 : 22.0);
 		var node = new RenderNode(context.id("seti-file-icon"), LayoutVisualKind.Custom, style);
-		node.setStyleIdentity("file-icon", iconId, null, null, ["seti"]);
+		node.setStyleIdentity(new haxeon.ui.style.StyleIdentity("file-icon", iconId, null, null, ["seti"]));
 		node.hitTestSelf = false;
 		node.onPaint(function(canvas, geometry) {
 			canvas.drawText(layout, (geometry.width - metrics.width) / 2.0,

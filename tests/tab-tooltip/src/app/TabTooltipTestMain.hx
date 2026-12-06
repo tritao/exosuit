@@ -117,38 +117,67 @@ private class EllipsisFixture implements haxeon.ui.core.View {
 	}
 }
 
-private class FeedbackFixture implements haxeon.ui.core.View {
-	public var passes:Int = 0;
-	// What the last layout settled on; a rebuild starts from it, as EditorPane does with the width it remembers.
-	var extra:Int = 0;
-	final changes:Int;
-	public function new(changes:Int) this.changes = changes;
+/**
+	A UiContext's animation scheduler, advanced as a host frame advances it: AnimationScheduler's constructor and advance
+	are internal to haxeon-ui on haxeon main (7cdeb7c1d), so a frame's deltaSeconds drives it.
+**/
+private class FrameClock {
+	public final context:haxeon.ui.core.UiContext = new haxeon.ui.core.UiContext();
+	public var scheduler(get, never):AnimationScheduler;
+	final view:EmptyView = new EmptyView();
+	public function new() {}
+	function get_scheduler():AnimationScheduler return context.animations;
+	public function advance(seconds:Float):Void {
+		var frame = new haxeon.ui.LayoutFrame(1, 1);
+		frame.deltaSeconds = seconds;
+		context.submit(view, frame);
+	}
+	public function dispose():Void context.dispose();
+}
+
+private class EmptyView implements haxeon.ui.core.View {
+	public function new() {}
+	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot
+		return new haxeon.ui.core.RenderNode(context.id("frame-clock"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, new haxeon.ui.LayoutStyle());
+}
+
+/** A Custom node sized fit(0, maxWidth) by fit(0, maxHeight), which hands on the constraints layout measures it with. */
+private class ConstraintsProbe implements haxeon.ui.core.View {
+	final maxWidth:Float;
+	final maxHeight:Float;
+	final capture:haxeon.ui.LayoutContent.LayoutMeasureConstraints->Void;
+	public function new(maxWidth:Float, maxHeight:Float, capture:haxeon.ui.LayoutContent.LayoutMeasureConstraints->Void) {
+		this.maxWidth = maxWidth; this.maxHeight = maxHeight; this.capture = capture;
+	}
 	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
 		var style = new haxeon.ui.LayoutStyle();
-		style.width = haxeon.ui.LayoutAxis.fixed(20 + extra);
-		style.height = haxeon.ui.LayoutAxis.fixed(20);
-		var node = new haxeon.ui.core.RenderNode(context.id("feedback-fixture"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, style);
-		node.onResolved(function(_) {
-			// Layouts after the first quiet one belong to the retention check's rebuild, not to the feedback being counted.
-			if (changes >= 0 && passes > changes) return;
-			passes++;
-			if (changes < 0 || passes <= changes) {
-				// The node is in the submitted tree by now: announce the in-place edit or the feedback pass does not see it.
-				context.willEditRetained(node);
-				extra = passes % 2;
-				node.layout.style.width = haxeon.ui.LayoutAxis.fixed(20 + extra);
-				context.requestLayoutFeedback();
-			}
+		style.width = haxeon.ui.LayoutAxis.fit(0, maxWidth);
+		style.height = haxeon.ui.LayoutAxis.fit(0, maxHeight);
+		var node = new haxeon.ui.core.RenderNode(context.id("constraints-probe:" + maxWidth + "x" + maxHeight),
+			haxeon.ui.LayoutNode.LayoutVisualKind.Custom, style);
+		node.layout.intrinsicContent = new haxeon.ui.LayoutContent.LayoutMeasuredContent(function(constraints) {
+			capture(constraints);
+			return new haxeon.ui.LayoutContent.LayoutMeasureResult(0, 0);
 		});
 		return node;
 	}
 }
 
 @:access(haxeon.ui.widgets.WindowFrame)
-@:access(haxeon.ui.LayoutContent.LayoutMeasureConstraints)
 
 class TabTooltipTestMain {
 	static function require(value:Bool, message:String):Void { if (!value) throw message; }
+
+	/** Constraints as layout gives them (LayoutMeasureConstraints' constructor is internal to haxeon-ui, f7577d520). */
+	static function measureConstraints(context:haxeon.ui.core.UiContext, maxWidth:Float, maxHeight:Float):haxeon.ui.LayoutContent.LayoutMeasureConstraints {
+		var captured:Null<haxeon.ui.LayoutContent.LayoutMeasureConstraints> = null;
+		context.submit(new ConstraintsProbe(maxWidth, maxHeight, function(constraints) captured = constraints), new haxeon.ui.LayoutFrame(800, 600));
+		var result = captured;
+		if (result == null) throw "layout did not measure the constraints probe";
+		require(result.minWidth == 0 && result.maxWidth == maxWidth && result.minHeight == 0 && result.maxHeight == maxHeight,
+			"constraints probe measured with unexpected constraints");
+		return result;
+	}
 	static function checkTooltipTypography(fonts:haxeon.ui.FontCollection):Void {
 		for (dark in [false, true]) for (standard in [false, true]) for (size in [13.0, 15.0]) for (density in [1.0, 2.0]) {
 			var theme = ui.ExosuitPalette.theme(dark);
@@ -187,29 +216,31 @@ class TabTooltipTestMain {
 	}
 
 	static function sharedControlTiming():Void {
-		var scheduler=new AnimationScheduler();
+		var clock=new FrameClock();
+		var scheduler=clock.scheduler;
 		var visible:Null<String>=null;
 		var group=new haxeon.ui.widgets.overlays.Tooltip.TooltipHoverGroup(scheduler,function(key) visible=key,Settings.DEFAULT_TOOLTIP_DELAY);
-		group.enter("terminal");scheduler.advance(0.4);
+		group.enter("terminal");clock.advance(0.4);
 		require(visible==null,"Workbench control tooltip opened before the configured delay");
-		group.leave("terminal");scheduler.advance(1);
+		group.leave("terminal");clock.advance(1);
 		require(visible==null && scheduler.activeCount==0,"Passing over a control left a pending tooltip");
-		group.enter("terminal");scheduler.advance(0.81);
+		group.enter("terminal");clock.advance(0.81);
 		require(visible=="terminal","Deliberate hover did not reveal the control tooltip");
 		group.leave("terminal");group.enter("agent");
 		require(visible=="agent","Adjacent control restarted the delay after the group was warm");
-		group.cancel();scheduler.advance(1);
+		group.cancel();clock.advance(1);
 		require(visible==null && scheduler.activeCount==0,"Click dismissal left a visible or pending tooltip");
-		group.enter("actions");scheduler.advance(0.4);
+		group.enter("actions");clock.advance(0.4);
 		require(visible==null,"A click did not reset the group's initial delay");
 		group.cancel();group.delaySeconds=1.2;
-		group.enter("actions");scheduler.advance(0.9);
+		group.enter("actions");clock.advance(0.9);
 		require(visible==null,"Control tooltips ignored a customized delay");
-		scheduler.advance(0.31);require(visible=="actions","Custom control tooltip delay never completed");
+		clock.advance(0.31);require(visible=="actions","Custom control tooltip delay never completed");
 		group.cancel();group.delaySeconds=0;group.enter("terminal");
 		require(visible=="terminal","Zero delay preference was not honored");
-		group.cancel();group.delaySeconds=1.2;group.enter("agent");group.dispose();scheduler.advance(2);
+		group.cancel();group.delaySeconds=1.2;group.enter("agent");group.dispose();clock.advance(2);
 		require(visible==null && scheduler.activeCount==0,"Unmounted controls left a hover timer running");
+		clock.dispose();
 	}
 
 	static function main():Int {
@@ -237,27 +268,29 @@ class TabTooltipTestMain {
 				diagonal = region.kind == nativekit.ffi.NativeKitTypes.WindowDecorationRegionKind.ResizeNorthwest;
 			require(diagonal, "expanded corner arm did not select diagonal resize");
 		}
-		var scheduler = new AnimationScheduler();
+		var clock = new FrameClock();
+		var scheduler = clock.scheduler;
 		var visible = false;
 		var reveals = 0;
 		var delay = new TooltipHoverDelay(scheduler, function(value) { visible = value; if (value) reveals++; });
-		delay.start(); scheduler.advance(0.4);
+		delay.start(); clock.advance(0.4);
 		require(!visible, "tooltip appeared before the delay");
-		delay.cancel(); scheduler.advance(1);
+		delay.cancel(); clock.advance(1);
 		require(!visible && scheduler.activeCount == 0, "leaving a tab did not cancel its pending tooltip");
-		delay.start(); scheduler.advance(0.4); delay.cancel(); delay.start(); scheduler.advance(0.5);
+		delay.start(); clock.advance(0.4); delay.cancel(); delay.start(); clock.advance(0.5);
 		require(!visible, "reentering reused the previous hover's elapsed time");
-		scheduler.advance(0.31);
+		clock.advance(0.31);
 		require(visible && reveals == 1 && scheduler.activeCount == 0, "deliberate hover did not reveal exactly once");
 		delay.cancel(); require(!visible, "click/leave did not hide visible tooltip");
-		delay.durationSeconds = 0.2; delay.start(); scheduler.advance(0.21);
+		delay.durationSeconds = 0.2; delay.start(); clock.advance(0.21);
 		require(visible, "configured delay was ignored");
-		delay.cancel(); delay.start(); delay.dispose(); scheduler.advance(2); delay.start();
+		delay.cancel(); delay.start(); delay.dispose(); clock.advance(2); delay.start();
 		require(!visible && scheduler.activeCount == 0 && reveals == 2, "removed tab retained or restarted its timer");
+		clock.dispose();
 		// Tooltip.place and placeRight are gone on haxeon main (892c37c80): a LayoutAnchor places the tooltip in the layout
 		// solve, and the fixtures below check where it lands.
 		var fonts = haxeon.ui.FontCollection.create();
-		fonts.add(Sys.getCwd() + "/../../haxeon/packages/ui/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+		fonts.add(Sys.getCwd() + "/../../haxeon/packages/ui/assets/fonts/IBMPlexSans-Regular.ttf");
 		checkTooltipTypography(fonts);
 		var session = haxeon.ui.LayoutSession.create();
 		var light = ui.ExosuitPalette.theme(false);
@@ -341,9 +374,17 @@ class TabTooltipTestMain {
 				for (available in [fullWidth + 0.5, fullWidth, fullWidth - 0.5, 1.0, 0.0]) {
 					var ellipsis = new EllipsisFixture(available, "Open", middle, fontSize);
 					for (_ in 0...4) root = context.submit(ellipsis, new haxeon.ui.LayoutFrame(800, 600));
+					// Layout cuts the label's text at the width it gives it (haxeon main: LayoutNode.truncation), so the text shown
+					// is the resolved geometry's, and the layout snaps the label's natural width: text that fits only exactly may
+					// be cut. Any overflow, subpixel included, still is.
 					var shown = "";
-					root.walk(function(node) { if (node.layout.text != null) shown = node.layout.text; });
-					require(ellipsis.label.truncated == (available < fullWidth), "ellipsis ignored subpixel overflow");
+					root.walk(function(node) {
+						if (node.layout.text == null) return;
+						var geometry = node.resolved;
+						shown = geometry == null || geometry.shownText == null ? node.layout.text : geometry.shownText;
+					});
+					if (available < fullWidth) require(ellipsis.label.truncated, "ellipsis ignored subpixel overflow");
+					if (available > fullWidth) require(!ellipsis.label.truncated, "ellipsis cut text that fits");
 					layout.setText(shown);
 					require(layout.measure().width <= available + 0.0001, "ellipsis itself exceeded available width");
 					if (available <= 1) require(shown == "", "unfittable ellipsis must not paint a clipped marker");
@@ -356,10 +397,10 @@ class TabTooltipTestMain {
 				"blank space below document must hit its end independently of x");
 			require(editor.hitTest(0, metrics.height / 2).offset == 0,
 				"document-end clamping changed hit testing inside the last line");
-			var measured = editor.measureForConstraints(new haxeon.ui.LayoutContent.LayoutMeasureConstraints(0, 200.5, 0, 100));
+			var measured = editor.measureForConstraints(measureConstraints(context, 200.5, 100));
 			require(measured.width == metrics.width && measured.height == metrics.height,
 				"editor measurement changed fractional shaping geometry");
-			var bounded = editor.measureForConstraints(new haxeon.ui.LayoutContent.LayoutMeasureConstraints(0, 10.5, 0, 8.5));
+			var bounded = editor.measureForConstraints(measureConstraints(context, 10.5, 8.5));
 			require(bounded.width <= 10.5 && bounded.height <= 8.5, "editor measurement exceeded hard constraints");
 			editor.dispose();
 		}
@@ -388,13 +429,6 @@ class TabTooltipTestMain {
 		context.key(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, haxeon.ui.core.UiKey.Down);
 		require(tree.selectedKey == "file1", "explorer arrow navigation lost keyboard focus");
 
-		var feedback = new FeedbackFixture(3);
-		context.submit(feedback, new haxeon.ui.LayoutFrame(800, 600));
-		require(feedback.passes == 4, "layout published a frame before dependent geometry settled");
-		var rejected = false;
-		try context.submit(new FeedbackFixture(-1), new haxeon.ui.LayoutFrame(800, 600))
-		catch (error:Dynamic) rejected = Std.string(error).indexOf("did not converge") >= 0;
-		require(rejected, "oscillating layout feedback was silently discarded");
 		context.dispose(); session.dispose(); fonts.dispose();
 		var settings = new Settings(); settings.tabTooltipDelay = 1.2;
 		require(settings.copy().tabTooltipDelay == 1.2, "settings copy lost tooltip delay");

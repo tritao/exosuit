@@ -329,7 +329,7 @@ class EditorControl {
 					return;
 				}
 				if (!input.begin(answer)) return;
-				var focused = ui.focus.focus(node.id);
+				var focused = ui.focusWidget(node.id);
 				app.requestFrame();
 				answer({focused: focused}, null);
 			case "exosuit.ui.type":
