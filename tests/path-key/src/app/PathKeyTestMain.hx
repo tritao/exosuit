@@ -130,6 +130,18 @@ class PathKeyTestMain {
 		now = 112.0;
 		require(!watchdog.check(), "a ticking thread was reported");
 		// The real watcher thread, with a real stall.
+		// The recent phases wrap: after 20 phases the report lists the last 12, oldest first.
+		var wrapFile = haxe.io.Path.join([directory, "logs", "wrap.log"]);
+		now = 200.0;
+		var wrapping = new devtools.HangWatchdog(wrapFile, 5.0, function() return now);
+		wrapping.beat("p0");
+		for (index in 1...20) wrapping.phase("p" + index);
+		now = 206.0;
+		require(wrapping.check(), "the wrapping watchdog did not report");
+		var wrapped = sys.io.File.getContent(wrapFile);
+		require(wrapped.indexOf("recent phases: p8 > p9 > p10 > p11 > p12 > p13 > p14 > p15 > p16 > p17 > p18 > p19
+") >= 0 || wrapped.indexOf("recent phases: p8 > p9 > p10 > p11 > p12 > p13 > p14 > p15 > p16 > p17 > p18 > p19") >= 0,
+			"the recent phases after wrapping: " + wrapped);
 		var real = new devtools.HangWatchdog(haxe.io.Path.join([directory, "logs", "real.log"]), 0.4);
 		real.start();
 		real.beat("tick");

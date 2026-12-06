@@ -50,6 +50,9 @@ class ScmPanelController {
 	var pendingScmResource:Null<scm.ScmResource>;
 	var nextScmOperationId:Int = 1;
 	var nextScmPoll:Float = 0.0;
+	/** When the open documents' change markers are next brought up to date (`syncScmDocumentMarkers`). */
+	var nextMarkerSync:Float = 0.0;
+	static inline final MARKER_SYNC_INTERVAL = 0.2;
 	final scmAutoFetchPending:Map<String, Bool> = [];
 	final scmAutoFetchLast:Map<String, Float> = [];
 	/** The Source Control view's source: the active explorer root's, or in the Agents layout the group folder's. */
@@ -285,7 +288,15 @@ class ScmPanelController {
 		}
 		if (decorationRegistry.revision != decorationRevisionBefore || statusRegistry.revision != statusRevisionBefore) app.scheduleFrame();
 	}
+	/**
+		Brings the open documents' change markers up to date, five times a second: every frame it resolved the source and
+		its repositories and built maps, most of what an idle window allocated. With no file open and no markers it
+		does nothing.
+	**/
 	function syncScmDocumentMarkers(now:Float):Void {
+		if (now < nextMarkerSync && now >= nextMarkerSync - MARKER_SYNC_INTERVAL * 2) return;
+		nextMarkerSync = now + MARKER_SYNC_INTERVAL;
+		if (!scmDocumentMarkers.iterator().hasNext() && !scmMarkerTargets.iterator().hasNext() && !anyFileView()) return;
 		var source = editorSourceControlSource();
 		var desired:Map<Int, Bool> = [];
 		var visited:Map<Int, Bool> = [];
@@ -344,6 +355,13 @@ class ScmPanelController {
 			scmDocumentMarkerKeys.remove(id);
 		}
 		for (id in [for (id in scmMarkerTargets.keys()) if (!visited.exists(id)) id]) scmMarkerTargets.remove(id);
+	}
+	function anyFileView():Bool {
+		for (pane in app.host.panes) for (item in pane.items) {
+			var view = UiEditorTabs.document(item);
+			if (view != null && view.diffDocument == null && view.document.path != null) return true;
+		}
+		return false;
 	}
 	/** Resolves a document to its repository, recomputing only when its path or the repository list changed. */
 	function scmMarkerTarget(sourceIdentity:String, repositories:Array<scm.ScmRepository>, document:editor.Document):Null<ScmMarkerTarget> {

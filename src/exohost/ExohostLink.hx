@@ -317,7 +317,13 @@ class ExohostLink {
 				queue.splice(index, 1);
 				answer(request, null, "exohost did not answer");
 			}
-		for (request in [for (request in sent) if (now >= request.until) request]) {
+		// Called every frame: the list of expired requests is made only when there is one.
+		var expired:Null<Array<Outgoing>> = null;
+		for (request in sent) if (now >= request.until) {
+			if (expired == null) expired = [];
+			expired.push(request);
+		}
+		if (expired != null) for (request in expired) {
 			sent.remove(request.id);
 			answer(request, null, "exohost did not answer");
 		}

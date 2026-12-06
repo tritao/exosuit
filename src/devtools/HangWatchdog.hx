@@ -18,7 +18,11 @@ class HangWatchdog {
 	final clock:Void->Float;
 	var lastBeat:Float;
 	var lastPhase = "start";
-	var recent:Array<String> = [];
+	static inline final RECENT = 12;
+	// The last RECENT phases, a ring written in place: `phase` runs every frame and allocates nothing.
+	final recent:Array<Null<String>> = [for (_ in 0...RECENT) null];
+	var nextRecent = 0;
+	var recentCount = 0;
 	var reportedFor = -1.0;
 	var running = false;
 	var stopped = false;
@@ -45,10 +49,19 @@ class HangWatchdog {
 	/** The UI thread entered another step; the report lists the last few. */
 	public function phase(name:String):Void {
 		lastPhase = name;
-		var list = recent;
-		if (list.length >= 12) list = list.slice(list.length - 11);
-		list.push(name);
-		recent = list;
+		recent[nextRecent] = name;
+		nextRecent = (nextRecent + 1) % RECENT;
+		if (recentCount < RECENT) recentCount++;
+	}
+
+	/** The recent phases, oldest first. */
+	function recentPhases():String {
+		var names:Array<String> = [], count = recentCount, start = (nextRecent - count + RECENT) % RECENT;
+		for (offset in 0...count) {
+			var name = recent[(start + offset) % RECENT];
+			if (name != null) names.push(name);
+		}
+		return names.join(" > ");
 	}
 
 	/** One look from the watcher: writes a report if the UI thread has been silent for the threshold and none was written for this stall. */
@@ -57,7 +70,7 @@ class HangWatchdog {
 		if (now - beat < threshold || reportedFor == beat) return false;
 		reportedFor = beat;
 		var lines = ["== UI thread stalled for " + Std.int((now - beat) * 10) / 10 + " s at " + Date.now().toString() + " (pid " + Sys.getPid() + ")",
-			"last phase: " + lastPhase, "recent phases: " + recent.join(" > ")];
+			"last phase: " + lastPhase, "recent phases: " + recentPhases()];
 		write(lines.join("\n") + "\n");
 		return true;
 	}
