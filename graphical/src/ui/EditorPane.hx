@@ -38,7 +38,7 @@ import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.text.TextField;
-import haxeon.ui.editing.EditHistory.EditTransaction;
+import haxeon.ui.widgets.text.TextEditorState.TextEditTransaction;
 import editor.Document;
 import editor.BufferSelection;
 import editor.BufferRange;
@@ -358,7 +358,7 @@ class EditorPane implements View {
 		return direction * (Math.isFinite(height) && height > 0 ? Std.int(Math.max(1, Math.floor(height / step) - 1)) : 1);
 	}
 
-	function handleEdit(transaction:EditTransaction):Void {
+	function handleEdit(transaction:TextEditTransaction):Void {
 		desiredVerticalXs = [];
 		document.buffer.applyEditTransaction(selection, transaction);
 		requestCursorReveal();
