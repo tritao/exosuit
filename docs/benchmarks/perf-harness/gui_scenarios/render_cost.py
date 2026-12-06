@@ -66,13 +66,15 @@ def _tree(gui):
 
 
 def _sample(gui, label):
-    """Counters at a stage boundary: CPU seconds per process group and the renderer's cumulative counters."""
-    row = {"label": label, "pid": gui.pid, "qpc": qpc(), "wall": time.time(), "cpu": {}}
+    """Counters at a stage boundary: CPU seconds and context switches per process, the renderer's cumulative counters."""
+    row = {"label": label, "pid": gui.pid, "qpc": qpc(), "wall": time.time(), "procs": {}}
     for key, p in _tree(gui).items():
         try:
             t = p.cpu_times()
-            group = "editor" if key == "editor" else "others"
-            row["cpu"][group] = row["cpu"].get(group, 0.0) + t.user + t.system
+            # Per process: CPU seconds, context switches (how often its threads woke) and what it runs.
+            row["procs"][str(p.pid)] = {"group": "editor" if key == "editor" else "others", "cpu": t.user + t.system,
+                                        "switches": sum(p.num_ctx_switches()),
+                                        "what": " ".join((p.info.get("cmdline") or [])[1:2])[-80:]}
         except psutil.Error:
             pass
     try:

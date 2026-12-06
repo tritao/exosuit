@@ -14,21 +14,23 @@ param(
 	[string]$Root = '',
 	[int]$DriveSeconds = 110,
 	# sampling or instrument: also record the run with the profiler (measure.ps1 -DriveProfile); trace path in trace.txt.
-	[string]$Profile = ''
+	[string]$ProfileMode = '',
+	# How long to wait for the machine-wide screen lock (other measurements queue on it).
+	[int]$LockWaitMinutes = 40
 )
 $ErrorActionPreference = 'Stop'
 $out = Join-Path $PSScriptRoot "runs\$Name"
 $etl = Join-Path ([IO.Path]::GetTempPath()) "render-cost-$Name.etl"
 $session = "render-cost-$PID"
 Remove-Item $etl -ErrorAction SilentlyContinue
-# DXGI's provider: Present start/stop per swapchain; the perf clock makes its stamps comparable with marks.txt.
-logman start $session -p 'Microsoft-Windows-DXGI' 0xFFFFFFFF 5 -ct perf -o $etl -ets | Out-Null
+# DXGI's provider: Present start/stop per swapchain; tracerpt writes its stamps as FILETIME (wall clock).
+logman start $session -p 'Microsoft-Windows-DXGI' 0xFFFFFFFF 5 -o $etl -ets | Out-Null
 $traced = $LASTEXITCODE -eq 0
 if (-not $traced) { Write-Host "no ETW session (logman exit $LASTEXITCODE): presents are not counted" }
 try {
-	$measureArgs = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'measure.ps1'), '-Name', $Name, '-Drive', 'render_cost', '-DriveSeconds', $DriveSeconds)
+	$measureArgs = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'measure.ps1'), '-Name', $Name, '-Drive', 'render_cost', '-DriveSeconds', $DriveSeconds, '-LockWaitMinutes', $LockWaitMinutes)
 	if ($Root) { $measureArgs += @('-Root', $Root) }
-	if ($Profile) { $measureArgs += @('-DriveProfile', $Profile) }
+	if ($ProfileMode) { $measureArgs += @('-DriveProfile', $ProfileMode) }
 	& pwsh @measureArgs
 	$code = $LASTEXITCODE
 } finally {

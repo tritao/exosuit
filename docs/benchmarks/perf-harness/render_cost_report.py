@@ -27,7 +27,7 @@ COUNTERS = [("gpuFrames", "gpu frames"), ("drawCalls", "draws"), ("uploadBytes",
 
 
 def dxgi_presents(run_dir, pid):
-    """QPC ticks of the editor's Present calls, from dxgi.csv (tracerpt of the DXGI provider, perf clock)."""
+    """Wall-clock times (Unix seconds) of the editor's Present calls, from dxgi.csv (tracerpt of the DXGI provider)."""
     path = os.path.join(run_dir, "dxgi.csv")
     if not os.path.isfile(path):
         return None
@@ -44,13 +44,13 @@ def dxgi_presents(run_dir, pid):
             if len(row) < len(header):
                 continue
             item = dict(zip(header, row))
-            name, opcode = item.get("Event Name", ""), item.get("Type", "")
-            if "Present" not in name or opcode not in ("Start", "win:Start", "1"):
+            # Microsoft-Windows-DXGI event 42: IDXGISwapChain::Present start. tracerpt writes FILETIME stamps.
+            if item.get("Event ID") != "42" or item.get("Type") != "Start":
                 continue
             try:
-                if pid is not None and int(item.get("Process ID", "0"), 0) != pid:
+                if pid is not None and int(item.get("PID", "0"), 0) != pid:
                     continue
-                ticks.append(int(item.get("Clock-Time", "0")))
+                ticks.append((int(item.get("Clock-Time", "0")) - 116444736000000000) / 1e7)
             except ValueError:
                 continue
     return ticks
@@ -76,15 +76,20 @@ def analyze(run_dir):
                "input_p50": (stage["input_ms"] or {}).get("p50"), "input_p90": (stage["input_ms"] or {}).get("p90"),
                "interval_p50": (stage["interval_ms"] or {}).get("p50"), "interval_p90": (stage["interval_ms"] or {}).get("p90"),
                "inputs_without_frame": stage["inputs_without_frame"]}
-        if presents is not None and name in spans:
-            start, stop = spans[name]
+        if presents is not None and name in spans and stage["seconds"] > 0 and samples:
+            # Stage marks are QPC ticks; the samples carry both clocks.
+            start, stop = (samples[0]["wall"] + (t - samples[0]["qpc"]) / frequency for t in spans[name])
             row["presents_per_s"] = round(sum(1 for t in presents if start <= t < stop) / stage["seconds"], 2)
         before, after = by_label.get("before " + name), by_label.get("after " + name)
         if before and after:
             wall = after["wall"] - before["wall"]
+            # Processes present at both ends of the stage only (a language server may start or end inside one).
+            pb, pa = before.get("procs", {}), after.get("procs", {})
             for group in ("editor", "others"):
-                if group in before["cpu"] and group in after["cpu"]:
-                    row["cpu_%s_pct" % group] = round(100.0 * (after["cpu"][group] - before["cpu"][group]) / wall, 1)
+                both = [pid for pid in pa if pid in pb and pa[pid]["group"] == group]
+                if both:
+                    row["cpu_%s_pct" % group] = round(100.0 * sum(pa[p]["cpu"] - pb[p]["cpu"] for p in both) / wall, 1)
+                    row["wakeups_%s_per_s" % group] = round(sum(pa[p]["switches"] - pb[p]["switches"] for p in both) / wall, 1)
             rb, ra = before.get("renderer") or {}, after.get("renderer") or {}
             gpu_frames = (ra.get("gpuFrames") or 0) - (rb.get("gpuFrames") or 0)
             row["gpu_frames"] = gpu_frames
