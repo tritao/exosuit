@@ -28,7 +28,7 @@ class ExosuitSettingsPanel extends SettingsPanel {
 	@:unobservable public var wantedCompact:Bool;
 
 	// TODO(H-CTOR): the explicit @:escaping marks only stop haxeon taking this constructor for an override of
-	// SettingsPanel.new, whose arguments at the same positions are borrowed (HAXEON-REQUESTS.md H-CTOR).
+	// SettingsPanel.new, whose arguments at the same positions are borrowed (docs/haxeon-compiler-bugs.md, H-CTOR).
 	public function new(store:SettingsStore, @:escaping models:Void->Array<AgentModel>, @:escaping onChanged:Void->Void,
 			?dialogs:platform.HostFileDialogs, ?modelState:Void->SettingsModelPickerState, compact:Bool = false) {
 		super("exosuit-settings", store, onChanged, 260.0, compact);

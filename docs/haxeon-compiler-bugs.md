@@ -534,10 +534,24 @@ we did not take. Nothing here is pushed.
 - **Symptom:** the Android activity owns the surface and the frame loop, but `UiHost.run` owns its own window and loop,
   and `UiHostRuntime`, `UiHostSession` and `UiHostLifecycle` are internal (`f7577d520`, `5588bd995`).
 - **Workaround:** none inside Exosuit (friends are listed in `packages/ui/haxeon.json`). Main has no public embed path.
-- **Status:** prepared, not merged: haxeon branch `ml-1205-haxeon-embed` `2561aaa4e` on `6b2969188` adds a small public
+- **Status:** prepared, not merged: haxeon branch `ml-1205-haxeon-embed` `cfdc57a16` on `f99b23d85` adds a small public
   `EmbeddedUiHost` (`attach`, `resize`, `frame`, `setSafeArea`, `back`, `dispose`); its `EmbeddedUiHostTests` pass
   (drawing is not verifiable with a hidden window). It merges after the desktop build is green; the Android build
   depends on it.
+
+#### H-CHOOSE: `StructuredPropertyEditor.chooseItems`' handler must be `@:escaping`
+
+- **Symptom:** `E1034 Closure parameter handler is captured by a closure that may outlive the call` in Exosuit's
+  fallback-font list (`graphical/src/ui/ExosuitSettingsPanel.hx`, `fonts.list.chooseItems`), which opens
+  `HostFileDialogs.openFile` and calls the handler from the dialog's answer.
+- **Cause:** `packages/ui/src/haxeon/ui/properties/StructuredPropertyEditor.hx` declares
+  `chooseItems:Null<(Array<String> -> Void) -> Void>`, so the handler is borrowed (`7e2e6307f` made keeping it E1034).
+  Its own doc calls it an "optional host chooser", and a host chooser such as a native file dialog answers after the
+  call returns. Upstream sets `chooseItems` nowhere, so nothing exercised it.
+- **Workaround:** until the patch, Exosuit assigned `cast function(@:escaping handler) ...` (`TODO(H-CHOOSE)`), safe
+  only because borrowed closures are still heap closures (ADR 0015: frame allocation not pursued).
+- **Status:** fixed on our branch in `f99b23d85` ("StructuredPropertyEditor.chooseItems may keep its handler"): one
+  line, `(@:escaping Array<String> -> Void) -> Void`. The cast is gone from Exosuit. Not on upstream main.
 
 ### Open on main, worked around in Exosuit
 
@@ -602,6 +616,21 @@ we did not take. Nothing here is pushed.
   outside the gate.
 - **Status:** open. Ask: a manifest or CLI switch saying the host provides the natives (`nativesFromHost`, which
   `haxeon test` already sets for Wasm).
+
+#### H-CTOR: a subclass constructor is checked as an override of its parent's `new`
+
+- **Symptom:** `class ExosuitSettingsPanel extends SettingsPanel` with `new(store, models:Void->Array<AgentModel>,
+  onChanged:Void->Void, ...)` that keeps `models` and passes `onChanged` to `super`: `E1034 Closure parameter "models"
+  is stored, but "haxeon.ui.settings.SettingsPanel.new", which this method stands for, does not let it keep it`
+  (position 1 of `SettingsPanel.new` is `store:SettingsStore`, not a function), and the same for `onChanged`.
+- **Cause:** `src/compiler/types/typing/BodyTyper.hx` (about line 351) asks `DeclarationIndex.contractBorrowed(owner,
+  fn.name, index)` for every escaping-by-default closure parameter, constructors included, and `contractBorrowed`
+  matches the parent's method of the same name by argument position without checking that the parent's argument is a
+  function. A constructor is not an override; its arguments need not line up with the parent's.
+- **Workaround:** the constructor's kept closure parameters are marked `@:escaping` explicitly, which skips the
+  default-escaping path (`TODO(H-CTOR)` in `ExosuitSettingsPanel.hx`). Clean enough to keep.
+- **Status:** open, not patched; to be reported. Minimal patch: skip the contract lookup for `new` in BodyTyper (as for
+  statics); optionally have `contractBorrowed` ignore a parent argument that is not function-typed.
 
 ### Requests we did not take
 
