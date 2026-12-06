@@ -19,7 +19,7 @@ private class ScanFileSystem extends FileSystemService {
 		if (path == "/fixture") result.push("nested");
 		return result;
 	}
-	override public function scanDirectory(path:String):{identity:String, entries:Array<DirectoryEntry>} {
+	override public function scanDirectory(path:String, ?known:String):{identity:String, entries:Array<DirectoryEntry>} {
 		return {identity: path, entries: [for (name in entries(path)) new DirectoryEntry(name, isDirectory(join(path, name)))]};
 	}
 }

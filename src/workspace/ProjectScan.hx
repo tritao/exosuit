@@ -6,6 +6,8 @@ import sys.thread.Lock;
 import sys.thread.Mutex;
 
 private typedef DirectoryRead = {result:Null<{identity:String, entries:Array<DirectoryEntry>}>, error:Null<String>};
+/** A directory for the reader: its path, and its identity when it follows from its parent's (null: resolve it). */
+private typedef DirectoryRequest = {path:String, identity:Null<String>};
 
 class ProjectScan implements JobTask {
 	/** Directories the reader thread may list ahead of the one being merged. */
@@ -26,6 +28,14 @@ class ProjectScan implements JobTask {
 	final fileSystem:FileSystemService;
 	final ignored:Map<String, Bool>;
 	final directories:Array<ProjectNode>;
+	/**
+		Each directory's identity (what `seen` keys, to visit a directory reached through a link once) when it is known
+		without asking the file system, by index in `directories`; null for the root and for links, which the reader
+		resolves. A plain directory's identity is its parent's and its name: resolving every directory's (FileSystemService
+		.normalize, which on Windows asks the system for the on-disk spelling) was most of a background rescan's
+		allocation.
+	**/
+	final identities:Array<Null<String>>;
 	var pathCount:Int = 0;
 	var digestFnv:Int = 0x811c9dc5;
 	var digestDjb:Int = 5381;
@@ -34,6 +44,8 @@ class ProjectScan implements JobTask {
 	var cancelled:Bool = false;
 	var pendingDirectory:Null<ProjectNode>;
 	var pendingEntries:Array<DirectoryEntry> = [];
+	/** The identity of `pendingDirectory`, once read: its children's follow from it. */
+	var pendingIdentity:Null<String>;
 	var entryCursor:Int = 0;
 	var directoryReadPending:Bool = false;
 	// Directories are queued for the reader thread in scan order; the reader lists each once and leaves the result for
@@ -42,7 +54,7 @@ class ProjectScan implements JobTask {
 	final readRequest:Lock = new Lock();
 	final readComplete:Lock = new Lock();
 	final readState:Mutex = new Mutex();
-	final readQueue:Array<String> = [];
+	final readQueue:Array<DirectoryRequest> = [];
 	final readResults:Map<String, DirectoryRead> = [];
 	var readerStarted:Bool = false;
 	var readerStopped:Bool = false;
@@ -56,6 +68,7 @@ class ProjectScan implements JobTask {
 		this.ignored = ignored;
 		tree = new ProjectNode(owner.name, owner.root, true, 0, true);
 		directories = [tree];
+		identities = [null];
 	}
 
 	public function step():Bool {
@@ -68,6 +81,7 @@ class ProjectScan implements JobTask {
 			}
 			var nextDirectory = directories[cursor++];
 			pendingDirectory = nextDirectory;
+			pendingIdentity = null;
 			entryCursor = 0;
 			pendingEntries = [];
 			directoryReadPending = true;
@@ -86,6 +100,7 @@ class ProjectScan implements JobTask {
 			if (read.error != null) owner.scanFailed(generation, node.path, read.error);
 			if (read.result != null && !seen.exists(read.result.identity)) {
 				seen.set(read.result.identity, true);
+				pendingIdentity = read.result.identity;
 				pendingEntries = read.result.entries;
 			}
 		}
@@ -100,8 +115,13 @@ class ProjectScan implements JobTask {
 				var child = new ProjectNode(entry.name, path, entry.isDirectory, node.depth + 1);
 				node.children.push(child);
 				addToDigest(path);
-				if (entry.isDirectory) directories.push(child); else files.push(child);
-			}
+				if (entry.isDirectory) {
+					// Before the reader can list it, so a watch over the link misses nothing the scan reads.
+					if (entry.isLink) owner.scanFoundLink(generation, path);
+					directories.push(child);
+					identities.push(entry.isLink ? null : childIdentity(cast pendingIdentity, entry.name));
+				} else files.push(child);
+			} else if (entry.isDirectory) owner.scanFoundIgnored(generation, fileSystem.join(node.path, entry.name));
 			if (Sys.time() >= deadline) break;
 		}
 		owner.publishScan(this, false);
@@ -122,6 +142,10 @@ class ProjectScan implements JobTask {
 		complete = true;
 		owner.publishScan(this, true);
 	}
+
+	/** What `FileSystemService.normalize` answers for `name` in the directory `parent` names, when it is no link. */
+	static function childIdentity(parent:String, name:String):String
+		return StringTools.endsWith(parent, "/") ? parent + name : parent + "/" + name;
 
 	/** Two 32-bit hashes (FNV-1a and djb2) of the paths and their separators, which a changed index changes. */
 	function addToDigest(path:String):Void {
@@ -152,7 +176,10 @@ class ProjectScan implements JobTask {
 		var limit = cursor - 1 + READ_AHEAD;
 		if (queued >= directories.length || queued >= limit) return;
 		readState.acquire();
-		while (queued < directories.length && queued < limit) readQueue.push(directories[queued++].path);
+		while (queued < directories.length && queued < limit) {
+			readQueue.push({path: directories[queued].path, identity: identities[queued]});
+			queued++;
+		}
 		readState.release();
 		readRequest.release();
 	}
@@ -176,14 +203,15 @@ class ProjectScan implements JobTask {
 			while (true) {
 				readState.acquire();
 				var stop = readerStopped;
-				var path = stop || readQueue.length == 0 ? null : readQueue.shift();
+				var request = stop || readQueue.length == 0 ? null : readQueue.shift();
 				readState.release();
 				if (stop) return;
-				if (path == null) break;
+				if (request == null) break;
 				var read:DirectoryRead = {result: null, error: null};
-				try read.result = fileSystem.scanDirectory(path) catch (failure:Dynamic) read.error = Std.string(failure);
+				try read.result = fileSystem.scanDirectory(request.path, request.identity)
+				catch (failure:Dynamic) read.error = Std.string(failure);
 				readState.acquire();
-				readResults.set(path, read);
+				readResults.set(request.path, read);
 				readState.release();
 				readComplete.release();
 			}

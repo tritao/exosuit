@@ -10,6 +10,8 @@ class Workspace {
 	public final syntaxes:SyntaxRegistry;
 	public final fileSystem:FileSystemService;
 	public final jobs:JobScheduler;
+	/** Change watches for the projects' indexes, once the host can watch (the window sets `open`). */
+	public final projectWatches = new workspace.ProjectWatch.ProjectWatches();
 	public var activeProject(default, null):Null<Project>;
 	public var activeContext:Null<ActiveContext>;
 	final listeners:Array<Void->Void> = [];
@@ -35,7 +37,7 @@ class Workspace {
 				activeProject = project;
 				return project;
 			}
-		var project = new Project(normalized, fileSystem, jobs, ignoredNames);
+		var project = new Project(normalized, fileSystem, jobs, ignoredNames, projectWatches);
 		projects.push(project);
 		activeProject = project;
 		changed();

@@ -31,6 +31,8 @@ import workspace.client.WorkspaceAgentClient;
 import workspace.client.AgentCommandCompletion;
 import workspace.client.CodexPermissions;
 import workspace.service.WorkspaceAgentProtocol.AgentModel;
+import workspace.service.WorkspaceAgentProtocol.AgentView;
+import haxeon.ui.theme.ThemeTokens;
 import workspace.service.WorkspaceAgentProtocol.AgentInputMessage;
 import workspace.service.WorkspaceAgentProtocol.AgentNativeInput;
 import syntax.SyntaxRegistry;
@@ -480,81 +482,7 @@ class CodexSessionPanel implements View {
     }, "codex-details")));
     var rows:Array<KeyedView> = [new KeyedView("header", new Row("codex-header", header, headerStyle))];
     var workspaceControls:Array<KeyedView> = [];
-    var workspaceStrip:Null<KeyedView> = null;
-    if (workspaceActions != null) {
-      var stripItems:Array<KeyedView> = [];
-      var stripTrailing:Array<KeyedView> = [];
-      var hasBranch = false;
-      var groupStyle = new LayoutStyle(); groupStyle.width = LayoutAxis.fit(); groupStyle.childGap = 4;
-      var filesButton = quietButton("Files", workspaceActions.explore, "agent-open-files", null, IconName.FolderOpen, 14);
-      var changesButton = quietButton("Review changes", workspaceActions.reviewChanges, "agent-review-changes", null, IconName.Activity, 14);
-      var navigation = new KeyedView("navigation", new Row("agent-workspace-navigation", [
-        new KeyedView("files", filesButton),
-        new KeyedView("changes", changesButton)
-      ], groupStyle));
-      var repositoryItems:Array<MenuItem> = [];
-      var initialThread = view.record.thread, initialCwd = view.record.cwd, initialProvider = view.record.provider;
-      var menuValid = function() {
-        var current = getClient();
-        if (current == null || current != client) return false;
-        var catalog = current.agents(), session = current.agentView(id);
-        return catalog != null && catalog.root == root && session != null && session.record.thread == initialThread
-          && session.record.cwd == initialCwd && session.record.provider == initialProvider;
-      };
-      if (workspaceActions.worktreeLabel != null && workspaceActions.selectWorktree != null && workspaceActions.canSelectWorktree != null) {
-        var worktreeLabel:Void->String = cast workspaceActions.worktreeLabel;
-        var label = worktreeLabel();
-        var worktreeAction:Void->Void = cast workspaceActions.selectWorktree;
-        var worktreeAvailable:Void->Bool = cast workspaceActions.canSelectWorktree;
-        var worktree = quietButton(label + " ▾", function() { if (menuValid() && worktreeAvailable()) worktreeAction(); }, "agent-select-worktree",
-          worktreeAvailable(), null, null, "Select worktree", new SessionLineIcon("worktree", tokens.textSecondary), true,
-          width: LayoutAxis.grow(124, 220));
-        stripItems.push(new KeyedView("worktree", new SessionDirectoryTooltip(worktree, view.record.cwd)));
-      } else stripItems.push(new KeyedView("workspace-context", new MiddleEllipsisText("workspace-context", workspaceActions.context(), true,
-        TextStyleOverride.text(12, null, tokens.textSecondary))));
-      if (workspaceActions.branchLabel != null && workspaceActions.selectBranch != null && workspaceActions.canSelectBranch != null) {
-        var branchLabel:Void->String = cast workspaceActions.branchLabel;
-        var label = branchLabel();
-        var branchAction:Void->Void = cast workspaceActions.selectBranch;
-        var branchAvailable:Void->Bool = cast workspaceActions.canSelectBranch;
-        var branch = quietButton(label + " ▾", function() { if (menuValid() && branchAvailable()) branchAction(); }, "agent-select-branch",
-          branchAvailable(), null, null, "Select branch", new SessionLineIcon("branch", tokens.textSecondary), true,
-          width: LayoutAxis.grow(112, 180));
-        hasBranch = true;
-        stripTrailing.push(new KeyedView("branch", new SettingMenuButton(branch, label)));
-      }
-      function repositoryAction(key:String, label:String, available:Null<Void->Bool>, action:Null<Void->Void>):Void {
-        if (available == null || action == null) return;
-        var permitted:Void->Bool = cast available, run:Void->Void = cast action;
-        if (permitted()) repositoryItems.push(new MenuItem(key, label, function() {
-          if (menuValid() && permitted()) run();
-        }));
-      }
-      repositoryAction("worktree", "New worktree", workspaceActions.canCreateWorktree, workspaceActions.newWorktree);
-      repositoryAction("commit", "Commit changes", workspaceActions.canCommitChanges, workspaceActions.commitChanges);
-      repositoryAction("github", "Open GitHub", workspaceActions.canOpenGithub, workspaceActions.githubRepository);
-      repositoryAction("pull-request", "Open pull request page", workspaceActions.canOpenPullRequest, workspaceActions.githubPullRequest);
-      if (repositoryItems.length > 0) {
-        var repository = quietButton("Git ▾", function() {}, "agent-repository-actions", null, null, null, "Repository actions", null, null,
-          function(event) { if (menuValid()) showMenu(repositoryItems, event, menuValid); });
-        stripTrailing.push(new KeyedView("repository-actions", repository));
-      }
-      if (stripTrailing.length > 0) {
-        var trailingSpace = new LayoutStyle(); trailingSpace.width = LayoutAxis.grow();
-        stripTrailing.unshift(new KeyedView("spacer", new Column("workspace-strip-spacer", [], trailingSpace)));
-        var trailingStyle = new LayoutStyle(); trailingStyle.width = LayoutAxis.grow(hasBranch ? 180 : 70); trailingStyle.childGap = 4;
-        stripItems.push(new KeyedView("trailing", new Row("workspace-strip-trailing", stripTrailing, trailingStyle)));
-      }
-      workspaceControls.push(navigation);
-      var stripStyle = new LayoutStyle(); stripStyle.width = LayoutAxis.grow(0, 880);
-      stripStyle.padding = new Insets(10, 2, 10, 2); stripStyle.childGap = 4;
-      stripStyle.wrapMode = haxeon.ui.LayoutStyle.LayoutWrapMode.Wrap;
-      stripStyle.background = tokens.surfaceRaised;
-      stripStyle.radiusTopLeft = stripStyle.radiusTopRight = 0;
-      stripStyle.radiusBottomLeft = stripStyle.radiusBottomRight = 7;
-      stripStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
-      workspaceStrip = new KeyedView("workspace-strip", new Row("agent-workspace-strip", stripItems, stripStyle));
-    }
+    var workspaceStrip = buildWorkspaceStrip(client, view, tokens, workspaceControls);
     var workspaceStyle = new LayoutStyle(); workspaceStyle.width = LayoutAxis.grow(); workspaceStyle.childGap = 8;
     workspaceStyle.wrapMode = haxeon.ui.LayoutStyle.LayoutWrapMode.Wrap;
     rows.push(new KeyedView("workspace", new Row("agent-workspace-actions", workspaceControls, workspaceStyle)));
@@ -589,6 +517,321 @@ class CodexSessionPanel implements View {
     style.height = LayoutAxis.grow(MIN_ACTIVITY_HEIGHT);
     style.width = LayoutAxis.grow();
     var activity:Array<KeyedView> = [];
+    appendPendingInputs(activity, client, view, control, connectionReady);
+    var requestCards = buildRequestCards(client, view, tokens, control, connectionReady);
+    var history = client.agentHistory(id);
+    if (history.detached || history.resetRequired) {
+      activity.push(new KeyedView("history-window-note", paragraph(history.resetRequired
+        ? "This history window changed. Return to the latest messages to continue."
+        : "Showing an older history window; newer messages are outside this view.")));
+      activity.push(new KeyedView("history-reset", quietButton("Return to latest messages", function() {
+        historyAnchor = null; historyAnchorOffset = null; historyReturnToLatest = true; client.resetAgentHistory(id); frame();
+      }, "agent-history-reset")));
+    }
+    if (history.error != null) activity.push(new KeyedView("history-error", paragraph(history.error)));
+    if (history.hasOlder && !history.resetRequired) {
+      var earlier = quietButton(history.loading ? "Loading earlier messages…" : history.error != null ? "Retry earlier messages" : "Load earlier messages", function() {
+        client.loadOlderAgentItems(id, function(error) {
+          if (error == null) rememberHistoryAnchor();
+          frame();
+        });
+        frame();
+      }, "agent-history-earlier", !history.loading);
+      activity.push(new KeyedView("history-earlier", earlier));
+    }
+    appendTranscript(context, client, view, tokens, activity);
+    for (requestCard in requestCards) activity.push(requestCard);
+    if (details && diagnostics) activity.push(new KeyedView("diagnostics", paragraph(view.activity)));
+    if (working) {
+      var workingStyle = new LayoutStyle();
+      workingStyle.width = LayoutAxis.grow();
+      workingStyle.padding = new Insets(16, 10, 16, 10);
+      activity.push(new KeyedView("working", new Text("●  " + providerName(view.record.provider) + " is working…", workingStyle, tokens.accent)));
+    }
+
+    var error = client.agentError() == null ? view.error : client.agentError();
+    if ((view.record.state == "reconnect-failed" || connectionState == "disconnected")
+      && error == view.error && !(details && diagnostics)) error = null;
+    if (error != null) activity.push(new KeyedView("error", paragraph(error)));
+    var activityStyle = new LayoutStyle();
+    activityStyle.width = LayoutAxis.grow();
+    activityStyle.childAlignX = haxeon.ui.LayoutStyle.LayoutAlignmentX.Center;
+    activityStyle.childGap = 12;
+    activityStyle.padding = new Insets(0, 12, 0, 16);
+    if (view.requests.length > 0) {
+      var requestCount = view.requests.length + (view.requestsOmitted == null ? 0 : view.requestsOmitted);
+      var noticeStyle = new LayoutStyle(); noticeStyle.width = LayoutAxis.grow(); noticeStyle.childGap = 8;
+      noticeStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center; noticeStyle.wrapMode = haxeon.ui.LayoutStyle.LayoutWrapMode.Wrap;
+      var noticeLabel = new LayoutStyle(); noticeLabel.width = LayoutAxis.grow();
+      rows.push(new KeyedView("request-notice", new Row("agent-request-notice", [
+        new KeyedView("label", new Text("Input needed · " + requestCount + (requestCount == 1 ? " request" : " requests"), noticeLabel, tokens.textSecondary)),
+        new KeyedView("review", quietButton("Review request", function() {
+          var anchor = requestAnchor, transcript = transcriptViewport;
+          if (anchor == null || transcript == null || anchor.resolved == null || transcript.resolved == null) return;
+          var target = anchor.globalBounds(), viewport = transcript.globalBounds();
+          transcriptScroll.jumpTo(transcriptScroll.offsetX, transcriptScroll.offsetY + target.y - viewport.y - 4);
+          invalidate();
+        }, "agent-review-request"))
+      ], noticeStyle)));
+    }
+    if (deliveryUncertain) {
+      var reviewReady = client.agentDeliveryReviewReady(id);
+      var review = quietButton("I checked the conversation", function() {
+        if (client.acknowledgeAgentDelivery(id)) frame();
+      }, "agent-delivery-review", reviewReady);
+      var notice = new LayoutStyle(); notice.width = LayoutAxis.grow(); notice.childGap = 8; notice.padding = new Insets(8, 8, 8, 8);
+      rows.push(new KeyedView("delivery-uncertain", new Column("agent-delivery-uncertain", [
+        new KeyedView("message", paragraph(reviewReady
+          ? "The last message may have been sent. Check the conversation before sending it again."
+          : "The last message may have been sent. Refreshing the conversation before review…")),
+        new KeyedView("review", review)
+      ], notice)));
+    }
+    var followPending = transcriptFollowPending;
+    transcriptFollowPending = false;
+    rows.push(new KeyedView("activity", new AgentTranscript(new Column("codex-items", activity, activityStyle), style, transcriptScroll, invalidate,
+      function(node) transcriptViewport = node, historyAnchor != null, historyReturnToLatest || followPending,
+      function() historyReturnToLatest = false,
+      function() { transcriptFollowPending = true; invalidate(); })));
+    if (transcriptScroll.maxScrollY - transcriptScroll.offsetY > 2) rows.push(new KeyedView("jump-latest",
+      new Button("Jump to latest", null, function() {
+        transcriptScroll.jumpTo(transcriptScroll.offsetX, transcriptScroll.maxScrollY);
+        invalidate();
+      }, "agent-jump-latest")));
+    var suggestions = (canSend || (canQueue && view.requests.length == 0)) && !dismissSuggestions ? AgentCommandCompletion.matches(view.commands,prompt) : [];
+    if (suggestionIndex >= suggestions.length) suggestionIndex = 0;
+    var completionRows:Array<KeyedView> = [];
+    function complete(index:Int):Void {
+      if (index < 0 || index >= suggestions.length) return;
+      prompt = AgentCommandCompletion.insert(suggestions[index]);
+      promptRevision++;
+      suggestionIndex = 0;dismissSuggestions = false;promptFocusRequested = false;
+      invalidate();
+    }
+    for (index in 0...suggestions.length) {
+      var choice = index;
+      var label = AgentCommandCompletion.label(suggestions[index],StringTools.startsWith(prompt,"$"));
+      completionRows.push(new KeyedView("suggestion-"+index,new Button((index == suggestionIndex ? "› " : "")+label,null,
+        function() complete(choice),"agent-command-suggestion-"+index)));
+    }
+    var sendStyle = new LayoutStyle(); sendStyle.width = LayoutAxis.fixed(34); sendStyle.height = LayoutAxis.fixed(34);
+    sendStyle.padding = new Insets(9, 9, 9, 9);
+    sendStyle.radiusTopLeft = sendStyle.radiusTopRight = sendStyle.radiusBottomLeft = sendStyle.radiusBottomRight = 17;
+    var send = new Button("", sendStyle, function() submitAction(piActive ? "queue" : "prompt"), "codex-send",
+      (piActive ? canQueue : canSend) && imagesSupported && !contextLoading && !imageUploading && promptBytes <= submitLimit && (StringTools.trim(prompt) != "" || imageDrafts.length > 0),
+      ButtonVariant.Primary, null, null, IconName.ArrowUp, null, null, null, null, null, 16, piActive ? "Queue message" : "Send");
+    var hint = new Text(deliveryUncertain ? "Sending is paused until you confirm the last message" : (piActive ? (view.requests.length > 0 ? "Answer the request, or use Queue / Steer" : "Enter to queue · Shift+Enter for newline") : "Enter to send · Shift+Enter for newline") + (view.commands == null ? "" : " · / commands · $ skills"), paragraph("").style, tokens.textSecondary);
+    var footerControls:Array<KeyedView> = [];
+    if (piActive) {
+      var steer = new Button("Steer now",null,function() submitAction("steer"),"agent-steer",
+        canSteer && imagesSupported && !contextLoading && !imageUploading && promptBytes <= 4096 && (StringTools.trim(prompt) != "" || imageDrafts.length > 0));
+      footerControls.push(new KeyedView("steer",steer));
+    }
+    footerControls.push(new KeyedView("send",send));
+    var modelControls = buildModelControls(client, view, tokens, control, working, canSend, effortModel);
+    var modelControlsStyle = new LayoutStyle();
+    modelControlsStyle.width = LayoutAxis.grow(); modelControlsStyle.childGap = 6;
+    modelControlsStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
+    modelControlsStyle.wrapMode = haxeon.ui.LayoutStyle.LayoutWrapMode.Wrap;
+    var composerStyle = new LayoutStyle();
+    composerStyle.width = LayoutAxis.grow();
+    composerStyle.childGap = 8;
+    composerStyle.padding = new Insets(14, 12, 14, 12);
+    composerStyle.background = tokens.surfaceRaised;
+    composerStyle.radiusTopLeft = composerStyle.radiusTopRight = composerStyle.radiusBottomLeft = composerStyle.radiusBottomRight = 8;
+    if (workspaceStrip != null) composerStyle.radiusBottomLeft = composerStyle.radiusBottomRight = 0;
+    // Capture on a stable parent so the field's own patch updates retain keyboard behavior.
+    var promptStyle = new LayoutStyle();
+    promptStyle.width = LayoutAxis.grow();
+    // Decorated where it is built, inside the session: a scope's body must build its own root before any other node.
+    // The prompt field (its root, labelled "<provider> prompt") takes focus once it is laid out.
+    var promptField:View = field;
+    var promptLabel = providerName(view.record.provider) + " prompt";
+    if (promptLabel == "Codex prompt" || promptLabel == "Claude prompt" || promptLabel == "Pi prompt" || promptLabel == "Exosuit prompt") {
+      var focus = new RootModifier();
+      var built:Null<ViewRoot> = null;
+      focus.onRoot(function(root) built = root);
+      focus.onResolved(function(_) {
+        var root = built;
+        var child = root == null ? null : ViewRoots.find(root, root.id);
+        // A field built this frame is not focusable until the frame is published, so a requestFocus from here is
+        // refused; the request after layout is applied by the publish.
+        if (child != null && child.focusable && !promptFocusRequested && child.enabled && autoFocusPrompt()) {
+          promptFocusRequested = true;
+          context.requestFocusAfterLayout(child.id);
+        }
+      });
+      promptField = focus.modify(field);
+    }
+    var promptKeys = new RootModifier();
+    var promptView = new RequestAnchor(new Column("codex-prompt-keys", [new KeyedView("field", promptField)], promptStyle), null, promptKeys);
+    {
+      promptKeys.on(UiEventKind.KeyDown, function(event) {
+        if (event.key == UiKey.V && !(event.modifiers & (UiModifier.Control | UiModifier.Super)).isEmpty()
+            && !event.modifiers.contains(UiModifier.Alt) && workspaceActions != null && workspaceActions.pasteImage != null
+            && view.supportsImageUpload == true && control && connectionReady) {
+          var readClipboard:Void->{bytes:Null<haxe.io.Bytes>, error:Null<String>} = cast workspaceActions.pasteImage;
+          var pasted = readClipboard();
+          if (pasted.bytes != null || pasted.error != null) {
+            event.preventDefault(); event.stopImmediatePropagation();
+            if (imageUploading) imageError = "Wait for the current image upload";
+            else if (imageDrafts.length >= 2) imageError = "Remove an image before pasting another";
+            else if (pasted.error != null) imageError = pasted.error;
+            else {
+              var generation = ++imageGeneration;
+              imageUploading = true; imageError = null;
+              uploadImage(client,id,imageThread,"Pasted image.png",cast pasted.bytes,generation);
+            }
+            frame(); return;
+          }
+        }
+        if (suggestions.length > 0 && (event.modifiers & (UiModifier.Shift | UiModifier.Control | UiModifier.Alt)).isEmpty()) {
+          if (event.key == UiKey.Down || event.key == UiKey.Up) {
+            event.preventDefault();event.stopImmediatePropagation();
+            suggestionIndex = (suggestionIndex + (event.key == UiKey.Down ? 1 : suggestions.length-1)) % suggestions.length;
+            invalidate();return;
+          }
+          if (event.key == UiKey.Tab || event.key == UiKey.Enter) {
+            event.preventDefault();event.stopImmediatePropagation();complete(suggestionIndex);return;
+          }
+          if (event.key == UiKey.Escape) {
+            event.preventDefault();event.stopImmediatePropagation();dismissSuggestions = true;invalidate();return;
+          }
+        }
+        if (event.key == UiKey.Enter && !event.modifiers.contains(UiModifier.Shift)) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          submit();
+        }
+      }, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
+    }
+    var composerFrame = new LayoutStyle();
+    composerFrame.width = LayoutAxis.grow(0, 880);
+    composerFrame.padding = new Insets(1, 1, 1, 1);
+    composerFrame.childGap = workspaceStrip == null ? 0 : 1;
+    composerFrame.background = tokens.border;
+    composerFrame.radiusTopLeft = composerFrame.radiusTopRight = composerFrame.radiusBottomLeft = composerFrame.radiusBottomRight = 8;
+    var contextRows:Array<KeyedView> = [], contextActions:Array<KeyedView> = [];
+    buildComposerContext(client, view, tokens, control, connectionReady, imagesSupported, imageThread, contextRows, contextActions);
+    if (promptBytes > submitLimit) contextRows.push(new KeyedView("limit", new Text("Message and included text exceed the " + submitLimit + " byte limit.", null, tokens.danger)));
+    modelControls.push(new KeyedView("permissions", new SettingMenuButton(permissions, permissionLabel)));
+    var spacerStyle = new LayoutStyle(); spacerStyle.width = LayoutAxis.grow();
+    var trailing:Array<KeyedView> = [new KeyedView("spacer", new Column("composer-spacer", [], spacerStyle))];
+    for (action in contextActions) trailing.push(action);
+    for (action in footerControls) trailing.push(action);
+    var trailingStyle = new LayoutStyle(); trailingStyle.width = LayoutAxis.grow(piActive ? 170 : 110); trailingStyle.childGap = 6;
+    trailingStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
+    modelControls.push(new KeyedView("trailing", new Row("composer-trailing", trailing, trailingStyle)));
+    var composerChildren:Array<KeyedView> = [new KeyedView("content", new Column("codex-composer", [
+      new KeyedView("prompt", promptView),
+      new KeyedView("context", new Column("agent-context", contextRows)),
+      new KeyedView("suggestions", new Column("agent-command-suggestions",completionRows)),
+      new KeyedView("commands-error", new Text(view.commandsError == null ? "" : view.commandsError)),
+      new KeyedView("models", new Row("codex-model-controls", modelControls, modelControlsStyle))
+    ], composerStyle))];
+    if (workspaceStrip != null) composerChildren.push(workspaceStrip);
+    rows.push(new KeyedView("composer", new Column("codex-composer-frame", composerChildren, composerFrame)));
+    if (piActive) rows.push(new KeyedView("composer-hint", hint));
+    var viewport = new LayoutStyle();
+    viewport.height = LayoutAxis.grow(MIN_SESSION_HEIGHT + inputStyle.height.value - 56);
+    viewport.width = LayoutAxis.grow();
+    viewport.childAlignX = haxeon.ui.LayoutStyle.LayoutAlignmentX.Center;
+    viewport.background = tokens.surface;
+    viewport.padding = new Insets(20, 16, 20, 16);
+    viewport.childGap = 12;
+    // Preserve a usable activity viewport. When the header and composer cannot
+    // fit, scroll the whole session rather than clipping its action controls.
+    var scrollStyle = new LayoutStyle();
+    scrollStyle.height = LayoutAxis.grow();
+    scrollStyle.width = LayoutAxis.grow();
+    scrollStyle.background = tokens.surface;
+    var session = new ScrollView("codex-session-viewport", new Column("codex-session", rows, viewport), scrollStyle,
+      haxeon.ui.widgets.scroll.ScrollView.ScrollAxis.Vertical, sessionScroll, fillViewport: true);
+    return session.build(context);
+  }
+
+  /** The workspace strip under the composer (worktree, branch, Git actions); pushes the Files / Review changes buttons to `controls`. */
+  function buildWorkspaceStrip(client:WorkspaceAgentClient, view:AgentView, tokens:ThemeTokens, controls:Array<KeyedView>):Null<KeyedView> {
+    var actions = workspaceActions;
+    if (actions == null) return null;
+    var id = view.record.id;
+    var stripItems:Array<KeyedView> = [];
+    var stripTrailing:Array<KeyedView> = [];
+    var hasBranch = false;
+    var groupStyle = new LayoutStyle(); groupStyle.width = LayoutAxis.fit(); groupStyle.childGap = 4;
+    var filesButton = quietButton("Files", actions.explore, "agent-open-files", null, IconName.FolderOpen, 14);
+    var changesButton = quietButton("Review changes", actions.reviewChanges, "agent-review-changes", null, IconName.Activity, 14);
+    var navigation = new KeyedView("navigation", new Row("agent-workspace-navigation", [
+      new KeyedView("files", filesButton),
+      new KeyedView("changes", changesButton)
+    ], groupStyle));
+    var repositoryItems:Array<MenuItem> = [];
+    var initialThread = view.record.thread, initialCwd = view.record.cwd, initialProvider = view.record.provider;
+    var menuValid = function() {
+      var current = getClient();
+      if (current == null || current != client) return false;
+      var catalog = current.agents(), session = current.agentView(id);
+      return catalog != null && catalog.root == root && session != null && session.record.thread == initialThread
+        && session.record.cwd == initialCwd && session.record.provider == initialProvider;
+    };
+    if (actions.worktreeLabel != null && actions.selectWorktree != null && actions.canSelectWorktree != null) {
+      var worktreeLabel:Void->String = cast actions.worktreeLabel;
+      var label = worktreeLabel();
+      var worktreeAction:Void->Void = cast actions.selectWorktree;
+      var worktreeAvailable:Void->Bool = cast actions.canSelectWorktree;
+      var worktree = quietButton(label + " ▾", function() { if (menuValid() && worktreeAvailable()) worktreeAction(); }, "agent-select-worktree",
+        worktreeAvailable(), null, null, "Select worktree", new SessionLineIcon("worktree", tokens.textSecondary), true,
+        width: LayoutAxis.grow(124, 220));
+      stripItems.push(new KeyedView("worktree", new SessionDirectoryTooltip(worktree, view.record.cwd)));
+    } else stripItems.push(new KeyedView("workspace-context", new MiddleEllipsisText("workspace-context", actions.context(), true,
+      TextStyleOverride.text(12, null, tokens.textSecondary))));
+    if (actions.branchLabel != null && actions.selectBranch != null && actions.canSelectBranch != null) {
+      var branchLabel:Void->String = cast actions.branchLabel;
+      var label = branchLabel();
+      var branchAction:Void->Void = cast actions.selectBranch;
+      var branchAvailable:Void->Bool = cast actions.canSelectBranch;
+      var branch = quietButton(label + " ▾", function() { if (menuValid() && branchAvailable()) branchAction(); }, "agent-select-branch",
+        branchAvailable(), null, null, "Select branch", new SessionLineIcon("branch", tokens.textSecondary), true,
+        width: LayoutAxis.grow(112, 180));
+      hasBranch = true;
+      stripTrailing.push(new KeyedView("branch", new SettingMenuButton(branch, label)));
+    }
+    function repositoryAction(key:String, label:String, available:Null<Void->Bool>, action:Null<Void->Void>):Void {
+      if (available == null || action == null) return;
+      var permitted:Void->Bool = cast available, run:Void->Void = cast action;
+      if (permitted()) repositoryItems.push(new MenuItem(key, label, function() {
+        if (menuValid() && permitted()) run();
+      }));
+    }
+    repositoryAction("worktree", "New worktree", actions.canCreateWorktree, actions.newWorktree);
+    repositoryAction("commit", "Commit changes", actions.canCommitChanges, actions.commitChanges);
+    repositoryAction("github", "Open GitHub", actions.canOpenGithub, actions.githubRepository);
+    repositoryAction("pull-request", "Open pull request page", actions.canOpenPullRequest, actions.githubPullRequest);
+    if (repositoryItems.length > 0) {
+      var repository = quietButton("Git ▾", function() {}, "agent-repository-actions", null, null, null, "Repository actions", null, null,
+        function(event) { if (menuValid()) showMenu(repositoryItems, event, menuValid); });
+      stripTrailing.push(new KeyedView("repository-actions", repository));
+    }
+    if (stripTrailing.length > 0) {
+      var trailingSpace = new LayoutStyle(); trailingSpace.width = LayoutAxis.grow();
+      stripTrailing.unshift(new KeyedView("spacer", new Column("workspace-strip-spacer", [], trailingSpace)));
+      var trailingStyle = new LayoutStyle(); trailingStyle.width = LayoutAxis.grow(hasBranch ? 180 : 70); trailingStyle.childGap = 4;
+      stripItems.push(new KeyedView("trailing", new Row("workspace-strip-trailing", stripTrailing, trailingStyle)));
+    }
+    controls.push(navigation);
+    var stripStyle = new LayoutStyle(); stripStyle.width = LayoutAxis.grow(0, 880);
+    stripStyle.padding = new Insets(10, 2, 10, 2); stripStyle.childGap = 4;
+    stripStyle.wrapMode = haxeon.ui.LayoutStyle.LayoutWrapMode.Wrap;
+    stripStyle.background = tokens.surfaceRaised;
+    stripStyle.radiusTopLeft = stripStyle.radiusTopRight = 0;
+    stripStyle.radiusBottomLeft = stripStyle.radiusBottomRight = 7;
+    stripStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
+    return new KeyedView("workspace-strip", new Row("agent-workspace-strip", stripItems, stripStyle));
+  }
+
+  /** The queued, steering and Pi-pending inputs, appended to the transcript's `activity`. */
+  function appendPendingInputs(activity:Array<KeyedView>, client:WorkspaceAgentClient, view:AgentView, control:Bool, connectionReady:Bool):Void {
+    var id = view.record.id;
     var pending = view.pendingInputs == null ? [] : view.pendingInputs;
     var queuedCount = 0;
     for (input in pending) {
@@ -633,6 +876,11 @@ class CodexSessionPanel implements View {
         activity.push(new KeyedView("native-input-"+index,paragraph("Pi pending · "+(nativeInput.kind == "steer" ? "Steering" : "Follow-up")+"\n"+nativeInput.text+(nativeInput.truncated ? "\nPreview shortened" : ""))));
       }
     }
+  }
+
+  /** A card per request waiting for an answer (approvals, questions, choices), the first one anchored for "Review request". */
+  function buildRequestCards(client:WorkspaceAgentClient, view:AgentView, tokens:ThemeTokens, control:Bool, connectionReady:Bool):Array<KeyedView> {
+    var id = view.record.id;
     var requestCards:Array<KeyedView> = [];
     requestAnchor = null;
     var retainedQuestions:Map<String, SessionQuestionForm> = [];
@@ -761,26 +1009,12 @@ class CodexSessionPanel implements View {
     expandedRequestDetails = retainedRequestDetails;
     if (view.requestsOmitted != null && view.requestsOmitted > 0)
       requestCards.push(new KeyedView("requests-omitted", paragraph(view.requestsOmitted + " additional requests waiting. Resolve a displayed request to continue.")));
-    var history = client.agentHistory(id);
-    if (history.detached || history.resetRequired) {
-      activity.push(new KeyedView("history-window-note", paragraph(history.resetRequired
-        ? "This history window changed. Return to the latest messages to continue."
-        : "Showing an older history window; newer messages are outside this view.")));
-      activity.push(new KeyedView("history-reset", quietButton("Return to latest messages", function() {
-        historyAnchor = null; historyAnchorOffset = null; historyReturnToLatest = true; client.resetAgentHistory(id); frame();
-      }, "agent-history-reset")));
-    }
-    if (history.error != null) activity.push(new KeyedView("history-error", paragraph(history.error)));
-    if (history.hasOlder && !history.resetRequired) {
-      var earlier = quietButton(history.loading ? "Loading earlier messages…" : history.error != null ? "Retry earlier messages" : "Load earlier messages", function() {
-        client.loadOlderAgentItems(id, function(error) {
-          if (error == null) rememberHistoryAnchor();
-          frame();
-        });
-        frame();
-      }, "agent-history-earlier", !history.loading);
-      activity.push(new KeyedView("history-earlier", earlier));
-    }
+    return requestCards;
+  }
+
+  /** The transcript's messages (and the content they keep loaded, expanded or copied), appended to `activity`. */
+  function appendTranscript(context:BuildContext, client:WorkspaceAgentClient, view:AgentView, tokens:ThemeTokens, activity:Array<KeyedView>):Void {
+    var id = view.record.id;
     var items = view.items;
     historyNodes = [];
     if (historyAnchor != null && items != null) {
@@ -989,94 +1223,12 @@ class CodexSessionPanel implements View {
           function(node) historyNodes.set(key, node), anchored)));
       }
     }
-    for (requestCard in requestCards) activity.push(requestCard);
-    if (details && diagnostics) activity.push(new KeyedView("diagnostics", paragraph(view.activity)));
-    if (working) {
-      var workingStyle = new LayoutStyle();
-      workingStyle.width = LayoutAxis.grow();
-      workingStyle.padding = new Insets(16, 10, 16, 10);
-      activity.push(new KeyedView("working", new Text("●  " + providerName(view.record.provider) + " is working…", workingStyle, tokens.accent)));
-    }
+  }
 
-    var error = client.agentError() == null ? view.error : client.agentError();
-    if ((view.record.state == "reconnect-failed" || connectionState == "disconnected")
-      && error == view.error && !(details && diagnostics)) error = null;
-    if (error != null) activity.push(new KeyedView("error", paragraph(error)));
-    var activityStyle = new LayoutStyle();
-    activityStyle.width = LayoutAxis.grow();
-    activityStyle.childAlignX = haxeon.ui.LayoutStyle.LayoutAlignmentX.Center;
-    activityStyle.childGap = 12;
-    activityStyle.padding = new Insets(0, 12, 0, 16);
-    if (view.requests.length > 0) {
-      var requestCount = view.requests.length + (view.requestsOmitted == null ? 0 : view.requestsOmitted);
-      var noticeStyle = new LayoutStyle(); noticeStyle.width = LayoutAxis.grow(); noticeStyle.childGap = 8;
-      noticeStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center; noticeStyle.wrapMode = haxeon.ui.LayoutStyle.LayoutWrapMode.Wrap;
-      var noticeLabel = new LayoutStyle(); noticeLabel.width = LayoutAxis.grow();
-      rows.push(new KeyedView("request-notice", new Row("agent-request-notice", [
-        new KeyedView("label", new Text("Input needed · " + requestCount + (requestCount == 1 ? " request" : " requests"), noticeLabel, tokens.textSecondary)),
-        new KeyedView("review", quietButton("Review request", function() {
-          var anchor = requestAnchor, transcript = transcriptViewport;
-          if (anchor == null || transcript == null || anchor.resolved == null || transcript.resolved == null) return;
-          var target = anchor.globalBounds(), viewport = transcript.globalBounds();
-          transcriptScroll.jumpTo(transcriptScroll.offsetX, transcriptScroll.offsetY + target.y - viewport.y - 4);
-          invalidate();
-        }, "agent-review-request"))
-      ], noticeStyle)));
-    }
-    if (deliveryUncertain) {
-      var reviewReady = client.agentDeliveryReviewReady(id);
-      var review = quietButton("I checked the conversation", function() {
-        if (client.acknowledgeAgentDelivery(id)) frame();
-      }, "agent-delivery-review", reviewReady);
-      var notice = new LayoutStyle(); notice.width = LayoutAxis.grow(); notice.childGap = 8; notice.padding = new Insets(8, 8, 8, 8);
-      rows.push(new KeyedView("delivery-uncertain", new Column("agent-delivery-uncertain", [
-        new KeyedView("message", paragraph(reviewReady
-          ? "The last message may have been sent. Check the conversation before sending it again."
-          : "The last message may have been sent. Refreshing the conversation before review…")),
-        new KeyedView("review", review)
-      ], notice)));
-    }
-    var followPending = transcriptFollowPending;
-    transcriptFollowPending = false;
-    rows.push(new KeyedView("activity", new AgentTranscript(new Column("codex-items", activity, activityStyle), style, transcriptScroll, invalidate,
-      function(node) transcriptViewport = node, historyAnchor != null, historyReturnToLatest || followPending,
-      function() historyReturnToLatest = false,
-      function() { transcriptFollowPending = true; invalidate(); })));
-    if (transcriptScroll.maxScrollY - transcriptScroll.offsetY > 2) rows.push(new KeyedView("jump-latest",
-      new Button("Jump to latest", null, function() {
-        transcriptScroll.jumpTo(transcriptScroll.offsetX, transcriptScroll.maxScrollY);
-        invalidate();
-      }, "agent-jump-latest")));
-    var suggestions = (canSend || (canQueue && view.requests.length == 0)) && !dismissSuggestions ? AgentCommandCompletion.matches(view.commands,prompt) : [];
-    if (suggestionIndex >= suggestions.length) suggestionIndex = 0;
-    var completionRows:Array<KeyedView> = [];
-    function complete(index:Int):Void {
-      if (index < 0 || index >= suggestions.length) return;
-      prompt = AgentCommandCompletion.insert(suggestions[index]);
-      promptRevision++;
-      suggestionIndex = 0;dismissSuggestions = false;promptFocusRequested = false;
-      invalidate();
-    }
-    for (index in 0...suggestions.length) {
-      var choice = index;
-      var label = AgentCommandCompletion.label(suggestions[index],StringTools.startsWith(prompt,"$"));
-      completionRows.push(new KeyedView("suggestion-"+index,new Button((index == suggestionIndex ? "› " : "")+label,null,
-        function() complete(choice),"agent-command-suggestion-"+index)));
-    }
-    var sendStyle = new LayoutStyle(); sendStyle.width = LayoutAxis.fixed(34); sendStyle.height = LayoutAxis.fixed(34);
-    sendStyle.padding = new Insets(9, 9, 9, 9);
-    sendStyle.radiusTopLeft = sendStyle.radiusTopRight = sendStyle.radiusBottomLeft = sendStyle.radiusBottomRight = 17;
-    var send = new Button("", sendStyle, function() submitAction(piActive ? "queue" : "prompt"), "codex-send",
-      (piActive ? canQueue : canSend) && imagesSupported && !contextLoading && !imageUploading && promptBytes <= submitLimit && (StringTools.trim(prompt) != "" || imageDrafts.length > 0),
-      ButtonVariant.Primary, null, null, IconName.ArrowUp, null, null, null, null, null, 16, piActive ? "Queue message" : "Send");
-    var hint = new Text(deliveryUncertain ? "Sending is paused until you confirm the last message" : (piActive ? (view.requests.length > 0 ? "Answer the request, or use Queue / Steer" : "Enter to queue · Shift+Enter for newline") : "Enter to send · Shift+Enter for newline") + (view.commands == null ? "" : " · / commands · $ skills"), paragraph("").style, tokens.textSecondary);
-    var footerControls:Array<KeyedView> = [];
-    if (piActive) {
-      var steer = new Button("Steer now",null,function() submitAction("steer"),"agent-steer",
-        canSteer && imagesSupported && !contextLoading && !imageUploading && promptBytes <= 4096 && (StringTools.trim(prompt) != "" || imageDrafts.length > 0));
-      footerControls.push(new KeyedView("steer",steer));
-    }
-    footerControls.push(new KeyedView("send",send));
+  /** The composer's model and reasoning-effort choosers (and Pi's command refresh). */
+  function buildModelControls(client:WorkspaceAgentClient, view:AgentView, tokens:ThemeTokens, control:Bool, working:Bool, canSend:Bool,
+      effortModel:Null<AgentModel>):Array<KeyedView> {
+    var id = view.record.id;
     var settingThread = view.record.thread;
     var settingValid = function() {
       var current = getClient();
@@ -1156,90 +1308,13 @@ class CodexSessionPanel implements View {
         function() client.agentAction(id,"commands","",null),"agent-refresh-commands",canSend && view.commandsLoading != true);
       modelControls.push(new KeyedView("commands",refresh));
     }
-    var modelControlsStyle = new LayoutStyle();
-    modelControlsStyle.width = LayoutAxis.grow(); modelControlsStyle.childGap = 6;
-    modelControlsStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
-    modelControlsStyle.wrapMode = haxeon.ui.LayoutStyle.LayoutWrapMode.Wrap;
-    var composerStyle = new LayoutStyle();
-    composerStyle.width = LayoutAxis.grow();
-    composerStyle.childGap = 8;
-    composerStyle.padding = new Insets(14, 12, 14, 12);
-    composerStyle.background = tokens.surfaceRaised;
-    composerStyle.radiusTopLeft = composerStyle.radiusTopRight = composerStyle.radiusBottomLeft = composerStyle.radiusBottomRight = 8;
-    if (workspaceStrip != null) composerStyle.radiusBottomLeft = composerStyle.radiusBottomRight = 0;
-    // Capture on a stable parent so the field's own patch updates retain keyboard behavior.
-    var promptStyle = new LayoutStyle();
-    promptStyle.width = LayoutAxis.grow();
-    // Decorated where it is built, inside the session: a scope's body must build its own root before any other node.
-    // The prompt field (its root, labelled "<provider> prompt") takes focus once it is laid out.
-    var promptField:View = field;
-    var promptLabel = providerName(view.record.provider) + " prompt";
-    if (promptLabel == "Codex prompt" || promptLabel == "Claude prompt" || promptLabel == "Pi prompt" || promptLabel == "Exosuit prompt") {
-      var focus = new RootModifier();
-      var built:Null<ViewRoot> = null;
-      focus.onRoot(function(root) built = root);
-      focus.onResolved(function(_) {
-        var root = built;
-        var child = root == null ? null : ViewRoots.find(root, root.id);
-        // A field built this frame is not focusable until the frame is published, so a requestFocus from here is
-        // refused; the request after layout is applied by the publish.
-        if (child != null && child.focusable && !promptFocusRequested && child.enabled && autoFocusPrompt()) {
-          promptFocusRequested = true;
-          context.requestFocusAfterLayout(child.id);
-        }
-      });
-      promptField = focus.modify(field);
-    }
-    var promptKeys = new RootModifier();
-    var promptView = new RequestAnchor(new Column("codex-prompt-keys", [new KeyedView("field", promptField)], promptStyle), null, promptKeys);
-    {
-      promptKeys.on(UiEventKind.KeyDown, function(event) {
-        if (event.key == UiKey.V && !(event.modifiers & (UiModifier.Control | UiModifier.Super)).isEmpty()
-            && !event.modifiers.contains(UiModifier.Alt) && workspaceActions != null && workspaceActions.pasteImage != null
-            && view.supportsImageUpload == true && control && connectionReady) {
-          var readClipboard:Void->{bytes:Null<haxe.io.Bytes>, error:Null<String>} = cast workspaceActions.pasteImage;
-          var pasted = readClipboard();
-          if (pasted.bytes != null || pasted.error != null) {
-            event.preventDefault(); event.stopImmediatePropagation();
-            if (imageUploading) imageError = "Wait for the current image upload";
-            else if (imageDrafts.length >= 2) imageError = "Remove an image before pasting another";
-            else if (pasted.error != null) imageError = pasted.error;
-            else {
-              var generation = ++imageGeneration;
-              imageUploading = true; imageError = null;
-              uploadImage(client,id,imageThread,"Pasted image.png",cast pasted.bytes,generation);
-            }
-            frame(); return;
-          }
-        }
-        if (suggestions.length > 0 && (event.modifiers & (UiModifier.Shift | UiModifier.Control | UiModifier.Alt)).isEmpty()) {
-          if (event.key == UiKey.Down || event.key == UiKey.Up) {
-            event.preventDefault();event.stopImmediatePropagation();
-            suggestionIndex = (suggestionIndex + (event.key == UiKey.Down ? 1 : suggestions.length-1)) % suggestions.length;
-            invalidate();return;
-          }
-          if (event.key == UiKey.Tab || event.key == UiKey.Enter) {
-            event.preventDefault();event.stopImmediatePropagation();complete(suggestionIndex);return;
-          }
-          if (event.key == UiKey.Escape) {
-            event.preventDefault();event.stopImmediatePropagation();dismissSuggestions = true;invalidate();return;
-          }
-        }
-        if (event.key == UiKey.Enter && !event.modifiers.contains(UiModifier.Shift)) {
-          event.preventDefault();
-          event.stopImmediatePropagation();
-          submit();
-        }
-      }, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
-    }
-    var composerFrame = new LayoutStyle();
-    composerFrame.width = LayoutAxis.grow(0, 880);
-    composerFrame.padding = new Insets(1, 1, 1, 1);
-    composerFrame.childGap = workspaceStrip == null ? 0 : 1;
-    composerFrame.background = tokens.border;
-    composerFrame.radiusTopLeft = composerFrame.radiusTopRight = composerFrame.radiusBottomLeft = composerFrame.radiusBottomRight = 8;
-    var contextRows:Array<KeyedView> = [];
-    var contextActions:Array<KeyedView> = [];
+    return modelControls;
+  }
+
+  /** The composer's attachments: image and workspace-text actions to `actions`, drafts, progress and errors to `rows`. */
+  function buildComposerContext(client:WorkspaceAgentClient, view:AgentView, tokens:ThemeTokens, control:Bool, connectionReady:Bool,
+      imagesSupported:Bool, imageThread:String, contextRows:Array<KeyedView>, contextActions:Array<KeyedView>):Void {
+    var id = view.record.id;
     if (workspaceActions != null && workspaceActions.chooseImage != null && view.supportsImageUpload == true) {
       var chooseImage:((Null<String>, Null<haxe.io.Bytes>, Null<String>)->Void)->Void = cast workspaceActions.chooseImage;
       var imageAction = quietButton("", function() {
@@ -1326,41 +1401,6 @@ class CodexSessionPanel implements View {
       ], fileStyle)));
     }
     if (contextError != null) contextRows.push(new KeyedView("error", new Text(contextError, null, tokens.danger)));
-    if (promptBytes > submitLimit) contextRows.push(new KeyedView("limit", new Text("Message and included text exceed the " + submitLimit + " byte limit.", null, tokens.danger)));
-    modelControls.push(new KeyedView("permissions", new SettingMenuButton(permissions, permissionLabel)));
-    var spacerStyle = new LayoutStyle(); spacerStyle.width = LayoutAxis.grow();
-    var trailing:Array<KeyedView> = [new KeyedView("spacer", new Column("composer-spacer", [], spacerStyle))];
-    for (action in contextActions) trailing.push(action);
-    for (action in footerControls) trailing.push(action);
-    var trailingStyle = new LayoutStyle(); trailingStyle.width = LayoutAxis.grow(piActive ? 170 : 110); trailingStyle.childGap = 6;
-    trailingStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
-    modelControls.push(new KeyedView("trailing", new Row("composer-trailing", trailing, trailingStyle)));
-    var composerChildren:Array<KeyedView> = [new KeyedView("content", new Column("codex-composer", [
-      new KeyedView("prompt", promptView),
-      new KeyedView("context", new Column("agent-context", contextRows)),
-      new KeyedView("suggestions", new Column("agent-command-suggestions",completionRows)),
-      new KeyedView("commands-error", new Text(view.commandsError == null ? "" : view.commandsError)),
-      new KeyedView("models", new Row("codex-model-controls", modelControls, modelControlsStyle))
-    ], composerStyle))];
-    if (workspaceStrip != null) composerChildren.push(workspaceStrip);
-    rows.push(new KeyedView("composer", new Column("codex-composer-frame", composerChildren, composerFrame)));
-    if (piActive) rows.push(new KeyedView("composer-hint", hint));
-    var viewport = new LayoutStyle();
-    viewport.height = LayoutAxis.grow(MIN_SESSION_HEIGHT + inputStyle.height.value - 56);
-    viewport.width = LayoutAxis.grow();
-    viewport.childAlignX = haxeon.ui.LayoutStyle.LayoutAlignmentX.Center;
-    viewport.background = tokens.surface;
-    viewport.padding = new Insets(20, 16, 20, 16);
-    viewport.childGap = 12;
-    // Preserve a usable activity viewport. When the header and composer cannot
-    // fit, scroll the whole session rather than clipping its action controls.
-    var scrollStyle = new LayoutStyle();
-    scrollStyle.height = LayoutAxis.grow();
-    scrollStyle.width = LayoutAxis.grow();
-    scrollStyle.background = tokens.surface;
-    var session = new ScrollView("codex-session-viewport", new Column("codex-session", rows, viewport), scrollStyle,
-      haxeon.ui.widgets.scroll.ScrollView.ScrollAxis.Vertical, sessionScroll, fillViewport: true);
-    return session.build(context);
   }
 }
 

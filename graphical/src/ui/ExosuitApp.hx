@@ -389,6 +389,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			function() return "ui-" + Std.string(sourceControl.nextScmOperationId++));
 		if (hostContext != null) {
 			scmDirectoryWatch = new ScmDirectoryWatch(application.scm, hostContext.events);
+			var projectEvents = hostContext.events;
+			application.workspace.projectWatches.open = (root, changed) -> ProjectDirectoryWatch.open(projectEvents, changed);
 			application.onScmWatchPathsChanged = function(root, paths, excluded) {
 				if (scmDirectoryWatch != null) scmDirectoryWatch.update(root, paths, excluded);
 			};
@@ -1898,6 +1900,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		scmFocusSubscription = null;
 		if (scmDirectoryWatch != null) scmDirectoryWatch.dispose();
 		scmDirectoryWatch = null;
+		application.workspace.projectWatches.stop();
 		sourceControl.clearLocalScmSource();
 		clearExplorerModel();
 		remoteFileSearch.cancel();

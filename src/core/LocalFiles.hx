@@ -76,14 +76,17 @@ class LocalFiles {
 			Std.int(stat.ctime.getTime() / 1000));
 	}
 
-	/** The entries of the directory `path` and whether each is a directory, following a symbolic link. Throws when it cannot be read. */
+	/**
+		The entries of the directory `path` and whether each is a directory, following a symbolic link (or a junction on
+		Windows), and whether it is one. Throws when it cannot be read.
+	**/
 	public static function readDirectoryEntries(path:String):Array<DirectoryEntry>
 		return switch Files.list(path) {
-			case Ok(entries): [for (entry in entries) new DirectoryEntry(entry.name, switch entry.kind {
-					case Directory: true;
-					case SymbolicLink: FileSystem.isDirectory(path + "/" + entry.name);
-					case _: false;
-				})];
+			case Ok(entries): [for (entry in entries) switch entry.kind {
+					case Directory: new DirectoryEntry(entry.name, true);
+					case SymbolicLink: new DirectoryEntry(entry.name, FileSystem.isDirectory(path + "/" + entry.name), true);
+					case _: new DirectoryEntry(entry.name, false);
+				}];
 			case Err(error): throw 'Could not read directory "$path": ${error.describe()}';
 		}
 }
@@ -114,8 +117,12 @@ class DirectoryEntry {
 	/** Whether the entry is a directory. */
 	public final isDirectory:Bool;
 
-	public function new(name:String, isDirectory:Bool) {
+	/** Whether the entry is a symbolic link or a junction (`isDirectory` says what it points to). */
+	public final isLink:Bool;
+
+	public function new(name:String, isDirectory:Bool, isLink:Bool = false) {
 		this.name = name;
 		this.isDirectory = isDirectory;
+		this.isLink = isLink;
 	}
 }
