@@ -90,7 +90,7 @@ def environment(run: Path, sockets: Path) -> dict[str, str]:
     """An environment that reaches only this run's exohost and state."""
     env = dict(os.environ)
     for name in list(env):
-        if name.startswith(("EXOSUIT_", "PRAGTICAL_")):
+        if name.startswith(("EXOSUIT_", "PRAGTICAL_")) and name not in ("EXOSUIT_MEMORY_CENSUS_SECONDS", "EXOSUIT_MEMORY_HEAP_CENSUS"):
             del env[name]
     credentials = run / "relay-credentials"
     credentials.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -475,7 +475,7 @@ def scenario(index: int, out: Path, sockets: Path, settle: float, idle: float, c
         after_window = call(env, "exosuit.memory", {"census": "dump", "path": str(run / "census-idle.json")} if census else None)
         after_service = service_stats(run, agent)
         window_now = measure_process(pid)
-        window_now.update(gc(call(env, "exosuit.memory", {"collect": True})))
+        window_now.update(gc(call(env, "exosuit.memory", {"collect": True, **({"heapCensus": "end"} if os.environ.get("EXOSUIT_MEMORY_HEAP_CENSUS") else {})})))
         window_now["collections"] = after_window["collections"]  # the ones the window ran, not the one asked for
         window_now["alloc_mb_s"] = round((after_window["allocatedBytes"] - before_window["allocatedBytes"]) / 2**20
                                          / (after_window["at"] - before_window["at"]), 3)

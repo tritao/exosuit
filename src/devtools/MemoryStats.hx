@@ -66,13 +66,15 @@ class MemoryStats {
 		if (censusPeriod <= 0) return;
 		if (censusEnd < 0) {
 			census("start", null);
+			try sys.io.File.saveContent(folder + "/service-" + Sys.getPid() + "-census.started", Std.string(censusPeriod)) catch (_:Dynamic) {}
 			censusEnd = now + censusPeriod;
 			return;
 		}
 		if (now < censusEnd) return;
 		// With EXOSUIT_MEMORY_HEAP_CENSUS too, what is alive then (by type, owner and root path) goes to stderr.
 		if ((Sys.getEnv("EXOSUIT_MEMORY_HEAP_CENSUS") ?? "") != "") hl.Gc.census("service-" + censusIndex);
-		census("dump", folder + "/service-" + Sys.getPid() + "-census-" + censusIndex++ + ".json");
+		var refused = census("dump", folder + "/service-" + Sys.getPid() + "-census-" + censusIndex++ + ".json");
+		if (refused != null) try sys.io.File.saveContent(folder + "/service-" + Sys.getPid() + "-census.refused", refused) catch (_:Dynamic) {}
 		census("start", null);
 		censusEnd = now + censusPeriod;
 	}
