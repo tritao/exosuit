@@ -23,7 +23,11 @@ from this checkout's builds (exohost, services, compiler workers, the window) wi
 The summary is the median of the runs. Everything goes to DIR (default build/memory-scenario/<time>): summary.json,
 run-N/result.json (with the window at each step), and each run's logs. --census records the window's allocation census
 over the idle interval to run-N/census-idle.json (read it with haxeon/scripts/alloc-sites.py); --census-scenario records
-it from the window's start until the terminals finished to run-N/census-scenario.json. Sockets, and exohost's
+it from the window's start until the terminals finished to run-N/census-scenario.json. --regions (Windows) records
+scripts/memory-regions.py breakdowns of the window, after a full collection, with 0 files open, after the counts
+--regions-at names (1,5,10) and at the end, under `snapshots` in run-N/result.json; `startup` traces the window's
+regions from its start to the first snapshot, and every other Exosuit process gets its regions in `processes`. With
+--census-scenario, a window that exits during the dump has its exit code recorded as `window_exit_code`. Sockets, and exohost's
 home that holds its socket, live under EXOSUIT_AGENT_STATE_HOME (keep it short: a Unix socket path must fit 104 bytes),
 else under a temporary folder in /tmp (the system's temporary folder on Windows).
 """
@@ -61,6 +65,13 @@ if WINDOWS:  # the terminals run PowerShell
     import ctypes
     from ctypes import wintypes
     import psutil
+    ctypes.windll.kernel32.OpenProcess.restype = wintypes.HANDLE
+    ctypes.windll.kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    ctypes.windll.kernel32.GetExitCodeProcess.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    import importlib.util
+    _spec = importlib.util.spec_from_file_location("memory_regions", Path(__file__).with_name("memory-regions.py"))
+    REGIONS = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(REGIONS)
     COMMANDS = ["1..200000", "Get-ChildItem -Recurse -File -Filter *.hx haxeon | ForEach-Object FullName",
                 "Get-ChildItem -Recurse haxeon/stdlib, haxeon/packages"]
 
@@ -314,7 +325,7 @@ def screen_locked() -> bool:
 
 
 def scenario(index: int, out: Path, sockets: Path, settle: float, idle: float, census: bool,
-             census_scenario: bool = False) -> dict:
+             census_scenario: bool = False, regions: tuple[int, ...] = ()) -> dict:
     run = out / f"run-{index}"
     run.mkdir(parents=True, exist_ok=True)
     state = sockets / f"r{index}"
@@ -335,6 +346,24 @@ def scenario(index: int, out: Path, sockets: Path, settle: float, idle: float, c
                     return pid
             return None
         pid = wait("the window process", window_pid, 300, 1.0 if not WINDOWS else 0.1)
+        # SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION: a handle that keeps the window's exit code readable.
+        exit_handle = ctypes.windll.kernel32.OpenProcess(0x00100000 | 0x1000, False, pid) if WINDOWS else None
+        tracing = None
+        if regions and WINDOWS:  # the window's regions every few tenths of a second until the first snapshot
+            import threading
+            tracing = threading.Event()
+
+            def trace() -> None:
+                samples = result.setdefault("startup", [])
+                while not tracing.is_set():
+                    try:
+                        found = REGIONS.breakdown(pid)
+                    except OSError:
+                        break
+                    samples.append({"t": round(time.time() - started, 2), "totals": found["totals"],
+                                    "groups": REGIONS.groups(found)})
+                    time.sleep(0.2)
+            threading.Thread(target=trace, daemon=True).start()
         if WINDOWS:
             result["window_parked"] = bool(wait("the window to park", lambda: park_window(pid), 60, 0.05))
         wait("the window", lambda: f"pid {pid} " in ctl(env, "list", timeout=10), 180, 1.0)
@@ -353,8 +382,26 @@ def scenario(index: int, out: Path, sockets: Path, settle: float, idle: float, c
                 if mentions(command_line(child), AGENT):
                     return child
             return None
-        for name in FILES:
+        def snapshot(label: str) -> None:
+            # After a full collection: the process's numbers, the GC heap and the region breakdown (scripts/memory-regions.py).
+            stats = call(env, "exosuit.memory", {"collect": True})
+            shot = measure_process(pid)
+            shot["gc_heap_mb"] = round(stats["heapBytes"] / 2**20, 1)
+            found = REGIONS.breakdown(pid, gpu=True, heap_walk=True)
+            found["groups"] = REGIONS.groups(found)
+            shot["regions"] = found
+            result.setdefault("snapshots", {})[label] = shot
+            progress(f"snapshot {label}: private {shot.get('private_mb')} MB, rss {shot.get('rss_mb')} MB, "
+                     f"gc {shot['gc_heap_mb']} MB")
+        if tracing:
+            tracing.set()
+        if regions:
+            snapshot("files-0")
+        for opened, name in enumerate(FILES, 1):
             ctl(env, "open", str(ROOT / name))
+            if regions and opened in regions:
+                time.sleep(3)
+                snapshot(f"files-{opened}")
         result["phases"]["files"] = round(time.time() - started, 1)
         time.sleep(3)
         result["window_at"]["files"] = measure_process(pid)
@@ -375,7 +422,17 @@ def scenario(index: int, out: Path, sockets: Path, settle: float, idle: float, c
         result["phases"]["terminals"] = round(time.time() - started, 1)
         result["window_at"]["terminals"] = measure_process(pid)
         if census_scenario:
-            call(env, "exosuit.memory", {"census": "dump", "path": str(run / "census-scenario.json")})
+            try:
+                call(env, "exosuit.memory", {"census": "dump", "path": str(run / "census-scenario.json")})
+            except RuntimeError as error:
+                # The window may exit during a large dump: record how (exit code) and stop the run here.
+                result["census_dump_error"] = str(error)
+                if exit_handle:
+                    code = wintypes.DWORD()
+                    ctypes.windll.kernel32.WaitForSingleObject(exit_handle, 10000)
+                    ctypes.windll.kernel32.GetExitCodeProcess(exit_handle, ctypes.byref(code))
+                    result["window_exit_code"] = code.value
+                raise
         agent = wait("the workspace service", service, 30)
         time.sleep(settle)
         before_window = call(env, "exosuit.memory", {"census": "start"} if census else None)
@@ -397,8 +454,19 @@ def scenario(index: int, out: Path, sockets: Path, settle: float, idle: float, c
                                                   / 2**20 / (after_service["at"] - before_service["at"]), 3)
             service_now["alloc_mb"] = round(after_service["allocatedBytes"] / 2**20, 1)
         result["window"], result["service"] = window_now, service_now
+        if regions:
+            snapshot("end")
         result["processes"] = checkout_processes(state)
+        if regions:  # every other Exosuit process's regions too (exohost, services, terminal hosts, the launcher)
+            for entry in result["processes"]:
+                if entry["pid"] != pid and entry["role"] != "terminal program":
+                    try:
+                        found = REGIONS.breakdown(entry["pid"])
+                        entry["regions"] = {"totals": found["totals"], "groups": REGIONS.groups(found)}
+                    except OSError:
+                        pass
     finally:
+        (run / "result.json").write_text(json.dumps(result, indent=2))
         try:
             subprocess.run([sys.executable, str(ROOT / "scripts" / "exohost.py"), "quit"], env=env, capture_output=True,
                            timeout=60)
@@ -432,6 +500,8 @@ def main() -> int:
     parser.add_argument("--idle", type=float, default=10)
     parser.add_argument("--census", action="store_true")
     parser.add_argument("--census-scenario", action="store_true")
+    parser.add_argument("--regions", action="store_true", help="Windows: region breakdowns at 0, 1, 5 and 10 files and at the end")
+    parser.add_argument("--regions-at", default="1,5,10", help="with --regions: after how many opened files to snapshot")
     options = parser.parse_args()
     for built in (WINDOW, AGENT, EXOHOST):
         if not built.is_file():
@@ -443,7 +513,8 @@ def main() -> int:
     sockets = Path(named) if named else Path(tempfile.mkdtemp(prefix="exm", dir=None if WINDOWS else "/tmp"))
     runs = []
     for index in range(1, options.runs + 1):
-        result = scenario(index, out, sockets, options.settle, options.idle, options.census, options.census_scenario)
+        result = scenario(index, out, sockets, options.settle, options.idle, options.census, options.census_scenario,
+                          tuple(int(n) for n in options.regions_at.split(",")) if options.regions else ())
         runs.append(result)
         print(json.dumps({"run": index, "window": result.get("window"), "service": result.get("service"),
                           "screen_locked": result["screen_locked"], "unfinished": result.get("unfinished")}))
