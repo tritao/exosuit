@@ -264,11 +264,13 @@ class TerminalHostMain {
 			}
 		}
 
-		var lastLoop = Sys.time(), lastActive = Sys.time();
+		var lastLoop = Sys.time();
 		while (!ending) {
-			// With a service attached, or output in the last seconds, the loop runs every 10 ms. A host nobody is attached to
-			// whose program is quiet (or has ended) looks four times a second: it may sit like that for hours.
-			runtime.events.wait(owner != null || waiting.length > 0 || Sys.time() - lastActive < 2 ? 0.01 : 0.25);
+			// The program's output, a connection and every message or credit from the service are events that end this wait,
+			// so the loop runs when there is something to do. The timeout only paces the checks below (the workspace, a stalled
+			// service, saving the screen): output held back for credit looks again after 50 ms, anything else after 250 ms.
+			// Until 12-06 an attached host looked every 10 ms, idle or not: about 10% of a core and 350 wakeups a second.
+			runtime.events.wait(outgoing.length > 0 ? 0.05 : 0.25);
 			for (_ in 0...128)
 				if (!runtime.events.poll())
 					break;
@@ -357,7 +359,6 @@ class TerminalHostMain {
 			if (!exited && outgoing.length == 0) {
 				try pty.pollEvents(function(event) {
 					if (event.kind == "output") {
-						lastActive = Sys.time();
 						emulator.feedRange(event.data, 0, event.length);
 						var replies = emulator.takeReplies();
 						if (replies.length > 0) try pty.write(replies) catch (_:Dynamic) {}
