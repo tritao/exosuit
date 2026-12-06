@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import subprocess
 from pathlib import Path
@@ -83,7 +85,86 @@ def cli_command(
     environment["PATH"] = ";".join(
         [str(hashlink.parent), str(haxeon_root / "out"), environment.get("PATH", "")]
     )
+    msvc_environment(environment, haxeon_root / "out" / "msvc-environment")
     return [str(hashlink), str(cli), *arguments], environment
+
+
+# What vcvarsall reads besides the Visual Studio install: the variables a run of it in `environment` depends on.
+_MSVC_INPUTS = ("PATH", "INCLUDE", "LIB", "LIBPATH", "EXTERNAL_INCLUDE", "PLATFORM", "VSINSTALLDIR", "VCINSTALLDIR",
+                "VCTOOLSVERSION", "VSCMD_VER", "VSCMD_ARG_TGT_ARCH", "VSCMD_ARG_HOST_ARCH", "WINDOWSSDKDIR",
+                "WINDOWSSDKVERSION", "UCRTVERSION", "PROCESSOR_ARCHITECTURE", "PROCESSOR_ARCHITEW6432")
+
+
+def msvc_environment(environment: dict[str, str], cache: Path) -> None:
+    """Puts the x64 MSVC developer environment into `environment` (a copy of os.environ the CLI will run with), as
+    Haxeon's MsvcEnvironment would load it inside the CLI: the newest Visual Studio with the x64 C++ tools (vswhere), its
+    `vcvarsall.bat x64`, every variable that changes copied over. Haxeon then finds the environment active and keeps it.
+
+    Loading it costs each CLI start 1.4-1.9 s (2026-12-06, a no-op app build: 3.1 s with, 1.4 s without). The variables
+    vcvarsall changes are kept in `cache`, keyed by the install, its vcvarsall.bat, the Windows SDKs installed and the variables vcvarsall reads, so
+    the same environment comes back from a later start at the cost of a file read. The result is the same as Haxeon's own
+    load from this environment, so actions fingerprinted with PATH, INCLUDE and LIB (haxeon ActionFingerprint) match
+    whichever of the two loaded it. Nothing happens off Windows, inside a developer prompt for x64, or without vswhere."""
+    if os.name != "nt":
+        return
+    upper = {name.upper(): value for name, value in environment.items()}
+    if (upper.get("VCINSTALLDIR") and upper.get("VSCMD_ARG_TGT_ARCH", "").lower() == "x64"
+            and upper.get("VSCMD_ARG_HOST_ARCH", "").lower() == "x64"):
+        return
+    programs = upper.get("PROGRAMFILES(X86)")
+    vswhere = Path(programs) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe" if programs else None
+    if vswhere is None or not vswhere.is_file():
+        return
+    try:
+        install = subprocess.run([str(vswhere), "-latest", "-products", "*", "-requires",
+                                  "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"],
+                                 capture_output=True, text=True, timeout=30, check=False).stdout.strip().splitlines()
+    except (OSError, subprocess.SubprocessError):
+        return
+    if not install:
+        return
+    vcvars = Path(install[0]) / "VC" / "Auxiliary" / "Build" / "vcvarsall.bat"
+    if not vcvars.is_file():
+        return
+    version_file = vcvars.parent / "Microsoft.VCToolsVersion.default.txt"
+    identity = [str(vcvars), str(vcvars.stat().st_mtime_ns),
+                version_file.read_text(errors="replace").strip() if version_file.is_file() else ""]
+    identity += [f"{name}={upper.get(name, '')}" for name in _MSVC_INPUTS]
+    # vcvarsall picks the newest Windows SDK installed, which can change without Visual Studio changing.
+    sdk_include = Path(programs) / "Windows Kits" / "10" / "Include"
+    identity += sorted(child.name for child in sdk_include.iterdir()) if sdk_include.is_dir() else []
+    entry = cache / (hashlib.sha256("\n".join(identity).lower().encode("utf-8")).hexdigest()[:20] + ".json")
+    changes = None
+    try:
+        changes = json.loads(entry.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        pass
+    if not isinstance(changes, dict):
+        try:
+            # As MsvcEnvironment.load does: `cmd /u` makes `set` print UTF-16, so values outside the OEM code page survive.
+            listing = subprocess.run(f'cmd /u /c ""{vcvars}" x64 >nul 2>&1 && set"', env=environment,
+                                     capture_output=True, timeout=120, check=False).stdout.decode("utf-16-le", errors="replace")
+        except (OSError, subprocess.SubprocessError):
+            return
+        changes = {}
+        for line in listing.split("\r\n"):
+            separator = line.find("=")
+            if separator > 0 and upper.get(line[:separator].upper()) != line[separator + 1:]:
+                changes[line[:separator]] = line[separator + 1:]
+        if not changes.get("VCINSTALLDIR"):
+            return
+        try:
+            cache.mkdir(parents=True, exist_ok=True)
+            temporary = entry.with_suffix(f".{os.getpid()}.tmp")
+            temporary.write_text(json.dumps(changes), encoding="utf-8")
+            os.replace(temporary, entry)
+        except OSError:
+            pass
+    for name, value in changes.items():
+        # One spelling per variable: os.environ copies are upper case on Windows, vcvarsall prints "Path".
+        for existing in [key for key in environment if key.upper() == name.upper() and key != name]:
+            del environment[existing]
+        environment[name] = value
 
 
 def main() -> int:
