@@ -2171,7 +2171,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	function topBar():View {
 		// The dock's open regions and the frame rate are tracked reads of buildTopBar; the string holds the plain inputs.
 		return new RevisionScope("toolbar", function() return buildTopBar(),
-			phoneLayoutActive + ":" + viewportWidth + ":" + application.activeContext.revision + ":" + explorerRoot + ":" + workspaceStatus + ":" + terminalTabs.canShowTerminal() + ":" + terminalTabs.terminalCreationFailure() + ":" + (hostContext == null || hostContext.windowControls == null ? 0 : hostContext.windowControls.revision) + ":" + ui.animations.revision);
+			phoneLayoutActive + ":" + viewportWidth + ":" + application.activeContext.revision + ":" + explorerRoot + ":" + workspaceStatus + ":" + terminalTabs.canShowTerminal() + ":" + terminalTabs.terminalCreationFailure() + ":" + (hostContext == null || hostContext.windowControls == null ? 0 : hostContext.windowControls.revision));
 	}
 
 	function buildTopBar():View {
@@ -2328,7 +2328,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			dismissNotification: function() { center.dismissToast(); requestFrame(); },
 			toggleNotifications: function() { if (notificationsVisible) hideNotifications(); else showNotifications(); }
 		}), cursor + ":" + indentationDetails + ":" + remoteDetails + ":" + label + ":" + trailing + ":" +
-			host.getPluginStatusItems().revision + ":" + (notification == null ? 0 : notification.id) + ":" + center.revision + ":" + notificationsVisible + ":" + ui.animations.revision + ":" + application.settings.current.tabTooltipDelay);
+			host.getPluginStatusItems().revision + ":" + (notification == null ? 0 : notification.id) + ":" + center.revision + ":" + notificationsVisible + ":" + application.settings.current.tabTooltipDelay);
 	}
 
 	function showFilesScope():Void {

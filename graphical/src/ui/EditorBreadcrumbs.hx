@@ -49,7 +49,7 @@ class EditorBreadcrumbs implements View {
 			function() return buildPath(atlas), path.length + ":" + path + root.length + ":" + root +
 				document.title.length + ":" + document.title + ":" + dark + ":" +
 				foreground.red + ":" + foreground.green + ":" + foreground.blue + ":" +
-				foreground.alpha + ":" + context.animations.revision);
+				foreground.alpha);
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow();
 		style.height = LayoutAxis.fixed(28);

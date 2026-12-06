@@ -61,8 +61,8 @@ class ExplorerTreeView implements View {
 			return new RevisionScope("explorer-tree", function() return new ExplorerTreeInput(tree, onTreeFocus, runCommand),
 				model.rootIdentity() + ":" + model.revision() + ":" + dark + ":" +
 					(rename == null ? "" : rename.path + ":" + rename.revision) + ":" +
-					scroll.offsetX + ":" + scroll.offsetY + ":" + scroll.viewportWidth + ":" + scroll.viewportHeight +
-					":" + context.animations.revision).build(context);
+					scroll.offsetX + ":" + scroll.offsetY + ":" + scroll.viewportWidth + ":" + scroll.viewportHeight)
+					.build(context);
 		});
 	}
 }
