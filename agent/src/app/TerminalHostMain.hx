@@ -272,7 +272,7 @@ class TerminalHostMain {
 			// Until 12-06 an attached host looked every 10 ms, idle or not: about 10% of a core and 350 wakeups a second.
 			// Output the last read left behind raises no new event (the PTY's readable event fires once a read drains it), so
 			// the loop goes on at once while there is more and nothing holds it back.
-			runtime.events.wait(pty.moreOutput && outgoing.length == 0 ? 0.0 : outgoing.length > 0 ? 0.05 : 0.25);
+			runtime.events.wait(!exited && pty.moreOutput && outgoing.length == 0 ? 0.0 : outgoing.length > 0 ? 0.05 : 0.25);
 			for (_ in 0...128)
 				if (!runtime.events.poll())
 					break;
