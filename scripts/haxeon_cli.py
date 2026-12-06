@@ -82,11 +82,27 @@ def cli_command(
             raise RuntimeError(
                 f"{build.stdout}Rebuilding the Haxeon CLI ({cli}) failed; run scripts/build-windows.ps1"
             )
-    environment["PATH"] = ";".join(
-        [str(hashlink.parent), str(haxeon_root / "out"), environment.get("PATH", "")]
-    )
+    _prepend_vm(environment, haxeon_root)
     msvc_environment(environment, haxeon_root / "out" / "msvc-environment")
     return [str(hashlink), str(cli), *arguments], environment
+
+
+def _prepend_vm(environment: dict[str, str], haxeon_root: Path) -> None:
+    environment["PATH"] = ";".join(
+        [str(haxeon_paths.hl(haxeon_root).parent), str(haxeon_root / "out"), environment.get("PATH", "")]
+    )
+
+
+def prepare_msvc_environment(project_root: Path) -> None:
+    """Fills the MSVC environment cache for the environment cli_command will give the CLI from this process's environment,
+    without needing the VM or the CLI: scripts/build-windows.ps1 runs this beside the bootstrap, so the app builds and the
+    first scripts/run.py after them find it."""
+    haxeon_root = Path(os.environ.get("HAXEON_ROOT") or str(project_root / "haxeon")).expanduser().resolve()
+    if os.environ.get("HAXEON_BIN") or os.name != "nt":
+        return
+    environment = os.environ.copy()
+    _prepend_vm(environment, haxeon_root)
+    msvc_environment(environment, haxeon_root / "out" / "msvc-environment")
 
 
 # What vcvarsall reads besides the Visual Studio install: the variables a run of it in `environment` depends on.
@@ -171,6 +187,9 @@ def main() -> int:
     project_root = Path(
         os.environ.get("EXOSUIT_PROJECT_ROOT") or Path(__file__).resolve().parent.parent
     ).expanduser().resolve()
+    if sys.argv[1:] == ["--prepare-msvc-environment"]:
+        prepare_msvc_environment(project_root)
+        return 0
     try:
         return run_cli(project_root, sys.argv[1:])
     except RuntimeError as error:

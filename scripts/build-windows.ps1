@@ -108,10 +108,18 @@ function Restore-StartEnvironment {
 if ($Clean) {
     Remove-BuildOutputs
 }
+# The app builds' CLIs and scripts/run.py load the MSVC environment from this one (scripts/haxeon_cli.py keeps it): it is
+# loaded beside the bootstrap, which leaves the processor mostly idle while it compiles the Haxeon CLI and worker.
+$PrepareMsvc = $null
+if ($IsWindows -or $env:OS -eq "Windows_NT") {
+    $PrepareMsvc = Start-Process -FilePath python -NoNewWindow -PassThru `
+        -ArgumentList "`"$(Join-Path $RootDir "scripts/haxeon_cli.py")`" --prepare-msvc-environment"
+}
 if (-not $SkipBootstrap) {
     Enter-VisualStudio2026
     # It configures and builds the windows-msvc preset's haxeon-native too, so nothing here runs the preset again.
     Invoke-Step "Haxeon toolchain bootstrap" { cmake -P (Join-Path $HaxeonDir "cmake/Bootstrap.cmake") }
     Restore-StartEnvironment
 }
+if ($PrepareMsvc) { $PrepareMsvc.WaitForExit() }
 Invoke-Step "Exosuit build" { python (Join-Path $RootDir "scripts/build.py") @BuildArguments }
