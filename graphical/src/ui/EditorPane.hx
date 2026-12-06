@@ -66,8 +66,14 @@ class EditorPane implements View {
 	public final selection:BufferSelection;
 	final scrollController:ScrollController;
 	final viewportGeometry = new editor.EditorViewportGeometry();
-	/** Width the editor and minimap shared at the last layout; a rebuild places the minimap from it. */
-	var minimapHostWidth = 0.0;
+	/**
+		Read by `body`, so the pane builds again: a geometry callback bumps it when the text field's root no longer has the
+		size the shaped source needs (`sourceGeometryStale`). Callbacks only read the tree; the next frame builds it anew.
+	**/
+	final sourceGeometry = new std.reactive.Signal<Int>(0);
+	/** Place the minimap and its shadow at the right edge during layout, from the width the scroll view just settled. */
+	final minimapPlacer:MinimapPlacer;
+	final minimapShadowPlacer:MinimapPlacer;
 	var previousWrap:Null<Bool> = null;
 	var wrapAnchorLine:Int = -1;
 	final minimap:EditorMinimap;
@@ -174,6 +180,8 @@ class EditorPane implements View {
 		this.onEdited = onEdited;
 		this.editorTheme = editorTheme == null ? new style.Theme() : editorTheme;
 		minimap = new EditorMinimap(document, this.scrollController, this.editorTheme, new editor.MinimapModel(), viewportGeometry);
+		minimapPlacer = new MinimapPlacer(viewportGeometry, false);
+		minimapShadowPlacer = new MinimapPlacer(viewportGeometry, true);
 		this.selection = selection == null ? new BufferSelection() : selection;
 		widgetSelection = new TextSelection(EditorCoordinates.codepoint(document, this.selection.anchor),
 			EditorCoordinates.codepoint(document, this.selection.cursor));
@@ -366,15 +374,8 @@ class EditorPane implements View {
 	}
 
 	/**
-	 * One layout bridge applies the retained dimensions atomically after shaping. The node is in the submitted tree, so the
-	 * edit is announced (willEditRetained): otherwise the feedback pass does not send it to native layout, which keeps the old
-	 * size and trailing space until the pane is built again.
-	 */
-	/**
 		The text field's root inside the scroll view: the key target the editor's own keys match, and the node whose size
-		follows the source (applySourceGeometry). TODO(layout-feedback): that resize edits a root the text field built, after
-		layout, which haxeon main no longer allows (willEditRetained, layout feedback deleted: 606e0b9a1, 0a8e039a9); it
-		reads the node through ViewRoot until that is redesigned.
+		follows the source (sourceGeometryStale reads it; the build gives it that size).
 	**/
 	@:access(haxeon.ui.core.ViewRoot)
 	function findEditor(root:haxeon.ui.core.ViewRoot):Null<haxeon.ui.core.RenderNode> {
@@ -385,21 +386,21 @@ class EditorPane implements View {
 		return found;
 	}
 
-	function applySourceGeometry(context:haxeon.ui.core.BuildContext, node:Null<haxeon.ui.core.RenderNode>):Bool {
+	/**
+		Whether the text field's root lacks the fixed size and trailing space the shaped source needs. Layout feedback is
+		gone from haxeon main (0a8e039a9) and geometry callbacks may not edit nodes (606e0b9a1): the caller asks for the
+		next frame to build the pane, whose editor style takes the size from `viewportGeometry`.
+	**/
+	function sourceGeometryStale(node:Null<haxeon.ui.core.RenderNode>):Bool {
 		if (node == null) return false;
-		var latest = haxeon.ui.core.RenderNode.latest(node), style = latest.layout.style;
-		var changed = style.width.sizing != haxeon.ui.LayoutAxis.LayoutSizing.Fixed || style.height.sizing != haxeon.ui.LayoutAxis.LayoutSizing.Fixed ||
+		var style = haxeon.ui.core.RenderNode.latest(node).layout.style;
+		return style.width.sizing != haxeon.ui.LayoutAxis.LayoutSizing.Fixed || style.height.sizing != haxeon.ui.LayoutAxis.LayoutSizing.Fixed ||
 			Math.abs(style.width.value - viewportGeometry.contentWidth) > 0.01 || Math.abs(style.height.value - viewportGeometry.contentHeight) > 0.01 ||
 			Math.abs(style.padding.right - viewportGeometry.rightPadding()) > 0.01 || Math.abs(style.padding.bottom - viewportGeometry.trailingSpace()) > 0.01;
-		if (changed) {
-			context.willEditRetained(latest);
-			style.width = LayoutAxis.fixed(viewportGeometry.contentWidth); style.height = LayoutAxis.fixed(viewportGeometry.contentHeight);
-			style.padding = new Insets(0, 0, viewportGeometry.rightPadding(), viewportGeometry.trailingSpace());
-		}
-		return changed;
 	}
 
 	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
+		sourceGeometry.value;
 		var viewportNode:Null<haxeon.ui.core.ViewRoot> = null;
 		var editorNode:Null<haxeon.ui.core.RenderNode> = null;
 		var gutter = new EditorGutter("gutter:" + document.id, document.buffer,
@@ -431,19 +432,23 @@ class EditorPane implements View {
 			var metrics = layout.measure();
 			viewportGeometry.resolveSource(metrics.width, metrics.height,
 				layout.paragraphStyle.lineHeight == null ? Math.abs(caret.descender - caret.ascender) : layout.paragraphStyle.lineHeight);
-			if (applySourceGeometry(context, editorNode)) { context.requestLayoutFeedback(); return; }
+			// Geometry callbacks read this layout and change nothing in it (haxeon 0a8e039a9, 606e0b9a1): what they change
+			// applies on the next frame. A stale root size builds the pane again; a scroll extent the source outgrew lays
+			// out again (the scroll view reads it from viewportGeometry); a scroll jump asks for its own layout through the
+			// scroll view's binding. Each returns as the feedback pass did, so the rest runs against the settled layout.
+			if (sourceGeometryStale(editorNode)) { sourceGeometry.value = sourceGeometry.value + 1; return; }
 			if (Math.abs(scrollController.contentHeight - viewportGeometry.contentHeight) > 0.01 ||
-				Math.abs(scrollController.contentWidth - viewportGeometry.contentWidth) > 0.01) { context.requestLayoutFeedback(); return; }
-			if (applyRestoredScroll()) { context.requestLayoutFeedback(); return; }
+				Math.abs(scrollController.contentWidth - viewportGeometry.contentWidth) > 0.01) { context.requestLayout(); return; }
+			if (applyRestoredScroll()) return;
 			if (wrapAnchorLine >= 0) {
 				var line = Std.int(Math.min(wrapAnchorLine, layout.paragraphCount - 1));
 				wrapAnchorLine = -1;
-				if (scrollController.jumpTo(0.0, Math.max(0, layout.paragraphCaret(line).y - layout.paragraphCaret(0).y))) context.requestLayoutFeedback();
+				scrollController.jumpTo(0.0, Math.max(0, layout.paragraphCaret(line).y - layout.paragraphCaret(0).y));
 			}
 			if (!consumeCursorReveal()) return;
 			var target = viewportGeometry.reveal(caret.x, caret.y + Math.min(caret.ascender, caret.descender),
 				caret.y + Math.max(caret.ascender, caret.descender), scrollController.offsetX, scrollController.offsetY);
-			if (scrollController.jumpTo(target.x, target.y)) context.requestLayoutFeedback();
+			scrollController.jumpTo(target.x, target.y);
 		};
 		var caretRectChanged = function(rect:Null<Rect>):Void {
 			var previous = caretRect;
@@ -568,8 +573,11 @@ class EditorPane implements View {
 		if (!minimapEnabled) return container;
 		minimap.applicationZoom = applicationZoom;
 		var preview = minimap.makeNode(context);
-		preview.layout.style.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
-		preview.layout.style.zIndex = 10;
+		var previewStyle = preview.layout.style;
+		previewStyle.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
+		previewStyle.zIndex = 10;
+		preview.layout.style = previewStyle;
+		preview.layout.placer = minimapPlacer;
 		container.add(preview);
 		var shadowStyle = new LayoutStyle();
 		shadowStyle.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
@@ -578,6 +586,7 @@ class EditorPane implements View {
 		shadowStyle.zIndex = 9;
 		var shadow = new haxeon.ui.core.RenderNode(context.id("minimap-shadow:" + document.id), LayoutVisualKind.Custom, shadowStyle);
 		shadow.hitTestSelf = false;
+		shadow.layout.placer = minimapShadowPlacer;
 		shadow.onPaint(function(canvas, geometry) {
 			if (!viewportGeometry.overlapsMinimap(scrollController.offsetX) || geometry.height <= 0) return;
 			canvas.fillLinearGradientRect(new Rect(0, 0, geometry.width, geometry.height), 0, 0, geometry.width, 0, [
@@ -586,35 +595,39 @@ class EditorPane implements View {
 			]);
 		}, "minimap-shadow:" + editorTheme.lightSyntax + ":" + viewportGeometry.overlapsMinimap(scrollController.offsetX));
 		container.add(shadow);
-		// Start from the last layout's placement so an unchanged minimap needs no layout feedback.
-		if (minimapHostWidth > 0.0) {
-			var seededX = Math.max(0.0, minimapHostWidth - viewportGeometry.minimapWidth);
-			shadowStyle.positionX = seededX - 8.0;
-			preview.layout.style.positionX = seededX;
-			preview.layout.style.width = LayoutAxis.fixed(viewportGeometry.minimapWidth);
-		}
-		// The nodes are in the submitted tree by now: each in-place edit must be announced (willEditRetained), or the
-		// feedback pass does not see it and a newly built pane keeps its minimap at x = 0, over the text.
-		container.onResolved(function(geometry) {
-			minimapHostWidth = geometry.width;
-			var width = viewportGeometry.minimapWidth;
-			var x = Math.max(0.0, geometry.width - width);
-			var shadowLayout = shadow.layout.style;
-			if (shadowLayout.positionX != x - 8.0) {
-				context.willEditRetained(shadow);
-				shadowLayout.positionX = x - 8.0;
-				context.requestLayoutFeedback();
-			}
-			var previewLayout = preview.layout.style;
-			var hitTest = width > 0;
-			if (previewLayout.positionX != x || previewLayout.width.value != width || preview.hitTestSelf != hitTest) {
-				context.willEditRetained(preview);
-				previewLayout.positionX = x;
-				previewLayout.width = LayoutAxis.fixed(width);
-				preview.hitTestSelf = hitTest;
-				context.requestLayoutFeedback();
-			}
-		});
 		return container;
+	}
+}
+
+
+/**
+	Places the minimap (or its shadow, just left of it) at the right edge of the editor container during layout, after the
+	scroll view has settled the viewport and with it `minimapWidth`. It replaces a resolved-geometry callback that moved
+	both nodes and asked for another layout pass, which haxeon main no longer has (0a8e039a9). A zero-width minimap hides,
+	so it takes no pointer input, as it did with hit testing off.
+**/
+private class MinimapPlacer implements haxeon.ui.LayoutPlacer {
+	static inline var ShadowWidth = 8.0;
+	final geometry:editor.EditorViewportGeometry;
+	final shadow:Bool;
+
+	public function new(geometry:editor.EditorViewportGeometry, shadow:Bool) {
+		this.geometry = geometry;
+		this.shadow = shadow;
+	}
+
+	public function place(parentWidth:Float, parentHeight:Float, out:haxeon.ui.LayoutPlacer.LayoutPlacement):Void {
+		var width = geometry.minimapWidth;
+		var x = Math.max(0.0, parentWidth - width);
+		out.y = 0.0;
+		out.height = parentHeight;
+		if (shadow) {
+			out.x = x - ShadowWidth;
+			out.width = ShadowWidth;
+		} else {
+			out.x = x;
+			out.width = width;
+			out.shown = width > 0;
+		}
 	}
 }
