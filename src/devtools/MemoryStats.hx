@@ -46,16 +46,45 @@ class MemoryStats {
 	final directory:Null<String>;
 	var next:Float = 0;
 
-	/** A writer for the folder `EXOSUIT_MEMORY_STATS` names; a no-op without it. */
+	/** With `EXOSUIT_MEMORY_CENSUS_SECONDS` too: the length of each census window, which ends in its own dump. */
+	final censusPeriod:Float;
+	var censusEnd:Float = -1;
+	var censusIndex = 0;
+
+	/**
+		A writer for the folder `EXOSUIT_MEMORY_STATS` names; a no-op without it. `EXOSUIT_MEMORY_CENSUS_SECONDS=N` also
+		records the allocation census in windows of N seconds, each dumped to `service-<pid>-census-<k>.json` there.
+	**/
 	public function new() {
 		var named = Sys.getEnv("EXOSUIT_MEMORY_STATS");
 		directory = named == null || named.length == 0 ? null : named;
+		var seconds = Std.parseFloat(Sys.getEnv("EXOSUIT_MEMORY_CENSUS_SECONDS") ?? "");
+		censusPeriod = directory == null || Math.isNaN(seconds) || seconds <= 0 ? 0 : seconds;
+	}
+
+	function pollCensus(folder:String, now:Float):Void {
+		if (censusPeriod <= 0) return;
+		if (censusEnd < 0) {
+			census("start", null);
+			try sys.io.File.saveContent(folder + "/service-" + Sys.getPid() + "-census.started", Std.string(censusPeriod)) catch (_:Dynamic) {}
+			censusEnd = now + censusPeriod;
+			return;
+		}
+		if (now < censusEnd) return;
+		// With EXOSUIT_MEMORY_HEAP_CENSUS too, what is alive then (by type, owner and root path) goes to stderr.
+		if ((Sys.getEnv("EXOSUIT_MEMORY_HEAP_CENSUS") ?? "") != "") hl.Gc.census("service-" + censusIndex);
+		var refused = census("dump", folder + "/service-" + Sys.getPid() + "-census-" + censusIndex++ + ".json");
+		if (refused != null) try sys.io.File.saveContent(folder + "/service-" + Sys.getPid() + "-census.refused", refused) catch (_:Dynamic) {}
+		census("start", null);
+		censusEnd = now + censusPeriod;
 	}
 
 	/** Writes the counters once `period` seconds have passed since the last write; `force` writes now. */
 	public function poll(now:Float, force:Bool = false, period:Float = 2.0):Void {
 		var folder = directory;
-		if (folder == null || (!force && now < next)) return;
+		if (folder == null) return;
+		pollCensus(folder, now);
+		if (!force && now < next) return;
 		next = now + period;
 		try {
 			if (!sys.FileSystem.exists(folder)) sys.FileSystem.createDirectory(folder);

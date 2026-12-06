@@ -90,7 +90,7 @@ def environment(run: Path, sockets: Path) -> dict[str, str]:
     """An environment that reaches only this run's exohost and state."""
     env = dict(os.environ)
     for name in list(env):
-        if name.startswith(("EXOSUIT_", "PRAGTICAL_")):
+        if name.startswith(("EXOSUIT_", "PRAGTICAL_")) and name not in ("EXOSUIT_MEMORY_CENSUS_SECONDS", "EXOSUIT_MEMORY_HEAP_CENSUS"):
             del env[name]
     credentials = run / "relay-credentials"
     credentials.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -261,8 +261,9 @@ def checkout_processes(state: Path) -> list[dict]:
     roots = [str(ROOT).lower() + os.sep, str(state).lower() + os.sep]
     # HAXEON_ROOT may be a haxeon outside the checkout (or a junction to one): its hl.exe runs this checkout's programs.
     runtimes = [str(HAXEON.resolve()).lower() + os.sep]
-    candidates = []
+    candidates, parents = [], {}
     for process in psutil.process_iter(["pid", "ppid", "exe", "cmdline"]):
+        parents[process.info["pid"]] = process.info["ppid"]
         exe, arguments = process.info["exe"] or "", process.info["cmdline"] or []
         line = " ".join(arguments)
         local = any(exe.lower().startswith(root) for root in roots)
@@ -270,13 +271,25 @@ def checkout_processes(state: Path) -> list[dict]:
         if local or runtime:
             candidates.append((process.info["pid"], process.info["ppid"], exe, arguments, line,
                                local or mentions(line, ROOT) or mentions(line, state)))
-    # A runtime process the checkout's programs started (a language server) counts too.
+    # A runtime process the checkout's programs started (a language server) counts too, also through a process that is
+    # not one (`haxeon lsp` runs the server as `cmd.exe /c hl.exe LspMain-*.hl`).
     ours = {pid for pid, _, _, _, _, named in candidates if named}
+
+    def started_by_ours(pid: int) -> bool:
+        seen = set()
+        parent = parents.get(pid)
+        while parent and parent not in seen:
+            if parent in ours:
+                return True
+            seen.add(parent)
+            parent = parents.get(parent)
+        return False
+
     grew = True
     while grew:
         grew = False
-        for pid, parent, _, _, _, _ in candidates:
-            if pid not in ours and parent in ours:
+        for pid, _, _, _, _, _ in candidates:
+            if pid not in ours and started_by_ours(pid):
                 ours.add(pid)
                 grew = True
     for pid, _, exe, arguments, line, _ in candidates:
@@ -402,7 +415,10 @@ def scenario(index: int, out: Path, sockets: Path, settle: float, idle: float, c
             return None
         def snapshot(label: str) -> None:
             # After a full collection: the process's numbers, the GC heap and the region breakdown (scripts/memory-regions.py).
-            stats = call(env, "exosuit.memory", {"collect": True})
+            request = {"collect": True}
+            if os.environ.get("EXOSUIT_MEMORY_HEAP_CENSUS"):  # what is alive, by owner and root path, into window.log
+                request["heapCensus"] = label
+            stats = call(env, "exosuit.memory", request)
             shot = measure_process(pid)
             shot["gc_heap_mb"] = round(stats["heapBytes"] / 2**20, 1)
             found = REGIONS.breakdown(pid, gpu=True, heap_walk=True)
@@ -459,7 +475,7 @@ def scenario(index: int, out: Path, sockets: Path, settle: float, idle: float, c
         after_window = call(env, "exosuit.memory", {"census": "dump", "path": str(run / "census-idle.json")} if census else None)
         after_service = service_stats(run, agent)
         window_now = measure_process(pid)
-        window_now.update(gc(call(env, "exosuit.memory", {"collect": True})))
+        window_now.update(gc(call(env, "exosuit.memory", {"collect": True, **({"heapCensus": "end"} if os.environ.get("EXOSUIT_MEMORY_HEAP_CENSUS") else {})})))
         window_now["collections"] = after_window["collections"]  # the ones the window ran, not the one asked for
         window_now["alloc_mb_s"] = round((after_window["allocatedBytes"] - before_window["allocatedBytes"]) / 2**20
                                          / (after_window["at"] - before_window["at"]), 3)

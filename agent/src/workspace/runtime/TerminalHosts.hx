@@ -36,11 +36,31 @@ class TerminalHostRuntime {
 		this.libraryPath = libraryPath;
 	}
 
+	/**
+		Whether `name` is a native library's, by its extension in any case. It allocates nothing: a folder on the library path
+		can hold thousands of other entries (haxeon's `out`), and every terminal host's copy reads them.
+	**/
 	static function isLibrary(name:String):Bool {
-		var lowered = name.toLowerCase();
-		return StringTools.endsWith(lowered, ".hdll") || StringTools.endsWith(lowered, ".dll") || StringTools.endsWith(lowered, ".dylib")
-			|| StringTools.endsWith(lowered, ".so") || lowered.indexOf(".so.") > 0;
+		if (endsWithIgnoreCase(name, ".hdll") || endsWithIgnoreCase(name, ".dll") || endsWithIgnoreCase(name, ".dylib")
+			|| endsWithIgnoreCase(name, ".so")) return true;
+		// A versioned shared object, `libx.so.1`.
+		for (i in 1...name.length - 3)
+			if (name.charCodeAt(i) == ".".code && lower(name.charCodeAt(i + 1)) == "s".code && lower(name.charCodeAt(i + 2)) == "o".code
+				&& name.charCodeAt(i + 3) == ".".code) return true;
+		return false;
 	}
+
+	/** `suffix` is lower case. */
+	static function endsWithIgnoreCase(name:String, suffix:String):Bool {
+		var offset = name.length - suffix.length;
+		if (offset < 0) return false;
+		for (i in 0...suffix.length)
+			if (lower(name.charCodeAt(offset + i)) != suffix.charCodeAt(i)) return false;
+		return true;
+	}
+
+	static inline function lower(code:Null<Int>):Int
+		return code == null ? -1 : code >= "A".code && code <= "Z".code ? code + 32 : code;
 
 	static function isDirectory(path:String):Bool
 		return FileSystem.exists(path) && FileSystem.isDirectory(path);
@@ -163,10 +183,11 @@ class TerminalHostRuntime {
 			seen.set(key, true);
 			files.push({to: to, from: from});
 		}
-		function addLibraries(directory:String, prefix:String):Void {
-			for (name in FileSystem.readDirectory(directory)) {
+		function addLibraries(directory:String, prefix:String, ?names:Array<String>):Void {
+			for (name in names ?? FileSystem.readDirectory(directory)) {
+				if (!isLibrary(name)) continue;
 				var source = Path.join([directory, name]);
-				if (isLibrary(name) && !FileSystem.isDirectory(source)) add(prefix + name, source);
+				if (!FileSystem.isDirectory(source)) add(prefix + name, source);
 			}
 		}
 		var executableName = Path.withoutDirectory(executable);
@@ -194,13 +215,13 @@ class TerminalHostRuntime {
 		if (search != null)
 			for (directory in search.split(windows ? ";" : ":")) {
 				if (directory.length == 0 || !isDirectory(directory)) continue;
-				var holdsHashLink = false;
-				for (name in FileSystem.readDirectory(directory))
-					if (StringTools.endsWith(name.toLowerCase(), ".hdll")) {
+				var names = FileSystem.readDirectory(directory), holdsHashLink = false;
+				for (name in names)
+					if (endsWithIgnoreCase(name, ".hdll")) {
 						holdsHashLink = true;
 						break;
 					}
-				if (holdsHashLink) addLibraries(directory, "");
+				if (holdsHashLink) addLibraries(directory, "", names);
 			}
 		var lines:Array<String> = [];
 		for (file in files) {

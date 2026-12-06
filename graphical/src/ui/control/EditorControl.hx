@@ -226,6 +226,9 @@ class EditorControl {
 				if (refused != null)
 					answer(null, new ControlError("invalid_argument", refused));
 				else {
+					// `heapCensus: LABEL` collects and prints what is alive (by type, owner and root path) to stderr.
+					var heapCensus = text(params, "heapCensus", null);
+					if (heapCensus != null) hl.Gc.census(heapCensus);
 					var sample:Dynamic = devtools.MemoryStats.sample(Reflect.field(params, "collect") == true);
 					sample.renderer = rendererCounters();
 					answer(sample, null);

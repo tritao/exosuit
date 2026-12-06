@@ -15,13 +15,20 @@ class ProjectScan implements JobTask {
 	public final tree:ProjectNode;
 	public final files:Array<ProjectNode> = [];
 	public var complete(default, null):Bool = false;
+	/**
+		What the scan found, as a short digest of every path in scan order: a rescan compares it with the last one to tell
+		whether anything changed. Joining the paths instead made a string as long as the whole index (7.8 MB for a checkout
+		with haxeon's sources) on every background rescan, and the project kept the last one.
+	**/
 	public var snapshot(default, null):String = "";
 	public final startedAt:Float = Sys.time();
 	final owner:Project;
 	final fileSystem:FileSystemService;
 	final ignored:Map<String, Bool>;
 	final directories:Array<ProjectNode>;
-	final snapshotParts:Array<String> = [];
+	var pathCount:Int = 0;
+	var digestFnv:Int = 0x811c9dc5;
+	var digestDjb:Int = 5381;
 	final seen:Map<String, Bool> = [];
 	var cursor:Int = 0;
 	var cancelled:Bool = false;
@@ -92,7 +99,7 @@ class ProjectScan implements JobTask {
 				var path = fileSystem.join(node.path, entry.name);
 				var child = new ProjectNode(entry.name, path, entry.isDirectory, node.depth + 1);
 				node.children.push(child);
-				snapshotParts.push(path);
+				addToDigest(path);
 				if (entry.isDirectory) directories.push(child); else files.push(child);
 			}
 			if (Sys.time() >= deadline) break;
@@ -111,9 +118,22 @@ class ProjectScan implements JobTask {
 
 	function finish():Void {
 		stopReader();
-		snapshot = snapshotParts.join("\n") + (snapshotParts.length == 0 ? "" : "\n");
+		snapshot = pathCount + ":" + digestFnv + ":" + digestDjb;
 		complete = true;
 		owner.publishScan(this, true);
+	}
+
+	/** Two 32-bit hashes (FNV-1a and djb2) of the paths and their separators, which a changed index changes. */
+	function addToDigest(path:String):Void {
+		var fnv = digestFnv, djb = digestDjb;
+		for (i in 0...path.length) {
+			var code = StringTools.fastCodeAt(path, i);
+			fnv = (fnv ^ code) * 16777619;
+			djb = ((djb << 5) + djb) ^ code;
+		}
+		digestFnv = (fnv ^ 10) * 16777619;
+		digestDjb = ((djb << 5) + djb) ^ 10;
+		pathCount++;
 	}
 
 	/** Hands the reader the directories found so far, up to READ_AHEAD past the one being merged. */
