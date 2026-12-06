@@ -70,6 +70,8 @@ class MemoryStats {
 			return;
 		}
 		if (now < censusEnd) return;
+		// With EXOSUIT_MEMORY_HEAP_CENSUS too, what is alive then (by type, owner and root path) goes to stderr.
+		if ((Sys.getEnv("EXOSUIT_MEMORY_HEAP_CENSUS") ?? "") != "") hl.Gc.census("service-" + censusIndex);
 		census("dump", folder + "/service-" + Sys.getPid() + "-census-" + censusIndex++ + ".json");
 		census("start", null);
 		censusEnd = now + censusPeriod;

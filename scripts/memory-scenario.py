@@ -415,7 +415,10 @@ def scenario(index: int, out: Path, sockets: Path, settle: float, idle: float, c
             return None
         def snapshot(label: str) -> None:
             # After a full collection: the process's numbers, the GC heap and the region breakdown (scripts/memory-regions.py).
-            stats = call(env, "exosuit.memory", {"collect": True})
+            request = {"collect": True}
+            if os.environ.get("EXOSUIT_MEMORY_HEAP_CENSUS"):  # what is alive, by owner and root path, into window.log
+                request["heapCensus"] = label
+            stats = call(env, "exosuit.memory", request)
             shot = measure_process(pid)
             shot["gc_heap_mb"] = round(stats["heapBytes"] / 2**20, 1)
             found = REGIONS.breakdown(pid, gpu=True, heap_walk=True)
