@@ -1123,7 +1123,7 @@ class WorkspaceFileService {
 	function onNativeEvent(event:PlatformEvent):Void {
 		try switch event {
 			case Raw(kind, source, _, _, _, _, data) if (fileWatch != null
-				&& source.rawValue() == fileWatch.borrow().rawValue()):
+				&& source.rawValue == fileWatch.borrow().rawValue):
 				if (kind == EventKind.FileWatchOverflow) markAllRootsChanged();
 				else if (kind == EventKind.FileChanged) {
 					if (data == null || data.length < 28) { markAllRootsChanged(); return; }

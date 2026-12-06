@@ -62,7 +62,7 @@ class SyntheticInput {
 			case PointerScroll(source, _, _): source;
 			default: null;
 		}
-		if (source != null && source.rawValue() == window.rawValue())
+		if (source != null && source.rawValue == window.rawValue)
 			lastRealInput = Sys.time();
 	}
 
@@ -228,7 +228,7 @@ class SyntheticInput {
 		return switch name { case "right": 1; case "middle": 2; default: 0; };
 
 	function source():Handle
-		return new Handle(window.rawValue());
+		return new Handle(window.rawValue);
 
 	function enqueue(steps:Array<Array<PlatformEvent>>, done:(Null<Dynamic>, Null<ControlError>) -> Void):Void
 		queue.push({steps: steps, done: done, since: Sys.time(), delivered: 0});

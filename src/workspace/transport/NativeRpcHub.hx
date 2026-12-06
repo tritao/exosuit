@@ -85,7 +85,7 @@ class NativeRpcHub {
 			return new CompletedAttempt();
 		}
 		var stream = new NativeKitByteStream(opened.out_transport),
-			key = opened.out_transport.borrow().rawValue(),
+			key = opened.out_transport.borrow().rawValue,
 			attempt = new NativeAttempt(stream, function() {
 				streams.remove(key);
 				pending.remove(key);
@@ -98,14 +98,14 @@ class NativeRpcHub {
 	/** `failed` is called when the listener stops accepting (it accepts nothing more; `forget` it). */
 	public function listen(options:TransportOptions, accepted:NativeRpcTransport->Void, ?failed:Void->Void):OwnedListenerHandle {
 		var listener = startListener(options);
-		listeners.set(listener.borrow().rawValue(), {owned: listener, callback: accepted, failed: failed});
+		listeners.set(listener.borrow().rawValue, {owned: listener, callback: accepted, failed: failed});
 		return listener;
 	}
 
 	/** Listens for raw byte streams, for a protocol with its own framing (Pragtical control protocol v1). */
 	public function listenBytes(options:TransportOptions, accepted:NativeKitByteStream->Void, ?failed:Void->Void):OwnedListenerHandle {
 		var listener = startListener(options);
-		listeners.set(listener.borrow().rawValue(), {owned: listener, bytes: accepted, failed: failed});
+		listeners.set(listener.borrow().rawValue, {owned: listener, bytes: accepted, failed: failed});
 		return listener;
 	}
 
@@ -116,7 +116,7 @@ class NativeRpcHub {
 	}
 
 	public function forget(listener:OwnedListenerHandle):Void {
-		listeners.remove(listener.borrow().rawValue());
+		listeners.remove(listener.borrow().rawValue);
 		listener.close();
 	}
 
@@ -137,7 +137,7 @@ class NativeRpcHub {
 	function onEvent(value:PlatformEvent):Void {
 		switch value {
 			case Raw(kind, source, _, result, _, _, data):
-				var key = source.rawValue();
+				var key = source.rawValue;
 				if (kind == EventKind.TransportAccepted) {
 					// All hubs observe the shared pump. Only the listener's owner may adopt its transport.
 					var callback = listeners.get(key);
@@ -150,7 +150,7 @@ class NativeRpcHub {
 					}
 					var byteStream = new NativeKitByteStream(handle);
 					byteStream.markConnected();
-					streams.set(handle.borrow().rawValue(), byteStream);
+					streams.set(handle.borrow().rawValue, byteStream);
 					try {
 						var raw = callback.bytes, framed = callback.callback;
 						if (raw != null)
