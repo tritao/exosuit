@@ -457,8 +457,8 @@ class WorkbenchTreeTestMain {
 		var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.grow();
 		// The tree takes its callbacks at construction (haxeon cfb2b3eec); onActivate records the keyboard check below.
 		var activated:Array<String> = [];
-		var tree = new TreeView("workbench-tree", model, style, hasChildrenHint: model.expandable,
-			onActivate: function(key, _) { activated.push(key); return true; });
+		var tree = new TreeView("workbench-tree", model, style,
+			onActivate: function(key, _) { activated.push(key); return true; }, hasChildrenHint: model.expandable);
 		var root:RenderNode = null;
 		function submit():Void { for (_ in 0...2) root = context.submit(tree, new haxeon.ui.LayoutFrame(320, 600)); }
 		function visible():Array<String> {
