@@ -15,6 +15,7 @@ import terminalsession.TerminalSession;
 import terminalkit.Emulator;
 import workspace.transport.RpcCalls;
 import haxeon.rpc.RpcMethodKey;
+import workspace.transport.ClockTimeSource;
 
 /** The client's side of a connection, counting the requests it sends by method and the history limits it asks for. */
 private class CountingTransport implements MessageTransport {
@@ -50,8 +51,8 @@ private class Link {
   public function new(manager:WorkspaceTerminalManager) {
     var pair = MemoryTransport.pair(), clock = function() return Sys.time() * 1000;
     counter = new CountingTransport(pair.client);
-    client = new RpcConnection(counter, clock);
-    server = new RpcConnection(pair.server, clock);
+    client = new RpcConnection(counter, new ClockTimeSource(clock));
+    server = new RpcConnection(pair.server, new ClockTimeSource(clock));
     manager.bind(server, [WorkspaceTerminalProtocol.READ, WorkspaceTerminalProtocol.CONTROL]);
   }
   public function close():Void { client.close(); server.close(); }

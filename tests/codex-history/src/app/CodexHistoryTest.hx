@@ -9,6 +9,7 @@ import workspace.provider.WorkspaceAgentService;
 import workspace.runtime.WorkspaceDirectories;
 import workspace.service.WorkspaceAgentProtocol;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 /** Actual native adapter and proxy bridge, deterministic peer and isolated state. */
 class CodexHistoryTest {
@@ -28,7 +29,7 @@ class CodexHistoryTest {
   var groups:Array<workspace.service.WorkspaceProtocol.WorkspaceGroup>=[{id:"work",name:"Work",cwd:root,revision:1}];
   var adapter=new CodexProvider("owner",directories,function() return groups,processes,clock,null,python,bridge,script);
   var service=new WorkspaceAgentService("w","owner",directories.root,workspace.provider.AgentProviderFactory.built([adapter]));
-  var pair=MemoryTransport.pair(),client=new RpcConnection(pair.client,clock),server=new RpcConnection(pair.server,clock);
+  var pair=MemoryTransport.pair(),client=new RpcConnection(pair.client,new ClockTimeSource(clock)),server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   service.bind(server,[WorkspaceAgentProtocol.READ,WorkspaceAgentProtocol.CONTROL]);
   function pump():Void {server.poll();service.poll();client.poll();Sys.sleep(0.002);}
   function wait(done:Void->Bool):Void {

@@ -7,6 +7,7 @@ import haxeon.rpc.RpcError;
 import workspace.client.RpcWorkspaceWorkbenchClient;
 import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceTerminalProtocol;
+import std.time.ManualTime;
 
 /** Terminal UI decisions depend on negotiated workspace grants, without a local process host. */
 class TerminalCapabilitiesTests {
@@ -18,7 +19,7 @@ class TerminalCapabilitiesTests {
   }
   static function require(value:Bool, message:String):Void { if (!value) throw message; }
   public static function run():Void {
-    var pair = MemoryTransport.pair(), connection = new RpcConnection(pair.client, () -> 0.0);
+    var pair = MemoryTransport.pair(), connection = new RpcConnection(pair.client, new ManualTime());
     var endpoint = grantedEndpoint(connection), client = new RpcWorkspaceWorkbenchClient(endpoint, () -> 0.0);
     endpoint.grants = [WorkspaceTerminalProtocol.READ, WorkspaceTerminalProtocol.CATALOG];
     require(client.canReadTerminals() && !client.canCreateTerminals(), "Read-only device can create terminals");
@@ -36,8 +37,8 @@ class TerminalCapabilitiesTests {
     Sys.println("PASS: remote terminal availability, read-only grants, group permissions and disconnect");
   }
   static function creationCatalog(holdInitial:Bool):Void {
-    var pair=MemoryTransport.pair(), connection=new RpcConnection(pair.client,() -> 0.0);
-    var server=new RpcConnection(pair.server,() -> 0.0), endpoint=grantedEndpoint(connection);
+    var pair=MemoryTransport.pair(), connection=new RpcConnection(pair.client,new ManualTime());
+    var server=new RpcConnection(pair.server,new ManualTime()), endpoint=grantedEndpoint(connection);
     endpoint.grants=[WorkspaceTerminalProtocol.READ,WorkspaceTerminalProtocol.CONTROL,WorkspaceTerminalProtocol.CATALOG];
     var client=new RpcWorkspaceWorkbenchClient(endpoint,() -> 0.0);
     var lists=0, opened=false;

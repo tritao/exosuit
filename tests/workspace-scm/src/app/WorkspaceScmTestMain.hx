@@ -26,6 +26,7 @@ import workspace.runtime.WorkspaceScmService;
 import workspace.service.WorkspaceScmProtocol;
 import workspace.service.WorkspaceService;
 import workspace.transport.WorkspaceRpcServer;
+import workspace.transport.ClockTimeSource;
 
 private typedef ClientLink = {var connection:RpcConnection; var transport:haxeon.rpc.MessageTransport;}
 
@@ -437,7 +438,7 @@ class WorkspaceScmTestMain {
 		if (!local) pair.client.send(workspace.transport.ForwardedStream.intro("device", grants));
 		server.acceptTestLocal(pair.server);
 		var options = new RpcPeerOptions("exosuit-agent/1", grants, [], 5000, 262144, 32, 1048576);
-		var handshake = RpcHandshake.client(pair.client, clock, options, grants), deadline = Sys.time() + 5;
+		var handshake = RpcHandshake.client(pair.client, new ClockTimeSource(clock), options, grants), deadline = Sys.time() + 5;
 		while (!handshake.isFinished() && Sys.time() < deadline) {
 			server.poll();
 			handshake.poll();

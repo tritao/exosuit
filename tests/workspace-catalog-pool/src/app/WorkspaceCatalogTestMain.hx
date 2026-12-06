@@ -21,6 +21,7 @@ import workspace.service.WorkspaceCatalogProtocol.CatalogTerminal;
 import workspace.service.WorkspaceCatalogProtocol.WorkspaceCatalog;
 import workspace.service.WorkspaceCatalogProtocol.WorkspaceRef;
 import workspace.service.WorkspaceProtocol.WorkspaceGroup;
+import workspace.transport.ClockTimeSource;
 
 private class NoAttempt implements RpcConnectAttempt {
 	public function new() {}
@@ -102,7 +103,7 @@ private class FakeService {
 		// The watch's owner asks for the catalog plus the three read grants (Holder), and a service that lacks one refuses it.
 		var granted = [WorkspaceCatalogProtocol.CAPABILITY, workspace.service.WorkspaceProtocol.READ, workspace.service.WorkspaceAgentProtocol.READ, workspace.service.WorkspaceTerminalProtocol.READ];
 		var options = new RpcPeerOptions("exosuit-agent/1", granted, [], 2000, 262144, 8, 1048576);
-		handshakes.push({handshake: RpcHandshake.server(transport, clock, options), transport: transport});
+		handshakes.push({handshake: RpcHandshake.server(transport, new ClockTimeSource(clock), options), transport: transport});
 	}
 
 	/** Takes the service down: every connection closes, as a killed process's would. */
@@ -309,7 +310,7 @@ private class Holder {
 		// The connection holds the three read grants along with the catalog, as a link's client does.
 		var granted = [WorkspaceCatalogProtocol.CAPABILITY, workspace.service.WorkspaceProtocol.READ, workspace.service.WorkspaceAgentProtocol.READ,
 			workspace.service.WorkspaceTerminalProtocol.READ];
-		client = new RpcClient(network.connector(endpoint), clock, function() return 0.5,
+		client = new RpcClient(network.connector(endpoint), new ClockTimeSource(clock), function() return 0.5,
 			new RpcPeerOptions("exosuit-editor/1", granted, granted, 2000, 262144, 8, 1048576), function(connection, _, _) {
 				held = connection;
 				attached++;

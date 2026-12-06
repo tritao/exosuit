@@ -9,6 +9,7 @@ import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.RpcConnection;
 import process.ProcessManager;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 /** Real Pi CLI against a loopback-only deterministic model server. No user accounts or paid API calls. */
 class RealPiSmokeMain {
@@ -20,7 +21,7 @@ class RealPiSmokeMain {
   var store=new WorkspaceSqliteStore(root+"/agents.sqlite","w",seed.snapshot(),root);
   function pi():PiProvider return new PiProvider(dirs,function() return seed.snapshot().groups,processes,clock,root,store,binary);
   var provider=new workspace.provider.WorkspaceAgentService("w", "owner", dirs.root, workspace.provider.AgentProviderFactory.built([new workspace.provider.CodexProvider("owner", dirs, function() return seed.snapshot().groups, processes, clock, store, "missing-codex", null, null), pi()]), store);
-  var pair=MemoryTransport.pair(),client=new RpcConnection(pair.client,clock),server=new RpcConnection(pair.server,clock);
+  var pair=MemoryTransport.pair(),client=new RpcConnection(pair.client,new ClockTimeSource(clock)),server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   provider.bind(server,[WorkspaceAgentProtocol.READ,WorkspaceAgentProtocol.CONTROL]);
   var value:Null<AgentView>=null,code="";
   function view():AgentView return cast value;
@@ -62,7 +63,7 @@ class RealPiSmokeMain {
   action("connect");until("idle");require(view().record.thread==session,"Stop/resume changed conversation");
   // Rebuild the provider as a daemon restart, retaining only the SQLite state.
   provider.dispose();client.close();server.close();
-  pair=MemoryTransport.pair();client=new RpcConnection(pair.client,clock);server=new RpcConnection(pair.server,clock);
+  pair=MemoryTransport.pair();client=new RpcConnection(pair.client,new ClockTimeSource(clock));server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   provider=new workspace.provider.WorkspaceAgentService("w", "owner", dirs.root, workspace.provider.AgentProviderFactory.built([new workspace.provider.CodexProvider("owner", dirs, function() return seed.snapshot().groups, processes, clock, store, "missing-codex", null, null), pi()]), store);
   provider.bind(server,[WorkspaceAgentProtocol.READ,WorkspaceAgentProtocol.CONTROL]);
   require(processes.activeCount()==0,"Pi resumed without explicit connection");

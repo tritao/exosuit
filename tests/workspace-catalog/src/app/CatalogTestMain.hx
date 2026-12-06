@@ -16,6 +16,7 @@ import workspace.service.WorkspaceProtocol.WorkspaceGroup;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.service.WorkspaceTerminalProtocol.TerminalRecord;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 private typedef Link = {var client:RpcConnection; var server:RpcConnection;}
 
@@ -88,8 +89,8 @@ class CatalogTestMain {
 	static function connect(?grants:Array<String>):Void {
 		var pair = MemoryTransport.pair(1024 * 1024, 128);
 		var clock = function() return now;
-		client = new RpcConnection(pair.client, clock);
-		server = new RpcConnection(pair.server, clock);
+		client = new RpcConnection(pair.client, new ClockTimeSource(clock));
+		server = new RpcConnection(pair.server, new ClockTimeSource(clock));
 		cleanup = service.bind(server, grants == null ? everything : grants);
 		client.onNotification(WorkspaceCatalogProtocol.CHANGED, WorkspaceCatalogProtocol.decodeChange, function(change) changes.push(change.token));
 	}

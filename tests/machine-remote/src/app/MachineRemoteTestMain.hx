@@ -30,6 +30,7 @@ import workspace.transport.RelayRegistrationProver;
 import workspace.transport.RelayTicketAttempt;
 import workspace.transport.RelayTicketClient;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 /** One RPC connection a device opened (on stream 0 or on a workspace stream), polled by the test loop. */
 private class Link {
@@ -40,7 +41,7 @@ private class Link {
 
 	public function new(transport:MessageTransport, clock:Void->Float, application:String, capabilities:Array<String>) {
 		var options = new RpcPeerOptions(application, capabilities, [], 20000, 65000, 16, 400000);
-		shake = RpcHandshake.client(transport, clock, options, capabilities);
+		shake = RpcHandshake.client(transport, new ClockTimeSource(clock), options, capabilities);
 	}
 
 	public function pump():Void {

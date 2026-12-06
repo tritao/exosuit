@@ -8,6 +8,7 @@ import haxeon.rpc.RpcContext;
 import haxeon.rpc.RpcError;
 import haxeon.rpc.RpcMethod;
 import std.wire.MessagePack;
+import workspace.transport.ClockTimeSource;
 
 @:wire typedef Query = {@:id(1) var name:String;}
 @:wire typedef Answer = {@:id(1) var text:String;}
@@ -37,8 +38,8 @@ class RpcDispatchTests {
 			function(bytes:Bytes):Answer return MessagePack.decode(bytes));
 		var now = 0.0;
 		var pair = MemoryTransport.pair(4096, 16);
-		var client = new RpcConnection(pair.client, function() return now, 1024, 2, 4096);
-		var server = new RpcConnection(pair.server, function() return now, 1024, 2, 4096);
+		var client = new RpcConnection(pair.client, new ClockTimeSource(function() return now), 1024, 2, 4096);
+		var server = new RpcConnection(pair.server, new ClockTimeSource(function() return now), 1024, 2, 4096);
 		var contexts:Array<RpcContext<Answer>> = [];
 		var names:Array<String> = [];
 		server.register(method, function(request, context) {
@@ -89,8 +90,8 @@ class RpcDispatchTests {
 		require(observe(client.call(method, {name: "closed"}, 100), success, failure).isComplete() && !ambiguous[5], "pre-dispatch disconnect ambiguous");
 
 		pair = MemoryTransport.pair(4096, 1);
-		client = new RpcConnection(pair.client, function() return now, 1024, 2, 4096);
-		server = new RpcConnection(pair.server, function() return now, 1024, 2, 4096);
+		client = new RpcConnection(pair.client, new ClockTimeSource(function() return now), 1024, 2, 4096);
+		server = new RpcConnection(pair.server, new ClockTimeSource(function() return now), 1024, 2, 4096);
 		observe(client.call(method, {name: "unknown"}, 100), success, failure);
 		server.poll();
 		client.poll();
@@ -117,7 +118,7 @@ class RpcDispatchTests {
 
 		// A slow consumer cannot grow the response/notification queue indefinitely.
 		pair = MemoryTransport.pair(4096, 1);
-		server = new RpcConnection(pair.server, function() return now, 1024, 2, 4096);
+		server = new RpcConnection(pair.server, new ClockTimeSource(function() return now), 1024, 2, 4096);
 		for (index in 0...3)
 			require(server.notify(101, {text: "queued"}, function(value:Answer) return MessagePack.encode(value)), "bounded queue rejected early");
 		require(server.bufferedBytes() > 0 && server.bufferedBytes() <= 4096, "queued notification bytes unbounded");
@@ -128,8 +129,8 @@ class RpcDispatchTests {
 
 		// The server bounds independently retained asynchronous handlers.
 		pair = MemoryTransport.pair(4096, 16);
-		client = new RpcConnection(pair.client, function() return now, 1024, 4, 4096);
-		server = new RpcConnection(pair.server, function() return now, 1024, 1, 4096);
+		client = new RpcConnection(pair.client, new ClockTimeSource(function() return now), 1024, 4, 4096);
+		server = new RpcConnection(pair.server, new ClockTimeSource(function() return now), 1024, 1, 4096);
 		var saved:Array<RpcContext<Answer>> = [];
 		server.register(method, function(request, context) {
 			saved.push(context);
@@ -174,7 +175,7 @@ class RpcDispatchTests {
 		server.close();
 		// Handler-generated messages share the outgoing poll budget.
 		pair = MemoryTransport.pair(4096, 16);
-		server = new RpcConnection(pair.server, function() return now, 1024, 4, 4096);
+		server = new RpcConnection(pair.server, new ClockTimeSource(function() return now), 1024, 4, 4096);
 		require(server.isOpen(), "budget server closed directly after construction");
 		var expectedServer = server;
 		server.register(method, function(request, context) {
@@ -204,7 +205,7 @@ class RpcDispatchTests {
 
 		// Byte budgets retain one bounded message and resume it on the next poll.
 		pair = MemoryTransport.pair(4096, 16);
-		server = new RpcConnection(pair.server, function() return now, 1024, 4, 4096);
+		server = new RpcConnection(pair.server, new ClockTimeSource(function() return now), 1024, 4, 4096);
 		var received = 0;
 		server.onNotification(101, function(bytes:Bytes):Answer return MessagePack.decode(bytes), function(value) {
 			received++;
@@ -225,8 +226,8 @@ class RpcDispatchTests {
 
 		// A queued successful reply cannot resurrect a cancelled client call.
 		pair = MemoryTransport.pair(4096, 16);
-		client = new RpcConnection(pair.client, function() return now, 1024, 4, 4096);
-		server = new RpcConnection(pair.server, function() return now, 1024, 4, 4096);
+		client = new RpcConnection(pair.client, new ClockTimeSource(function() return now), 1024, 4, 4096);
+		server = new RpcConnection(pair.server, new ClockTimeSource(function() return now), 1024, 4, 4096);
 		server.register(method, function(request, context) {
 			context.respond({text: "already queued"});
 		});

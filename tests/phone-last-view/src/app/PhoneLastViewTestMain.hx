@@ -13,6 +13,7 @@ import sys.io.File;
 import workspace.client.RpcWorkspaceWorkbenchClient;
 import workspace.client.WorkspaceWorkbenchClient;
 import workspace.service.WorkspaceTerminalProtocol;
+import workspace.transport.ClockTimeSource;
 
 /**
 	The phone's cold start (android/haxe/src/PhoneLastView) against a fake terminal service: the saved terminal is
@@ -77,7 +78,7 @@ class PhoneLastViewTestMain {
 		File.saveContent(saved, Json.stringify({machine: "machine-1", workspace: "workspace-1", kind: "terminal", id: "shared", controlling: held}));
 
 		var clock = function() return Sys.time() * 1000;
-		var pair = MemoryTransport.pair(), connection = new RpcConnection(pair.client, clock), server = new RpcConnection(pair.server, clock);
+		var pair = MemoryTransport.pair(), connection = new RpcConnection(pair.client, new ClockTimeSource(clock)), server = new RpcConnection(pair.server, new ClockTimeSource(clock));
 		var endpoint = new TestEndpoint(connection);
 		endpoint.root = "/tmp"; endpoint.generation = "owner";
 		endpoint.grants = [WorkspaceTerminalProtocol.READ, WorkspaceTerminalProtocol.CONTROL, WorkspaceTerminalProtocol.CATALOG];

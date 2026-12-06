@@ -7,6 +7,7 @@ import workspace.service.WorkspaceAgentProtocol;
 import workspace.runtime.WorkspaceDirectories;
 import process.ProcessManager;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 @:access(workspace.provider.CodexProvider)
 @:access(workspace.provider.AgentNameSync)
@@ -34,7 +35,7 @@ class NativeSessionNamesTestMain {
     codex=selected;provider=selected;
    } else provider=new ClaudeProvider(directories,function() return [],processes,clock,store,"exosuit-must-not-launch-claude");
    var service=new WorkspaceAgentService("w","owner",directories.root,workspace.provider.AgentProviderFactory.built([provider]),store);
-   var pair=MemoryTransport.pair(),client=new RpcConnection(pair.client,clock),server=new RpcConnection(pair.server,clock);
+   var pair=MemoryTransport.pair(),client=new RpcConnection(pair.client,new ClockTimeSource(clock)),server=new RpcConnection(pair.server,new ClockTimeSource(clock));
    service.bind(server,[WorkspaceAgentProtocol.READ,WorkspaceAgentProtocol.CONTROL]);
    function pump():Void {server.poll();service.poll();client.poll();Sys.sleep(0.002);}
    function wait(done:Void->Bool):Void {var until=clock()+10000;while(!done()) {require(clock()<until,"metadata operation timed out for "+kind);pump();}}
@@ -81,7 +82,7 @@ class NativeSessionNamesTestMain {
      "older Codex naming support silently fell back or changed local state");
     sys.FileSystem.deleteFile(root+"/unsupported-name-set");
    }
-   var roPair=MemoryTransport.pair(),ro=new RpcConnection(roPair.client,clock),roServer=new RpcConnection(roPair.server,clock);
+   var roPair=MemoryTransport.pair(),ro=new RpcConnection(roPair.client,new ClockTimeSource(clock)),roServer=new RpcConnection(roPair.server,new ClockTimeSource(clock));
    service.bind(roServer,[WorkspaceAgentProtocol.READ]);var denied=false;
    RpcCalls.call(ro, WorkspaceAgentProtocol.ACTION,{workspace:"w",instance:"owner",id:kind,action:"rename-native",text:"Denied",request:"Pinned local label",expectedNativeName:"Another native name"},1000,
     function(_) throw "read-only native rename was accepted",function(error) denied=error.code=="unauthorized");

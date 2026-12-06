@@ -7,6 +7,7 @@ import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.RpcConnection;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.client.RpcTerminalBackend;
+import workspace.transport.ClockTimeSource;
 
 /** The "Read only" strip must appear and disappear in the built tree as another client takes and gives back control. */
 @:access(ui.ExosuitApp)
@@ -15,7 +16,7 @@ class TerminalControlNoticeTests {
  static function require(ok:Bool,message:String):Void {if(!ok) throw message;}
  public static function run(fonts:haxeon.ui.FontCollection):Void {
   var clock=function() return Sys.time()*1000;
-  var pair=MemoryTransport.pair(),connection=new RpcConnection(pair.client,clock),server=new RpcConnection(pair.server,clock);
+  var pair=MemoryTransport.pair(),connection=new RpcConnection(pair.client,new ClockTimeSource(clock)),server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   var endpoint=new TestEndpoint(connection);endpoint.root="/tmp";endpoint.generation="owner";
   var controller=true;
   function info():TerminalInfo return {id:"shared",name:"Shared",cwd:"/tmp",state:"running",exitCode:0,columns:80,rows:24,
@@ -62,7 +63,7 @@ class TerminalControlNoticeTests {
  public static function runInApp(fonts:haxeon.ui.FontCollection):Void {
   for(inEditor in [false,true]) for(size in [[900.0,600.0],[390.0,800.0]]) {
    var clock=function() return Sys.time()*1000;
-   var pair=MemoryTransport.pair(),connection=new RpcConnection(pair.client,clock),server=new RpcConnection(pair.server,clock);
+   var pair=MemoryTransport.pair(),connection=new RpcConnection(pair.client,new ClockTimeSource(clock)),server=new RpcConnection(pair.server,new ClockTimeSource(clock));
    var endpoint=new TestEndpoint(connection);endpoint.root="/tmp";endpoint.generation="owner";
    var controller=true;
    function info():TerminalInfo return {id:"shared",name:"Shared",cwd:"/tmp",state:"running",exitCode:0,columns:80,rows:24,
@@ -109,7 +110,7 @@ class TerminalControlNoticeTests {
  */
  public static function runTwoViews():Void {
   var clock=function() return Sys.time()*1000;
-  var pair=MemoryTransport.pair(),connection=new RpcConnection(pair.client,clock),server=new RpcConnection(pair.server,clock);
+  var pair=MemoryTransport.pair(),connection=new RpcConnection(pair.client,new ClockTimeSource(clock)),server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   var endpoint=new TestEndpoint(connection);endpoint.root="/tmp";endpoint.generation="owner";
   var columns=80,rows=24,resizes=0;
   function info():TerminalInfo return {id:"shared",name:"Shared",cwd:"/tmp",state:"running",exitCode:0,columns:columns,rows:rows,

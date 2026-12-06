@@ -10,6 +10,7 @@ import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.RpcConnection;
 import process.ProcessManager;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 /** Exercises the real authorized RPC route and durable metadata for every provider, without launching CLIs. */
 class AgentMoveTest {
@@ -32,10 +33,10 @@ class AgentMoveTest {
    };
    var service = new WorkspaceAgentService("w","owner",directories.root,workspace.provider.AgentProviderFactory.built([make()]),store);
    var pair = MemoryTransport.pair();
-   var client = new RpcConnection(pair.client,clock), server = new RpcConnection(pair.server,clock);
+   var client = new RpcConnection(pair.client,new ClockTimeSource(clock)), server = new RpcConnection(pair.server,new ClockTimeSource(clock));
    function bind(control:Bool):Void {
     client.close();server.close();
-    var next=MemoryTransport.pair();client=new RpcConnection(next.client,clock);server=new RpcConnection(next.server,clock);
+    var next=MemoryTransport.pair();client=new RpcConnection(next.client,new ClockTimeSource(clock));server=new RpcConnection(next.server,new ClockTimeSource(clock));
     service.bind(server,control ? [WorkspaceAgentProtocol.READ,WorkspaceAgentProtocol.CONTROL] : [WorkspaceAgentProtocol.READ]);
    }
    bind(true);

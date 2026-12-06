@@ -12,6 +12,7 @@ import workspace.storage.WorkspaceSqliteStore;
 import terminalsession.TerminalSession;
 import terminalkit.Emulator;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 /** Pane size → grid → PTY for a live terminal; a local view fit for an ended one. */
 class TerminalResizeTests {
@@ -21,10 +22,10 @@ class TerminalResizeTests {
     var store = new WorkspaceSqliteStore(root+"/terminal-resize.sqlite","workspace",seed);
     var manager = TestTerminals.manager("workspace","resize-test",root,16777216,store);
     var pair = MemoryTransport.pair(), clock = function() return Sys.time()*1000;
-    var client = new RpcConnection(pair.client,clock), server = new RpcConnection(pair.server,clock);
+    var client = new RpcConnection(pair.client,new ClockTimeSource(clock)), server = new RpcConnection(pair.server,new ClockTimeSource(clock));
     manager.bind(server,[WorkspaceTerminalProtocol.READ,WorkspaceTerminalProtocol.CONTROL,WorkspaceTerminalProtocol.CATALOG]);
     var readPair = MemoryTransport.pair();
-    var reader = new RpcConnection(readPair.client,clock), readServer = new RpcConnection(readPair.server,clock);
+    var reader = new RpcConnection(readPair.client,new ClockTimeSource(clock)), readServer = new RpcConnection(readPair.server,new ClockTimeSource(clock));
     manager.bind(readServer,[WorkspaceTerminalProtocol.READ]);
     var endpoint = new TestEndpoint(client);
     endpoint.root = root; endpoint.generation = "resize-test"; endpoint.epoch = "resize-test";

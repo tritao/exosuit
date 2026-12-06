@@ -4,6 +4,7 @@ import haxeon.rpc.*;
 import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceService;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 private typedef Link = {var client:RpcConnection; var server:RpcConnection; var transport:MemoryTransport; var revoke:Void->Void;}
 
@@ -17,8 +18,8 @@ class WorkspaceRpcTests {
 
 	static function connect(service:WorkspaceService, caps:Array<String>, clock:Void->Float):Link {
 		var pair = MemoryTransport.pair(1024 * 1024, 128);
-		var client = RpcHandshake.client(pair.client, clock, new RpcPeerOptions("client/1", caps, [], 50, 65536, 16, 1024 * 1024), caps);
-		var server = RpcHandshake.server(pair.server, clock, new RpcPeerOptions("service/1", ALL, [], 50, 65536, 16, 1024 * 1024));
+		var client = RpcHandshake.client(pair.client, new ClockTimeSource(clock), new RpcPeerOptions("client/1", caps, [], 50, 65536, 16, 1024 * 1024), caps);
+		var server = RpcHandshake.server(pair.server, new ClockTimeSource(clock), new RpcPeerOptions("service/1", ALL, [], 50, 65536, 16, 1024 * 1024));
 		for (index in 0...8) {
 			client.poll();
 			server.poll();

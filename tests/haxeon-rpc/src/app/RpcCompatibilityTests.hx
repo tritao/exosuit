@@ -19,6 +19,7 @@ import workspace.service.MachineDirectoryProtocol.MachineStreamFrame;
 import workspace.service.WorkspaceScmProtocol;
 import workspace.transport.RpcCalls;
 import haxeon.rpc.RpcMethodKey;
+import std.time.ManualTime;
 
 /** Frozen independent MessagePack vectors: both bytes and semantic decode are checked. */
 class RpcCompatibilityTests {
@@ -505,8 +506,8 @@ class RpcCompatibilityTests {
 			}
 		]);
 		var pair = MemoryTransport.pair(4096, 16);
-		var client = new RpcConnection(pair.client, function() return 0.0, 1024, 8, 4096);
-		var server = new RpcConnection(pair.server, function() return 0.0, 1024, 8, 4096);
+		var client = new RpcConnection(pair.client, new ManualTime(), 1024, 8, 4096);
+		var server = new RpcConnection(pair.server, new ManualTime(), 1024, 8, 4096);
 		service.bind(server, [WorkspaceProtocol.READ]);
 		var unknown = new RpcMethod<WorkspaceQuery, WorkspaceSnapshot>(999, WorkspaceProtocol.QUERY.encodeRequest, WorkspaceProtocol.QUERY.decodeRequest,
 			WorkspaceProtocol.QUERY.encodeResponse, WorkspaceProtocol.QUERY.decodeResponse);
@@ -558,7 +559,7 @@ class RpcCompatibilityTests {
 		for (codec in [false, true]) {
 			var pair = MemoryTransport.pair(4096, 16);
 			var offered = [WorkspaceProtocol.READ];
-			var b = RpcHandshake.server(pair.server, function() return 0.0, new RpcPeerOptions("new/1", offered, [], 100, 1024, 4, 4096));
+			var b = RpcHandshake.server(pair.server, new ManualTime(), new RpcPeerOptions("new/1", offered, [], 100, 1024, 4, 4096));
 			require(pair.client.send(RpcProtocol.encode(Hello(codec ? RpcProtocol.VERSION : RpcProtocol.VERSION - 1,
 				codec ? RpcProtocol.CODEC_VERSION + 1 : RpcProtocol.CODEC_VERSION, "other/1", offered), 1024)), "Hello not sent");
 			for (_ in 0...8)
@@ -585,8 +586,8 @@ class RpcCompatibilityTests {
 			}
 		]);
 		var pair = MemoryTransport.pair(4096, 16);
-		var client = new RpcConnection(pair.client, function() return 0.0, 1024, 8, 4096);
-		var server = new RpcConnection(pair.server, function() return 0.0, 1024, 8, 4096);
+		var client = new RpcConnection(pair.client, new ManualTime(), 1024, 8, 4096);
+		var server = new RpcConnection(pair.server, new ManualTime(), 1024, 8, 4096);
 		service.bind(server, [WorkspaceProtocol.READ, WorkspaceProtocol.WRITE, WorkspaceProtocol.TREE]);
 		var failures = 0;
 		var failure = function(error:RpcError) {

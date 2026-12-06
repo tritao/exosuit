@@ -9,6 +9,7 @@ import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.RpcConnection;
 import process.ProcessManager;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 @:access(workspace.provider.ClaudeProvider)
 @:access(workspace.provider.AgentImageStaging)
@@ -36,7 +37,7 @@ class ClaudeProviderTestMain {
   var store=new WorkspaceSqliteStore(root+"/agents.sqlite","w",seed.snapshot(),root);
   var claude=new ClaudeProvider(dirs,function() return seed.snapshot().groups,processes,clock,store,python,script);
   var provider=new workspace.provider.WorkspaceAgentService("w", "owner", dirs.root, workspace.provider.AgentProviderFactory.built([claude]), store,"claude-image-fixture");
-  var pair=MemoryTransport.pair(),client=new RpcConnection(pair.client,clock),server=new RpcConnection(pair.server,clock);
+  var pair=MemoryTransport.pair(),client=new RpcConnection(pair.client,new ClockTimeSource(clock)),server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   provider.bind(server,[WorkspaceAgentProtocol.READ,WorkspaceAgentProtocol.CONTROL]);
   function pump():Void {server.poll();provider.poll();client.poll();Sys.sleep(0.002);}
   function wait(done:Void->Bool):Void {
@@ -116,7 +117,7 @@ class ClaudeProviderTestMain {
   for(_ in 0...10) {provider.poll();Sys.sleep(0.002);}
   var detached=claude.sessions.get("a");
   require(detached!=null && detached.transport!=null,"Editor detachment killed Claude");
-  pair=MemoryTransport.pair();client=new RpcConnection(pair.client,clock);server=new RpcConnection(pair.server,clock);
+  pair=MemoryTransport.pair();client=new RpcConnection(pair.client,new ClockTimeSource(clock));server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   provider.bind(server,[WorkspaceAgentProtocol.READ,WorkspaceAgentProtocol.CONTROL]);
   var uncertainImage=upload(sys.io.File.getBytes("graphical/assets/icons/exosuit-16.png"));
   action("prompt","image-crash",null,null,[uncertainImage]);
@@ -126,7 +127,7 @@ class ClaudeProviderTestMain {
   action("prompt","must-not-send");require(code=="disconnected","Prompt allowed after uncertain delivery");
   var persisted=store.loadAgents();require(persisted[0].thread==id && persisted[0].provider=="claude" && persisted[0].replay != null,"Persisted session/replay missing");
   provider.dispose();client.close();server.close();
-  pair=MemoryTransport.pair();client=new RpcConnection(pair.client,clock);server=new RpcConnection(pair.server,clock);
+  pair=MemoryTransport.pair();client=new RpcConnection(pair.client,new ClockTimeSource(clock));server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   claude=new ClaudeProvider(dirs,function() return seed.snapshot().groups,processes,clock,store,python,script);
   provider=new workspace.provider.WorkspaceAgentService("w", "owner", dirs.root, workspace.provider.AgentProviderFactory.built([claude]), store,"claude-image-fixture");
   provider.bind(server,[WorkspaceAgentProtocol.READ,WorkspaceAgentProtocol.CONTROL]);
@@ -157,7 +158,7 @@ class ClaudeProviderTestMain {
    workspaceRoot:"elsewhere",provider:"claude",nameMetadata:{source:"native",nativeName:null},permissionMode:"default",preferredModel:null});
   function launches():Array<Dynamic> return [for(line in sys.io.File.getContent(root+"/wire.jsonl").split("\n")) if(line.indexOf('"type": "launch"')>=0) haxe.Json.parse(line)];
   provider.dispose();client.close();server.close();
-  pair=MemoryTransport.pair();client=new RpcConnection(pair.client,clock);server=new RpcConnection(pair.server,clock);
+  pair=MemoryTransport.pair();client=new RpcConnection(pair.client,new ClockTimeSource(clock));server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   claude=new ClaudeProvider(dirs,function() return seed.snapshot().groups,processes,clock,store,python,script);
   provider=new workspace.provider.WorkspaceAgentService("w", "owner", dirs.root, workspace.provider.AgentProviderFactory.built([claude]), store,"claude-image-fixture");
   provider.bind(server,[WorkspaceAgentProtocol.READ,WorkspaceAgentProtocol.CONTROL]);
@@ -221,7 +222,7 @@ class ClaudeProviderTestMain {
   action("connect");until("idle");action("prompt","oversized");until("uncertain");
   require(currentView().error!=null && currentView().error.indexOf("Claude frame exceeded bound")>=0,"Oversized unterminated Claude frame did not hit its bound");
   // A read-only attachment cannot mutate Claude through the Codex routing boundary.
-  var roPair=MemoryTransport.pair(),ro=new RpcConnection(roPair.client,clock),roServer=new RpcConnection(roPair.server,clock),denied=false;
+  var roPair=MemoryTransport.pair(),ro=new RpcConnection(roPair.client,new ClockTimeSource(clock)),roServer=new RpcConnection(roPair.server,new ClockTimeSource(clock)),denied=false;
   provider.bind(roServer,[WorkspaceAgentProtocol.READ]);
   RpcCalls.call(ro, WorkspaceAgentProtocol.ACTION,{workspace:"w",instance:"owner",id:"a",action:"connect",text:"",request:null},5000,function(_) throw "Read-only control succeeded",function(e) {require(e.code=="unauthorized","Wrong permission error");denied=true;});
   roServer.poll();ro.poll();require(denied,"Missing read-only rejection");

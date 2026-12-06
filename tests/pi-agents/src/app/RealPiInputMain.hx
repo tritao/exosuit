@@ -9,6 +9,7 @@ import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.RpcConnection;
 import process.ProcessManager;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 class RealPiInputMain {
  static function require(ok:Bool,message:String):Void {if(!ok) throw message;}
@@ -17,7 +18,7 @@ class RealPiInputMain {
   var processes=new ProcessManager(),dirs=new WorkspaceDirectories(root),seed=new WorkspaceService("w","e",[{id:"work",name:"Work",cwd:root,revision:1}]);
   var store=new WorkspaceSqliteStore(root+"/agents.sqlite","w",seed.snapshot(),root);
   function build():workspace.provider.WorkspaceAgentService return new workspace.provider.WorkspaceAgentService("w", "owner", dirs.root, workspace.provider.AgentProviderFactory.built([new workspace.provider.CodexProvider("owner", dirs, function() return seed.snapshot().groups, processes, clock, store, "missing-codex", null, null), new PiProvider(dirs,function() return seed.snapshot().groups,processes,clock,root,store,binary)]), store);
-  var provider=build(),pair=MemoryTransport.pair(),client=new RpcConnection(pair.client,clock),server=new RpcConnection(pair.server,clock);
+  var provider=build(),pair=MemoryTransport.pair(),client=new RpcConnection(pair.client,new ClockTimeSource(clock)),server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   provider.bind(server,[WorkspaceAgentProtocol.READ,WorkspaceAgentProtocol.CONTROL]);
   var value:Null<AgentView>=null,code="";
   function view():AgentView return cast value;
@@ -60,7 +61,7 @@ class RealPiInputMain {
   action("remove-input","",uncertain);action("resume-queue");drained();
   action("prompt","hold");until("needs-attention");action("queue","real-after-restart",view().inputToken);
   provider.dispose();client.close();server.close();
-  pair=MemoryTransport.pair();client=new RpcConnection(pair.client,clock);server=new RpcConnection(pair.server,clock);
+  pair=MemoryTransport.pair();client=new RpcConnection(pair.client,new ClockTimeSource(clock));server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   provider=build();provider.bind(server,[WorkspaceAgentProtocol.READ,WorkspaceAgentProtocol.CONTROL]);
   require(processes.activeCount()==0,"Restart relaunched Pi");action("connect");until("idle");
   require(view().queuePaused==true,"Restart resumed follow-up implicitly");action("resume-queue");drained();

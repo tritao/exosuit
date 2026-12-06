@@ -7,6 +7,7 @@ import workspace.runtime.WorkspaceTerminalManager;
 import workspace.service.WorkspaceTerminalProtocol;
 import terminalkit.Emulator;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 class TerminalServiceTests {
   static function require(value:Bool, message:String):Void {
@@ -15,9 +16,9 @@ class TerminalServiceTests {
   public static function run(root:String):Void {
     var clock = function() return Sys.time() * 1000;
     var manager = TestTerminals.manager("w", "instance", root, 65536);
-    var pair = MemoryTransport.pair(), client = new RpcConnection(pair.client, clock), server = new RpcConnection(
+    var pair = MemoryTransport.pair(), client = new RpcConnection(pair.client, new ClockTimeSource(clock)), server = new RpcConnection(
       pair.server,
-      clock
+      new ClockTimeSource(clock)
     );
     manager.bind(server, [WorkspaceTerminalProtocol.READ]);
     var error = "";
@@ -77,8 +78,8 @@ class TerminalServiceTests {
     client.close();
     server.close();
     pair = MemoryTransport.pair();
-    client = new RpcConnection(pair.client, clock);
-    server = new RpcConnection(pair.server, clock);
+    client = new RpcConnection(pair.client, new ClockTimeSource(clock));
+    server = new RpcConnection(pair.server, new ClockTimeSource(clock));
     manager.bind(server, [WorkspaceTerminalProtocol.READ, WorkspaceTerminalProtocol.CONTROL]);
     var step = function() {
       client.poll();
@@ -309,7 +310,7 @@ class TerminalServiceTests {
     }
     require(shotPages > 1, "The paged colour mosaic snapshot did not restore (" + shotPages + " pages)");
     var peer = MemoryTransport.pair();
-    var viewer = new RpcConnection(peer.client, clock), viewerServer = new RpcConnection(peer.server, clock);
+    var viewer = new RpcConnection(peer.client, new ClockTimeSource(clock)), viewerServer = new RpcConnection(peer.server, new ClockTimeSource(clock));
     manager.bind(viewerServer, [WorkspaceTerminalProtocol.READ, WorkspaceTerminalProtocol.CONTROL]);
     var viewerStep = function() {
       client.poll();

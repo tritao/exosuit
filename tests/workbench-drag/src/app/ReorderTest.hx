@@ -14,6 +14,7 @@ import workspace.client.RpcWorkspaceWorkbenchClient;
 import workspace.service.WorkspaceAgentProtocol;
 import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceTerminalProtocol;
+import workspace.transport.ClockTimeSource;
 
 /**
 	Re-ordering in the real Workbench panel against a service that keeps positions: a row dropped on the upper or lower
@@ -26,7 +27,7 @@ class ReorderTest {
   var now=1000.0;
   var clock=function() { return now; };
   var pair=MemoryTransport.pair();
-  var connection=new RpcConnection(pair.client,clock), server=new RpcConnection(pair.server,clock);
+  var connection=new RpcConnection(pair.client,new ClockTimeSource(clock)), server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   var groups:Array<WorkspaceGroup>=[{id:"work",name:"Work",parent:null,cwd:null,revision:1,order:0},
    {id:"other",name:"Other",parent:null,cwd:null,revision:1,order:1},{id:"sub",name:"Sub",parent:"work",cwd:null,revision:1,order:0}];
   function terminal(id:String,group:String):TerminalRecord return {id:id,name:id,group:group,cwd:"/workspace",instance:"owner",state:"running",

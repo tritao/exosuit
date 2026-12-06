@@ -9,6 +9,7 @@ import workspace.service.WorkspaceProtocol;
 import workspace.runtime.WorkspaceRelayHost;
 import haxeon.rpc.*;
 import workspace.transport.RpcCalls;
+import workspace.transport.ClockTimeSource;
 
 class TransportTestMain {
 	static function require(value:Bool, message:String):Void {
@@ -75,7 +76,7 @@ class TransportTestMain {
 			}
 			var client:Null<RpcClient> = null;
 			var ready = 0;
-			client = new RpcClient(connector, clock, function() return 1.0,
+			client = new RpcClient(connector, new ClockTimeSource(clock), function() return 1.0,
 				new RpcPeerOptions("test/1", [WorkspaceProtocol.READ, WorkspaceProtocol.WRITE,
 					WorkspaceProtocol.TREE], [], 1000, 262144, 32, 1048576),
 				function(connection, generation, _) {
