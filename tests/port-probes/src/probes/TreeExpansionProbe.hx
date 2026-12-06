@@ -37,8 +37,7 @@ class TreeExpansionProbe {
 		var tree:Null<TreeView> = null;
 		var expandedCalls = 0;
 		var make = function():TreeView {
-			var made = new TreeView("tree", model, treeStyle());
-			made.onExpandedChanged = function(_, _) expandedCalls++;
+			var made = new TreeView("tree", model, treeStyle(), onExpandedChanged: function(_, _) expandedCalls++);
 			tree = made;
 			return made;
 		};
