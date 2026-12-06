@@ -10,6 +10,7 @@ import threading
 import time
 from pathlib import Path
 
+import compiler_workers
 from haxeon_cli import cli_command, run_cli
 from prepare_agent_naming import prepare
 
@@ -41,6 +42,7 @@ def main() -> int:
 
     serial = "--serial" in passed
     passed = [argument for argument in passed if argument != "--serial"]
+    started_at = time.time()
     try:
         # The Claude naming adapter belongs to the agent. Only the agent's runtime reads it (agent/naming/node_modules), so
         # parallel builds install it beside the compiles.
@@ -69,6 +71,9 @@ def main() -> int:
     except (OSError, RuntimeError) as error:
         print(f"Unable to prepare the Haxeon CLI: {error}", file=sys.stderr)
         return 127
+    finally:
+        # The workers this build used would stay resident for their idle timeout (4.7 GB after a full build).
+        compiler_workers.report(started_at)
 
 
 def build_in_parallel(root_dir: Path, builds: list[str], arguments_for, beside=None) -> int:
