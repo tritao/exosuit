@@ -547,7 +547,12 @@ class DocumentTestMain {
 			&& searched.buffer.text == "alpha:Alpha alphabet\n😀 alpha", "capture replacement failed");
 		searched.buffer.undo(searchedSelection);
 		var zeroWidth = new Document("zero.txt", "aa", syntaxes);
-		require(DocumentSearch.find(zeroWidth, "(?=a)", options).length == 2, "zero-width regular-expression search did not terminate");
+		// Zero-width matches at 0, 1 and 2 (the end): each steps one character on.
+		require(DocumentSearch.find(zeroWidth, "x*", options).length == 3, "zero-width regular-expression search did not terminate");
+		// haxeon's linear-time engine refuses lookaround; the search reports it as an invalid pattern.
+		var unsupported:Null<String> = null;
+		try DocumentSearch.find(zeroWidth, "(?=a)", options) catch (error:Dynamic) unsupported = Std.string(error);
+		require(unsupported == "search does not support lookahead", "unsupported regular expression was not reported: " + unsupported);
 		var invalidPattern = false;
 		try DocumentSearch.find(searched, "(", options) catch (error:Dynamic) invalidPattern = true;
 		require(invalidPattern, "invalid regular expression was accepted");

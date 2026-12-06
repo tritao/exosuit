@@ -8,10 +8,28 @@ class SearchPattern {
 	final options:SearchOptions;
 	final expression:Null<EReg>;
 
+	/**
+		Throws a message for the search to show, after "Invalid search pattern: ", when `query` is a regular expression
+		the engine refuses: bad syntax, or a feature it does not match, such as lookaround or a backreference.
+	**/
 	public function new(query:String, options:SearchOptions) {
 		this.query = query;
 		this.options = options.copy();
-		expression = options.regularExpression ? new EReg(query, options.caseSensitive ? "g" : "gi") : null;
+		expression = options.regularExpression ? compile(query, options.caseSensitive) : null;
+	}
+
+	static function compile(query:String, caseSensitive:Bool):EReg {
+		try {
+			return new EReg(query, caseSensitive ? "g" : "gi");
+		} catch (failure:Dynamic) {
+			// EReg names the engine's error as an enum value; say it in words.
+			throw switch std.regex.Regex.compile(query) {
+				case Err(Syntax(message, _)): message;
+				case Err(Unsupported(feature, _)): 'search does not support $feature';
+				case Err(TooLarge): "the pattern is too large";
+				case Ok(_): Std.string(failure);
+			};
+		}
 	}
 
 	public function findText(path:String, text:String, ?document:Document, revision:Int = -1):Array<SearchMatch> {
