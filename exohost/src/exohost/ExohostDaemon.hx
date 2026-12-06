@@ -443,8 +443,8 @@ class ExohostDaemon {
 			var commandArguments = Sys.systemName() == "Windows"
 				? ["/c", "start", "Exosuit processes", Sys.executablePath(), launcher].concat(arguments)
 				: ["-e", Sys.executablePath(), launcher].concat(arguments);
-			var child = sys.io.ChildProcess.spawn(command, commandArguments, Path.directory(launcher), [ExohostClient.libraryVariable()],
-				[ExohostClient.nativePath(launcher)], true);
+			var child = process.ChildProcesses.startDetached(new std.process.Command(command).args(commandArguments)
+				.directory(Path.directory(launcher)).env(ExohostClient.libraryVariable(), ExohostClient.nativePath(launcher)));
 			child.close();
 		} catch (_:Dynamic) {}
 	}

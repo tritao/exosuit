@@ -4,6 +4,9 @@ import haxe.crypto.Sha256;
 import haxe.io.Path;
 import sys.FileSystem;
 import core.LocalFiles;
+import process.ChildProcesses;
+import std.process.Child;
+import std.process.Command;
 
 /**
 	"Start at login", opt-in and off by default.
@@ -157,11 +160,11 @@ class ExohostLogin {
 	public static function poll():Bool {
 		var current = job;
 		if (current != null) {
-			var status = current.child.pollExit();
+			var status = ChildProcesses.exitCode(current.child);
 			if (status < 0 && Sys.time() < current.deadline)
 				return true;
 			if (status < 0)
-				try current.child.cancel() catch (_:Dynamic) {}
+				try current.child.terminate() catch (_:Dynamic) {}
 			current.child.close();
 			job = null;
 			switch current.arguments[0] {
@@ -286,8 +289,9 @@ class ExohostLogin {
 		return root != null && root.length > 0 ? root : "C:\\Windows";
 	}
 
-	static function spawnReg(arguments:Array<String>):sys.io.ChildProcess
-		return sys.io.ChildProcess.spawn(native(systemRoot()) + "\\System32\\reg.exe", arguments, "", null, null, true);
+	/** Detached only so that reg.exe gets no console window. */
+	static function spawnReg(arguments:Array<String>):Child
+		return ChildProcesses.startDetached(new Command(native(systemRoot()) + "\\System32\\reg.exe").args(arguments));
 
 	/** Blocking, for the CLI: runs reg.exe without a console window; its exit code, or -1 when it could not run or hung. */
 	static function reg(arguments:Array<String>):Int {
@@ -295,20 +299,20 @@ class ExohostLogin {
 		var deadline = Sys.time() + REG_TIMEOUT_SECONDS;
 		var status = -1;
 		while (Sys.time() < deadline) {
-			status = child.pollExit();
+			status = ChildProcesses.exitCode(child);
 			if (status >= 0)
 				break;
 			Sys.sleep(0.02);
 		}
 		if (status < 0)
-			try child.cancel() catch (_:Dynamic) {}
+			try child.terminate() catch (_:Dynamic) {}
 		child.close();
 		return status;
 	}
 }
 
 private typedef RegJob = {
-	var child:sys.io.ChildProcess;
+	var child:Child;
 	var deadline:Float;
 	var arguments:Array<String>;
 }

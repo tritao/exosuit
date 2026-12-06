@@ -19,6 +19,13 @@ class ChildProcesses {
 			case Err(error): throw 'Could not start process: ${error.describe()} ($command)';
 		}
 
+	/**
+		Starts `command` detached, in a group of its own and with no standard streams, to outlive its `Child`: closing that
+		leaves it running. Throws as `start` does.
+	**/
+	public static function startDetached(command:Command):Child
+		return start(command.stdin(Discard).stdout(Discard).stderr(Discard).detached().group());
+
 	/** How `child` ended: -1 while it runs, its exit code, or 128 + the signal that ended it. */
 	public static function exitCode(child:Child):Int
 		return switch child.exitStatus() {

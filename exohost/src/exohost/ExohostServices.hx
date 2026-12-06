@@ -4,7 +4,9 @@ import haxe.Json;
 import haxe.io.Bytes;
 import haxe.io.Path;
 import sys.FileSystem;
-import sys.io.ChildProcess;
+import process.ChildProcesses;
+import std.process.Child;
+import std.process.Command;
 import exohost.MachineCatalog.MachineService;
 import exohost.MachineCatalog.MachineWorkspace;
 import exohost.ExohostRecord.ExohostRecords;
@@ -30,7 +32,7 @@ private typedef ServiceEntry = {
 private typedef Start = {
 	var workspace:String;
 	/** The process exohost started, until it reports or exits; null while an older service is still stopping. */
-	var child:Null<ChildProcess>;
+	var child:Null<Child>;
 	/** The process exited because another service holds the workspace's lock: that one's report answers the start. */
 	var locked:Bool;
 	var deadline:Float;
@@ -43,7 +45,7 @@ private typedef Start = {
 
 /** The warm spare: started, and linked once it says `service-spare`. */
 private typedef Spare = {
-	var child:ChildProcess;
+	var child:Child;
 	var launcher:String;
 	var build:String;
 	var link:Null<NativeRpcTransport>;
@@ -157,13 +159,14 @@ class ExohostServices {
 		return launcher == null || entry.launcher == launcher && entry.build == ExohostServiceLink.buildOf(launcher);
 	}
 
-	function spawn(entry:MachineWorkspace):ChildProcess {
+	function spawn(entry:MachineWorkspace):Child {
 		var launcher = agentLauncher();
 		if (launcher == null)
 			throw "The workspace agent is not installed";
 		var target = targetOf(entry);
-		return sys.io.ChildProcess.spawn(Sys.executablePath(), [launcher].concat(target.serviceArguments()), target.root(),
-			[ExohostClient.libraryVariable()], [ExohostClient.nativePath(launcher)], true);
+		return ChildProcesses.startDetached(new Command(Sys.executablePath()).args([launcher].concat(target.serviceArguments()))
+			.directory(target.root() ?? throw "This workspace has no folder that exists")
+			.env(ExohostClient.libraryVariable(), ExohostClient.nativePath(launcher)));
 	}
 
 	/** The workspace as its service serves it; throws when it has no folder that exists. */
@@ -229,7 +232,7 @@ class ExohostServices {
 		var held = spare;
 		if (held != null) {
 			var link = held.link;
-			var status = held.child.pollExit();
+			var status = ChildProcesses.exitCode(held.child);
 			var gone = status != null && status >= 0 || link != null && !link.isOpen() || link == null && now >= held.deadline;
 			if (link != null)
 				try while (link.receive() != null) {} catch (_:Dynamic) link.close();
@@ -245,8 +248,8 @@ class ExohostServices {
 		if (launcher == null)
 			return;
 		try {
-			var child = sys.io.ChildProcess.spawn(Sys.executablePath(), [launcher, "--spare"], Path.directory(launcher),
-				[ExohostClient.libraryVariable()], [ExohostClient.nativePath(launcher)], true);
+			var child = ChildProcesses.startDetached(new Command(Sys.executablePath()).args([launcher, "--spare"])
+				.directory(Path.directory(launcher)).env(ExohostClient.libraryVariable(), ExohostClient.nativePath(launcher)));
 			spare = {child: child, launcher: launcher, build: "", link: null, pid: 0, deadline: now + SPARE_SECONDS};
 		} catch (_:Dynamic) {
 			spareRetryAt = now + SPARE_RETRY_SECONDS;
@@ -263,7 +266,7 @@ class ExohostServices {
 		if (link != null)
 			link.close();
 		else
-			try held.child.cancel() catch (_:Dynamic) {}
+			try held.child.terminate() catch (_:Dynamic) {}
 		try held.child.close() catch (_:Dynamic) {}
 	}
 
@@ -335,7 +338,7 @@ class ExohostServices {
 					restart(start);
 				continue;
 			}
-			var status = child.pollExit();
+			var status = ChildProcesses.exitCode(child);
 			if (status == IN_USE) {
 				// Another service holds the workspace's lock (one exohost did not start, or one whose link has not come back
 				// yet): it reports itself within seconds, and its attach answers this start.
