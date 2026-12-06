@@ -30,7 +30,7 @@ if (-not $traced) { Write-Host "no ETW session (logman exit $LASTEXITCODE): pres
 try {
 	$measureArgs = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'measure.ps1'), '-Name', $Name, '-Drive', 'render_cost', '-DriveSeconds', $DriveSeconds, '-LockWaitMinutes', $LockWaitMinutes)
 	if ($Root) { $measureArgs += @('-Root', $Root) }
-	if ($ProfileMode) { $measureArgs += @('-DriveProfile', $ProfileMode) }
+	if ($ProfileMode) { $measureArgs += @('-DriveProfile', $ProfileMode, '-DeadlineSeconds', 480) }
 	& pwsh @measureArgs
 	$code = $LASTEXITCODE
 } finally {

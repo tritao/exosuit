@@ -267,13 +267,14 @@ public static class PreviewWindowBounds {
 				}
 			}
 			if (-not $state.editor -and $elapsed -gt $editorLimit) { return "no editor process recognized after $editorLimit s" }
-			if ($state.editor -and -not $state.stopped -and $elapsed - $state.editorAt -gt $editorSeconds) { return "the editor ran over $editorSeconds s" }
+			# Once the scenario quit the editor, only the profiler's export runs: it has its own limit below.
+			if ($state.editor -and -not $state.stopped -and -not $state.finishedAt -and $elapsed - $state.editorAt -gt $editorSeconds) { return "the editor ran over $editorSeconds s" }
 			if ($DriveProfile -and $state.scenario -and $state.scenario.HasExited) {
-				# The profiler exports after the app exits: wait for its trace (at most 90 s) before stopping anything.
+				# The profiler exports after the app exits: wait for its trace (at most 150 s) before stopping anything.
 				if (-not $state.finishedAt) { $state.finishedAt = $elapsed; Note "scenario finished (exit $($state.scenario.ExitCode)); waiting for the trace" }
 				$text = (Get-Content $log -Raw -ErrorAction SilentlyContinue) + (Get-Content "$log.err" -Raw -ErrorAction SilentlyContinue)
 				if ($text -match 'profile written to|Perfetto trace:') { $state.stopped = $true; return 'trace written' }
-				if ($elapsed - $state.finishedAt -lt 90) { return $null }
+				if ($elapsed - $state.finishedAt -lt 150) { return $null }
 			}
 			if ($state.scenario -and -not $state.stopped -and $state.scenario.HasExited) {
 				Note "scenario finished (exit $($state.scenario.ExitCode)); stopping the editor"
