@@ -26,6 +26,13 @@ class ConfigurationController {
 	final reportError:(String, String)->Void;
 	final releaseSettings:Void->Void;
 	var appliedSettings:Null<Settings>;
+	/**
+		Bumped by `update` when the app's or a project's settings value changed. A project scope takes its parent's change
+		only when it polls, after the frame the edit asked for was built, so the window builds again on a change.
+	**/
+	public var revision(default, null):Int = 0;
+	/** The settings values `update` saw last: the app's, then each project's that has settings. */
+	final seenSettings:Array<Settings> = [];
 	var lastDiagnostics:String = "";
 	final editorConfig = new config.EditorConfig();
 
@@ -183,10 +190,26 @@ class ConfigurationController {
 
 	public function update():Void {
 		settings.reload();
-		for (project in workspace.projects) { var local = project.settings; if (local != null) local.reload(); }
+		var count = 0, changed = noteSettings(count++, settings.current);
+		for (project in workspace.projects) {
+			var local = project.settings;
+			if (local == null) continue;
+			local.reload();
+			if (noteSettings(count++, local.current)) changed = true;
+		}
+		if (count != seenSettings.length) { seenSettings.resize(count); changed = true; }
+		if (changed) revision++;
 		var effective = effectiveSettings();
 		if (effective != appliedSettings) apply(effective);
 		reportDiagnostics();
+	}
+
+	function noteSettings(index:Int, value:Settings):Bool {
+		if (index < seenSettings.length) {
+			if (seenSettings[index] == value) return false;
+			seenSettings[index] = value;
+		} else seenSettings.push(value);
+		return true;
 	}
 
 	public function openSettingsCommandView():Void {

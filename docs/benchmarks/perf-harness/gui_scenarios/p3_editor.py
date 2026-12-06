@@ -15,6 +15,13 @@ checks read the window's pixels (PrintWindow).
                the right panel is hidden (the editor gets wider) and shown again, and after a tab switch.
   overlay      the pointer on the minimap fades its viewport overlay in; Page Down moves it; the pointer on the text
                fades it out again.
+  idle-reveal  with no further input after one key, the reveal still lands: Ctrl+Home from a scrolled long.txt, one Down
+               past the last visible line, Ctrl+End. TextField's onLayoutResolved runs after the frame's layout, and a
+               layout it asks for is dropped on haxeon main (HAXEON-REQUESTS G-CB), so a jump made there must not
+               wait for the next input.
+  wrap-anchor  wrap.txt (uniform long lines), scrolled to its middle by the wheel, the caret on the second visible line:
+               Alt+Z (word wrap) keeps the top line in view, and Alt+Z again brings back the old offset, with no other
+               input.
   resize       the window is made narrower: the app's viewport must follow (known haxeon bug R-GUI1, nativekit
                window-filling surfaces keep their first logical size).
 Screenshots of each stage stay in the result folder."""
@@ -29,7 +36,7 @@ import zlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from port_common import *  # noqa: F401,F403
 
-SHORT_LINES, LONG_LINES = 40, 400
+SHORT_LINES, LONG_LINES, WRAP_LINES = 40, 400, 300
 
 
 def prepare(out, root, env, exohost):
@@ -40,6 +47,9 @@ def prepare(out, root, env, exohost):
     with open(os.path.join(folder, "long.txt"), "w") as f:
         for index in range(1, LONG_LINES + 1):
             f.write("line %d of a long file for scrolling and the minimap overview\n" % index)
+    with open(os.path.join(folder, "wrap.txt"), "w") as f:
+        for index in range(1, WRAP_LINES + 1):
+            f.write("wrap %03d " % index + "lorem ipsum dolor sit amet " * 20 + "\n")
 
 
 FIXTURE = port_fixture({"workspaces": ["alpha"], "open": "alpha"})
@@ -220,6 +230,7 @@ def run(gui):
     record(gui, "a newly opened pane draws its minimap at the right edge", ok, note)
     snap = gui.snapshot()
     ed, pane = editor_of(snap), pane_of(snap, "long.txt")
+    long_top = ed["y"]
     pitch = ed["h"] / float(LONG_LINES)
     visible = int((pane["y"] + pane["h"] - ed["y"]) / pitch) - 1
     for _ in range(visible - 1):
@@ -289,6 +300,70 @@ def run(gui):
         time.sleep(1.5)
         gone = band(Picture(gui.shot("overlay-left")))
         record(gui, "the overlay fades out once the pointer leaves", len(gone) < 3, "%d bright rows left" % len(gone))
+
+    begin(gui, "idle-reveal")
+    # Each check below follows one key and then sends nothing: the snapshots it polls are reads.
+    key(gui, "ctrl+home")
+    gui.check("Ctrl+Home from a scrolled editor, then idle: the content is back at the top",
+              lambda s: caret(s) == (1, 1) and abs(editor_of(s)["y"] - long_top) < 2, 3,
+              detail=lambda s: (editor_of(s), caret(s), long_top))
+    for _ in range(visible - 1):
+        key(gui, "down", 0.02)
+    time.sleep(0.5)
+    before = editor_of(gui.snapshot())["y"]
+    key(gui, "down")
+    gui.check("one Down past the last visible line, then idle: the content scrolls to show it",
+              lambda s: caret(s) == (visible + 1, 1) and editor_of(s)["y"] < before - pitch * 0.5
+              and caret_visible(s, LONG_LINES, "long.txt"), 3,
+              detail=lambda s: (editor_of(s), caret(s), before))
+    key(gui, "ctrl+end")
+    gui.check("Ctrl+End, then idle: the content scrolls to the end",
+              lambda s: caret(s)[0] >= LONG_LINES and editor_of(s)["y"] < long_top - (LONG_LINES - visible) * pitch * 0.8, 3,
+              detail=lambda s: (editor_of(s), caret(s), long_top))
+    gui.shot("idle-reveal")
+    key(gui, "ctrl+home", 0.5)
+
+    begin(gui, "wrap-anchor")
+    open_file(gui, "wrap.txt")
+    gui.wait("wrap.txt in a tab", lambda s: "wrap.txt" in tabs(s["state"]) and caret(s) == (1, 1), 15)
+    time.sleep(0.5)
+    snap = gui.snapshot()
+    ed, pane = editor_of(snap), pane_of(snap, "wrap.txt")
+    top, h0 = ed["y"], ed["h"]
+    wrap_pitch = h0 / float(WRAP_LINES)
+    wheel(gui, ed["x"] + 200, top + 200, -15)
+    gui.check("the wheel scrolls the editor", lambda s: top - editor_of(s)["y"] > 10 * wrap_pitch, 3,
+              detail=lambda s: (editor_of(s), top))
+    scrolled = top - editor_of(gui.snapshot())["y"]
+    if scrolled < 10 * wrap_pitch:
+        for _ in range(5):
+            key(gui, "pagedown", 0.2)
+        time.sleep(0.5)
+        scrolled = top - editor_of(gui.snapshot())["y"]
+    # The caret on the second visible line, so a caret reveal after the toggle has nothing to do.
+    mark(gui, "click wrap.txt second visible line")
+    gui.call("exosuit.ui.activate", {"x": ed["x"] + 60, "y": top + wrap_pitch * 1.5, "button": "left", "count": 1})
+    time.sleep(0.5)
+    at = caret(gui.snapshot())
+    if scrolled < 10 * wrap_pitch or not at:
+        record(gui, "word wrap keeps the top line (setup)", False, "wheel scrolled %.0f px, caret %s" % (scrolled, at))
+    else:
+        first_line = int(scrolled / wrap_pitch) + 1
+
+        def anchored(s):
+            e = editor_of(s)
+            ratio = e["h"] / h0
+            return ratio > 2 and abs((top - e["y"]) / scrolled - ratio) < ratio * 0.25
+
+        key(gui, "alt+z")
+        gui.check("Alt+Z in an idle editor wraps and keeps line %d at the top" % first_line, anchored, 3,
+                  detail=lambda s: (editor_of(s), caret(s), top, scrolled, h0))
+        gui.shot("wrap-on")
+        key(gui, "alt+z")
+        gui.check("Alt+Z again unwraps and keeps the old offset",
+                  lambda s: abs(editor_of(s)["h"] - h0) < 2 and abs((top - editor_of(s)["y"]) - scrolled) < 2 * wrap_pitch, 3,
+                  detail=lambda s: (editor_of(s), caret(s), top, scrolled))
+        gui.shot("wrap-off")
 
     begin(gui, "resize")
     width, height = resize(gui, 900, 700)
