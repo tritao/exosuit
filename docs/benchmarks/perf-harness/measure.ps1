@@ -160,7 +160,7 @@ public static class PreviewWindowBounds {
 			param($process, $elapsed, $tree)
 			if (-not $state.editor) {
 				$state.editor = Get-CimInstance Win32_Process -Filter "Name='hl.exe'" |
-					Where-Object { $tree.Contains([int]$_.ProcessId) -and ($_.CommandLine -replace '\\', '/') -match $appPattern -and $_.CommandLine -notmatch 'haxeon[\\/]compiler|--output' } |
+					Where-Object { $tree.Contains([int]$_.ProcessId) -and ($_.CommandLine -replace '\\', '/') -match $appPattern -and $_.CommandLine -notmatch 'haxeon[\\/]compiler|--output|--launch-plan' } |
 					Select-Object -First 1
 				if ($state.editor) {
 					$state.editorAt = $elapsed
@@ -220,7 +220,7 @@ public static class PreviewWindowBounds {
 		param($process, $elapsed, $tree)
 		if (-not $state.editor) {
 			$state.editor = Get-CimInstance Win32_Process -Filter "Name='hl.exe'" |
-				Where-Object { $tree.Contains([int]$_.ProcessId) -and ($_.CommandLine -replace '\\', '/') -match $appPattern -and $_.CommandLine -notmatch 'haxeon[\\/]compiler|--output' } |
+				Where-Object { $tree.Contains([int]$_.ProcessId) -and ($_.CommandLine -replace '\\', '/') -match $appPattern -and $_.CommandLine -notmatch 'haxeon[\\/]compiler|--output|--launch-plan' } |
 				Select-Object -First 1
 			if ($state.editor) {
 				$state.editorAt = $elapsed
