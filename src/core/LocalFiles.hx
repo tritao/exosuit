@@ -10,6 +10,35 @@ import sys.FileSystem;
 	those did, and `metadata` answers null where it did.
 **/
 class LocalFiles {
+	static final windows = Sys.systemName() == "Windows";
+
+	/**
+		`path` as an absolute path, spelled as on disk on Windows (drive letter upper case, each name in its on-disk case),
+		as HashLink's `sys.FileSystem.fullPath` answered before haxeon ran it on std.fs (491e56bac), where Windows only
+		joins the working directory. Exosuit keys documents, roots and repositories by this spelling, so `c:/x` and `C:/X`
+		must answer the same. Links and junctions are kept as written, as before: when the on-disk path differs by more
+		than case (a link on the way, a mapped drive), only the drive letter is changed.
+	**/
+	public static function fullPath(path:String):Null<String> {
+		var full = FileSystem.fullPath(path);
+		if (!windows || full == null) return full;
+		switch Files.canonical(full) {
+			case Ok(found):
+				var onDisk = found.toString();
+				if (comparable(onDisk) == comparable(full)) return onDisk;
+			case Err(_):
+		}
+		var code = full.charCodeAt(0);
+		return full.length >= 2 && full.charCodeAt(1) == ":".code && code >= "a".code && code <= "z".code
+			? full.charAt(0).toUpperCase() + full.substr(1) : full;
+	}
+
+	static function comparable(path:String):String {
+		var value = StringTools.replace(path, "/", "\\").toLowerCase();
+		while (value.length > 3 && StringTools.endsWith(value, "\\")) value = value.substring(0, value.length - 1);
+		return value;
+	}
+
 	/** Replaces the file `path`, or creates it, with `content`'s UTF-8 bytes in one step. Throws when it cannot. */
 	public static function writeAtomic(path:String, content:String):Void
 		switch Files.writeAtomic(path, Bytes.ofString(content)) {

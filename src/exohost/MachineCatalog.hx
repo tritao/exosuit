@@ -337,7 +337,7 @@ class MachineCatalog {
 			throw "A workspace folder must be an absolute path";
 		if (!FileSystem.exists(folder) || !FileSystem.isDirectory(folder))
 			throw 'Folder not found: $folder';
-		var full = Path.normalize(FileSystem.fullPath(folder));
+		var full = Path.normalize(core.LocalFiles.fullPath(folder));
 		while (full.length > 3 && StringTools.endsWith(full, "/"))
 			full = full.substr(0, full.length - 1);
 		return Sys.systemName() == "Windows" ? StringTools.replace(full, "/", "\\") : full;

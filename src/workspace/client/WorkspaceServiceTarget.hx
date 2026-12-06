@@ -36,7 +36,7 @@ class WorkspaceServiceTarget {
 
 	static function directory(path:String):Null<String> {
 		try {
-			if (FileSystem.exists(path) && FileSystem.isDirectory(path)) return FileSystem.fullPath(path);
+			if (FileSystem.exists(path) && FileSystem.isDirectory(path)) return core.LocalFiles.fullPath(path);
 		} catch (_:Dynamic) {}
 		return null;
 	}

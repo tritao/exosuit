@@ -686,7 +686,7 @@ class ScmService {
 	static function key(path:String):String return Sys.systemName() == "Windows" ? path.toLowerCase() : path;
 
 	static function normalize(path:String):String {
-		var value = StringTools.replace(FileSystem.fullPath(path), "\\", "/");
+		var value = StringTools.replace(core.LocalFiles.fullPath(path), "\\", "/");
 		while (value.length > 1 && StringTools.endsWith(value, "/")) value = value.substring(0, value.length - 1);
 		return value;
 	}

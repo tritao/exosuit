@@ -33,7 +33,7 @@ class WorkspaceFolders {
 			if (!absolute(folder)) { skipped.push(folder + ": must be an absolute path"); continue; }
 			if (folders.length >= LIMIT) { skipped.push(folder + ": a workspace can have at most " + LIMIT + " folders"); continue; }
 			if (!FileSystem.exists(folder) || !FileSystem.isDirectory(folder)) { skipped.push(folder + ": is not available"); continue; }
-			var full = FileSystem.fullPath(folder);
+			var full = core.LocalFiles.fullPath(folder);
 			var reason:Null<String> = null, duplicate = false;
 			for (known in folders)
 				if (PathKey.same(known, full)) duplicate = true;

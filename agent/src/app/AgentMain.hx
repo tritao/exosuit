@@ -107,7 +107,7 @@ class AgentMain {
 		if (!AgentStateIdentity.validWorkspaceId(id)) throw "--workspace requires a workspace id";
 		var target:ServiceTarget = {workspace: id, folders: [], scratch: null};
 		function full(folder:String):String {
-			var path = FileSystem.fullPath(folder);
+			var path = core.LocalFiles.fullPath(folder);
 			if (path == null || !FileSystem.isDirectory(path)) throw 'Workspace folder is not a directory: $folder';
 			return path;
 		}
