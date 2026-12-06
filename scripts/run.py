@@ -3,12 +3,16 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
+import subprocess
 import sys
+import time
 from pathlib import Path
 
-from haxeon_cli import run_cli
+import compiler_workers
+from haxeon_cli import cli_command, run_cli
 from prepare_agent_naming import prepare
 import toolchain_repair
 
@@ -54,6 +58,7 @@ def main() -> int:
     agent_arguments = ["build", "--project", str(root_dir / "agent" / "haxeon.json")]
     if self_hosted:
         agent_arguments.append("--self-hosted")
+    started_at = time.time()
     try:
         # A missing or half-deleted haxeon/.tools (no ccache.exe the native caches launch through) is repaired with the
         # bootstrap scripts/build-windows.ps1 runs, instead of failing deep inside the Haxeon CLI. The pinned Haxe is not
@@ -62,6 +67,8 @@ def main() -> int:
             toolchain_repair.ensure(Path(os.environ.get("HAXEON_ROOT") or root_dir / "haxeon").expanduser().resolve())
         prepare(root_dir)
         status = run_cli(root_dir, agent_arguments)
+        # The agent's compiler worker would stay resident for its idle timeout; a live session starts the app's own.
+        compiler_workers.report(started_at)
         if status != 0:
             return status
     except OSError as error:
@@ -103,6 +110,12 @@ def main() -> int:
     if strict_live:
         arguments.append("--strict-live")
     arguments.extend(profile_arguments)
+    # A plain run has haxeon build the app and write how to launch it, and launches it here: `haxeon run` would stay
+    # resident as the app's parent for the window's lifetime (111 MB) only to wait for it. --watch, --live and --profile
+    # need haxeon running beside the app.
+    launch_plan = None if watch or live or profile_arguments else root_dir / "graphical" / "build" / "host" / "launch-plan.json"
+    if launch_plan is not None:
+        arguments.extend(["--launch-plan", str(launch_plan)])
     arguments.extend(["--", *app_arguments])
 
     try:
@@ -116,13 +129,35 @@ def main() -> int:
         }
         environment.update(_windows_npm_codex_environment())
         _enable_core_dumps()
-        return run_cli(root_dir, arguments, environment)
+        if launch_plan is None:
+            return run_cli(root_dir, arguments, environment)
+        launch_plan.unlink(missing_ok=True)
+        command, environment = cli_command(root_dir, arguments, environment)
+        status = subprocess.run(command, env=environment, check=False).returncode
+        # The app's compiler worker would stay resident for its idle timeout.
+        compiler_workers.report(started_at)
+        if status != 0:
+            return status
+        return _launch(json.loads(launch_plan.read_text(encoding="utf-8")), environment)
     except OSError as error:
         print(f"Unable to run the Haxeon CLI: {error}", file=sys.stderr)
         return 127
     except RuntimeError as error:
         print(f"Unable to prepare the Haxeon CLI: {error}", file=sys.stderr)
         return 127
+
+
+def _launch(plan: dict, environment: dict[str, str]) -> int:
+    """Runs the app as `haxeon run` would (HaxeonCli: ProcessRunner.run of the plan's command), with the CLI's
+    environment and the plan's additions (the native libraries' search path, HAXEON_INVOKED_FROM)."""
+    environment = {**environment, **plan.get("environment", {})}
+    command = [plan["command"], *plan["arguments"]]
+    print(f"Launching {plan.get('program', plan['command'])}", flush=True)
+    if os.name != "nt":
+        # The app takes this process's place: nothing stays resident above it.
+        os.chdir(plan["cwd"])
+        os.execve(command[0], command, environment)
+    return subprocess.run(command, cwd=plan["cwd"], env=environment, check=False).returncode
 
 
 if __name__ == "__main__":
