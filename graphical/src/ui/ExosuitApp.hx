@@ -401,7 +401,9 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				if (scmDirectoryWatch != null) scmDirectoryWatch.update(root, paths, excluded);
 			};
 			scmFocusSubscription = hostContext.events.listen(function(event) {
-				lastEventAt = Sys.time();
+				// A finished frame is the window's own output, not activity: counted, a blinking caret (a frame every 0.5 s)
+				// kept the poll at the frame rate for good.
+				if (!event.match(SurfaceFrameComplete(_, _, _))) lastEventAt = Sys.time();
 				switch event {
 					case WindowStateChanged(_, flags) if (flags.contains(WindowStateFlags.Active)):
 						application.scm.windowFocused();
