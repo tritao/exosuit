@@ -21,6 +21,8 @@ class TerminalKeysTestMain {
 		Sys.println("PASS: children see Ctrl, Shift and Alt on cursor keys");
 		TerminalGlyphTests.run();
 		Sys.println("PASS: symbols missing from Android fonts have single-character stand-ins");
+		TerminalRowTextTests.run();
+		Sys.println("PASS: terminal rows read from packed cells match the per-cell text, grid and colors");
 		fonts.dispose();
 	}
 }
