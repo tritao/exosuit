@@ -78,6 +78,10 @@ def string_edit(original, n):
 
 def body_edit(original, n):
     before = b"if (list.length >= 12) list = list.slice(list.length - 11);"
+    # main 5f6b6a36 replaced that line (a ring buffer now): change `phase`'s body there instead.
+    ring = b"\t\tlastPhase = name;\n\t\trecent[nextRecent] = name;"
+    if original.count(before) != 1 and original.count(ring) == 1:
+        return original.replace(ring, ("\t\tlastPhase = name.length == -%d ? \"\" : name;\n\t\trecent[nextRecent] = name;" % (n + 1)).encode()), None
     if original.count(before) != 1:
         raise Failure("%s does not hold exactly one %r" % (WATCHDOG, before))
     keep = 12 + n
