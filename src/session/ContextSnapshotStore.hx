@@ -127,7 +127,7 @@ class ContextSnapshotStore {
 		var job = plan(contexts);
 		if (job.isEmpty()) return;
 		running = job;
-		haxeon.Threads.create("exo.context.save", function() {
+		core.Threads.start("exo.context.save", function() {
 			job.run();
 			job.done.release();
 		});

@@ -121,7 +121,7 @@ class ProjectScan implements JobTask {
 		if (readerUnavailable) return;
 		if (!readerStarted) {
 			try {
-				haxeon.Threads.create("exo.scan.reader", directoryReaderLoop);
+				core.Threads.start("exo.scan.reader", directoryReaderLoop);
 				readerStarted = true;
 			} catch (error:Dynamic) {
 				readerUnavailable = true;

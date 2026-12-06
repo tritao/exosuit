@@ -57,7 +57,7 @@ class DocumentManager {
 		}
 		loading.set(normalized, [done]);
 		var service = fileSystem;
-		haxeon.Threads.create("exo.document.load", function() {
+		core.Threads.start("exo.document.load", function() {
 			var file:Null<LoadedFile> = null, failure:Null<Dynamic> = null;
 			try file = Document.load(normalized, service) catch (error:Dynamic) failure = error;
 			loadedMutex.acquire();

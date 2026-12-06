@@ -349,7 +349,7 @@ private class GitDetectTask implements JobTask {
 		directoryReadPending = true;
 		if (!readerStarted && !readerUnavailable) {
 			try {
-				haxeon.Threads.create("exo.git.reader", directoryReaderLoop);
+				core.Threads.start("exo.git.reader", directoryReaderLoop);
 				readerStarted = true;
 			} catch (failure:Dynamic) {
 				readerUnavailable = true;

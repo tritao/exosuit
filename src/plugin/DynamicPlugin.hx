@@ -119,7 +119,7 @@ class DynamicPlugin implements Plugin {
 		if (compiling || disposed) return false;
 		var generation = observationGeneration;
 		compiling = true;
-		haxeon.Threads.create("exo.plugin.build", function() {
+		core.Threads.start("exo.plugin.build", function() {
 			var build:Null<CompileResult> = null, error:Null<String> = null;
 			compilerMutex.acquire();
 			try {
