@@ -223,7 +223,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	public var gutterMarkerClickHandler:Null<plugin.PluginGutterMarker->Void>;
 	final workspaceFileLoader = new WorkspaceFileLoader();
 	final workspaceFileRefreshPending:Map<String, Bool> = new Map();
-	final tabClicks = new haxeon.ui.core.PointerClickSequence();
+	final tabClicks = new PointerClickSequence();
 	var statusMessage:String = "Ready";
 	var explorerReturnPath:Null<String>;
 	var zoomOverlayUntil:Float = 0.0;

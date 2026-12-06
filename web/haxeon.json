@@ -460,6 +460,7 @@
     "../graphical/src/ui/LocalScmSourceCache.hx",
     "../graphical/src/ui/MarkdownEmphasis.hx",
     "../graphical/src/ui/NotificationPanel.hx",
+    "../graphical/src/ui/PointerClickSequence.hx",
     "../graphical/src/ui/ProblemsPanel.hx",
     "../graphical/src/ui/QuickPickView.hx",
     "../graphical/src/ui/RemoteAccessPanel.hx",
