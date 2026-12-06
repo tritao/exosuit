@@ -181,6 +181,9 @@ public static class PreviewWindowBounds {
 		$tickFirst = {
 			param($process, $elapsed, $tree)
 			$err = Get-Content "$log.err" -Raw -ErrorAction SilentlyContinue
+			# From the launch, read after the log: the guard's own elapsed starts after Start-Process and is taken before its
+			# dialog scan, so it can be earlier than the frame it reports.
+			$seen = ((Get-Date) - $launchedAt).TotalSeconds
 			$drawn = $err -and $err -match 'connect (\d+)ms first-frame'
 			$drawnMs = if ($drawn) { [int]$Matches[1] } else { $null }
 			# Looked for after reading the log, so an editor that started and drew within one tick is still found.
@@ -192,13 +195,13 @@ public static class PreviewWindowBounds {
 					$ff.editorPid = [int]$editor.ProcessId
 					$ff.editorCreatedAt = $editor.CreationDate
 					$ff.editorCreated = $editor.CreationDate.ToUniversalTime().ToString('o')
-					$ff.editorSeenSeconds = [math]::Round($elapsed, 2)
+					$ff.editorSeenSeconds = [math]::Round($seen, 2)
 					Note "editor started: pid $($ff.editorPid) after $([math]::Round(($editor.CreationDate - $launchedAt).TotalSeconds, 2)) s"
 				}
 			}
 			if ($drawn) {
 				$ff.firstFrameAppMs = $drawnMs
-				$ff.firstFrameSeenSeconds = [math]::Round($elapsed, 2)
+				$ff.firstFrameSeenSeconds = [math]::Round($seen, 2)
 				if ($ff.editorPid) { Stop-Process -Id $ff.editorPid -Force -ErrorAction SilentlyContinue }
 				return 'first frame drawn'
 			}
@@ -217,6 +220,15 @@ public static class PreviewWindowBounds {
 			$ff.firstFrameSeconds = [math]::Round($ff.firstFrameSeenSeconds, 2)
 			$ff.vmLoadUpperSeconds = [math]::Round($ff.firstFrameSeenSeconds - $ff.editorStartSeconds - $ff.firstFrameAppMs / 1000, 2)
 			Note "first frame seen $($ff.firstFrameSeconds) s after launch: run.py before the editor $($ff.editorStartSeconds) s, VM load + JIT <= $($ff.vmLoadUpperSeconds) s, app $($ff.firstFrameAppMs) ms"
+		}
+		# The app prints when its marks' clock began (ConnectTimeline, connect-epoch): before that the VM loaded and JIT-compiled
+		# the program. With it the first frame is timed exactly instead of to the guard's tick.
+		$epoch = @($err | ForEach-Object { if ($_ -match '^connect-epoch (\d+)') { [long]$Matches[1] } }) | Select-Object -First 1
+		if ($epoch -and $ff.editorCreatedAt -and $null -ne $ff.firstFrameAppMs) {
+			$began = [DateTimeOffset]::FromUnixTimeMilliseconds($epoch).LocalDateTime
+			$ff.vmLoadSeconds = [math]::Round(($began - $ff.editorCreatedAt).TotalSeconds, 3)
+			$ff.firstFrameSeconds = [math]::Round(($began - $launchedAt).TotalSeconds + $ff.firstFrameAppMs / 1000, 3)
+			Note "exact: VM load + JIT $($ff.vmLoadSeconds) s, first frame $($ff.firstFrameSeconds) s after launch"
 		}
 		$ff.Remove('editorCreatedAt')
 		$ff.exitCode = $result.ExitCode

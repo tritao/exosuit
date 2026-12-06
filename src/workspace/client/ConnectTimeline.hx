@@ -16,7 +16,15 @@ class ConnectTimeline {
 
 	static function wantsEcho():Bool {
 		var value = Sys.getEnv("EXOSUIT_CONNECT_LOG");
-		return value != null && value.length > 0;
+		if (value == null || value.length == 0)
+			return false;
+		// When the marks' clock began, in Unix milliseconds: a harness compares it with the process's start time to see how
+		// long the VM took to load and compile the program before any Haxe code ran (measure.ps1 -FirstFrame).
+		// Seconds and milliseconds apart: Unix milliseconds overflow an Int, and a Float may print in exponent form.
+		var ms = Math.ffloor(began * 1000);
+		var seconds = Math.ffloor(ms / 1000);
+		Sys.stderr().writeString("connect-epoch " + Std.string(Std.int(seconds)) + StringTools.lpad(Std.string(Std.int(ms - seconds * 1000)), "0", 3) + "\n");
+		return true;
 	}
 
 	public static function mark(event:String, ?workspace:String, ?detail:String):Void {
