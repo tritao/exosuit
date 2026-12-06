@@ -15,8 +15,9 @@ How exohost learns of a process:
 - **found by checkout** (also `source: "adopted"`): the source-tree chain (`ExohostInventory.adoptCheckoutChains`). A
   checkout is an Exosuit one when a linked editor runs from it (`<ROOT>/graphical/build/host/main.hl` or `live.hl`)
   or when `python scripts/run.py` started a run session of its `graphical/haxeon.json`. Then, among processes whose
-  environment registers with this exohost, its run session (`hl haxeon-cli.hl run --project <ROOT>/graphical/haxeon.json`,
-  live or not), the `scripts/run.py` that started it (kind `launcher`) and a live host of `<ROOT>/graphical/build/` are
+  environment registers with this exohost, its run session (`hl haxeon-cli.hl run --project <ROOT>/graphical/haxeon.json`
+  of a `--live`, `--watch` or `--profile` run; a plain run.py builds with `--launch-plan` and starts the editor itself,
+  so it has none), the `scripts/run.py` that started it (kind `launcher`) and a live host of `<ROOT>/graphical/build/` are
   exosuit's, whatever their parent chain (python, `cmd /C`, `cmd /c start` break it). A compiler worker running
   `<ROOT>/haxeon/...hl.exe` is exosuit's only while a run session of that checkout runs and only when it started after
   that session (an editor alone starts none), and this adoption is never written to the registry: once the session
