@@ -261,22 +261,36 @@ def checkout_processes(state: Path) -> list[dict]:
     roots = [str(ROOT).lower() + os.sep, str(state).lower() + os.sep]
     # HAXEON_ROOT may be a haxeon outside the checkout (or a junction to one): its hl.exe runs this checkout's programs.
     runtimes = [str(HAXEON.resolve()).lower() + os.sep]
-    for process in psutil.process_iter(["pid", "exe", "cmdline"]):
+    candidates = []
+    for process in psutil.process_iter(["pid", "ppid", "exe", "cmdline"]):
         exe, arguments = process.info["exe"] or "", process.info["cmdline"] or []
         line = " ".join(arguments)
-        ours = any(exe.lower().startswith(root) for root in roots) or (
-            any(exe.lower().startswith(root) for root in runtimes) and (mentions(line, ROOT) or mentions(line, state)))
-        if not ours:
+        local = any(exe.lower().startswith(root) for root in roots)
+        runtime = any(exe.lower().startswith(root) for root in runtimes)
+        if local or runtime:
+            candidates.append((process.info["pid"], process.info["ppid"], exe, arguments, line,
+                               local or mentions(line, ROOT) or mentions(line, state)))
+    # A runtime process the checkout's programs started (a language server) counts too.
+    ours = {pid for pid, _, _, _, _, named in candidates if named}
+    grew = True
+    while grew:
+        grew = False
+        for pid, parent, _, _, _, _ in candidates:
+            if pid not in ours and parent in ours:
+                ours.add(pid)
+                grew = True
+    for pid, _, exe, arguments, line, _ in candidates:
+        if pid not in ours:
             continue
         role = ("window" if mentions(line, WINDOW) else "workspace service" if mentions(line, AGENT) else
                 "exohost" if mentions(line, EXOHOST) else "terminal host" if "--terminal-host" in line else
                 "compiler worker" if "compiler" in line else
                 Path(arguments[1]).name if len(arguments) > 1 else Path(exe).name)
         entry = {"role": role, "command": line[:300]}
-        entry.update(measure_process(process.info["pid"]))
+        entry.update(measure_process(pid))
         found.append(entry)
         if role == "terminal host":
-            hosts.append(process.info["pid"])
+            hosts.append(pid)
     for host in hosts:
         for pid, line in children(host):
             entry = {"role": "terminal program", "command": line[:300]}
