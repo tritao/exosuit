@@ -1,7 +1,7 @@
 """G02, port against baseline: an idle window, then pointer hover, then idle again. Frames and allocations per frame.
 
-Alpha opens with a1.txt in a tab. `idle` (10 s) sends and reads nothing: the window should render about one frame a
-second (the frame-rate reading's own frame, T20) and, on the port, allocate nothing in submit (the string key is gone,
+Alpha opens with a1.txt in a tab. `idle` (10 s) sends and reads nothing: the window should render nothing but a caret
+blink (the frame-rate reading no longer renders a frame a second, 12-06) and, on the port, allocate nothing in submit (the string key is gone,
 D1). `hover` moves the pointer over the activity bar, the toolbar, the tab and the Files rows, one element every 0.3 s:
 upstream patches hover visuals without a root build. `idle-after` (5 s) checks the window settles again.
 
@@ -42,8 +42,8 @@ def run(gui):
             time.sleep(0.3)
     idle(gui, "idle-after", 5)
     end(gui)
-    check_rate(gui, "idle", 0.3, 3, "an idle window renders about one frame a second")
-    check_rate(gui, "idle-after", 0.3, 3, "after hovering the window is idle again")
+    check_rate(gui, "idle", 0, 2.5, "an idle window renders no more than the caret blink")
+    check_rate(gui, "idle-after", 0, 2.5, "after hovering the window is idle again")
     gui.shot("idle")
     close_window(gui)
 

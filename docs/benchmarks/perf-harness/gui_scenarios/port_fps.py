@@ -1,8 +1,9 @@
 """G07, port against baseline: the title bar's frame-rate reading (2bf957d9) follows what the window renders.
 
 The reading is "<n> fps" in the title caption, taken once a second. Idle, the window renders only the frame that shows
-the new reading, so it reads about 1 fps; the port keeps that once-a-second host frame even when the text does not
-change (T20). While the editor scrolls continuously the reading goes up, and back down once it stops.
+a changed reading, and leaves that frame out of the next one: it reads 0 fps (2 with a blinking caret) and renders
+nothing more (until 12-06 it rendered one frame a second for the reading, T20). While the editor scrolls continuously
+the reading goes up, and back down once it stops.
 
 Stages: `idle` (6 s, nothing sent or read), `busy` (Page Down / Page Up in a long file for 4 s), `idle-after` (6 s).
 The reading is read before and after the stages, never inside the idle ones."""
@@ -41,7 +42,7 @@ def run(gui):
               detail=lambda s: [e["label"] for e in s["elements"] if e["y"] < 40])
     time.sleep(3)
     idle(gui, "idle", 6)
-    gui.check("an idle window reads 1 or 2 fps", lambda s: (reading(s) or 0) in (1, 2), 3,
+    gui.check("an idle window reads 0 to 2 fps", lambda s: (reading(s) or 0) in (0, 1, 2), 3,
               detail=lambda s: label_of(s, FPS))
     begin(gui, "busy")
     stop = time.monotonic() + 4
@@ -54,11 +55,11 @@ def run(gui):
               detail=lambda s: seen)
     idle(gui, "idle-after", 6)
     end(gui)
-    gui.check("once it stops the reading falls back to 1 or 2 fps", lambda s: (reading(s) or 0) in (1, 2), 4,
+    gui.check("once it stops the reading falls back to 0 to 2 fps", lambda s: (reading(s) or 0) in (0, 1, 2), 4,
               detail=lambda s: label_of(s, FPS))
-    check_rate(gui, "idle", 0.3, 3, "idle: about one frame a second")
+    check_rate(gui, "idle", 0, 2.5, "idle: no more than the caret blink")
     check_rate(gui, "busy", 3, 1000, "busy: frames follow the input")
-    check_rate(gui, "idle-after", 0.3, 3, "idle again: about one frame a second")
+    check_rate(gui, "idle-after", 0, 2.5, "idle again: no more than the caret blink")
     close_window(gui)
 
 
