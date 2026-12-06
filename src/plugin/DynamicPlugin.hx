@@ -324,18 +324,34 @@ class DynamicPlugin implements Plugin {
 	}
 
 	/**
-		The standard library the plugin compiler reads, which is the one of the Haxeon this program was built with: the
-		SDK's it runs from (`HAXEON_SDK`, which Haxeon's launcher and scripts/haxeon_cli.py set), else the Haxeon
-		checkout's (`HAXEON_ROOT`, or the `haxeon` folder above the working directory).
+		The standard library the plugin compiler reads, which is the one of the Haxeon this program was built with, found
+		without depending on the working directory:
+		1. the SDK named by `HAXEON_SDK` (Haxeon's launcher and scripts/haxeon_cli.py set it);
+		2. the SDK the running program is in (`hl` in an SDK's `bin`, its manifest one folder up);
+		3. a `stdlib` beside the program, where an installed Exosuit has it (scripts/stage-runtime.sh);
+		4. the Haxeon checkout's: `HAXEON_ROOT`, or the `haxeon` folder above the program, then above the working directory.
+		Throws, naming what it tried, when none is there.
 	**/
 	static function standardLibrary():String {
 		var sdk = HaxeonSdk.current();
 		if (sdk != null)
 			return HaxeonSdk.stdlib(sdk);
+		var program = config.ApplicationPaths.installRoot();
+		for (home in [haxe.io.Path.directory(program), program])
+			if (home.length > 0 && FileSystem.exists(haxe.io.Path.join([home, HaxeonSdk.MANIFEST])))
+				return HaxeonSdk.stdlib(home);
+		var beside = haxe.io.Path.join([program, "stdlib"]);
+		if (FileSystem.exists(beside) && FileSystem.isDirectory(beside))
+			return beside;
 		var root = Sys.getEnv("HAXEON_ROOT");
 		if (root == null || root.length == 0)
+			root = LanguageServerCommand.findCompilerRoot(program);
+		if (root == null)
 			root = LanguageServerCommand.findCompilerRoot(Sys.getCwd());
-		return haxe.io.Path.join([root == null ? "haxeon" : root, "stdlib"]);
+		var checkout = root == null ? null : haxe.io.Path.join([root, "stdlib"]);
+		if (checkout != null && FileSystem.exists(checkout) && FileSystem.isDirectory(checkout))
+			return checkout;
+		throw 'Plugins need the Haxeon standard library: none in HAXEON_SDK, an SDK or stdlib beside $program, HAXEON_ROOT or a haxeon checkout above the program or the working directory';
 	}
 
 	static function modulePath(path:String):String {
