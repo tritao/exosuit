@@ -1313,8 +1313,7 @@ class CodexSessionPanel implements View {
     scrollStyle.width = LayoutAxis.grow();
     scrollStyle.background = tokens.surface;
     var session = new ScrollView("codex-session-viewport", new Column("codex-session", rows, viewport), scrollStyle,
-      haxeon.ui.widgets.scroll.ScrollView.ScrollAxis.Vertical, sessionScroll);
-    session.fillViewport = true;
+      haxeon.ui.widgets.scroll.ScrollView.ScrollAxis.Vertical, sessionScroll, fillViewport: true);
     return session.build(context);
   }
 }
@@ -1399,12 +1398,12 @@ private class AgentTranscript implements View {
     var node:Null<RenderNode> = null;
     // Follow new output only while the reader is already at the bottom.
     var follow = forceFollow || (!preserveAnchor && controller.maxScrollY - controller.offsetY <= 2);
-    var scroll = new ScrollView("codex-activity",content,style, haxeon.ui.widgets.scroll.ScrollView.ScrollAxis.Vertical, controller);
-    scroll.onScroll = function(_) invalidate();
-    scroll.contentExtentProvider = function(width,height) {
-      var geometry = node == null || node.children.length == 0 ? null : node.children[0].resolved;
-      return {width:width,height:geometry == null ? height : Math.max(geometry.height,geometry.contentBounds.y+geometry.contentBounds.height)};
-    };
+    var scroll = new ScrollView("codex-activity",content,style, haxeon.ui.widgets.scroll.ScrollView.ScrollAxis.Vertical, controller,
+      onScroll: function(_) invalidate(),
+      contentExtentProvider: function(width,height) {
+        var geometry = node == null || node.children.length == 0 ? null : node.children[0].resolved;
+        return {width:width,height:geometry == null ? height : Math.max(geometry.height,geometry.contentBounds.y+geometry.contentBounds.height)};
+      });
     node = scroll.build(context);
     capture(node);
     node.on(UiEventKind.KeyDown, function(_) invalidate());

@@ -113,8 +113,8 @@ class SessionDiffView implements View {
         var body = new LayoutStyle(); body.width = LayoutAxis.grow(contentWidth); body.childGap = 0;
         var scroll = new LayoutStyle(); scroll.width = LayoutAxis.grow();
         scroll.height = LayoutAxis.fixed(Math.min(320, limit * 24 + (file.lines.length > limit ? 24 : 0)));
-        var viewport = new ScrollView("diff-scroll-" + index, new Column("diff-lines-" + index, lineRows, body), scroll, ScrollAxis.Both);
-        viewport.fillViewport = true;
+        var viewport = new ScrollView("diff-scroll-" + index, new Column("diff-lines-" + index, lineRows, body), scroll, ScrollAxis.Both,
+          fillViewport: true);
         fileRows.push(new KeyedView("body", viewport));
         if (index < truncations.length && truncations[index]) fileRows.push(new KeyedView("truncated", new Text("Diff preview truncated.", null, tokens.textSecondary)));
       }

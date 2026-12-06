@@ -1086,8 +1086,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			], contentStyle);
 			var dialog = new haxeon.ui.widgets.overlays.Dialog("trash-confirmation",
 				'Move "' + haxe.io.Path.withoutDirectory(path) + '" to Trash?', content,
-				function() resolveTrashConfirmation(false), Math.max(240, Math.min(540, viewportWidth - 48)));
-			dialog.dismissOnOutside = false;
+				function() resolveTrashConfirmation(false), Math.max(240, Math.min(540, viewportWidth - 48)),
+				dismissOnOutside: false);
 			layers.push(new StackChild("trash-confirmation", dialog, 0, 0, 60, LayoutAxis.grow(), LayoutAxis.grow()));
 		}
 		if (saveConfirmation != null) {
@@ -1101,8 +1101,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				]))
 			]);
 			var dialog = new haxeon.ui.widgets.overlays.Dialog("save-confirmation", "Unsaved Changes", content,
-				function() resolveSaveConfirmation("cancel"), Math.max(240, Math.min(540, viewportWidth - 48)));
-			dialog.dismissOnOutside = false;
+				function() resolveSaveConfirmation("cancel"), Math.max(240, Math.min(540, viewportWidth - 48)),
+				dismissOnOutside: false);
 			layers.push(new StackChild("save-confirmation", dialog, 0, 0, 60, LayoutAxis.grow(), LayoutAxis.grow()));
 		}
 		if (saveAsHandler != null) {
@@ -1122,8 +1122,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				new KeyedView("save", new Button(saveAsReplace ? "Replace" : "Save", null, function() resolveSaveAs(), "save-as-save"))
 			])));
 			var dialog = new haxeon.ui.widgets.overlays.Dialog("save-as-dialog", "Save As", new Column("save-as-content", controls),
-				function() resolveSaveAs(true), Math.max(240, Math.min(540, viewportWidth - 48)));
-			dialog.dismissOnOutside = false;
+				function() resolveSaveAs(true), Math.max(240, Math.min(540, viewportWidth - 48)),
+				dismissOnOutside: false);
 			layers.push(new StackChild("save-as", dialog, 0, 0, 70, LayoutAxis.grow(), LayoutAxis.grow()));
 		}
 		var overlay = host.overlayView();
