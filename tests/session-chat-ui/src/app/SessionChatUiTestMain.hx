@@ -735,9 +735,11 @@ class SessionChatUiTestMain {
         click(draftContext, find(draftRoot, "Send"), 1000, 1000);
 		require(draftPanel.prompt == "" && draftPanel.textContext.length == 0, "Accepted send did not clear the unchanged draft");
 		draftRoot = draftBuild(); require(draftContext.focusWidget(find(draftRoot, "Codex prompt").id), "Cannot focus paste composer");
-        var textPasteReachedField = false;
-        try draftContext.key(UiEventKind.KeyDown, UiKey.V, UiModifier.Control) catch (_:Dynamic) textPasteReachedField = true;
-        require(textPasteReachedField && pasteReads == 1 && draftPanel.imageDrafts.length == 0, "Text paste was treated as an image");
+        // The key goes on to the field, whose paste reads the clipboard text; headless, haxeon main answers that read
+        // Unsupported rather than throwing, so the check is that the panel took nothing from it.
+        draftContext.key(UiEventKind.KeyDown, UiKey.V, UiModifier.Control);
+        require(pasteReads == 1 && draftPanel.imageDrafts.length == 0 && !draftPanel.imageUploading && draftPanel.imageError == null,
+          "Text paste was treated as an image");
         clipboardBytes = fixtureImage;
         draftContext.key(UiEventKind.KeyDown, UiKey.V, UiModifier.Control);
         require(draftPanel.imageDrafts.length == 1 && draftPanel.imageDrafts[0].name == "Pasted image.png", "Image paste did not attach to draft");
