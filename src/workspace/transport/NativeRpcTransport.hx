@@ -88,7 +88,13 @@ class NativeRpcTransport implements MessageTransport {
 						return null;
 					}
 				}
-				var consumed = frames.feed(buffer, offset, length - offset, budget);
+				var consumed = switch frames.feed(buffer, offset, length - offset, budget) {
+					case Ok(count): count;
+					case Err(_):
+						failure = "invalid_frame";
+						close();
+						return null;
+				}
 				offset += consumed;
 				budget -= consumed;
 				ready = frames.take();

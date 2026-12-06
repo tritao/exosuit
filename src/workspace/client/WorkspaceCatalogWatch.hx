@@ -137,7 +137,7 @@ class WorkspaceCatalogWatch {
 		}, function(failure) {
 			if (closed || source != connection)
 				return;
-			giveUp(failure.code);
+			giveUp(failure.code());
 		});
 	}
 

@@ -4,6 +4,7 @@ import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcError;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.transport.RpcCalls;
+import workspace.transport.RpcFailures;
 
 /** Shared explicit restart: inspect an existing resource, then start a replacement process. */
 class WorkspaceTerminalRestart {
@@ -14,25 +15,25 @@ class WorkspaceTerminalRestart {
   RpcCalls.call(connection, WorkspaceTerminalProtocol.OPEN, {
    workspace:"workspace",instance:instance,id:id,create:false,columns:80,rows:24
   },3000,function(info) {
-   if (!current()) {failed(new RpcError("disconnected", "Workspace connection or permissions changed", false));return;}
-   if (info.id != id) {failed(new RpcError("invalid_response", "Invalid terminal identity", false));return;}
+   if (!current()) {failed(Remote("disconnected", "Workspace connection or permissions changed", false));return;}
+   if (info.id != id) {failed(Remote("invalid_response", "Invalid terminal identity", false));return;}
    if (info.state == "running" || info.state == "starting") {
-    failed(new RpcError("terminal_running", "This terminal is already running", false));return;
+    failed(Remote("terminal_running", "This terminal is already running", false));return;
    }
    if (info.restartable != true) {
-    failed(new RpcError("unsupported", "This workspace service cannot restart this terminal", false));return;
+    failed(Remote("unsupported", "This workspace service cannot restart this terminal", false));return;
    }
    RpcCalls.call(connection, WorkspaceTerminalProtocol.RESTART,{workspace:"workspace",instance:instance,id:id,theme:theme},5000,done,failed);
   },failed);
  }
  public static function message(error:RpcError):String {
-  if (error.ambiguous || error.code == "timeout") return "The restart could not be confirmed. Refresh before trying again; saved history is retained.";
-  return switch(error.code) {
+  if (error.mayHaveRun() || error.code() == "timeout") return "The restart could not be confirmed. Refresh before trying again; saved history is retained.";
+  return switch(error.code()) {
    case "unsupported", "unknown_method": "This workspace service cannot restart this terminal.";
    case "unauthorized": "Restarting this terminal requires terminal read and control permissions.";
    case "terminal_running": "This terminal is already running.";
    case "disconnected": "The workspace connection changed. Reconnect before restarting this terminal.";
-   default: error.message;
+   default: RpcFailures.message(error);
   };
  }
 }
