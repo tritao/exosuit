@@ -3,6 +3,8 @@ package app;
 import editor.TextBuffer;
 import editor.Document;
 import editor.BufferPosition;
+import editor.EditorCoordinates;
+import language.SemanticTokenCodec;
 import editor.BufferSelection;
 import editor.BufferReplacement;
 import editor.EditorActions;
@@ -292,6 +294,28 @@ class DocumentTestMain {
 		require(unicodeSelection.cursor.column == 3, "cursor split a surrogate pair");
 		unicode.deleteBackward(unicodeSelection);
 		require(unicode.text == "AB" && unicodeSelection.cursor.column == 1, "backspace split a surrogate pair");
+		// Astral code points: buffer and LSP columns count UTF-16 code units (an emoji is two), the shared document code
+		// points. Exosuit converts between them itself (Utf16Columns); the editor package offers code points only.
+		var astral = new Document("astral.txt", "a😀b\n😀😀c\n", syntaxes);
+		require(EditorCoordinates.codepoint(astral, new BufferPosition(0, 3)) == 2
+			&& EditorCoordinates.codepoint(astral, new BufferPosition(1, 4)) == 6
+			&& EditorCoordinates.codepoint(astral, new BufferPosition(1, 5)) == 7
+			&& EditorCoordinates.codepoint(astral, new BufferPosition(0, 2)) == 1, "UTF-16 column to code point failed on astral text");
+		require(EditorCoordinates.position(astral, 2).equals(new BufferPosition(0, 3))
+			&& EditorCoordinates.position(astral, 6).equals(new BufferPosition(1, 4))
+			&& EditorCoordinates.position(astral, 8).equals(new BufferPosition(2, 0)), "code point to UTF-16 column failed on astral text");
+		for (offset in 0...astral.buffer.document.codepointCount + 1)
+			require(EditorCoordinates.codepoint(astral, EditorCoordinates.position(astral, offset)) == offset,
+				"astral code point did not round-trip through a UTF-16 position");
+		require(astral.buffer.graphemeOffset(new BufferPosition(0, 1), 1).equals(new BufferPosition(0, 3))
+			&& astral.buffer.graphemeOffset(new BufferPosition(0, 3), -1).equals(new BufferPosition(0, 1)),
+			"grapheme step split an astral code point");
+		var astralTokens = SemanticTokenCodec.decode(astral, [0, 3, 1, 0, 0, 1, 2, 2, 0, 0], ["function"], []);
+		require(astralTokens != null && astralTokens.length == 2 && astralTokens[0].start == 2 && astralTokens[0].end == 3
+			&& astralTokens[1].start == 5 && astralTokens[1].end == 6, "LSP semantic tokens after an emoji landed on the wrong code points");
+		require(SemanticTokenCodec.decode(astral, [1, 1, 1, 0, 0], ["function"], []) == null
+			&& SemanticTokenCodec.decode(astral, [1, 0, 1, 0, 0], ["function"], []) == null,
+			"an LSP semantic token splitting a surrogate pair was accepted");
 		var combining = new TextBuffer("é"), combiningSelection = new BufferSelection();
 		combiningSelection.setCursor(combining, new BufferPosition(0, 2));
 		combiningSelection.move(combining, -1);
