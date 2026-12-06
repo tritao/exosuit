@@ -8,6 +8,8 @@ import haxeon.ui.theme.Theme;
 import ui.ExosuitPalette;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.StateStore;
+import haxeon.ui.core.UiContext;
+import haxeon.ui.LayoutFrame;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
 
@@ -68,10 +70,10 @@ class ButtonThemeTestMain {
 		liveContext.dispose();
 		liveFonts.dispose();
 		var tokens = live.tokens;
-		var styles = live.styles;
+		var sharedStyles = live.styles;
 		for (dark in [true, false, true]) {
 			var expected = ExosuitPalette.theme(dark);
-			require(ExosuitPalette.theme(dark, live) == live && live.tokens == tokens && live.styles == styles,
+			require(ExosuitPalette.theme(dark, live) == live && live.tokens == tokens && live.styles == sharedStyles,
 				"Theme switching replaced shared objects");
 			require(live.tokens.surface.red == expected.tokens.surface.red
 				&& live.tokens.textPrimary.red == expected.tokens.textPrimary.red
@@ -90,15 +92,17 @@ class ButtonThemeTestMain {
 			StyleState.Selected, StyleState.Focused | StyleState.Hovered,
 			StyleState.Selected | StyleState.Focused, StyleState.Disabled];
 		var count = 0;
+		var fonts = haxeon.ui.FontCollection.create();
 		for (theme in [Theme.light(), Theme.dark(), ExosuitPalette.theme(false), ExosuitPalette.theme(true)]) {
 			var resolver = styles(theme);
 			for (variant in ["primary", "secondary", "navigation"]) {
 				var classes = variant == "primary" ? [] : [variant];
-				var context = new BuildContext(new StateStore(), null, null, null, theme);
+				// Each frame goes through UiContext.submit, which begins it (BuildContext.beginFrame is internal).
+				var host = new UiContext(null, fonts, theme);
+				var frame = new LayoutFrame(200, 40);
 				var buttonVariant = variant == "primary" ? ButtonVariant.Primary : variant == "secondary" ? ButtonVariant.Secondary : ButtonVariant.Navigation;
 				var button = new Button("Probe", null, function() {}, "actual-button", null, buttonVariant);
-				context.beginFrame();
-				var buttonId = button.build(context).id;
+				var buttonId = host.submit(button, frame).id;
 				var normal = resolver.resolveStyle(new StyleTarget("button", "normal", "normal", classes, ["button"], StyleState.empty()), null);
 				for (state in states) {
 					var computed = resolver.resolveStyle(new StyleTarget("button", "probe", "probe", classes, ["button"], state), null);
@@ -114,10 +118,9 @@ class ButtonThemeTestMain {
 						require(computed.getNumber(StyleProperty.BorderWidth) > 0,
 							"Focus outline is missing for " + variant);
 					}
-					context.interactionStates.set(buttonId, state);
-					context.beginFrame();
+					host.buildContext.interactionStates.set(buttonId, state);
 					var stateButton = new Button("Probe", null, function() {}, "actual-button", !disabled, buttonVariant, state.contains(StyleState.Selected));
-					var actual = stateButton.build(context);
+					var actual = host.submit(stateButton, frame);
 					if (!disabled) require(Theme.contrastRatio(actual.children[0].layout.textColor, actual.layout.style.background) >= 4.5,
 						"Button widget ignored foreground contrast for " + variant + " state " + state);
 					count++;
