@@ -304,7 +304,7 @@ class AgentMain {
 		var memoryStats = new devtools.MemoryStats();
 		while (true) {
 			// Provider processes are read by polling; everything else wakes the event wait.
-			var polled = processes.activeCount() > 0;
+			var polled = processes.activeCount() > 0 || terminals.changesPending();
 			runtime.events.wait(clock() < hotUntil ? 0.01 : polled ? 0.05 : 1.0);
 			for (_ in 0...128) {
 				if (!runtime.events.poll())

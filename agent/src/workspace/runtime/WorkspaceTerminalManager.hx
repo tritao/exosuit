@@ -1023,6 +1023,18 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     notifyChanges();
   }
   /** Running terminals. Their hosts keep them when this service stops, so they do not keep it running. */
+  /**
+    Whether a paced view has a change it was not told of yet (its last CHANGED is unanswered). The change goes out from
+    poll once the view pulls; nothing else raises an event for it, so the service loop must keep turning meanwhile.
+  **/
+  public function changesPending():Bool {
+    for (watch in watchers) {
+      if (!watch.paced || !watch.notified || !watch.connection.isOpen()) continue;
+      var t = terminals.get(watch.id);
+      if (t != null && changeStamp(t, watch.connection) != watch.stamp) return true;
+    }
+    return false;
+  }
   public function activeCount():Int {
     var active = 0;
     for (t in terminals) if (t.state == "running") active++;
