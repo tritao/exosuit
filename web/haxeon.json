@@ -450,6 +450,7 @@
     "../graphical/src/ui/ExplorerTreeModel.hx",
     "../graphical/src/ui/ExplorerTreeView.hx",
     "../graphical/src/ui/FileSizeLabel.hx",
+    "../graphical/src/ui/FontListEditor.hx",
     "../graphical/src/ui/FrameRateMeter.hx",
     "../graphical/src/ui/GroupContextActions.hx",
     "../graphical/src/ui/GroupRemoval.hx",
