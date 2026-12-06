@@ -30,7 +30,7 @@ import haxeon.ui.widgets.layout.Stack;
 import haxeon.ui.widgets.layout.Stack.StackChild;
 import sys.FileSystem;
 import terminalsession.TerminalSession;
-import terminalkit.Cell;
+import terminalkit.CellRow;
 
 private typedef TerminalBackground = {start:Int, end:Int, color:Color};
 private typedef TerminalForeground = {start:Int, end:Int, packed:Int, background:Bool};
@@ -84,6 +84,9 @@ class TerminalPane implements AgentTerminalPanel {
 	final fonts:FontCollection;
 	final renderedRows:Array<TerminalRow> = [];
 	final revisions:Array<Int> = [];
+	/** Reused for every row refreshRows rebuilds, so a repaint allocates nothing per cell. */
+	final rowCells = new CellRow();
+	final rowText = new TerminalRowText();
 	final palette:TerminalPalette;
 	final ownsFonts:Bool;
 	final remoteBackend:Null<workspace.client.RpcTerminalBackend>;
@@ -418,27 +421,24 @@ class TerminalPane implements AgentTerminalPanel {
 			entry.selected = false;
 			entry.id = emulator.rowId(row); entry.hash = emulator.rowHash(row);
 			entry.reusable = cursor.mode == 1 || row != cursor.row;
-			var cells = emulator.rowCells(row);
-			var buffer = new StringBuf();
+			var cells = emulator.readRow(row, rowCells);
+			rowText.clear();
 			var grid:Array<Float> = [];
 			var gridRequired = false;
 			var inkRuns:Array<TerminalForeground> = [];
 			var fills:Array<TerminalBackground> = [];
 			var offset = 0;
 			for (column in 0...cells.length) {
-				var cell:Cell = cells[column];
-				if (cell.width == 0) continue;
-				var content = cell.text.length == 0 ? " " : cell.text;
-				if (substituteGlyphs) content = TerminalGlyphs.substitute(content);
-				buffer.add(content);
-				var count = codepoints(content);
-				if (!gridRequired && (count != 1 || content.charCodeAt(0) >= 127)) {
+				var width = cells.width(column);
+				if (width == 0) continue;
+				var count = rowText.addCell(cells, column, substituteGlyphs);
+				if (!gridRequired && !cells.plainAscii(column)) {
 					gridRequired = true;
 					for (previous in 0...offset) grid.push(previous * cellWidth);
 				}
 				if (gridRequired) for (_ in 0...count) grid.push(column * cellWidth);
-				var fg = haxe.Int64.toInt(cell.style);
-				var bg = haxe.Int64.toInt(cell.style >>> 32);
+				var fg = cells.foreground(column);
+				var bg = cells.background(column);
 				if (!focused && cursor.mode != 1 && row == cursor.row && column == cursor.column) {
 					// libtsm paints its block cursor by swapping cell colors. Decode
 					// each packed color in its emitted role before undoing that swap;
@@ -446,21 +446,21 @@ class TerminalPane implements AgentTerminalPanel {
 					var ink = TerminalColors.decode(bg, background, palette, true);
 					var paper = TerminalColors.decode(fg, foreground, palette, false);
 					appendForeground(inkRuns, offset, offset + count, bg, true);
-					appendBackground(fills, column, column + cell.width, paper);
+					appendBackground(fills, column, column + width, paper);
 					cursorOutlineColor = ink;
-					cursorOutlineWidth = cell.width;
+					cursorOutlineWidth = width;
 				} else {
 					if ((fg & 3) != 0) appendForeground(inkRuns, offset, offset + count, fg, false);
-					if ((bg & 3) != 0) appendBackground(fills, column, column + cell.width,
+					if ((bg & 3) != 0) appendBackground(fills, column, column + width,
 						TerminalColors.decode(bg, background, palette, true));
 				}
 				if ((fg & terminalkit.Emulator.SELECTED) != 0) {
 					entry.selected = true;
-					appendBackground(fills, column, column + cell.width, selectionColor);
+					appendBackground(fills, column, column + width, selectionColor);
 				}
 				offset += count;
 			}
-			var next = buffer.toString();
+			var next = rowText.toString();
 			if (next != entry.text) entry.layout.setText(next);
 			if (gridRequired) {
 				grid.push(cells.length * cellWidth);
@@ -632,13 +632,6 @@ class TerminalPane implements AgentTerminalPanel {
 			sendInput();
 			invalidate();
 		}) catch (e:Dynamic) {}
-	}
-
-	static function codepoints(value:String):Int {
-		var bytes = Bytes.ofString(value);
-		var count = 0;
-		for (i in 0...bytes.length) if ((bytes.get(i) & 0xc0) != 0x80) count++;
-		return count;
 	}
 
 	/** The scope's body: the rows as they are now. Reads only what invalidate() covers, plus what a root build changes. */
