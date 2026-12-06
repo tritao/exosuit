@@ -7,6 +7,9 @@ import haxeon.ui.host.DesktopUiHostSession;
 import haxeon.ui.host.UiHostOptions.DesktopUiHostOptions;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
+import process.ChildProcesses;
+import std.process.Child;
+import std.process.Command;
 import ui.ExosuitApp;
 import ui.ExosuitPalette;
 
@@ -25,7 +28,7 @@ class GraphicalMain {
 	static var inspection:Null<devtools.InspectionAgent> = null;
 	/** The window's side of exohost's control plane: the methods exohost routes here, and synthetic input. */
 	static var control:Null<ui.control.EditorControl> = null;
-	static var devtoolsProcess:Null<sys.io.ChildProcess> = null;
+	static var devtoolsProcess:Null<Child> = null;
 	static final devtoolsOutput:haxe.io.Bytes = haxe.io.Bytes.alloc(4096);
 	/** Where the window was last time; null for benchmark and capture runs, which keep the system's placement. */
 	static var placementFile:Null<WindowPlacementFile> = null;
@@ -276,25 +279,25 @@ class GraphicalMain {
 						var endpoint = devtools.DevToolsEndpoint.create();
 						inspection = new devtools.InspectionAgent(endpoint, context, instance.context());
 					}
-					if (devtoolsProcess != null && devtoolsProcess.pollExit() == -1) return;
+					if (devtoolsProcess != null && ChildProcesses.exitCode(devtoolsProcess) == -1) return;
 					if (devtoolsProcess != null) devtoolsProcess.close();
 					var python = Sys.getEnv("EXOSUIT_HAXEON_CLI_PYTHON");
 					var activeInspection:devtools.InspectionAgent = cast inspection;
 					var toolArguments = [projectRoot + "/scripts/devtools.py", "--endpoint=" + activeInspection.path];
 					var profilerPort = Sys.getEnv("EXOSUIT_DEVTOOLS_PROFILER_PORT");
 					if (profilerPort != null) toolArguments.push("--profiler-port=" + profilerPort);
-					devtoolsProcess = sys.io.ChildProcess.spawn(python == null ? "python3" : python,
-						toolArguments, projectRoot);
+					// Only its errors are shown; nothing reads its input or output.
+					devtoolsProcess = ChildProcesses.start(new Command(python == null ? "python3" : python).args(toolArguments)
+						.directory(projectRoot).stdin(Discard).stdout(Discard).stderr(Pipe).group());
 				} catch (error:Dynamic) instance.application.reportError("devtools", Std.string(error));
 			}));
 			context.onPoll = function() {
 				if (control != null) control.poll();
 				if (inspection != null) inspection.poll();
 				if (devtoolsProcess != null) {
-					devtoolsProcess.readStdout(devtoolsOutput, 0, devtoolsOutput.length);
-					var count = devtoolsProcess.readStderr(devtoolsOutput, 0, devtoolsOutput.length);
+					var count = ChildProcesses.read(devtoolsProcess.stderr, devtoolsOutput, 0, devtoolsOutput.length);
 					if (count > 0) Sys.println(devtoolsOutput.getString(0, count));
-					var code = devtoolsProcess.pollExit();
+					var code = ChildProcesses.exitCode(devtoolsProcess);
 					if (code != -1) {
 						devtoolsProcess.close(); devtoolsProcess = null;
 						if (code != 0) instance.application.reportError("devtools", "DevTools exited with status " + code);
