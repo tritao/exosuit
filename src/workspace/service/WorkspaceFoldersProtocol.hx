@@ -3,6 +3,7 @@ package workspace.service;
 import haxe.io.Bytes;
 import haxeon.rpc.RpcMethod;
 import std.wire.MessagePack;
+import std.wire.WireError;
 
 @:wire
 typedef FoldersSetRequest = {
@@ -23,6 +24,6 @@ typedef FoldersSetResult = {
 class WorkspaceFoldersProtocol {
 	public static inline final CAPABILITY = "workspace.folders.manage";
 	public static final SET = new RpcMethod<FoldersSetRequest, FoldersSetResult>(153,
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FoldersSetRequest return MessagePack.decode(bytes),
-		function(value) return MessagePack.encode(value), function(bytes:Bytes):FoldersSetResult return MessagePack.decode(bytes));
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FoldersSetRequest, WireError> return MessagePack.decode(bytes),
+		function(value) return MessagePack.encode(value), function(bytes:Bytes):Result<FoldersSetResult, WireError> return MessagePack.decode(bytes));
 }
