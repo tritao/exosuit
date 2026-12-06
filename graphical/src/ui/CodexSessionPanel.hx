@@ -64,7 +64,8 @@ class CodexSessionPanel implements View {
   final frame:Void -> Void;
   /** Read by the session scope; `invalidate` bumps it. */
   final changes = new Signal<Int>(0);
-  final session:TrackedScope;
+  /** The session scope's body, made once. */
+  final sessionBody:SessionBody;
   final editorPalette:style.Theme;
   final syntaxes:SyntaxRegistry;
   final showMenu:(Array<MenuItem>, UiEvent, Void->Bool)->Void;
@@ -235,11 +236,7 @@ class CodexSessionPanel implements View {
     sessionScroll = new SessionScroll();
     var focusesPrompt = this.autoFocusPrompt;
     sessionScroll.touchHost = function() return !focusesPrompt();
-    var body = new SessionBody(this);
-    session = new TrackedScope("codex-session", function():View {
-      changes.value;
-      return body;
-    });
+    sessionBody = new SessionBody(this);
   }
 
   /** Re-runs the session scope only. For state that nothing outside this panel shows; UI thread, never inside a build. */
@@ -348,7 +345,19 @@ class CodexSessionPanel implements View {
     return value;
   }
 
-  public function body(context:BuildContext):ViewRoot return session.build(context);
+  /**
+    A window build describes the session scope again with a new body function, so the scope runs again with the window
+    (haxeon main keeps the body of a scope described again with equal inputs, 29980765e): the client's agents and views,
+    which the scope reads but does not track, change only with a window build (ExosuitApp asks for one when the client's
+    agent revision moves). Between window builds `invalidate` re-runs the scope alone.
+  **/
+  public function body(context:BuildContext):ViewRoot {
+    var sessionBody = this.sessionBody, changes = this.changes;
+    return new TrackedScope("codex-session", function():View {
+      changes.value;
+      return sessionBody;
+    }).build(context);
+  }
 
   function buildStartFailure(context:BuildContext, failure:{message:String, retry:Void->Void}):ViewRoot {
     var style = new LayoutStyle();

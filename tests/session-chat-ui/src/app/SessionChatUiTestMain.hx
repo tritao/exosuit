@@ -374,7 +374,8 @@ class SessionChatUiTestMain {
 		historyClient.view.items = older.concat(existingHistory); historyClient.history.loading = false;
 		var historyDone:Null<String>->Void = cast historyClient.historyDone; historyDone(null);
 		historyBuild(); historyRoot = historyBuild();
-		require(Math.abs(history.historyNodes.get("turn:entry0").globalBounds().y - oldY) <= 1, "Prepending history moved the first visible message");
+		require(Math.abs(history.historyNodes.get("turn:entry0").globalBounds().y - oldY) <= 1, "Prepending history moved the first visible message: "
+			+ history.historyNodes.get("turn:entry0").globalBounds().y + " was " + oldY);
 		historyClient.history.error = "Unable to load history"; scroll.jumpTo(0, 0); historyRoot = historyBuild();
 		find(historyRoot, "Unable to load history"); find(historyRoot, "Retry earlier messages");
 		historyClient.history.resetRequired = true; historyClient.history.detached = true; historyRoot = historyBuild();
