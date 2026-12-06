@@ -128,12 +128,26 @@ class ScmGitTestMain {
 		deletes throw since 503c7d3ef where they failed silently before, so a fixture that keeps a few files stays behind
 		in the temporary directory as it did then.
 	**/
+	/**
+		Deletes a fixture. Git writes its objects read-only, which Windows refuses to delete, so their read-only attribute is
+		cleared first. What still cannot be deleted (a file held open) is reported, not hidden.
+	**/
 	static function deleteTree(path:String):Void {
 		if (!FileSystem.exists(path)) return;
+		if (Sys.systemName() == "Windows" && FileSystem.isDirectory(path))
+			Sys.command("attrib", ["-R", StringTools.replace(path, "/", "\\") + "\\*", "/S", "/D"]);
+		var left = deleteEntries(path);
+		if (left > 0) Sys.println('scm-git: $left entries of $path could not be deleted');
+	}
+
+	/** Deletes `path` and what is beneath it; answers how many entries could not be deleted. */
+	static function deleteEntries(path:String):Int {
+		var left = 0;
 		if (FileSystem.isDirectory(path)) {
-			for (name in FileSystem.readDirectory(path)) deleteTree(path + "/" + name);
-			try FileSystem.deleteDirectory(path) catch (_:Dynamic) {}
-		} else try FileSystem.deleteFile(path) catch (_:Dynamic) {}
+			for (name in FileSystem.readDirectory(path)) left += deleteEntries(path + "/" + name);
+			try FileSystem.deleteDirectory(path) catch (_:Dynamic) left++;
+		} else try FileSystem.deleteFile(path) catch (_:Dynamic) left++;
+		return left;
 	}
 
 	static function normalizeNewlines(value:String):String return StringTools.replace(value, "\r\n", "\n");
