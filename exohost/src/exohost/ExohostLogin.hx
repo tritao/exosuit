@@ -210,7 +210,7 @@ class ExohostLogin {
 			throw "Start at login is not supported on this system";
 		var launcher = ExohostClient.findLauncher();
 		if (launcher == null)
-			launcher = FileSystem.fullPath(Sys.programPath());
+			launcher = core.LocalFiles.fullPath(Sys.programPath());
 		if (!ExohostPaths.prepare())
 			throw "exohost's home is not a private directory of this user";
 		FileSystem.createDirectory(Path.directory(scriptPath()));

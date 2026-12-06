@@ -678,7 +678,8 @@ class AgentProviderTestMain {
 		recoveryWait(function() return ownedFinished);
 		require(ownedView != null && ownedView.record.state == "reconnect-failed"
 			&& ownedView.recoveryReason == "active-writer",
-			"An active-writer conflict did not expose its recovery reason");
+			"An active-writer conflict did not expose its recovery reason: "
+			+ (ownedView == null ? "no view" : ownedView.record.state + " " + ownedView.recoveryReason + " " + ownedView.error));
 		provider.dispose();
 		recoveryClient.close();
 		recoveryServer.close();

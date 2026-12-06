@@ -161,7 +161,7 @@ class TerminalHostMain {
 		try exohost.ExohostClient.registerTerminalHost({root: identity.root == null ? stateDirectory : identity.root, stateDir: stateDirectory,
 			generation: null, workspace: identity.workspace}) catch (_:Dynamic) {}
 		// While this file names a running process, no service removes the runtime copy this host runs from.
-		var lease = workspace.runtime.TerminalHosts.TerminalHostRuntime.leasePath(Path.directory(FileSystem.fullPath(Sys.programPath())), Sys.getPid());
+		var lease = workspace.runtime.TerminalHosts.TerminalHostRuntime.leasePath(Path.directory(core.LocalFiles.fullPath(Sys.programPath())), Sys.getPid());
 		try File.saveContent(lease, Sys.executablePath() + "\n") catch (_:Dynamic) {}
 		var checkEvery = checkSeconds();
 		var workspaceCheckAt = Sys.time() + checkEvery, goneChecks = 0;

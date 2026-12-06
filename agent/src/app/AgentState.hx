@@ -58,7 +58,7 @@ class AgentState {
 	static function absolute(path:String):String {
 		// fullPath uses realpath on POSIX, which fails before a new state directory exists. Keep separators identical
 		// before and after creation: this path also names the pipe.
-		return Path.normalize(FileSystem.exists(path) ? FileSystem.fullPath(path)
+		return Path.normalize(FileSystem.exists(path) ? core.LocalFiles.fullPath(path)
 			: Path.isAbsolute(path) ? path : Path.join([Sys.getCwd(), path]));
 	}
 
@@ -107,7 +107,7 @@ class AgentState {
 
 	/** The Codex proxy bridge beside the agent (a bundle's) or in the checkout's scripts folder, or null. */
 	public static function codexProxy():Null<String> {
-		var directory = Path.directory(FileSystem.fullPath(Sys.programPath()));
+		var directory = Path.directory(core.LocalFiles.fullPath(Sys.programPath()));
 		for (_ in 0...8) {
 			var packaged = Path.join([directory, "run-codex-proxy.py"]);
 			if (FileSystem.exists(packaged)) return packaged;

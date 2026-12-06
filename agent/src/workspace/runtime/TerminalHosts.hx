@@ -142,17 +142,17 @@ class TerminalHostRuntime {
 		quickly, so a new terminal's shell starts sooner.
 	**/
 	static function hostProgram(agentProgram:String):String {
-		var agentDirectory = Path.directory(FileSystem.fullPath(agentProgram));
+		var agentDirectory = Path.directory(core.LocalFiles.fullPath(agentProgram));
 		for (candidate in [Path.join([Path.directory(agentDirectory), "terminal-host", "host", "main.hl"]),
 			Path.join([agentDirectory, "exosuit-terminal-host.hl"])])
-			if (FileSystem.exists(candidate)) return FileSystem.fullPath(candidate);
+			if (FileSystem.exists(candidate)) return core.LocalFiles.fullPath(candidate);
 		throw "The terminal host program is missing beside " + agentProgram + " (build agent/terminal-host)";
 	}
 
 	static function make(base:String, agentProgram:String, copy:Bool):Null<TerminalHostRuntime> {
 		var windows = Sys.systemName() == "Windows";
-		var executable = FileSystem.fullPath(Sys.executablePath());
-		var program = FileSystem.fullPath(Sys.programPath());
+		var executable = core.LocalFiles.fullPath(Sys.executablePath());
+		var program = core.LocalFiles.fullPath(Sys.programPath());
 		var executableDirectory = Path.directory(executable), programDirectory = Path.directory(program);
 		var files:Array<{to:String, from:String}> = [];
 		var seen:Map<String, Bool> = [];

@@ -138,16 +138,16 @@ class ExohostClient {
 	public static function findLauncher():Null<String> {
 		var configured = nonempty(Sys.getEnv("EXOSUIT_EXOHOST_LAUNCHER"));
 		if (configured != null)
-			return FileSystem.exists(configured) ? FileSystem.fullPath(configured) : null;
+			return FileSystem.exists(configured) ? core.LocalFiles.fullPath(configured) : null;
 		var starts:Array<String> = [];
-		try starts.push(Path.directory(FileSystem.fullPath(Sys.programPath()))) catch (_:Dynamic) {}
-		try starts.push(FileSystem.fullPath(Sys.getCwd())) catch (_:Dynamic) {}
+		try starts.push(Path.directory(core.LocalFiles.fullPath(Sys.programPath()))) catch (_:Dynamic) {}
+		try starts.push(core.LocalFiles.fullPath(Sys.getCwd())) catch (_:Dynamic) {}
 		for (start in starts) {
 			var directory = start;
 			for (_ in 0...10) {
 				for (candidate in [Path.join([directory, "exohost", "build", "host", "main.hl"]), Path.join([directory, "tools", "exosuit-exohost.hl"])])
 					if (FileSystem.exists(candidate))
-						return FileSystem.fullPath(candidate);
+						return core.LocalFiles.fullPath(candidate);
 				var parent = Path.directory(directory);
 				if (parent == directory || parent.length == 0)
 					break;

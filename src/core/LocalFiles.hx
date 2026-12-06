@@ -13,18 +13,20 @@ class LocalFiles {
 	static final windows = Sys.systemName() == "Windows";
 
 	/**
-		`path` as an absolute path, spelled as on disk on Windows (drive letter upper case, each name in its on-disk case),
-		as HashLink's `sys.FileSystem.fullPath` answered before haxeon ran it on std.fs (491e56bac), where Windows only
-		joins the working directory. Exosuit keys documents, roots and repositories by this spelling, so `c:/x` and `C:/X`
-		must answer the same. Links and junctions are kept as written, as before: when the on-disk path differs by more
-		than case (a link on the way, a mapped drive), only the drive letter is changed.
+		`path` as an absolute path, spelled as on disk on Windows (backslashes, drive letter upper case, each name in its
+		on-disk case), as HashLink's `sys.FileSystem.fullPath` answered before haxeon ran it on std.fs (491e56bac), where
+		Windows only joins the working directory and keeps the caller's separators. Exosuit keys documents, roots and
+		repositories by this spelling, so `c:/x` and `C:\X` must answer the same, and compares it with the paths other
+		programs report (a Codex thread's cwd). Links and junctions are kept as written, as before: when the on-disk path
+		differs by more than case (a link on the way, a mapped drive), only the drive letter and separators change.
 	**/
 	public static function fullPath(path:String):Null<String> {
-		var full = FileSystem.fullPath(path);
-		if (!windows || full == null) return full;
+		var found = FileSystem.fullPath(path);
+		if (!windows || found == null) return found;
+		var full = StringTools.replace(found, "/", "\\");
 		switch Files.canonical(full) {
-			case Ok(found):
-				var onDisk = found.toString();
+			case Ok(canonical):
+				var onDisk = StringTools.replace(canonical.toString(), "/", "\\");
 				if (comparable(onDisk) == comparable(full)) return onDisk;
 			case Err(_):
 		}

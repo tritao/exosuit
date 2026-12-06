@@ -497,7 +497,7 @@ class WorkspaceScmService {
 
 	static function normalize(path:String):String {
 		if (path == null || path.length == 0) return "";
-		var value = StringTools.replace(sys.FileSystem.fullPath(path), "\\", "/");
+		var value = StringTools.replace(core.LocalFiles.fullPath(path), "\\", "/");
 		while (value.length > 1 && StringTools.endsWith(value, "/")) value = value.substring(0, value.length - 1);
 		return value;
 	}
