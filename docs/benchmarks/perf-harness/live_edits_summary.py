@@ -21,6 +21,11 @@ def phases(record):
                 if m:
                     out[key] = float(m.group(1))
     marks = dict(record.get("marks") or [])
+    for label in marks:
+        m = re.match(r"detect coalesce=(\d+) scan=(\d+) settle=(\d+)", label)
+        if m:
+            out.update({"detect: coalesce": float(m.group(1)), "detect: scan": float(m.group(2)),
+                        "detect: settle": float(m.group(3))})
     if "client-status" in marks and "edit-execute" in marks:
         out["request"] = marks["client-status"] - marks["edit-execute"]
     if "rebuild-returned" in marks and "client-status" in marks:
@@ -47,7 +52,7 @@ def main():
                           ("save->visible (snapshot poll)", "visible_ms"), ("build-ok after applied", "build_ok_after_applied_ms")):
             print("  %-36s %s" % (name, describe([r.get(key) for r in group])))
         ph = [phases(r) for r in group]
-        for key in ("request", "prepare", "compile", "stamp", "write", "frontend", "typing/lowering", "metadata", "ir-assembly",
+        for key in ("detect: coalesce", "detect: scan", "detect: settle", "request", "prepare", "compile", "stamp", "write", "frontend", "typing/lowering", "metadata", "ir-assembly",
                     "incremental-backend", "patch", "after-status"):
             print("  %-36s %s" % ("  " + key, describe([p.get(key) for p in ph])))
 
