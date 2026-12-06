@@ -3,6 +3,7 @@ package workspace.client;
 import haxeon.rpc.*;
 import haxeon.platform.event.EventPump;
 import workspace.client.OpenedService.ServiceOpener;
+import workspace.transport.ClockTimeSource;
 import workspace.transport.NativeRpcHub;
 import workspace.transport.NativeRpcConnector;
 import workspace.service.WorkspaceProtocol;
@@ -397,7 +398,7 @@ class WorkspaceLink implements WorkspaceAttachment implements WorkspaceRpcEndpoi
 		// A relay stream starts with exohost's OPEN, which may start the service: it gets the time that takes.
 		var connectMs = route == null ? 2000 : 40000;
 		client = new RpcClient(route != null ? route : new NativeRpcConnector(hub,
-			NativeRpcHub.local(service.endpoint)), clock, function() return Math.random(), new RpcPeerOptions(
+			NativeRpcHub.local(service.endpoint)), new ClockTimeSource(clock), function() return Math.random(), new RpcPeerOptions(
 				"exosuit-editor/1",
 				caps,
 				required,

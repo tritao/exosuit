@@ -275,7 +275,7 @@ private class FittedViewContext extends haxeon.rpc.RpcContext<AgentView> {
   this.source=source;
   this.fit=fit;
  }
- override public function deadline():Float return source.deadline();
+ override public function deadline():std.time.Instant return source.deadline();
  override public function isCancelled():Bool return source.isCancelled();
  override public function respond(value:AgentView):Bool return source.respond(fit(value));
  override public function fail(error:haxeon.rpc.RpcError):Bool return source.fail(error);

@@ -14,6 +14,7 @@ import exohost.remote.DeferredReply;
 import workspace.service.MachineDirectoryProtocol.MachineSessionEntry;
 import workspace.service.MachineGrants;
 import workspace.service.WorkspaceCatalogProtocol.WorkspaceRef;
+import workspace.transport.ClockTimeSource;
 import workspace.transport.StreamMultiplexer;
 import workspace.transport.StreamMultiplexer.MuxStream;
 
@@ -83,7 +84,7 @@ class MachineDeviceSession {
 		this.clock = clock;
 		var options = new RpcPeerOptions(MachineDirectoryProtocol.APPLICATION, [MachineDirectoryProtocol.CAPABILITY], [], 30000,
 			MachineStreamFrame.MAX_PAYLOAD, 16, 4 * MachineStreamFrame.MAX_PAYLOAD);
-		handshake = RpcHandshake.server(mux.machineStream(), clock, options);
+		handshake = RpcHandshake.server(mux.machineStream(), new ClockTimeSource(clock), options);
 		shownRevision = host.revision();
 	}
 

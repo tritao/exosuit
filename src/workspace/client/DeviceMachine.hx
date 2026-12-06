@@ -14,6 +14,7 @@ import workspace.service.MachineDirectoryProtocol.MachineWorkspaceEntry;
 import workspace.service.MachineDirectoryProtocol.WorkspaceStream;
 import workspace.service.WorkspaceCatalogProtocol;
 import workspace.service.WorkspaceCatalogProtocol.WorkspaceRef;
+import workspace.transport.ClockTimeSource;
 import workspace.transport.StreamMultiplexer;
 import workspace.transport.RpcCalls;
 
@@ -156,7 +157,7 @@ class DeviceMachine {
 		this.clock = clock;
 		this.pump = pump;
 		var capabilities = [MachineDirectoryProtocol.CAPABILITY];
-		client = new RpcClient(new MachineStreamConnector(this, channel), clock, random,
+		client = new RpcClient(new MachineStreamConnector(this, channel), new ClockTimeSource(clock), random,
 			new RpcPeerOptions("exosuit-editor/1", capabilities, capabilities, 5000, 262144, 16, 1048576),
 			function(connection, _, _) established(connection));
 	}

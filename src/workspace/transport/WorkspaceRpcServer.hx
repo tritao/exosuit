@@ -23,6 +23,8 @@ class WorkspaceRpcServer {
 
 	final service:WorkspaceService;
 	final clock:Void->Float;
+	/** `clock` as the handshakes and connections read it. */
+	final time:ClockTimeSource;
 	final identity:Null<WorkspaceIdentity>;
 	final terminals:Null<WorkspaceTerminals>;
 	final agents:Null<workspace.service.WorkspaceAgents>;
@@ -105,6 +107,7 @@ class WorkspaceRpcServer {
 		this.files = files;
 		this.scm = scm;
 		this.clock = clock;
+		time = new ClockTimeSource(clock);
 		this.identity = identity == null ? null : {workspace: identity.workspace, root: identity.root, instance: identity.instance};
 		if (identity != null && (identity.workspace != service.id || identity.root.length == 0 || identity.instance.length == 0))
 			throw "Invalid daemon identity";
@@ -177,7 +180,7 @@ class WorkspaceRpcServer {
 			peer.forwarded = true;
 		} else
 			peer.transport = new PushbackTransport(first, peer.transport);
-		peer.handshake = RpcHandshake.server(peer.transport, clock, peer.options);
+		peer.handshake = RpcHandshake.server(peer.transport, time, peer.options);
 	}
 
 	/** A connection starts as a local client's; its first message may make it a forwarded device stream (`classify`). */
