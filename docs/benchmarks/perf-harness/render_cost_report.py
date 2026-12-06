@@ -47,6 +47,10 @@ def dxgi_presents(run_dir, pid):
             # Microsoft-Windows-DXGI event 42: IDXGISwapChain::Present start. tracerpt writes FILETIME stamps.
             if item.get("Event ID") != "42" or item.get("Type") != "Start":
                 continue
+            # A DXGI_PRESENT_TEST present only asks whether the window is occluded (NativeKit does it before each
+            # frame): it shows nothing. Its flags follow the User Data column, which the header does not name.
+            if any("DXGI_PRESENT_TEST" in cell for cell in row[len(header) - 1:]):
+                continue
             try:
                 if pid is not None and int(item.get("PID", "0"), 0) != pid:
                     continue
