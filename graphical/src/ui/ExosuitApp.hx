@@ -52,7 +52,6 @@ import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.controls.Tabs.TabItem;
 import haxeon.ui.widgets.controls.Tabs;
-import haxeon.ui.widgets.controls.TabsOptions;
 import haxeon.ui.widgets.controls.Tabs.TabsSelectionMode;
 import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.docking.DockWorkspace.DockPanelContent;
@@ -2360,16 +2359,15 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		for (item in editorPane.items) {
 			var settings = UiEditorTabs.settings(item);
 			if (settings != null) {
-				var tab = new TabItem(UiSettingsTab.KEY, "Settings", settings.content(paneId), true, IconName.Settings);
-				tab.onClose = function() host.closeTab(item, paneId, true);
+				var tab = new TabItem(UiSettingsTab.KEY, "Settings", settings.content(paneId), true, IconName.Settings,
+					onClose:function() host.closeTab(item, paneId, true));
 				items.push(tab); continue;
 			}
 			var unsupported = UiEditorTabs.unsupportedFile(item);
 			if (unsupported != null) {
 				var key = UiEditorTabs.key(item);
 				var fileTab = new TabItem(key, unsupported.title + (unsupported.preview ? " (preview)" : ""),
-					new UnsupportedFileView(unsupported, function() requestFrame()), true);
-				fileTab.onClose = function() host.closeTab(item, paneId, true);
+					new UnsupportedFileView(unsupported, function() requestFrame()), true, onClose:function() host.closeTab(item, paneId, true));
 				filenames.set(key, unsupported.file.path); items.push(fileTab); continue;
 			}
 			var image = UiEditorTabs.image(item);
@@ -2377,17 +2375,15 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				var imageKey = UiEditorTabs.key(item);
 				var imageTab = new TabItem(imageKey, image.title + (image.preview ? " (preview)" : ""),
 					new ImagePreviewView(image, function() host.activateEditorTab(imageKey, paneId),
-						function(bounds, id) host.editorResolved(paneId, bounds, id)), true);
-				imageTab.onClose = function() host.closeTab(item, paneId, true);
+						function(bounds, id) host.editorResolved(paneId, bounds, id)), true, onClose:function() host.closeTab(item, paneId, true));
 				filenames.set(imageKey, image.path);
 				items.push(imageTab);
 				continue;
 			}
    var agent=UiEditorTabs.agent(item);
    if(agent!=null) {
-    var key=UiEditorTabs.key(item), tab=new TabItem(key,agent.title,agent.panel,true,IconName.Terminal);
+    var key=UiEditorTabs.key(item), tab=new TabItem(key,agent.title,agent.panel,true,IconName.Terminal,onClose:function() host.closeTab(item,paneId,true));
     tooltips.set(key, SessionFolderChooser.tooltip(agent.title, sessionFolder(agent.resource, agent.workspaceRoot, false)));
-    tab.onClose=function() host.closeTab(item,paneId,true);
     items.push(tab);continue;
    }
 			var workspaceFile = UiEditorTabs.workspaceFile(item);
@@ -2396,8 +2392,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				var fileTab = new TabItem(fileKey,
 					workspaceFile.title + (workspaceFile.preview ? " (preview)" : ""),
 					new WorkspaceFilePreviewView(workspaceFile, theme, editorPalette,
-						function() remoteFileTabs.refreshWorkspaceFile(workspaceFile), application.settings.current.fontSize), true);
-				fileTab.onClose = function() host.closeTab(item, paneId, true);
+						function() remoteFileTabs.refreshWorkspaceFile(workspaceFile), application.settings.current.fontSize), true,
+					onClose:function() host.closeTab(item, paneId, true));
 				filenames.set(fileKey, workspaceFile.rootName + "/" + workspaceFile.path);
 				items.push(fileTab);
 				continue;
@@ -2409,8 +2405,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				var terminalTab = new TabItem(terminalKey, terminal.title, new TerminalTabView(terminal,
 					function() host.activateEditorTab(terminalKey, paneId),
 					function(bounds, id) host.editorResolved(paneId, bounds, id),
-					function(event) terminalTabs.showTerminalContextMenu(terminal, event), terminalTabs.terminalCommandSkipsShell), true, IconName.Terminal);
-				terminalTab.onClose = function() host.closeTab(item, paneId, true);
+					function(event) terminalTabs.showTerminalContextMenu(terminal, event), terminalTabs.terminalCommandSkipsShell), true, IconName.Terminal,
+					onClose:function() host.closeTab(item, paneId, true));
 				tooltips.set(terminalKey, SessionFolderChooser.tooltip(terminal.title, terminal.remote
 					? sessionFolder(terminal.resourceId, terminal.workspaceRoot, true) : terminal.cwd));
 				items.push(terminalTab);
@@ -2460,10 +2456,10 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				}
 				if (depth > 1) title = parts[parts.length - 1] + " — " + parts.slice(Std.int(Math.max(0, parts.length - depth)), parts.length - 1).join("/") + " (diff)";
 			}
-			var fileTab = new TabItem(documentKey, title + (documentView.preview ? " (preview)" : ""), content);
-			fileTab.onClose = diffDocument != null ? function() host.closeTab(item, paneId, true) : function()
-				application.files.requestCloseTab(host.documentsLostByClosingTab(item),
-					function() return host.closeTab(item, paneId, true));
+			var fileTab = new TabItem(documentKey, title + (documentView.preview ? " (preview)" : ""), content,
+				onClose:diffDocument != null ? function() host.closeTab(item, paneId, true) : function()
+					application.files.requestCloseTab(host.documentsLostByClosingTab(item),
+						function() return host.closeTab(item, paneId, true)));
 			items.push(fileTab);
 		}
 		var tabsStyle = new LayoutStyle();
@@ -2472,12 +2468,9 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		tabsStyle.direction = LayoutDirection.TopToBottom;
 		tabsStyle.childGap = 0.0;
 		var active = editorPane.activeTab();
-		var options = new TabsOptions();
-		options.style = tabsStyle;
-		options.selectionMode = TabsSelectionMode.Controlled;
 		// A tab dragged along the strip and dropped on another tab takes that tab's place.
 		var headers:Map<String, RenderNode> = new Map();
-		options.onTabDragEnd = function(key, event) {
+		var tabDragEnd = function(key:String, event:haxeon.ui.core.UiEvent):Void {
 			for (target => node in headers) {
 				if (target == key) continue;
 				var bounds = node.globalBounds();
@@ -2488,9 +2481,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				}
 			}
 		};
-		var widget = Tabs.withOptions("exosuit-editor-tabs:" + paneId, items, active == null ? "" : UiEditorTabs.key(active),
-			function(key) host.activateEditorTab(key, paneId), options);
-		widget.onTabHeaderBuilt = function(key, node) {
+		var tabHeaderBuilt = function(key:String, node:RenderNode):Void {
 			headers.set(key, node);
 			node.on(haxeon.ui.core.UiEvent.UiEventKind.Click, function(event) {
 				if (event.button != 0 || tabClicks.register(paneId + ":" + key, event) != 2) return;
@@ -2505,7 +2496,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				}
 			});
 		};
-		widget.onTabContextMenu = function(key, event) {
+		var tabContextMenu = function(key:String, event:haxeon.ui.core.UiEvent):Void {
 			for (item in editorPane.items) {
 				var terminal = UiEditorTabs.terminal(item);
 				if (terminal == null || key != UiEditorTabs.key(item)) continue;
@@ -2525,6 +2516,10 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				return;
 			}
 		};
+		var widget = new Tabs("exosuit-editor-tabs:" + paneId, items, active == null ? "" : UiEditorTabs.key(active),
+			function(key) host.activateEditorTab(key, paneId), tabsStyle,
+			onTabDragEnd:tabDragEnd, selectionMode:TabsSelectionMode.Controlled, onTabHeaderBuilt:tabHeaderBuilt,
+			onTabContextMenu:tabContextMenu);
 		return new EditorTabsView(widget, filenames, darkPalette, application.settings.current.tabTooltipDelay,
 			tabColors, host.getResourceDecorations().revision, tooltips);
 	}

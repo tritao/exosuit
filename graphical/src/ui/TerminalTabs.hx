@@ -13,7 +13,6 @@ import haxeon.ui.core.View;
 import haxeon.ui.docking.DockNode.DockDropZone;
 import haxeon.ui.widgets.controls.Tabs.TabItem;
 import haxeon.ui.widgets.controls.Tabs;
-import haxeon.ui.widgets.controls.TabsOptions;
 import haxeon.ui.widgets.controls.Tabs.TabsSelectionMode;
 import feedback.NotificationKind;
 
@@ -267,8 +266,7 @@ class TerminalTabs {
 			if (app.host.panelTerminals.length == 1) return view;
 			items.push(new TabItem("terminal:" + terminal.id, terminal.title, view));
 		}
-		var options = terminalTabsOptions();
-		options.onTabContextMenu = function(key, event) {
+		var tabContextMenu = function(key:String, event:UiEvent):Void {
 			for (terminal in app.host.panelTerminals) if (key == "terminal:" + terminal.id) {
 				app.host.activePanelTerminalIndex = app.host.panelTerminals.indexOf(terminal);
 				showTerminalContextMenu(terminal, event);
@@ -276,22 +274,16 @@ class TerminalTabs {
 			}
 		};
 		var active = app.host.activePanelTerminal();
-		return Tabs.withOptions("terminal-sessions", items, active == null ? "" : "terminal:" + active.id, function(key) {
+		var style = new LayoutStyle();
+		style.width = LayoutAxis.grow();
+		style.height = LayoutAxis.grow();
+		return new Tabs("terminal-sessions", items, active == null ? "" : "terminal:" + active.id, function(key) {
 			for (index in 0...app.host.panelTerminals.length) if (key == "terminal:" + app.host.panelTerminals[index].id) {
 				app.host.activePanelTerminalIndex = index;
 				app.pendingTerminalFocus = true;
 				app.requestFrame();
 			}
-		}, options);
-	}
-	function terminalTabsOptions():TabsOptions {
-		var options = new TabsOptions();
-		options.selectionMode = TabsSelectionMode.Controlled;
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.grow();
-		options.style = style;
-		return options;
+		}, style, selectionMode:TabsSelectionMode.Controlled, onTabContextMenu:tabContextMenu);
 	}
 	/** The row of a terminal tab: in the workspace whose service holds its root, else the one the window shows. */
 	function terminalRow(terminal:UiTerminalTab):String {
