@@ -152,9 +152,17 @@ class ActiveContext {
 		for (root in roots) if (path == root || StringTools.startsWith(path, root + "/")) return true;
 		return false;
 	}
-	/** Group indexes are window-owned and never added to the saved workspace's roots. */
+	/**
+		Group indexes are window-owned and never added to the saved workspace's roots. A group project whose root left the
+		context is cancelled, which closes its recursive file watch; it is indexed again if its root comes back.
+	**/
 	public function projects():Array<Project> {
 		var result:Array<Project> = [];
+		for (root in [for (key in groupProjects.keys()) key])
+			if (roots.indexOf(root) < 0) {
+				groupProjects.get(root).cancelIndex();
+				groupProjects.remove(root);
+			}
 		for (root in roots) {
 			var match:Null<Project> = null;
 			for (project in workspace.projects) if (PathKey.same(project.root, root)) match = project;
