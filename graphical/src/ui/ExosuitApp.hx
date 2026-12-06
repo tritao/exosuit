@@ -54,6 +54,8 @@ import haxeon.ui.widgets.controls.Tabs.TabItem;
 import haxeon.ui.widgets.controls.Tabs;
 import haxeon.ui.widgets.controls.Tabs.TabsSelectionMode;
 import haxeon.ui.widgets.collections.TreeView;
+// TreeView.hx also declares an internal PointerClickSequence; the editor tabs use Exosuit's.
+import ui.PointerClickSequence;
 import haxeon.ui.docking.DockWorkspace.DockPanelContent;
 import haxeon.ui.docking.DockWorkspace;
 import haxeon.ui.widgets.layout.AppShell;
