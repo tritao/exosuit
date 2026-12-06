@@ -13,7 +13,6 @@ import haxeon.ui.TextStyle.TextWrap;
 import editor.Document;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.RetainedView;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.layout.Row;
@@ -42,15 +41,13 @@ class EditorBreadcrumbs implements View {
 	public function build(context:BuildContext):RenderNode {
 		var atlas = context.resourceState(context.id("breadcrumb-icons"), function() return new SetiIconAtlas(),
 			function(value) value.dispose()).value;
-		var row = new RetainedView("breadcrumb-path:" + document.id,
-			function(_) return buildPath(atlas), function() {
-				var path = document.path == null ? "" : document.path;
-				var root = projectRoot == null ? "" : projectRoot;
-				return path.length + ":" + path + root.length + ":" + root +
-					document.title.length + ":" + document.title + ":" + dark + ":" +
-					foreground.red + ":" + foreground.green + ":" + foreground.blue + ":" +
-					foreground.alpha + ":" + context.animations.revision;
-			});
+		var path = document.path == null ? "" : document.path;
+		var root = projectRoot == null ? "" : projectRoot;
+		var row = new RevisionView("breadcrumb-path:" + document.id, function(_) return buildPath(atlas),
+			path.length + ":" + path + root.length + ":" + root +
+				document.title.length + ":" + document.title + ":" + dark + ":" +
+				foreground.red + ":" + foreground.green + ":" + foreground.blue + ":" +
+				foreground.alpha + ":" + context.animations.revision);
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow();
 		style.height = LayoutAxis.fixed(28);

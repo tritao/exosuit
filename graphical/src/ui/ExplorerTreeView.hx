@@ -5,7 +5,6 @@ import haxeon.platform.event.EventPump;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.RetainedView;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.collections.TreeView;
 
@@ -54,13 +53,12 @@ class ExplorerTreeView implements View {
 				children.push(new haxeon.ui.widgets.KeyedView("name", rename));
 				return new haxeon.ui.widgets.layout.Row("explorer-rename-row", children, style);
 			};
-			return new RetainedView("explorer-tree", function(buildContext) return new ExplorerTreeInput(tree, onTreeFocus, runCommand), function() {
-				var scroll = tree.controller;
-				return model.rootIdentity() + ":" + model.revision() + ":" + dark + ":" +
-					(rename == null ? "" : rename.path + ":" + rename.revision) + ":" +
-					scroll.offsetX + ":" + scroll.offsetY + ":" + scroll.viewportWidth + ":" + scroll.viewportHeight +
-					":" + context.animations.revision;
-			}).build(context);
+			var scroll = tree.controller;
+			return new RevisionView("explorer-tree", function(buildContext) return new ExplorerTreeInput(tree, onTreeFocus, runCommand),
+				model.rootIdentity() + ":" + model.revision() + ":" + dark + ":" +
+				(rename == null ? "" : rename.path + ":" + rename.revision) + ":" +
+				scroll.offsetX + ":" + scroll.offsetY + ":" + scroll.viewportWidth + ":" + scroll.viewportHeight +
+				":" + context.animations.revision).build(context);
 		});
 	}
 }

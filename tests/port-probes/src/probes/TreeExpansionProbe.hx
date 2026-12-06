@@ -4,7 +4,7 @@ import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.RetainedView;
+import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
@@ -14,14 +14,14 @@ import haxeon.ui.widgets.collections.TreeView;
 /**
 	Open point 3 (trap T11): keyboard (Right/Left) and pointer (disclosure) expansion in a `TreeView` whose
 	`onExpandedChanged` does not call `requestFrame()`. Does the next frame (the one the input event schedules) show it?
-	Two shapes: a tree made in every root build (explorer, ContextFilesView), and one instance inside a `RetainedView` with a
-	constant revision (WorkbenchPanel, ExplorerTreeView's wrapper).
+	Two shapes: a tree made in every root build (explorer, ContextFilesView), and one instance inside a `TrackedScope` whose
+	inputs never change (WorkbenchPanel, ExplorerTreeView's wrapper).
 	Also: `setExpanded` from code outside any input event (a callback): does anything schedule a frame?
 **/
 class TreeExpansionProbe {
 	public static function run(fonts:FontCollection):Void {
 		Report.guard(3, "tree made per build", () -> probe(fonts, false));
-		Report.guard(3, "tree in a RetainedView", () -> probe(fonts, true));
+		Report.guard(3, "tree in a TrackedScope", () -> probe(fonts, true));
 	}
 
 	static function treeStyle():LayoutStyle {
@@ -43,7 +43,7 @@ class TreeExpansionProbe {
 			return made;
 		};
 		var persistent = retained ? make() : null;
-		var wrapper = retained ? new RetainedView("pane", function(_) return persistent, function() return "constant") : null;
+		var wrapper = retained ? new TrackedScope("pane", function() return persistent) : null;
 		var harness = new Harness(fonts, function(_) return [retained ? (wrapper : View) : make()]);
 		var root = harness.submit();
 		Report.check(3, shape + ": fixture starts with group collapsed",

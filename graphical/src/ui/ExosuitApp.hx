@@ -22,7 +22,6 @@ import sys.FileSystem;
 import sys.io.File;
 import haxeon.ui.core.Command;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.RetainedView;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.Shortcut;
 import haxeon.ui.core.UiContext;
@@ -2127,8 +2126,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 
 	function topBar():View {
 		// The dock's open regions and the frame rate are tracked reads of buildTopBar; the string holds the plain inputs.
-		return new RetainedView("toolbar", function(_) return buildTopBar(),
-			function() return phoneLayoutActive + ":" + viewportWidth + ":" + application.activeContext.revision + ":" + explorerRoot + ":" + workspaceStatus + ":" + terminalTabs.canShowTerminal() + ":" + terminalTabs.terminalCreationFailure() + ":" + (hostContext == null || hostContext.windowControls == null ? 0 : hostContext.windowControls.revision) + ":" + ui.animations.revision);
+		return new RevisionView("toolbar", function(_) return buildTopBar(),
+			phoneLayoutActive + ":" + viewportWidth + ":" + application.activeContext.revision + ":" + explorerRoot + ":" + workspaceStatus + ":" + terminalTabs.canShowTerminal() + ":" + terminalTabs.terminalCreationFailure() + ":" + (hostContext == null || hostContext.windowControls == null ? 0 : hostContext.windowControls.revision) + ":" + ui.animations.revision);
 	}
 
 	function buildTopBar():View {
@@ -2265,7 +2264,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var trailing = languageStatus.length > 0 ? languageStatus : '${host.activePane.items.length} open';
 		if (image != null) trailing = "Whole Image · " + image.image.width + " × " + image.image.height + " px · " + FileSizeLabel.format(image.sizeBytes);
 		else if (unsupported != null) trailing = (unsupported.file.binary ? "Binary file" : "Unsupported encoding") + " · " + FileSizeLabel.format(unsupported.file.sizeBytes);
-		return new RetainedView("status-bar", function(_) return new StatusBarView({
+		return new RevisionView("status-bar", function(_) return new StatusBarView({
 			document: label,
 			cursor: cursor,
 			indentation: active == null ? null : indentation,
@@ -2284,7 +2283,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			showNotification: function(entry) showNotifications(entry),
 			dismissNotification: function() { center.dismissToast(); requestFrame(); },
 			toggleNotifications: function() { if (notificationsVisible) hideNotifications(); else showNotifications(); }
-		}), function() return cursor + ":" + indentationDetails + ":" + remoteDetails + ":" + label + ":" + trailing + ":" +
+		}), cursor + ":" + indentationDetails + ":" + remoteDetails + ":" + label + ":" + trailing + ":" +
 			host.getPluginStatusItems().revision + ":" + (notification == null ? 0 : notification.id) + ":" + center.revision + ":" + notificationsVisible + ":" + ui.animations.revision + ":" + application.settings.current.tabTooltipDelay);
 	}
 
