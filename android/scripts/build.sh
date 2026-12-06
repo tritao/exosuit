@@ -68,20 +68,24 @@ PY
     python3 - "$out/output/host/main.hl" "$ASSETS" <<'PY'
 import json, shutil, sys
 module, assets = sys.argv[1:]
-identities = json.load(open(module + ".live.json"))["identities"]
-ids = []
+# main.hl.functions: one "<index> TAB <name>" line per function. The loader gives each function its stable id, and
+# exosuit_jni.c looks the entry names up after loading.
+compiled = {}
+for line in open(module + ".functions", encoding="utf-8"):
+    if "\t" in line:
+        name = line.rstrip("\n").split("\t", 1)[1]
+        compiled[name] = compiled.get(name, 0) + 1
+names = []
 for name in ("UiBridge.init", "UiBridge.commandJSON", "UiBridge.takeHostRequest"):
-    found = [i for i in identities if i["name"] == name]
-    if len(found) != 1: sys.exit("Expected exactly one compiled entry " + name)
-    ids.append(str(found[0]["id"]))
+    if compiled.get(name) != 1: sys.exit("Expected exactly one compiled entry " + name)
+    names.append(name)
 for name in ("UiBridge.liveRelease", "UiBridge.liveRebuild"):
-    found = [i for i in identities if i["name"] == name]
-    if len(found) == 1: ids.append(str(found[0]["id"]))
+    if compiled.get(name) == 1: names.append(name)
 shutil.copy(module, assets + "/ui.hl"); shutil.copy(module + ".hli", assets + "/ui.hli")
-open(assets + "/ui.entries", "w").write("\n".join(ids) + "\n")
+open(assets + "/ui.entries", "w").write("\n".join(names) + "\n")
 PY
     for font in IBMPlexSans-Regular.ttf IBMPlexMono-Regular.ttf; do
-        cp "$HAXEON_ROOT/packages/ui/vendor/skribidi/example/data/$font" "$ASSETS/fonts/"
+        cp "$HAXEON_ROOT/packages/ui/native/vendor/skribidi/example/data/$font" "$ASSETS/fonts/"
     done
 }
 

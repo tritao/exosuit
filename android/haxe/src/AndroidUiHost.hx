@@ -3,25 +3,20 @@ import haxeon.platform.event.EventSubscription;
 import haxeon.platform.event.PlatformEvent;
 import haxeon.ui.FontCollection;
 import haxeon.ui.FontCollection.FontFamily;
-import haxeon.ui.host.UiHostContext;
-import haxeon.ui.host.UiHostRuntime;
-import haxeon.ui.host.UiHostRuntime.UiHostSession;
-import haxeon.ui.host.UiHostRuntime.UiHostLifecycle;
+import haxeon.ui.host.EmbeddedUiHost;
 import nativekit.ffi.NativeKitTypes;
 
 /**
 	Runs ExosuitApp on a NativeKit surface that the Activity created. Every method runs on the Activity's UI thread,
-	which owns NativeKit event polling; the GPU render thread presents the frame.
+	which owns NativeKit event polling; the GPU render thread presents the frame. The surface's readiness, size and
+	input reach the host through `events`, which `frame` polls.
 **/
 class AndroidUiHost {
 	final surface:SurfaceHandle;
 	final events:EventPump;
 	final fonts:FontCollection;
-	final session:UiHostSession;
-	final runtime:UiHostRuntime;
-	final context:UiHostContext;
+	final host:EmbeddedUiHost;
 	final subscription:EventSubscription;
-	var ready = false;
 	var closed = false;
 	/** Fingers currently down. A tap acts on what was under the finger at touch-down, so the layout does not move meanwhile. */
 	var touchesDown = 0;
@@ -33,7 +28,9 @@ class AndroidUiHost {
 			mono:String, appFilesRoot:String, credentials:Null<haxe.io.Bytes>, credentialsUnreadable:Bool) {
 		surface = new SurfaceHandle(surfaceId);
 		if (!surface.isValid()) throw "invalid surface";
-		events = new EventPump();
+		// The Activity's NativeKitHost already started NativeKit, so Runtime.start (the only public way to a pump) would
+		// fail as already initialized. Stopgap until haxeon offers a pump for an embedder-started NativeKit (HAXEON-REQUESTS E1).
+		events = @:privateAccess new EventPump();
 		fonts = FontCollection.create();
 		try {
 			fonts.add(regular, FontFamily.Default);
@@ -44,49 +41,33 @@ class AndroidUiHost {
 			fonts.dispose();
 			throw error;
 		}
-		session = new UiHostSession(function() {});
-		context = new UiHostContext(fonts, events, function() {}, function() {});
 		// A phone has no hovering pointer: tooltips would only appear after a tap and cover what was tapped.
-		context.touchPrimary = true;
 		haxeon.ui.widgets.overlays.Tooltip.hoverEnabled = false;
-		// Android has no window object: the surface alone is the platform handle.
-		runtime = new UiHostRuntime(session, context, WindowHandle.invalid(), surface, width, height);
-		subscription = events.listen(handleEvent);
-		try {
-			runtime.start(function(created) return AndroidExosuitFactory.create(created, appFilesRoot, credentials, credentialsUnreadable));
-			if (session.state == UiHostLifecycle.Failed) throw session.error;
-			resize(width, height, framebufferWidth, framebufferHeight, scale);
-		} catch (error:Dynamic) {
+		subscription = events.listen(countTouches);
+		var attached = false;
+		defer if (!attached) {
 			subscription.dispose();
-			runtime.dispose();
 			fonts.dispose();
-			throw error;
 		}
+		// Touch is the primary input; the Activity asks for every frame itself and has no close to ask for.
+		host = EmbeddedUiHost.attach(created -> AndroidExosuitFactory.create(created, appFilesRoot, credentials,
+			credentialsUnreadable), surface, events, fonts, width, height, scale, true, null, () -> {});
+		defer if (!attached) host.dispose();
+		host.resize(width, height, framebufferWidth, framebufferHeight, scale);
+		attached = true;
 	}
 
-	function handleEvent(value:PlatformEvent):Void {
+	function countTouches(value:PlatformEvent):Void {
 		switch value {
-			case SurfaceReady(source) if (source.rawValue == surface.rawValue):
-				ready = true;
-				runtime.setSurfaceReady(true);
-			case SurfaceLost(source) if (source.rawValue == surface.rawValue):
-				ready = false;
-				runtime.setSurfaceReady(false);
 			case Touch(source, _, action, _, _, _, _, _, _, _) if (source.rawValue == surface.rawValue):
 				if (action == TouchAction.Begin) touchesDown++;
 				else if ((action == TouchAction.End || action == TouchAction.Cancel) && touchesDown > 0) touchesDown--;
-			case SurfaceResize(source, width, height, fbWidth, fbHeight) if (source.rawValue == surface.rawValue):
-				runtime.resize(width, height, fbWidth, fbHeight);
 			case _:
 		}
 	}
 
-	public function resize(width:Int, height:Int, framebufferWidth:Int, framebufferHeight:Int, scale:Float):Void {
-		if (width <= 0 || height <= 0 || framebufferWidth <= 0 || framebufferHeight <= 0 || !Math.isFinite(scale) || scale <= 0)
-			throw "invalid geometry";
-		runtime.setScale(scale);
-		runtime.resize(width, height, framebufferWidth, framebufferHeight);
-	}
+	public function resize(width:Int, height:Int, framebufferWidth:Int, framebufferHeight:Int, scale:Float):Void
+		host.resize(width, height, framebufferWidth, framebufferHeight, scale);
 
 	/** Distances in logical pixels the system bars, cutout and keyboard cover; `bottom` already includes the keyboard. */
 	public function setSafeArea(left:Float, top:Float, right:Float, bottom:Float, keyboard:Float):Void {
@@ -99,7 +80,7 @@ class AndroidUiHost {
 			return;
 		}
 		pendingSafeArea = null;
-		context.setSafeArea(left, top, right, bottom, keyboard);
+		host.setSafeArea(left, top, right, bottom, keyboard);
 	}
 
 	function applyPendingSafeArea():Void {
@@ -107,35 +88,32 @@ class AndroidUiHost {
 		if (pending == null || (touchesDown > 0 && now - pendingSince < 1.0)) return;
 		pendingSafeArea = null;
 		touchesDown = 0;
-		context.setSafeArea(pending[0], pending[1], pending[2], pending[3], pending[4]);
+		host.setSafeArea(pending[0], pending[1], pending[2], pending[3], pending[4]);
 	}
 
 	/** Whether a text field of the UI wants the soft keyboard right now (the host hides a keyboard Android brought back on its own). */
 	public function keyboardWanted():Bool {
-		var app = AndroidExosuitFactory.app;
+		var app = host.app();
 		return app != null && app.context().textInput.platformActive;
 	}
 
 	/** System Back: true when the application consumed it, false when the Activity should finish. */
-	public function back():Bool return context.handleBack();
+	public function back():Bool return host.back();
 
+	/** Polls the Activity's events, then renders a frame if the surface is ready; throws the application's UiHostError once it failed. */
 	public function frame(timeMs:Float):Void {
 		if (closed) return;
 		now = timeMs / 1000.0;
 		while (events.poll()) {}
 		applyPendingSafeArea();
-		var poll = context.onPoll;
-		if (poll != null) poll();
-		if (!ready) return;
-		runtime.render(timeMs / 1000.0);
-		if (session.state == UiHostLifecycle.Failed) throw Std.string(session.error);
+		host.frame(now);
 	}
 
 	public function close():Void {
 		if (closed) return;
 		closed = true;
+		host.dispose();
 		subscription.dispose();
-		runtime.dispose();
 		fonts.dispose();
 	}
 }

@@ -83,24 +83,28 @@ static int read_source(AAssetManager *manager, const char *directory, const char
     return read_asset(manager, name, limit, out, length);
 }
 
-/* ui.entries holds one decimal entry id per line, in the order of the ENTRY_ constants, then optionally the two live hooks. */
-static int parse_entries(const unsigned char *text, int length, int *out, int *hook_out) {
+/* ui.entries holds one entry function name per line (`UiBridge.init`), in the order of the ENTRY_ constants, then
+ * optionally the two live hooks. The loader gives every function its stable id (HLI 4), so the names are resolved after the
+ * module loads (`hl_runtime_module_function_id`). */
+#define ENTRY_NAME_LIMIT 128
+static int parse_entries(const unsigned char *text, int length, char names[][ENTRY_NAME_LIMIT], int *count) {
     int at = 0;
-    hook_out[0] = hook_out[1] = -1;
-    for (int k = 0; k < ENTRY_COUNT + 2; k++) {
-        if (k >= ENTRY_COUNT && at == length) break;
-        unsigned value = 0;
-        int digits = 0;
-        while (at < length && text[at] >= '0' && text[at] <= '9') {
-            unsigned digit = text[at++] - '0';
-            if (value > ((unsigned)INT_MAX - digit) / 10) return 0;
-            value = value * 10 + digit;
-            digits++;
+    *count = 0;
+    while (at < length && *count < ENTRY_COUNT + 2) {
+        int start = at;
+        while (at < length && text[at] != '\n') {
+            unsigned char c = text[at];
+            if (!(c == '.' || c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'))) return 0;
+            at++;
         }
-        if (!digits || at >= length || text[at++] != '\n') return 0;
-        if (k < ENTRY_COUNT) out[k] = (int)value; else hook_out[k - ENTRY_COUNT] = (int)value;
+        int size = at - start;
+        if (size == 0 || size >= ENTRY_NAME_LIMIT || at >= length) return 0;
+        memcpy(names[*count], text + start, (size_t)size);
+        names[*count][size] = 0;
+        (*count)++;
+        at++;
     }
-    return at == length;
+    return at == length && *count >= ENTRY_COUNT;
 }
 
 /* Registers the calling thread with HashLink if it is not yet known; returns 1 when the caller must unregister it. */
@@ -116,10 +120,12 @@ JNIEXPORT jint JNICALL Java_com_exosuit_mobile_HaxeonRuntime_load(JNIEnv *env, j
     const char *override_path = override_directory ? (*env)->GetStringUTFChars(env, override_directory, NULL) : NULL;
     unsigned char *code = NULL, *identity = NULL, *entry_text = NULL;
     int code_size = 0, identity_size = 0, entry_size = 0, parsed[ENTRY_COUNT], parsed_hooks[2], marker = 0, registered = 0;
+    char names[ENTRY_COUNT + 2][ENTRY_NAME_LIMIT];
+    int name_count = 0;
     jint answer = -1;
     if (!assets || !read_source(assets, override_path, "ui.hl", ASSET_LIMIT, &code, &code_size) ||
         !read_source(assets, override_path, "ui.hli", ASSET_LIMIT, &identity, &identity_size) ||
-        !read_source(assets, override_path, "ui.entries", 1024, &entry_text, &entry_size) || !parse_entries(entry_text, entry_size, parsed, parsed_hooks)) {
+        !read_source(assets, override_path, "ui.entries", 1024, &entry_text, &entry_size) || !parse_entries(entry_text, entry_size, names, &name_count)) {
         __android_log_print(ANDROID_LOG_ERROR, TAG, "ui.hl, ui.hli or ui.entries is missing or malformed");
         goto cleanup;
     }
@@ -140,8 +146,19 @@ JNIEXPORT jint JNICALL Java_com_exosuit_mobile_HaxeonRuntime_load(JNIEnv *env, j
         __android_log_print(ANDROID_LOG_ERROR, TAG, "module load failed (status %d)", (int)status);
         module = NULL;
     } else {
+        /* The loader ran the module's initializer; the entries are found by name. */
+        int missing = 0;
+        for (int k = 0; k < ENTRY_COUNT; k++) {
+            parsed[k] = hl_runtime_module_function_id(module, names[k]);
+            if (parsed[k] < 0) {
+                __android_log_print(ANDROID_LOG_ERROR, TAG, "entry %s is not in the module", names[k]);
+                missing = 1;
+            }
+        }
+        for (int k = 0; k < 2; k++)
+            parsed_hooks[k] = ENTRY_COUNT + k < name_count ? hl_runtime_module_function_id(module, names[ENTRY_COUNT + k]) : -1;
         vdynamic *exception = NULL;
-        status = hl_runtime_module_call_void(module, parsed[ENTRY_INIT], &exception);
+        status = missing ? HL_RUNTIME_BAD_FORMAT : hl_runtime_module_call_void(module, parsed[ENTRY_INIT], &exception);
         if (status == HL_RUNTIME_OK) {
             memcpy(entries, parsed, sizeof(entries));
             memcpy(hooks, parsed_hooks, sizeof(hooks));

@@ -40,24 +40,30 @@ function Invoke-HaxeCompile([string]$out, [string]$assets, [int]$timeout = 900, 
     Publish-HaxeModule $out $assets
 }
 
-# Stages the compiled module of <out> (ui.hl, ui.hli, ui.entries) into $assets.
+# Stages the compiled module of <out> (ui.hl, ui.hli, ui.entries) into $assets. ui.entries names the entry functions the
+# JNI layer calls; the HashLink loader gives each function its stable id, and exosuit_jni.c looks the names up after loading.
 function Publish-HaxeModule([string]$out, [string]$assets) {
     $module = Join-Path $out 'output/host/main.hl'
-    $identity = Get-Content -LiteralPath "$module.live.json" -Raw | ConvertFrom-Json
-    $ids = foreach ($name in 'UiBridge.init', 'UiBridge.commandJSON', 'UiBridge.takeHostRequest') {
-        $found = @($identity.identities | Where-Object name -CEQ $name)
-        if ($found.Count -ne 1) { throw "Expected exactly one compiled entry $name" }
-        [string]$found[0].id
+    # main.hl.functions: one "<index><TAB><name>" line per function of the module.
+    $compiled = [Collections.Generic.Dictionary[string, int]]::new([StringComparer]::Ordinal)
+    foreach ($line in [IO.File]::ReadLines("$module.functions")) {
+        $tab = $line.IndexOf("`t")
+        if ($tab -lt 0) { continue }
+        $name = $line.Substring($tab + 1)
+        $compiled[$name] = 1 + $(if ($compiled.ContainsKey($name)) { $compiled[$name] } else { 0 })
+    }
+    $names = foreach ($name in 'UiBridge.init', 'UiBridge.commandJSON', 'UiBridge.takeHostRequest') {
+        if (-not $compiled.ContainsKey($name) -or $compiled[$name] -ne 1) { throw "Expected exactly one compiled entry $name" }
+        $name
     }
     # The optional live-patch hooks (UiBridge.liveRelease / liveRebuild) are lines 4 and 5 of ui.entries.
     foreach ($name in 'UiBridge.liveRelease', 'UiBridge.liveRebuild') {
-        $found = @($identity.identities | Where-Object name -CEQ $name)
-        if ($found.Count -eq 1) { $ids += [string]$found[0].id }
+        if ($compiled.ContainsKey($name) -and $compiled[$name] -eq 1) { $names += $name }
     }
     New-Item -ItemType Directory -Force $assets | Out-Null
     Copy-Item $module (Join-Path $assets 'ui.hl')
     Copy-Item "$module.hli" (Join-Path $assets 'ui.hli')
-    [IO.File]::WriteAllText((Join-Path $assets 'ui.entries'), ($ids -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
+    [IO.File]::WriteAllText((Join-Path $assets 'ui.entries'), ($names -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
 }
 
 # A fingerprint of everything that is not Haxe: the JNI/native sources, the Kotlin host, the Gradle files, NativeKit's
