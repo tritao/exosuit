@@ -18,7 +18,7 @@ import workspace.Workspace;
 
 	A folder's server (Haxeon's LspMain, started directly by LanguageServerLauncher in a checkout) starts when a Haxe file of
 	the folder is the active document, not for every one open in the background. The server types every document it is
-	given and keeps what it typed until it exits (about 100 MB for one Exosuit file, 600-800 MB for six; closing a document
+	given and keeps what it typed until it exits (Haxeon's LspMain: about 840 MB for one Exosuit file, 2.5 GB for six; closing a document
 	frees nothing), so it is given only the documents shown in an editor since it started, and edited ones: a restored
 	session's background tabs cost nothing until they are looked at.
 
@@ -193,7 +193,7 @@ class LanguageController {
 		if (!value.haxeonEnabled) { reportError("language", "Haxeon language services are disabled in settings"); return false; }
 		suppressed.remove(project.root);
 		var existing = sessions.get(project.root);
-		if (existing != null && (existing.service.ready || existing.service.status == "initializing")) {
+		if (existing != null && (existing.service.ready || existing.service.status == "initializing" || existing.service.status == "starting")) {
 			if (explicit) existing.explicit = true;
 			return true;
 		}
@@ -259,8 +259,17 @@ class LanguageController {
 		}
 	}
 
-	/** Records the active document when it is a Haxe file of `project`: the server is given it, and it is in use. */
+	/**
+		Records the Haxe files of `project` shown in an editor, in any pane (looked at once a second): the server is given them.
+		The active one, when it is such a file, is recorded at once and keeps the server in use.
+	**/
 	function noteActive(entry:FolderLanguageSession, project:workspace.Project, now:Float):Void {
+		if (now >= entry.visibleCheckAt) {
+			entry.visibleCheckAt = now + 1;
+			for (document in root.visibleDocuments())
+				if (isHaxe(document.path) && !entry.shown.exists(document.id) && projectFor(document) == project)
+					entry.shown.set(document.id, true);
+		}
 		var active = activeDocument();
 		if (active == null || !isHaxe(active.path) || projectFor(active) != project) return;
 		entry.activeAt = now;
@@ -610,6 +619,7 @@ private class FolderLanguageSession {
 	/** Since when no Haxe file of the folder is open (-1 while one is), and when to look again. */
 	public var unusedSince:Float = -1;
 	public var idleCheckAt:Float = 0;
+	public var visibleCheckAt:Float = 0;
 	/** When a Haxe file of the folder was last the active document. */
 	public var activeAt:Float = 0;
 	/** The documents (by id) shown as the active document since the server started: the ones it is given. */

@@ -17,8 +17,10 @@ import sys.FileSystem;
 	the command `haxeon lsp` runs. The question takes the CLI's start and a digest of the compiler's sources (about 1.5 s), so it
 	runs as a child the client polls, not on the UI thread.
 
-	Only a checkout's SDK is handled (`haxeon-sdk.toml` names a source): a release runs its compiler program's `lsp` role, which
-	has no CLI-only cost to avoid. When the question fails, the launch falls back to the command as given.
+	Only a checkout's SDK with no compiler program is handled (`haxeon-sdk.toml` names a source, and the SDK's bin folder has
+	neither `haxeon-aot` nor `haxeon-compiler.hl`): `haxeon lsp` runs a current compiler program's `lsp` role in place of
+	LspMain (HaxeonCli.runCompilerRole), and only the CLI can tell whether one is current, so with one present the command is
+	started as given. When the question fails, the launch falls back to the command as given.
 **/
 class LanguageServerLauncher {
 	/** How long the CLI may take to name (or first build) the server before the launch falls back to `haxeon lsp`. */
@@ -54,6 +56,9 @@ class LanguageServerLauncher {
 		if (directory.length == 0) return null;
 		var sdk = Path.directory(directory);
 		if (!FileSystem.exists(Path.join([sdk, "haxeon-sdk.toml"]))) return null;
+		// AotCompiler.program's candidates: `haxeon lsp` may run one of them instead of LspMain.
+		if (FileSystem.exists(HashLinkPath.executable(sdk, "haxeon-aot")) || FileSystem.exists(Path.join([directory, "haxeon-compiler.hl"])))
+			return null;
 		try {
 			if (HaxeonSdk.source(sdk) == null) return null;
 		} catch (_:Dynamic) return null;

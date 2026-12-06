@@ -159,6 +159,100 @@ class LanguageControllerTestMain {
 		Sys.println("PASS: the server is given shown and edited documents only");
 	}
 
+	/** A Haxe file shown in a pane that does not have the focus is given to the server, as the focused one is. */
+	static function unfocusedPaneDocuments(fake:String, base:String):Void {
+		var directory = base + "/panes";
+		if (!sys.FileSystem.exists(directory)) sys.FileSystem.createDirectory(directory);
+		for (name in ["A", "E"]) File.saveContent('$directory/$name.hx', 'class $name {}
+');
+		var log = directory + "/events.jsonl";
+		File.saveContent(log, "");
+		var syntaxes = new SyntaxRegistry();
+		BuiltinSyntax.install(syntaxes);
+		var workspace = new Workspace(syntaxes);
+		workspace.addProject(directory);
+		var focus = new FocusManager(), root = HeadlessWorkbench.create(new Theme(), focus, workspace, new config.Settings()),
+			context = new CommandContext(root, focus, workspace.documents), processes = new ProcessManager(),
+			value = new config.Settings();
+		value.haxeonCommand = ["python3", fake, "--events", log];
+		var controller = new LanguageController(workspace, root, context, new CommandRegistry(), processes, "python3", (source, message) -> {},
+			[fake], true, () -> value);
+		var a = workspace.documents.open(directory + "/A.hx"), e = workspace.documents.open(directory + "/E.hx");
+		root.openDocument(a);
+		pump(controller, () -> { var service = controller.sessionFor(directory); return service != null && service.ready; }, 5);
+		pump(controller, () -> openedNames(log).indexOf("A.hx") >= 0, 3);
+		// E is opened in a pane to the right, and the focus goes back to A's pane before the controller looks again.
+		require(root.splitActive(view.LayoutKind.Horizontal), "the pane did not split");
+		root.openDocument(e);
+		root.activateTab(a, root.panes[0].id);
+		var left = root.activeView();
+		require(left != null && left.document == a, "the left pane does not show A");
+		pump(controller, () -> openedNames(log).indexOf("E.hx") >= 0, 3);
+		require(openedNames(log).join(",") == "A.hx,E.hx", "the unfocused pane's document was not given: " + openedNames(log));
+		controller.shutdown();
+		require(processes.activeCount() == 0, "shutdown retained a process");
+		Sys.println("PASS: a document shown in an unfocused pane is given to the server");
+	}
+
+	/**
+		The launcher's decisions (Windows only): which commands it takes; the direct command from the CLI's answer; the fallback
+		when the CLI fails; a cancelled question leaves no process. The checkout's CLI is stood in for by a copy of where.exe,
+		which prints the paths of the files it is asked for (`dev`, `tool-path`, `LspMain` with PATHEXT .HL) and exits 1 when
+		it finds none.
+	**/
+	static function launcherDecisions(base:String):Void {
+		if (Sys.systemName() != "Windows") return;
+		var sdk = base + "/launcher-sdk", bin = sdk + "/bin", found = base + "/launcher-found", empty = base + "/launcher-empty";
+		for (directory in [sdk, bin, found, empty]) if (!sys.FileSystem.exists(directory)) sys.FileSystem.createDirectory(directory);
+		var cli = bin + "/haxeon.exe";
+		File.copy(Sys.getEnv("SystemRoot") + "/System32/where.exe", cli);
+		File.saveContent(bin + "/hl.exe", "");
+		var home = haxe.io.Path.normalize(base);
+		File.saveContent(sdk + "/haxeon-sdk.toml", 'version = "0.0.0"
+source = "$home"
+
+[roots]
+stdlib = "$home/stdlib"
+');
+		for (name in ["dev", "tool-path", "LspMain.hl"]) File.saveContent('$found/$name', "");
+		var given = [cli, "lsp"];
+		require(language.LanguageServerLauncher.forCommand(given, false) == null, "the launcher took a command off Windows");
+		require(language.LanguageServerLauncher.forCommand([cli, "build"], true) == null, "the launcher took a command other than lsp");
+		require(language.LanguageServerLauncher.forCommand(["python3", "lsp"], true) == null, "the launcher took a command other than haxeon");
+		var processes = new ProcessManager(), extensions = Sys.getEnv("PATHEXT");
+		function resolve(cwd:String):language.LanguageServerLauncher {
+			var taken = language.LanguageServerLauncher.forCommand(given, true);
+			if (taken == null) throw "the launcher did not take a checkout SDK's `haxeon lsp`";
+			var launcher:language.LanguageServerLauncher = taken;
+			launcher.begin(processes, cwd, Sys.time());
+			var deadline = Sys.time() + 10;
+			while (!launcher.poll(Sys.time()) && Sys.time() < deadline) Sys.sleep(0.01);
+			require(launcher.done, "the launcher did not finish");
+			return launcher;
+		}
+		Sys.putEnv("PATHEXT", ".HL");
+		var direct = resolve(found);
+		Sys.putEnv("PATHEXT", extensions);
+		require(direct.fallback == "" && direct.command.length == 3 && StringTools.endsWith(direct.command[0], "hl.exe")
+			&& haxe.io.Path.normalize(direct.command[1]).toLowerCase() == haxe.io.Path.normalize('$found/LspMain.hl').toLowerCase()
+			&& direct.environment != null && direct.environment.exists("PATH"),
+			"the launcher did not start the VM on the named bytecode: " + direct.command + " " + direct.fallback);
+		var failed = resolve(empty);
+		require(failed.command.join(" ") == given.join(" ") && failed.fallback.indexOf("exited 1") >= 0,
+			"a failing CLI did not fall back to the command as given: " + failed.command + " " + failed.fallback);
+		var cancelled = language.LanguageServerLauncher.forCommand(given, true);
+		if (cancelled == null) throw "the launcher did not take the command to cancel";
+		cancelled.begin(processes, empty, Sys.time());
+		cancelled.cancel();
+		var deadline = Sys.time() + 5;
+		while (processes.activeCount() > 0 && Sys.time() < deadline) Sys.sleep(0.01);
+		require(processes.activeCount() == 0, "a cancelled question left its process");
+		// With a compiler program in the SDK, `haxeon lsp` may run it instead of LspMain: the command is started as given.
+		File.saveContent(bin + "/haxeon-compiler.hl", "");
+		require(language.LanguageServerLauncher.forCommand(given, true) == null, "the launcher took an SDK with a compiler program");
+		Sys.println("PASS: the language server launcher's direct command, fallback and cancel");
+	}
+
 	static function openedNames(path:String):Array<String> {
 		var names = [];
 		for (line in File.getContent(path).split("
@@ -346,6 +440,8 @@ class LanguageControllerTestMain {
 			"stopped language service left diagnostic decorations behind");
 		folderLifecycle(workspace, root, context, processes, arguments[0], arguments[1]);
 		shownDocumentsOnly(arguments[0], arguments[1]);
+		unfocusedPaneDocuments(arguments[0], arguments[1]);
+		launcherDecisions(arguments[1]);
 		processes.shutdown();
 
 		require(failures.length == 0, "language controller reported unexpected errors");

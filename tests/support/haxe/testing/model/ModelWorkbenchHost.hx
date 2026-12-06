@@ -177,6 +177,21 @@ class ModelWorkbenchHost implements WorkbenchHost {
 		};
 	}
 
+	public function visibleDocuments():Array<Document> {
+		var result:Array<Document> = [];
+		function visit(leaf:testing.model.ModelLayoutNode):Void {
+			if (leaf.isLeaf()) {
+				var view = leaf.tabs.activeView;
+				if (view != null && view.getDocument() != null) result.push(view.getDocument());
+			} else {
+				visit(leaf.requireFirst());
+				visit(leaf.requireSecond());
+			}
+		}
+		visit(node);
+		return result;
+	}
+
 	public function openDocument(document:Document):View {
 		if (document.hasBackingPath()) sidebar.selectPath(document.requirePath());
 		var existing = node.findDocument(document);

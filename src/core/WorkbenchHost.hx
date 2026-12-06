@@ -54,6 +54,8 @@ interface WorkbenchHost {
 
 	// -- Open/activate document & active-editor input dispatch --
 	function openDocument(document:Document):View;
+	/** The documents shown in an editor: the selected document tab of each pane. */
+	function visibleDocuments():Array<Document>;
 	/** Reveal an existing document view, preferring the active pane; never create a tab. */
 	function revealDocument(document:Document):Bool;
 	/** Capture close targets before asynchronous prompts can change the active view. */

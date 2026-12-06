@@ -804,6 +804,15 @@ class UiWorkbenchHost implements WorkbenchHost {
 
 	// -- core.WorkbenchHost: open/activate document & active-editor input --
 
+	public function visibleDocuments():Array<Document> {
+		var result:Array<Document> = [];
+		for (pane in panes) {
+			var view = pane.activeView();
+			if (view != null) result.push(view.document);
+		}
+		return result;
+	}
+
 	public function openDocument(document:Document):View return openDocumentTab(document, false);
 
 	/** Opens or refreshes the stable, read-only editor tab for a comparison. */
