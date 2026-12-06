@@ -1642,6 +1642,10 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			frameRateLabel.value = meter.label();
 			scheduleFrame();
 		}
+		// exohost's link carries control calls (a driven click or keystroke) and their answers: it is read on every pass,
+		// like the terminals, not at the background cadence, which held each call up to 50 ms (and its answer as long).
+		var exohostLink = exohost.ExohostLink.instance;
+		if (exohostLink != null) exohostLink.poll();
 		if (now < nextBackgroundPoll) {
 			// While a workspace connects, its attachment (and exohost's link, which answers the open) is polled on every turn;
 			// everything else keeps its cadence.
