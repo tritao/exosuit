@@ -1,18 +1,11 @@
 package workspace.transport;
 
-import haxe.io.Bytes;
 import haxeon.platform.event.EventPump;
-import haxeon.platform.event.EventSubscription;
-import haxeon.platform.event.PlatformEvent;
-import nativekit.ffi.NativeKitNet;
-import nativekit.ffi.NativeKitNetConstants;
-import nativekit.ffi.NativeKitNetTypes.HttpClientOptions;
-import nativekit.ffi.NativeKitNetTypes.NativeHttpHeader;
+import haxeon.platform.http.HttpClient;
+import haxeon.platform.http.HttpExchange;
+import haxeon.platform.http.HttpRequest;
 import nativekit.ffi.NativeKitNetTypes.HttpMethod;
-import nativekit.ffi.NativeKitNetTypes.HttpRequestMode;
-import nativekit.ffi.NativeKitNetTypes.HttpRequestOptions;
-import nativekit.ffi.NativeKitNetTypes.OwnedHttpClientHandle;
-import nativekit.ffi.NativeKitTypes.Result;
+import std.bytes.Bytes;
 
 private typedef TicketPending = {
 	var attempt:RelayTicketAttempt;
@@ -21,9 +14,10 @@ private typedef TicketPending = {
 
 /** Fetches short-lived relay WebSocket tickets without exposing reusable credentials in URLs. */
 class RelayTicketClient {
-	final owner:OwnedHttpClientHandle;
-	final subscription:EventSubscription;
+	final client:HttpClient;
 	final pending:Map<String, TicketPending> = [];
+	/** Names each request in `pending`, so a cancelled or disposed one is no longer answered. */
+	var nextRequest:Int = 0;
 	final allowLoopbackHttp:Bool;
 	var disposed:Bool = false;
 	/**
@@ -35,15 +29,11 @@ class RelayTicketClient {
 	public function new(events:EventPump, allowLoopbackHttp:Bool = false) {
 		if (events == null)
 			throw "Relay ticket client requires the shared NativeKit event pump";
-		var options = new HttpClientOptions();
-		if (allowLoopbackHttp)
-			options.set_flags(NativeKitNetConstants.NK_HTTP_CLIENT_ALLOW_HTTP);
 		this.allowLoopbackHttp = allowLoopbackHttp;
-		var created = NativeKitNet.nk_http_client_create(options);
-		if (created.status != Result.Ok)
-			throw "Could not create the NativeKit HTTP client";
-		owner = created.out_client;
-		subscription = events.listen(onEvent);
+		client = switch HttpClient.create(events, allowLoopbackHttp) {
+			case Ok(created): created;
+			case Err(_): throw "Could not create the NativeKit HTTP client";
+		};
 	}
 
 	/** Enrolls the bearer once; Worker registration is idempotent for the same key. */
@@ -225,13 +215,13 @@ class RelayTicketClient {
 
 	function send(endpoint:RelayMachineEndpoint, machineToken:String, url:String, method:HttpMethod, body:String,
 		complete:Null<haxeon.platform.http.HttpResponse>->Null<String>->Void):RelayTicketAttempt {
-		var requestId:Null<haxe.Int64> = null;
+		var exchange:Null<HttpExchange> = null;
 		var key:Null<String> = null;
 		var attempt = new RelayTicketAttempt(function() {
 			if (key != null)
 				pending.remove(key);
-			if (requestId != null)
-				NativeKitNet.nk_http_cancel(requestId);
+			if (exchange != null)
+				exchange.cancel();
 		});
 		if (disposed) {
 			attempt.finish();
@@ -256,28 +246,22 @@ class RelayTicketClient {
 
 		var startFailed = false;
 		try {
-			var authorization = new NativeHttpHeader();
-			authorization.set_name_bytes(Bytes.ofString("Authorization"));
-			authorization.set_value_bytes(Bytes.ofString("Bearer " + machineToken));
-			var contentType = new NativeHttpHeader();
-			contentType.set_name_bytes(Bytes.ofString("Content-Type"));
-			contentType.set_value_bytes(Bytes.ofString("application/json"));
-			var requestOptions = new HttpRequestOptions();
-			requestOptions.set_method(method);
-			requestOptions.set_url(url);
-			requestOptions.set_headers([authorization, contentType]);
-			requestOptions.set_body_bytes(Bytes.ofString(body));
-			requestOptions.set_mode(HttpRequestMode.Buffered);
-			requestOptions.set_timeout_ms(10000);
-			requestOptions.set_max_response_size(4096);
-			var started = NativeKitNet.nk_http_request(owner.borrow(), requestOptions);
-			if (started.status == Result.Ok) {
-				requestId = started.out_request;
-				key = Std.string(requestId);
-				pending.set(key, {attempt: attempt, complete: complete});
-			} else {
-				startFailed = true;
-			}
+			var outgoing = new HttpRequest(method, url)
+				.header("Authorization", "Bearer " + machineToken)
+				.header("Content-Type", "application/json");
+			outgoing.body = Bytes.ofString(body);
+			outgoing.timeoutSeconds = 10;
+			outgoing.maxResponseBytes = 4096;
+			var started = client.send(outgoing);
+			exchange = started;
+			var id = Std.string(nextRequest++);
+			key = id;
+			pending.set(id, {attempt: attempt, complete: complete});
+			// The exchange settles on the shared event pump, as the HttpComplete event did.
+			started.complete.onComplete(outcome -> finish(id, switch outcome {
+				case Success(Ok(response)): response;
+				case _: null;
+			}));
 		} catch (_:Dynamic) {
 			startFailed = true;
 		}
@@ -314,34 +298,28 @@ class RelayTicketClient {
 		return count;
 	}
 
-	function onEvent(value:PlatformEvent):Void {
-		switch value {
-			case HttpComplete(_, id, result, response):
-				// Buffered HTTP events have no source handle. NativeKit allocates request
-				// IDs globally, so the request ID is the stable shared-pump correlation key.
-				var key = Std.string(id);
-				var item = pending.get(key);
-				if (item == null)
-					return;
-				pending.remove(key);
-				item.attempt.finish();
-				if (result != Result.Ok) {
-					item.complete(null, "ticket_transport_failed");
-					return;
-				}
-				item.complete(response, null);
-			default:
+	/** Answers the request `key` with its response, or a transport failure; nothing once it was cancelled. */
+	function finish(key:String, response:Null<haxeon.platform.http.HttpResponse>):Void {
+		var item = pending.get(key);
+		if (item == null)
+			return;
+		pending.remove(key);
+		item.attempt.finish();
+		if (response == null) {
+			item.complete(null, "ticket_transport_failed");
+			return;
 		}
+		item.complete(response, null);
 	}
 
 	public function dispose():Void {
 		if (disposed)
 			return;
 		disposed = true;
-		subscription.dispose();
 		for (item in pending)
 			item.attempt.finish();
 		pending.clear();
-		owner.close();
+		// Ends the exchanges in flight as cancelled; `finish` finds none of them pending.
+		client.dispose();
 	}
 }
