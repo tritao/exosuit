@@ -70,14 +70,14 @@ class CommandBridge {
 		for (binding in keymap.effectiveBindings())
 			if (binding.commands.indexOf(name) >= 0) {
 				var key = uiKeyFor(binding.key);
-				if (key < 0) continue;
+				if (key == null) continue;
 				result.push(new Shortcut(key, uiModifiersFor(binding.modifiers)));
 			}
 		return result;
 	}
 
 	/** Navigation history takes precedence over TextField's Alt+arrow word motion. */
-	public static function navigationKey(keymap:Keymap, context:CommandContext, key:Int, modifiers:UiModifier):Bool {
+	public static function navigationKey(keymap:Keymap, context:CommandContext, key:UiKey, modifiers:UiModifier):Bool {
 		for (binding in keymap.effectiveBindings())
 			if ((binding.commands.indexOf("navigation:go-back") >= 0 || binding.commands.indexOf("navigation:go-forward") >= 0) &&
 				uiKeyFor(binding.key) == key && uiModifiersFor(binding.modifiers) == modifiers)
@@ -85,7 +85,8 @@ class CommandBridge {
 		return false;
 	}
 
-	static function uiKeyFor(key:Int):Int
+	/** The UI key for one of the keymap's `Platform.KEY_*` codes; null for a key no shortcut uses. */
+	static function uiKeyFor(key:Int):Null<UiKey>
 		return switch key {
 			case Platform.KEY_F12: UiKey.F12;
 			case Platform.KEY_ESCAPE: UiKey.Escape;
@@ -120,7 +121,7 @@ class CommandBridge {
 			case Platform.KEY_D: UiKey.D;
 			case Platform.KEY_G: UiKey.G;
 			case Platform.KEY_B: UiKey.B;
-			default: -1;
+			default: null;
 		};
 
 	static function uiModifiersFor(modifiers:Int):UiModifier {

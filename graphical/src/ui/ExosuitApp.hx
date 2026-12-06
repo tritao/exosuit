@@ -247,14 +247,16 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	final frameTick = new std.reactive.Signal<Int>(0);
 	/** The plain values the root build shows, compared before each frame (see submit). */
 	final rootChanges = new RootChangeDetector();
-	/** `view` as one closure for every frame: the cached submission reuses an idle frame only with the same build callback. */
-	final viewBuilder:Void->View;
+	/**
+		The root every frame submits, made once: haxeon reuses an idle frame only for a root component equal to the last
+		one submitted (UiContext.submit), and this one always is, so what invalidates it is `frameTick` and the tracked
+		reads of its build.
+	**/
+	final rootView:View;
 	/** The problems revision the Problems tab's badge counts; the count is taken again only when it moves. */
 	var badgedProblems:Int = -1;
 	/** Whether a frame was built yet; a repaint-only frame before the first one builds in full. */
 	var rootSubmitted:Bool = false;
-	/** The cache key of every root submission: what invalidates the root is `frameTick` and the tracked reads of its build. */
-	static inline final ROOT_KEY = "exosuit-root";
 	/** The title bar's frames-per-second reading, written once a second by pollBackground and read by the toolbar. */
 	final frameRateLabel = new std.reactive.Signal<String>("");
 	var nextBackgroundPoll:Float = 0.0;
@@ -293,7 +295,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			?createWorkspaceTerminal:(String, String, Bool, Void->Void, TerminalPalette, Null<String>, Null<String>)->TerminalPanel) {
 		this.createTerminal = createTerminal;
 		this.createWorkspaceTerminal = createWorkspaceTerminal;
-		viewBuilder = view;
+		rootView = new ExosuitRoot(view);
 		workbenchActions = new WorkbenchActions(this);
 		sourceControl = new ScmPanelController(this);
 		agentTabs = new AgentTabs(this);
@@ -769,13 +771,12 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		application.commands.add("preferences:theme-dark", function(_) setDarkTheme(true), null, "Use Dark Theme");
 		application.commands.add("preferences:theme-light", function(_) setDarkTheme(false), null, "Use Light Theme");
 		var modifier = Sys.systemName() == "Mac" ? UiModifier.Super : UiModifier.Control;
-		var zoomIn = new Command("view.zoom-in", "Zoom In", function() setApplicationZoom(application.settings.current.applicationZoom + 10), new Shortcut(61, modifier));
-		zoomIn.addShortcut(new Shortcut(61, modifier | UiModifier.Shift));
-		zoomIn.addShortcut(new Shortcut(43, modifier));
-		zoomIn.addShortcut(new Shortcut(334, modifier));
+		var zoomIn = new Command("view.zoom-in", "Zoom In", function() setApplicationZoom(application.settings.current.applicationZoom + 10), new Shortcut(UiKey.Equal, modifier));
+		zoomIn.addShortcut(new Shortcut(UiKey.Equal, modifier | UiModifier.Shift));
+		zoomIn.addShortcut(new Shortcut(UiKey.KpAdd, modifier));
 		ui.commands.register(zoomIn);
-		ui.commands.register(new Command("view.zoom-out", "Zoom Out", function() setApplicationZoom(application.settings.current.applicationZoom - 10), new Shortcut(45, modifier)).addShortcut(new Shortcut(333, modifier)));
-		ui.commands.register(new Command("view.zoom-reset", "Reset Zoom", function() setApplicationZoom(100), new Shortcut(48, modifier)).addShortcut(new Shortcut(320, modifier)));
+		ui.commands.register(new Command("view.zoom-out", "Zoom Out", function() setApplicationZoom(application.settings.current.applicationZoom - 10), new Shortcut(UiKey.Minus, modifier)).addShortcut(new Shortcut(UiKey.KpSubtract, modifier)));
+		ui.commands.register(new Command("view.zoom-reset", "Reset Zoom", function() setApplicationZoom(100), new Shortcut(UiKey.Value0, modifier)).addShortcut(new Shortcut(UiKey.Kp0, modifier)));
 		ui.commands.register(new Command("view.notifications", "Show Notifications", function() showNotifications()));
 		// Starts or pauses recording in a `haxeon run --profile` session; does nothing without one.
 		ui.commands.register(new Command("profiler.toggle-recording", "Profiler: Toggle Recording", function() haxeon.ProfileRecording.toggle()));
@@ -784,26 +785,23 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			host.dismissLanguagePopup();
 			host.getNotifications().publish(ui.events.tabMovesFocus ? "Tab moves focus" : "Tab inserts indentation");
 			requestFrame();
-		}, new Shortcut(77 /* M */, UiModifier.Control), null, function() return ui.events.tabMovesFocus));
+		}, new Shortcut(UiKey.M, UiModifier.Control), null, function() return ui.events.tabMovesFocus));
 
-		// UiKey has no N/O/W/P constants, so these follow the raw-ASCII-code
-		// convention the canonical reference (app/src/Main.hx) uses for the same
-		// keys.
 		ui.commands.register(new Command("file.new", "New File", function() application.newDocument(),
-			new Shortcut(78 /* N */, UiModifier.Control)));
+			new Shortcut(UiKey.N, UiModifier.Control)));
 		ui.commands.register(new Command("file.open", "Open File...", openFileDialog,
-			new Shortcut(79 /* O */, UiModifier.Control)));
+			new Shortcut(UiKey.O, UiModifier.Control)));
 		ui.commands.register(new Command("file.open-folder", "Open Folder...", openFolderDialog,
-			new Shortcut(79 /* O */, UiModifier.Control | UiModifier.Shift)));
+			new Shortcut(UiKey.O, UiModifier.Control | UiModifier.Shift)));
 		// "doc:save" (controller.FileController) already covers the save-as-needed
 		// and disk-conflict-confirmation flows; this id just gives it a shortcut
 		// and a toolbar button rather than duplicating that logic.
 		ui.commands.register(new Command("file.save", "Save", function() application.commands.perform("doc:save", application.context),
 			new Shortcut(UiKey.S, UiModifier.Control)));
 		ui.commands.register(new Command("file.close-tab", "Close Tab", function() application.requestCloseActiveTab(),
-			new Shortcut(87 /* W */, UiModifier.Control)));
+			new Shortcut(UiKey.W, UiModifier.Control)));
 		ui.commands.register(new Command("file.reopen-closed-tab", "Reopen Closed Tab", function() host.reopenClosedTab(),
-			new Shortcut(84 /* T */, UiModifier.Control | UiModifier.Shift), function() return host.canReopenClosedTab()));
+			new Shortcut(UiKey.T, UiModifier.Control | UiModifier.Shift), function() return host.canReopenClosedTab()));
 		for (mode in [LayoutMode.Editor, LayoutMode.Agents]) {
 			var selected = mode;
 			ui.commands.register(new Command("view.mode-" + mode.id, "Use " + mode.label + " Layout", function() layoutModes.select(selected.id), null, function() return !phoneLayoutActive));
@@ -814,15 +812,15 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		if (capabilities.supports(HostCapability.Filesystem)) ui.commands.register(new Command("view.layout-right", "Toggle Right Panel",
 			function() { layoutControls.toggleRight(); requestFrame(); }, new Shortcut(UiKey.B, UiModifier.Control | UiModifier.Alt), function() return !phoneLayoutActive));
 		ui.commands.register(new Command("view.layout-menu", "Layout", showLayoutMenu,
-			new Shortcut(76 /* L */, UiModifier.Control | UiModifier.Alt), function() return !phoneLayoutActive));
+			new Shortcut(UiKey.L, UiModifier.Control | UiModifier.Alt), function() return !phoneLayoutActive));
 		ui.commands.register(new Command("view.toggle-palette", "Toggle Command Palette",
-			togglePalette, new Shortcut(80 /* P */, UiModifier.Control | UiModifier.Shift)));
+			togglePalette, new Shortcut(UiKey.P, UiModifier.Control | UiModifier.Shift)));
 		if (terminalTabs.terminalUiAvailable())
 			ui.commands.register(new Command("view.terminal", "Toggle Terminal", terminalTabs.toggleTerminal,
-				new Shortcut(96 /* ` */, UiModifier.Control), terminalTabs.canShowTerminal));
+				new Shortcut(UiKey.GraveAccent, UiModifier.Control), terminalTabs.canShowTerminal));
 		if (terminalTabs.terminalUiAvailable()) {
 			ui.commands.register(new Command("terminal:new", "New Terminal", terminalTabs.newTerminal,
-				new Shortcut(96 /* ` */, UiModifier.Control | UiModifier.Shift), terminalTabs.canCreateTerminal));
+				new Shortcut(UiKey.GraveAccent, UiModifier.Control | UiModifier.Shift), terminalTabs.canCreateTerminal));
 			ui.commands.register(new Command("terminal:browse", "Show Workspace Terminals", terminalTabs.openWorkspaceTerminals, null, function() return workbenchClient != null && workbenchClient.canReadTerminals()));
 			ui.commands.register(new Command("terminal:terminate", "Terminate Active Terminal", function() {
 				var terminal = terminalTabs.activeTerminal();
@@ -1154,11 +1152,17 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 
 	public function submit(frame:LayoutFrame):RenderNode {
 		if (host.commandView.input.readClipboard == null) {
-			host.commandView.input.readClipboard = function(handler) { ui.clipboard.readText(handler); };
+			// A read that fails or is cancelled pastes nothing, as before haxeon answered reads with a Result (c2de68891).
+			host.commandView.input.readClipboard = function(handler) {
+				ui.clipboard.readText(function(answer) switch answer {
+					case Ok(text): handler(text);
+					case Err(_):
+				});
+			};
 			host.commandView.input.writeClipboard = function(value) { ui.clipboard.writeText(value); return true; };
 		}
 		if (hostContext != null && hostContext.repaintOnly && rootSubmitted)
-			return ui.submitCached(viewBuilder, frame, ROOT_KEY);
+			return ui.submit(rootView, frame);
 		// The application's viewport is the safe area: system bars, a cutout and the keyboard are not ours to draw under.
 		var safeWidth = hostContext == null ? frame.width : Math.max(1.0, frame.width - hostContext.safeLeft - hostContext.safeRight);
 		var safeHeight = hostContext == null ? frame.height : Math.max(1.0, frame.height - hostContext.safeTop - hostContext.safeBottom);
@@ -1194,7 +1198,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			responsiveRightHidden, overlayOpen))
 			frameTick.value = frameTick.value + 1;
 		rootSubmitted = true;
-		var root = ui.submitCached(viewBuilder, frame, ROOT_KEY);
+		var root = ui.submit(rootView, frame);
 		if (explorerReturnPath != null && explorerRename == null && trashConfirmationHandler == null) {
 			var target:Null<RenderNode> = null;
 			root.walk(function(node) {
@@ -2175,7 +2179,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	function topBar():View {
 		// The dock's open regions and the frame rate are tracked reads of buildTopBar; the string holds the plain inputs.
 		return new RevisionScope("toolbar", function() return buildTopBar(),
-			phoneLayoutActive + ":" + viewportWidth + ":" + application.activeContext.revision + ":" + explorerRoot + ":" + workspaceStatus + ":" + terminalTabs.canShowTerminal() + ":" + terminalTabs.terminalCreationFailure() + ":" + (hostContext == null || hostContext.windowControls == null ? 0 : hostContext.windowControls.revision) + ":" + ui.animations.revision);
+			phoneLayoutActive + ":" + viewportWidth + ":" + application.activeContext.revision + ":" + explorerRoot + ":" + workspaceStatus + ":" + terminalTabs.canShowTerminal() + ":" + terminalTabs.terminalCreationFailure() + ":" + (hostContext == null || hostContext.windowControls == null ? 0 : hostContext.windowControls.revision));
 	}
 
 	function buildTopBar():View {
@@ -2332,7 +2336,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			dismissNotification: function() { center.dismissToast(); requestFrame(); },
 			toggleNotifications: function() { if (notificationsVisible) hideNotifications(); else showNotifications(); }
 		}), cursor + ":" + indentationDetails + ":" + remoteDetails + ":" + label + ":" + trailing + ":" +
-			host.getPluginStatusItems().revision + ":" + (notification == null ? 0 : notification.id) + ":" + center.revision + ":" + notificationsVisible + ":" + ui.animations.revision + ":" + application.settings.current.tabTooltipDelay);
+			host.getPluginStatusItems().revision + ":" + (notification == null ? 0 : notification.id) + ":" + center.revision + ":" + notificationsVisible + ":" + application.settings.current.tabTooltipDelay);
 	}
 
 	function showFilesScope():Void {
@@ -3010,6 +3014,27 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	public function scheduleFrame():Void {
 		if (hostContext != null) hostContext.requestFrame();
 	}
+}
+
+/**
+	The application's root component: its body is ExosuitApp.view, and every instance equals the last, so a frame where
+	nothing its build read changed reuses the submitted one. haxeon removed submitCached, the keyed reuse ExosuitApp
+	submitted with before (4904057d8); its key never changed, so this keeps what it did.
+**/
+private class ExosuitRoot implements View {
+	final make:Void->View;
+
+	public function new(@:escaping make:Void->View)
+		this.make = make;
+
+	public function scopeKey():Null<String>
+		return "exosuit-root";
+
+	public function inputsEqual(previous:View):Bool
+		return previous is ExosuitRoot && (cast previous:ExosuitRoot).make == make;
+
+	public function body(context:haxeon.ui.core.BuildContext):ViewRoot
+		return make().build(context);
 }
 
 /**
