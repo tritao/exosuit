@@ -2262,11 +2262,12 @@ class UiWorkbenchHost implements WorkbenchHost {
 	function languagePopup(content:NkView):NkView {
 		var area = textInputArea();
 		if (area == null) area = languageArea;
-		var popup = new Popup("language-popup", content, area == null ? 0.0 : area.x,
-			area == null ? 0.0 : area.y + area.height, null, dismissLanguagePopup);
-		popup.modal = false;
-		popup.anchorRectProvider = caretRectProvider;
-		return popup;
+		// Popup places itself by an anchor rectangle given when it is described (haxeon 892c37c80), no longer by a provider
+		// read after layout: the caret's rectangle now.
+		var provider = caretRectProvider;
+		var caret = provider == null ? null : provider();
+		return new Popup("language-popup", content, area == null ? 0.0 : area.x,
+			area == null ? 0.0 : area.y + area.height, null, dismissLanguagePopup, anchor: caret, modal: false);
 	}
 
 	function buildLanguagePopupContent():NkView {

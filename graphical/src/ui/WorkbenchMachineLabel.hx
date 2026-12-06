@@ -98,9 +98,8 @@ class WorkbenchMachineLabel implements View {
 			children.push(new KeyedView("directory", new Muted(new MiddleEllipsisText("machine-row-directory",
 				WorkbenchGroupLabel.shortDirectory(folder, null), true, new TextStyleOverride(null, 12)).makeNode)));
 		var row = new Row("workbench-machine-row", children, style);
-		var tooltip = new haxeon.ui.widgets.overlays.Tooltip("machine-row-tooltip", row, new Text(description), 0, 28);
-		tooltip.requirePointerMovement = true;
-		tooltip.fillAnchor = true;
+		var tooltip = new haxeon.ui.widgets.overlays.Tooltip("machine-row-tooltip", row, new Text(description), 0, 28,
+			fillAnchor: true, requirePointerMovement: true);
 		var label = new haxeon.ui.core.RootModifier();
 		label.semantics = new Semantics(AccessibilityRole.Text, description);
 		return context.build(tooltip, label);

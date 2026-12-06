@@ -54,8 +54,7 @@ class EditorBreadcrumbs implements View {
 		style.width = LayoutAxis.grow();
 		style.height = LayoutAxis.fixed(28);
 		style.background = background;
-		var scroll = new ScrollView("editor-breadcrumbs:" + document.id, row, style, ScrollAxis.Horizontal);
-		scroll.showScrollbar = false;
+		var scroll = new ScrollView("editor-breadcrumbs:" + document.id, row, style, ScrollAxis.Horizontal, showScrollbar: false);
 		return scroll.build(context);
 	}
 

@@ -39,9 +39,10 @@ class WorkbenchGroupLabel implements View {
 		if (anotherWindow) children.push(new KeyedView("window", new MutedDirectory(WorkbenchMachineLabel.OTHER_WINDOW)));
 		var row = new Row("workbench-group-label", children, style);
 		var tooltip = new haxeon.ui.widgets.overlays.Tooltip("group-directory-tooltip", row,
-			new Text((directory == null ? name : name + "\n" + directory) + (anotherWindow ? "\n" + WorkbenchMachineLabel.OTHER_WINDOW_TIP : "")), 0, 28);
-		tooltip.requirePointerMovement = true;
-		tooltip.fillAnchor = true;
+			new Text((directory == null ? name : name + "
+" + directory) + (anotherWindow ? "
+" + WorkbenchMachineLabel.OTHER_WINDOW_TIP : "")), 0, 28,
+			fillAnchor: true, requirePointerMovement: true);
 		var semantics = new Semantics(AccessibilityRole.Text);
 		semantics.label = "Group " + name + (workspaceName == null ? "" : " in workspace " + workspaceName)
 			+ (directory == null ? "" : " · " + directory);

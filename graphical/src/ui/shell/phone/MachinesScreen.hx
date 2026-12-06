@@ -181,8 +181,7 @@ class MachinesScreen extends PhoneUi implements View {
 				var address = new TextField("phone-pairing-url", pairingUrl, function(value) {
 					pairingUrl = value;
 					host.refresh();
-				}, label:"One-time pairing URL", placeholder:"wss://…/pair/…?secret=…", ellipsizeWhenUnfocused:true);
-				address.style.width = LayoutAxis.grow();
+				}, growWidth(), label:"One-time pairing URL", placeholder:"wss://…/pair/…?secret=…", ellipsizeWhenUnfocused:true);
 				var paste = new Button("Paste", null, function() {
 					try context.clipboard.readText(function(pasted) {
 						var trimmed = StringTools.trim(pasted == null ? "" : pasted);
@@ -211,6 +210,13 @@ class MachinesScreen extends PhoneUi implements View {
 			s.width = LayoutAxis.stretch();
 			s.childGap = 8;
 		});
+	}
+
+	/** A text field's style is final: its width goes in at construction. */
+	static function growWidth():LayoutStyle {
+		var style = new LayoutStyle();
+		style.width = LayoutAxis.grow();
+		return style;
 	}
 
 	static function rowStyle():LayoutStyle {

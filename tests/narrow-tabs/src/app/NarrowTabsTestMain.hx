@@ -31,14 +31,16 @@ class NarrowTabsTestMain {
 			var context = new UiContext(session, fonts, ui.ExosuitPalette.theme(dark));
 			var labels = ["Terminal 1", "Terminal 2", "Terminal 3", "Terminal with a very long descriptive session title"];
 			var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.grow();
-			var tabs:Tabs = null;
-			// A controlled Tabs reports the requested key to its owner, which stores it (upstream 70c42495).
-			tabs = new Tabs("terminal-sessions", [for (label in labels) new TabItem(label, label, new Text("page: " + label))],
-				labels[0], function(key) tabs.selectedKey = key, style, null, null, null, null, TabsSelectionMode.Controlled);
-			tabs.headerRevision = function() return "stable";
+			// A controlled Tabs reports the requested key to its owner, which stores it and describes the strip again with it
+			// (upstream 70c42495; descriptions are read-only since fb5e49925).
+			var selected = labels[0];
+			var items = [for (label in labels) new TabItem(label, label, new Text("page: " + label))];
+			function tabs():Tabs
+				return new Tabs("terminal-sessions", items, selected, function(key) selected = key, style,
+					selectionMode: TabsSelectionMode.Controlled);
 			for (width in [180.0, 120.0, 700.0, 90.0, 320.0]) for (label in labels) {
-				tabs.selectedKey = label;
-				var root = context.submit(tabs, new LayoutFrame(width, 200));
+				selected = label;
+				var root = context.submit(tabs(), new LayoutFrame(width, 200));
 				var previousRight:Float = -1e9;
 				for (name in labels) {
 					var tab = header(root, name);
@@ -55,27 +57,27 @@ class NarrowTabsTestMain {
 						"selected tab not revealed at " + width + ": " + label + " x=" + bounds.x);
 				}
 			}
-			tabs.selectedKey = labels[0];
+			selected = labels[0];
 			var frame = new LayoutFrame(180, 200);
-			var root = context.submit(tabs, frame);
+			var root = context.submit(tabs(), frame);
 			var first = header(root, labels[0]);
 			require(context.focusWidget(first.id), "could not focus tab");
 			context.key(UiEventKind.KeyDown, UiKey.Right);
-			root = context.submit(tabs, frame);
-			require(tabs.selectedKey == labels[1] && header(root, labels[1]).globalBounds().x >= 0, "keyboard selection did not reveal next tab");
+			root = context.submit(tabs(), frame);
+			require(selected == labels[1] && header(root, labels[1]).globalBounds().x >= 0, "keyboard selection did not reveal next tab");
 			var before = header(root, labels[0]).globalBounds().x;
 			context.scroll(20, 10, 0, 80);
-			root = context.submit(tabs, frame);
+			root = context.submit(tabs(), frame);
 			require(header(root, labels[0]).globalBounds().x < before, "vertical mouse wheel did not scroll tab rail");
 			var after = header(root, labels[0]).globalBounds().x;
-			root = context.submit(tabs, frame);
+			root = context.submit(tabs(), frame);
 			require(header(root, labels[0]).globalBounds().x == after, "layout snapped back after manual scroll");
 			var third = header(root, labels[2]).globalBounds();
 			var clickX = Math.min(179, third.x + third.width / 2);
 			context.pointerDown(clickX, third.y + third.height / 2, 0);
 			context.pointerUp(clickX, third.y + third.height / 2, 0);
-			root = context.submit(tabs, frame);
-			require(tabs.selectedKey == labels[2], "pointer hit testing did not follow the scrolled tab");
+			root = context.submit(tabs(), frame);
+			require(selected == labels[2], "pointer hit testing did not follow the scrolled tab");
 			context.dispose();
 		}
 		fonts.dispose();

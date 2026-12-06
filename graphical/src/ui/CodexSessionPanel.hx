@@ -194,10 +194,14 @@ class CodexSessionPanel implements View {
   }
 
   static function quietButton(label:String, action:Void->Void, ?key:String, ?enabled:Bool, ?leadingIcon:IconName, ?iconSize:Float,
-      ?accessibilityLabel:String, ?leadingView:View, ?ellipsizeLabel:Bool, ?onClickEvent:UiEvent->Void):Button {
+      ?accessibilityLabel:String, ?leadingView:View, ?ellipsizeLabel:Bool, ?onClickEvent:UiEvent->Void, ?width:LayoutAxis,
+      ?height:LayoutAxis, ?padding:Insets, ?childGap:Float):Button {
+    // A button's style is final: callers give its size here rather than editing it afterwards.
     var compact = new LayoutStyle();
-    compact.height = LayoutAxis.fixed(30);
-    compact.padding = new Insets(8, 4, 8, 4);
+    compact.height = height == null ? LayoutAxis.fixed(30) : height;
+    compact.padding = padding == null ? new Insets(8, 4, 8, 4) : padding;
+    if (width != null) compact.width = width;
+    if (childGap != null) compact.childGap = childGap;
     return new Button(label, compact, action, key, enabled, ButtonVariant.Navigation, null, ["viewport-tool"], leadingIcon, null,
       leadingView, null, null, ellipsizeLabel, iconSize, accessibilityLabel, onClickEvent);
   }
@@ -228,7 +232,9 @@ class CodexSessionPanel implements View {
     this.openLink = openLink;
     this.workspaceActions = workspaceActions;
     this.autoFocusPrompt = autoFocusPrompt == null ? function() return true : autoFocusPrompt;
-    sessionScroll = new SessionScroll(this.autoFocusPrompt);
+    sessionScroll = new SessionScroll();
+    var focusesPrompt = this.autoFocusPrompt;
+    sessionScroll.touchHost = function() return !focusesPrompt();
     var body = new SessionBody(this);
     session = new TrackedScope("codex-session", function():View {
       changes.value;
@@ -428,8 +434,8 @@ class CodexSessionPanel implements View {
       invalidate();
     }, inputStyle, providerName(view.record.provider) + " prompt", multiline:true,
       // Enter sends (Shift+Enter is the newline), so the on-screen keyboard's action key is Send.
-      imeAction:5, placeholder:"Message " + providerName(view.record.provider) + "…",
-      enabled:client.canControlAgents() && (connectionReady || promptResumes));
+      placeholder:"Message " + providerName(view.record.provider) + "…",
+      enabled:client.canControlAgents() && (connectionReady || promptResumes), imeAction:5);
     var stop = new Button("Stop", null,
       function() client.agentAction(id, "stop", "", null), "codex-stop", control && connectionReady);
     var headerStyle = new LayoutStyle();
@@ -488,8 +494,8 @@ class CodexSessionPanel implements View {
         var worktreeAction:Void->Void = cast workspaceActions.selectWorktree;
         var worktreeAvailable:Void->Bool = cast workspaceActions.canSelectWorktree;
         var worktree = quietButton(label + " ▾", function() { if (menuValid() && worktreeAvailable()) worktreeAction(); }, "agent-select-worktree",
-          worktreeAvailable(), null, null, "Select worktree", new SessionLineIcon("worktree", tokens.textSecondary), true);
-        worktree.style.width = LayoutAxis.grow(124, 220);
+          worktreeAvailable(), null, null, "Select worktree", new SessionLineIcon("worktree", tokens.textSecondary), true,
+          width: LayoutAxis.grow(124, 220));
         stripItems.push(new KeyedView("worktree", new SessionDirectoryTooltip(worktree, view.record.cwd)));
       } else stripItems.push(new KeyedView("workspace-context", new MiddleEllipsisText("workspace-context", workspaceActions.context(), true,
         TextStyleOverride.text(12, null, tokens.textSecondary))));
@@ -499,8 +505,8 @@ class CodexSessionPanel implements View {
         var branchAction:Void->Void = cast workspaceActions.selectBranch;
         var branchAvailable:Void->Bool = cast workspaceActions.canSelectBranch;
         var branch = quietButton(label + " ▾", function() { if (menuValid() && branchAvailable()) branchAction(); }, "agent-select-branch",
-          branchAvailable(), null, null, "Select branch", new SessionLineIcon("branch", tokens.textSecondary), true);
-        branch.style.width = LayoutAxis.grow(112, 180);
+          branchAvailable(), null, null, "Select branch", new SessionLineIcon("branch", tokens.textSecondary), true,
+          width: LayoutAxis.grow(112, 180));
         hasBranch = true;
         stripTrailing.push(new KeyedView("branch", new SettingMenuButton(branch, label)));
       }
@@ -1039,7 +1045,7 @@ class CodexSessionPanel implements View {
     var send = new Button("", sendStyle, function() submitAction(piActive ? "queue" : "prompt"), "codex-send",
       (piActive ? canQueue : canSend) && imagesSupported && !contextLoading && !imageUploading && promptBytes <= submitLimit && (StringTools.trim(prompt) != "" || imageDrafts.length > 0),
       ButtonVariant.Primary, null, null, IconName.ArrowUp, null, null, null, null, null, 16, piActive ? "Queue message" : "Send");
-    var hint = new Text(deliveryUncertain ? "Sending is paused until you confirm the last message" : (piActive ? (view.requests.length > 0 ? "Answer the request, or use Queue / Steer" : "Enter to queue · Shift+Enter for newline") : "Enter to send · Shift+Enter for newline") + (view.commands == null ? "" : " · / commands · $ skills"), paragraph("").style, tokens.mutedText);
+    var hint = new Text(deliveryUncertain ? "Sending is paused until you confirm the last message" : (piActive ? (view.requests.length > 0 ? "Answer the request, or use Queue / Steer" : "Enter to queue · Shift+Enter for newline") : "Enter to send · Shift+Enter for newline") + (view.commands == null ? "" : " · / commands · $ skills"), paragraph("").style, tokens.textSecondary);
     var footerControls:Array<KeyedView> = [];
     if (piActive) {
       var steer = new Button("Steer now",null,function() submitAction("steer"),"agent-steer",
@@ -1086,8 +1092,7 @@ class CodexSessionPanel implements View {
           }));
         }
         showMenu(items, event, settingValid);
-      });
-      chooser.style.width = LayoutAxis.fixed(145); chooser.style.padding = new Insets(4, 4, 4, 4); chooser.style.childGap = 4;
+      }, width: LayoutAxis.fixed(145), padding: new Insets(4, 4, 4, 4), childGap: 4);
       modelControls.push(new KeyedView("chooser", new SettingMenuButton(chooser, modelLabel)));
       if (view.modelsNext != null)
         moreModels = new Button("More models", null, function() client.agentAction(id, "models", "", view.modelsNext), null, control && !working);
@@ -1119,9 +1124,7 @@ class CodexSessionPanel implements View {
         }));
       }
       showMenu(items, event, effortValid);
-    });
-    effortChooser.style.width = LayoutAxis.fixed(90);
-    effortChooser.style.padding = new Insets(4, 4, 4, 4); effortChooser.style.childGap = 4;
+    }, width: LayoutAxis.fixed(90), padding: new Insets(4, 4, 4, 4), childGap: 4);
     modelControls.push(new KeyedView("effort", new SettingMenuButton(effortChooser, effortText)));
     if (moreModels != null) modelControls.push(new KeyedView("more", moreModels));
     if (view.record.provider == "pi") {
@@ -1226,9 +1229,8 @@ class CodexSessionPanel implements View {
       }, "agent-add-image", control && connectionReady && (imageUploading || imageDrafts.length < 2),
         imageUploading ? IconName.Close : null, 16,
         imageUploading ? "Cancel image upload" : imageError == null ? "Add image" : "Try image again",
-        imageUploading ? null : new SessionLineIcon("attachment", tokens.textSecondary));
-      imageAction.style.width = LayoutAxis.fixed(34);
-      imageAction.style.height = LayoutAxis.fixed(34); imageAction.style.padding = new Insets(9, 9, 9, 9);
+        imageUploading ? null : new SessionLineIcon("attachment", tokens.textSecondary),
+        width: LayoutAxis.fixed(34), height: LayoutAxis.fixed(34), padding: new Insets(9, 9, 9, 9));
       contextActions.push(new KeyedView("image-action", imageAction));
     }
     for (index in 0...imageDrafts.length) {
@@ -1239,8 +1241,7 @@ class CodexSessionPanel implements View {
         TextStyleOverride.text(12, null, tokens.textSecondary));
       var removeImage = quietButton("", function() {
         imageDrafts.splice(imageIndex, 1); contextRevision++; client.removeAgentImage(id, image.id); frame();
-      }, "agent-remove-image-" + index, null, IconName.Close, 14, "Remove image");
-      removeImage.style.width = LayoutAxis.fixed(30);
+      }, "agent-remove-image-" + index, null, IconName.Close, 14, "Remove image", width: LayoutAxis.fixed(30));
       contextRows.push(new KeyedView("image-" + image.key, new Row("agent-image-" + image.key, [
         new KeyedView("thumbnail", new SessionDraftThumbnail("draft-preview-" + image.key, image.name, image.bytes)),
         new KeyedView("name", imageLabel), new KeyedView("remove", removeImage)
@@ -1253,9 +1254,8 @@ class CodexSessionPanel implements View {
       var readContext:(String, (Null<String>, Null<String>)->Void)->Void = cast workspaceActions.readContext;
       var addContext = quietButton("", function() {
         addingContext = !addingContext; contextGeneration++; contextLoading = false; contextError = null; invalidate();
-      }, "agent-add-context", control && connectionReady, IconName.NewFile, 16, addingContext ? "Cancel adding text" : "Add workspace text");
-      addContext.style.width = LayoutAxis.fixed(34);
-      addContext.style.height = LayoutAxis.fixed(34); addContext.style.padding = new Insets(9, 9, 9, 9);
+      }, "agent-add-context", control && connectionReady, IconName.NewFile, 16, addingContext ? "Cancel adding text" : "Add workspace text",
+        width: LayoutAxis.fixed(34), height: LayoutAxis.fixed(34), padding: new Insets(9, 9, 9, 9));
       contextActions.push(new KeyedView("add", addContext));
       if (addingContext) {
         var pathStyle = new LayoutStyle(); pathStyle.width = LayoutAxis.grow(); pathStyle.height = LayoutAxis.fixed(32);
@@ -1292,8 +1292,7 @@ class CodexSessionPanel implements View {
         TextStyleOverride.text(12, null, tokens.textSecondary));
       var removeText = quietButton("", function() {
         textContext.splice(fileIndex, 1); contextRevision++; invalidate();
-      }, "agent-remove-context-" + index, null, IconName.Close, 14, "Remove");
-      removeText.style.width = LayoutAxis.fixed(30);
+      }, "agent-remove-context-" + index, null, IconName.Close, 14, "Remove", width: LayoutAxis.fixed(30));
       contextRows.push(new KeyedView("file-" + index, new Row("agent-context-file-" + index, [
         new KeyedView("path", pathLabel), new KeyedView("remove", removeText)
       ], fileStyle)));
@@ -1332,8 +1331,7 @@ class CodexSessionPanel implements View {
     scrollStyle.width = LayoutAxis.grow();
     scrollStyle.background = tokens.surface;
     var session = new ScrollView("codex-session-viewport", new Column("codex-session", rows, viewport), scrollStyle,
-      haxeon.ui.widgets.scroll.ScrollView.ScrollAxis.Vertical, sessionScroll);
-    session.fillViewport = true;
+      haxeon.ui.widgets.scroll.ScrollView.ScrollAxis.Vertical, sessionScroll, fillViewport: true);
     return session.build(context);
   }
 }
@@ -1352,11 +1350,12 @@ private class SessionBody implements View {
  */
 private class SessionScroll extends ScrollController {
   static inline final KEYBOARD_STEP:Float = 120;
-  final touchHost:Void->Bool;
-  public function new(autoFocusPrompt:Void->Bool) {
-    super();
-    touchHost = function() return !autoFocusPrompt();
-  }
+  /**
+   * Whether this is a touch host, set by the panel after construction: a subclass constructor stands for
+   * ScrollController's, which does not let it keep a closure passed in.
+   */
+  public var touchHost:Void->Bool = function() return false;
+  public function new() super();
   override function updateMetrics(viewportWidth:Float, viewportHeight:Float, contentWidth:Float, contentHeight:Float):Void {
     var shrank = hasMetrics && viewportHeight < this.viewportHeight - KEYBOARD_STEP && touchHost();
     super.updateMetrics(viewportWidth, viewportHeight, contentWidth, contentHeight);
@@ -1372,8 +1371,7 @@ private class SessionDirectoryTooltip implements View {
   public function body(context:BuildContext):ViewRoot {
     var tip = new TabTooltip("session-directory-tooltip", new SettingMenuButton(button, path), new Text(path),
       function() return new haxeon.ui.Rect(0, 0, context.viewportWidth, context.viewportHeight),
-      config.Settings.DEFAULT_TOOLTIP_DELAY, haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement.Above);
-    tip.fillAnchor = true;
+      config.Settings.DEFAULT_TOOLTIP_DELAY, haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement.Above, fillAnchor: true);
     var width = new RootModifier();
     width.width = LayoutAxis.grow(124, 220);
     return context.build(tip, width);
@@ -1438,12 +1436,12 @@ private class AgentTranscript implements View {
       if (follow && controller.jumpTo(controller.offsetX, controller.maxScrollY)) context.requestLayoutFeedback();
       if (forceFollow) followed();
     });
-    var scroll = new ScrollView("codex-activity",measured.modify(content),style, haxeon.ui.widgets.scroll.ScrollView.ScrollAxis.Vertical, controller);
-    scroll.onScroll = function(_) invalidate();
-    scroll.contentExtentProvider = function(width,height) {
-      var geometry = history == null ? null : history.resolved;
-      return {width:width,height:geometry == null ? height : Math.max(geometry.height,geometry.contentBounds.y+geometry.contentBounds.height)};
-    };
+    var scroll = new ScrollView("codex-activity",measured.modify(content),style, haxeon.ui.widgets.scroll.ScrollView.ScrollAxis.Vertical, controller,
+      onScroll: function(_) invalidate(),
+      contentExtentProvider: function(width,height) {
+        var geometry = history == null ? null : history.resolved;
+        return {width:width,height:geometry == null ? height : Math.max(geometry.height,geometry.contentBounds.y+geometry.contentBounds.height)};
+      });
     var transcript = new RootModifier();
     transcript.on(UiEventKind.KeyDown, function(_) invalidate());
     transcript.on(UiEventKind.PointerUp, function(_) invalidate());

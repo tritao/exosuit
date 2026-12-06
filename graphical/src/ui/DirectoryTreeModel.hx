@@ -227,7 +227,7 @@ class DirectoryTreeModel implements ExplorerTreeModel {
 	public function buildItem(key:String):View {
 		track();
 		return new MiddleEllipsisText("filename", rowLabel(key), false,
-			new TextStyleOverride(null, fontSize, null, TextWrap.None, null, null, null, theme.tokens.text));
+			new TextStyleOverride(null, fontSize, null, TextWrap.None, null, null, null, theme.tokens.textPrimary));
 	}
 
 	public function buildItemWithIcons(key:String, expanded:Bool, atlas:SetiIconAtlas, dark:Bool):View {
@@ -249,17 +249,18 @@ class DirectoryTreeModel implements ExplorerTreeModel {
 			expanded ? haxeon.ui.icons.IconName.FolderOpen : haxeon.ui.icons.IconName.FolderClosed, 16, theme.tokens.textSecondary)));
 		else children.push(new KeyedView("icon", new SetiFileIcon(atlas, name, dark, true)));
 		var decoration = decorationProvider == null ? null : decorationProvider.forPath(key);
-		var foreground = decoration == null ? theme.tokens.text : decorationColor(decoration);
+		var foreground = decoration == null ? theme.tokens.textPrimary : decorationColor(decoration);
+		var filenameStyle = new LayoutStyle();
+		filenameStyle.clipHorizontal = true;
 		var filename = new SizedBox("filename-box", new MiddleEllipsisText("filename", name, false,
-			new TextStyleOverride(null, fontSize, null, TextWrap.None, null, null, null, foreground)));
-		filename.style.clipHorizontal = true;
+			new TextStyleOverride(null, fontSize, null, TextWrap.None, null, null, null, foreground)), style: filenameStyle);
 		children.push(new KeyedView("name", filename));
 		if (busyExpansions.exists(key)) {
 			var indicatorStyle = new LayoutStyle();
 			indicatorStyle.width = LayoutAxis.fixed(16.0);
 			indicatorStyle.height = LayoutAxis.fixed(3.0);
-			var indicator = new haxeon.ui.widgets.controls.ProgressBar("folder-loading", 0.0, 0.0, 1.0, "Loading folder", indicatorStyle);
-			indicator.mode = haxeon.ui.widgets.controls.ProgressBar.ProgressMode.Indeterminate;
+			var indicator = new haxeon.ui.widgets.controls.ProgressBar("folder-loading", 0.0, 0.0, 1.0, "Loading folder", indicatorStyle,
+				haxeon.ui.widgets.controls.ProgressBar.ProgressMode.Indeterminate);
 			children.push(new KeyedView("loading", indicator));
 		}
 		if (decoration != null) children.push(new KeyedView("decoration", new ResourceDecorationBadge(decoration, fontSize)));
@@ -298,7 +299,7 @@ class DirectoryTreeModel implements ExplorerTreeModel {
 	}
 
 	function decorationColor(value:PluginResourceDecoration):haxeon.ui.Color return switch value.color {
-		case Text: theme.tokens.text;
+		case Text: theme.tokens.textPrimary;
 		case Secondary: theme.tokens.textSecondary;
 		case Accent: theme.tokens.accent;
 		case Success: theme.tokens.success;

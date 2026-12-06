@@ -24,7 +24,7 @@ class SessionDraftThumbnail implements View {
    var style = new LayoutStyle(); style.width = LayoutAxis.fixed(48); style.height = LayoutAxis.fixed(48);
    style.background = context.theme.tokens.surfaceSunken;
    if (state.image == null) return new RenderNode(context.id("thumbnail-unavailable"), LayoutVisualKind.Box, style);
-   var view = new ImageView("image", cast state.image, name + " preview", style); view.fit = ImageFit.Contain;
+   var view = new ImageView("image", cast state.image, name + " preview", style, ImageFit.Contain);
    return view.build(context);
   });
  }

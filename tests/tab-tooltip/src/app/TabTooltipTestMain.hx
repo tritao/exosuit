@@ -81,8 +81,7 @@ private class NarrowTooltipFixture implements haxeon.ui.core.View {
 		var tooltip = new TabTooltip("narrow-tooltip", new haxeon.ui.widgets.text.Text("+", anchorStyle),
 			new haxeon.ui.widgets.text.Text("Open", null, null,
 				new haxeon.ui.core.TextStyleOverride(null, 13, null, haxeon.ui.TextStyle.TextWrap.WordCharacter)),
-			function() return new Rect(0, 0, 800, 600), 0, placement, group, true);
-		tooltip.startAtAnchorMiddle = midpoint;
+			function() return new Rect(0, 0, 800, 600), 0, placement, group, true, startAtAnchorMiddle: midpoint);
 		return tooltip.build(context);
 	}
 }
@@ -255,21 +254,8 @@ class TabTooltipTestMain {
 		require(visible, "configured delay was ignored");
 		delay.cancel(); delay.start(); delay.dispose(); scheduler.advance(2); delay.start();
 		require(!visible && scheduler.activeCount == 0 && reveals == 2, "removed tab retained or restarted its timer");
-		var left = TabTooltip.place(-50, 40, 0, 400);
-		require(left.x == 56 && left.y == 44, "clipped tab tooltip was not anchored inside the rail");
-		var right = TabTooltip.place(390, 52, 0, 400);
-		require(right.x + 390 + right.width + 20 <= 394 && right.y == 56, "tooltip ignored rail edge or tab height");
-		var narrow = TabTooltip.place(20, 40, 20, 100);
-		require(narrow.width == 68 && narrow.x == 6, "tooltip padding was not included in width clamping");
-		var middle = TabTooltip.place(100, 40, 0, 800, 80, 100);
-		require(middle.x == 80, "tooltip did not start at tab midpoint when space was available");
-		var middleEdge = TabTooltip.place(700, 40, 0, 800, 60, 180);
-		require(middleEdge.x == -86, "midpoint tooltip did not shift left to stay inside the rail");
-		var viewport = new Rect(0, 0, 800, 600);
-		var activity = TabTooltip.placeRight(new Rect(0, 80, 40, 40), 100, 30, viewport);
-		require(activity.x == 48 && activity.y == 5, "activity tooltip must prefer right and center vertically");
-		var edge = TabTooltip.placeRight(new Rect(760, 580, 40, 40), 100, 30, viewport);
-		require(edge.x == -108 && 580 + edge.y + 30 <= 594, "right tooltip did not flip or clamp at viewport edges");
+		// Tooltip.place and placeRight are gone on haxeon main (892c37c80): a LayoutAnchor places the tooltip in the layout
+		// solve, and the fixtures below check where it lands.
 		var fonts = haxeon.ui.FontCollection.create();
 		fonts.add(Sys.getCwd() + "/../../haxeon/packages/ui/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
 		checkTooltipTypography(fonts);
@@ -349,7 +335,7 @@ class TabTooltipTestMain {
 		for (fontSize in [11.0, 13.0, 13.5, 17.25]) {
 			var style = new haxeon.ui.TextStyle(fontSize);
 			var paragraph = new haxeon.ui.TextStyle.ParagraphStyle(haxeon.ui.TextStyle.TextWrap.None);
-			var layout = haxeon.ui.TextLayout.createStyled(fonts, "Open", 10000, style, paragraph);
+			var layout = haxeon.ui.TextLayout.create(fonts, "Open", 10000, style, paragraph);
 			var fullWidth = layout.measure().width;
 			for (middle in [false, true]) {
 				for (available in [fullWidth + 0.5, fullWidth, fullWidth - 0.5, 1.0, 0.0]) {
@@ -380,10 +366,10 @@ class TabTooltipTestMain {
 		var treeStyle = new haxeon.ui.LayoutStyle();
 		treeStyle.width = haxeon.ui.LayoutAxis.fixed(200);
 		treeStyle.height = haxeon.ui.LayoutAxis.fixed(150);
-		var tree = new haxeon.ui.widgets.collections.TreeView("focus-tree", new ExplorerInputModel(), treeStyle);
+		var tree = new haxeon.ui.widgets.collections.TreeView("focus-tree", new ExplorerInputModel(), treeStyle,
+			onItemClicked: function(_, _) { /* Preview presentation preserves focus. */ });
 		var treeFocused = false;
 		var commands:Array<String> = [];
-		tree.onItemClicked = function(_, _) { /* Preview presentation preserves focus. */ };
 		var treeInput = new ui.ExplorerTreeInput(tree, function() { treeFocused = true; }, function(command) { commands.push(command); });
 		var treeRoot = context.submit(treeInput, new haxeon.ui.LayoutFrame(800, 600));
 		var row:haxeon.ui.core.RenderNode = null;

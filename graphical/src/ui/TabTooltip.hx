@@ -4,25 +4,29 @@ import config.Settings;
 import haxeon.ui.widgets.overlays.Tooltip.TooltipHoverGroup;
 
 import haxeon.ui.Rect;
+import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.View;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.widgets.overlays.Tooltip;
 import haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement;
 
-/** Editor defaults for UIKit's positioned tooltip. */
-class TabTooltip extends Tooltip {
-	public function new(key:String, anchor:View, content:View, boundsProvider:Void->Rect,
+/**
+	Editor defaults for UIKit's positioned tooltip. Its settings are final, so the ones callers used to set afterwards
+	(startAtAnchorMiddle, fillAnchor, requirePointerMovement, showWhen) are constructor arguments, given by name. It holds
+	the Tooltip rather than extending it: a subclass constructor stands for Tooltip's, which does not let it keep the
+	closures it passes on.
+**/
+class TabTooltip implements View {
+	final tooltip:Tooltip;
+
+	public function new(key:String, anchor:View, content:View, @:escaping boundsProvider:Void->Rect,
 			delaySeconds:Float = Settings.DEFAULT_TOOLTIP_DELAY, placement:TooltipPlacement = Below,
-			?hoverGroup:TooltipHoverGroup, groupVisible:Bool = false) {
-		super(key, anchor, content);
-		this.boundsProvider = boundsProvider;
-		this.delaySeconds = delaySeconds;
-		this.placement = placement;
-		this.hoverGroup = hoverGroup;
-		this.groupVisible = groupVisible;
+			?hoverGroup:TooltipHoverGroup, groupVisible:Bool = false, startAtAnchorMiddle:Bool = false,
+			fillAnchor:Bool = false, requirePointerMovement:Bool = false, @:escaping ?showWhen:Void->Bool) {
+		tooltip = new Tooltip(key, anchor, content, placement: placement, delaySeconds: delaySeconds, hoverGroup: hoverGroup,
+			groupVisible: groupVisible, boundsProvider: boundsProvider, startAtAnchorMiddle: startAtAnchorMiddle,
+			fillAnchor: fillAnchor, showWhen: showWhen, requirePointerMovement: requirePointerMovement);
 	}
-	public static function place(anchorX:Float, anchorHeight:Float, railX:Float, railWidth:Float,
-			preferredOffset:Float = 0, ?boxWidth:Float):{x:Float, y:Float, width:Float}
-		return Tooltip.place(anchorX, anchorHeight, railX, railWidth, preferredOffset, boxWidth);
-	public static function placeRight(anchor:Rect, width:Float, height:Float, viewport:Rect):{x:Float, y:Float, width:Float}
-		return Tooltip.placeRight(anchor, width, height, viewport);
+
+	public function body(context:BuildContext):ViewRoot return tooltip.body(context);
 }

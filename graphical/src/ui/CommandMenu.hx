@@ -52,9 +52,7 @@ class CommandMenu implements View {
 				if (isCurrent()) registry.perform(entry.command, commandContext);
 			}, targetValid && registry.isValid(entry.command, commandContext)));
 		}
-		var menu = new Menu(surfaceKey, items, x, y, dismiss);
-		menu.selectFirstOnOpen = selectFirstOnOpen;
-		menu.onOutsideClick = onOutsideClick;
+		var menu = new Menu(surfaceKey, items, x, y, dismiss, onOutsideClick, selectFirstOnOpen);
 		return menu.build(context);
 	}
 }

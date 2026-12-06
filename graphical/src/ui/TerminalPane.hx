@@ -741,10 +741,8 @@ class TerminalPane implements AgentTerminalPanel {
 			var status = new haxeon.ui.widgets.text.MiddleEllipsisText("terminal-control-status",controlStatusText,false,
 				haxeon.ui.core.TextStyleOverride.text(ExosuitPalette.WORKBENCH_TEXT_SIZE));
 			var hint = new haxeon.ui.widgets.overlays.Tooltip("terminal-control-status-tip",status,
-				new haxeon.ui.widgets.text.Text(controlStatusText));
-			hint.fillAnchor = true;
-			hint.placement = haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement.Below;
-			hint.showWhen = function() return status.truncated;
+				new haxeon.ui.widgets.text.Text(controlStatusText), placement: haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement.Below,
+				fillAnchor: true, showWhen: function() return status.truncated);
 			var controls:Array<haxeon.ui.widgets.KeyedView> = [new haxeon.ui.widgets.KeyedView("status",hint)];
 			if (controlActionText.length > 0) {
 				var buttonStyle = new LayoutStyle();

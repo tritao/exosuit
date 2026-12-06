@@ -79,8 +79,8 @@ class SessionQuestionForm implements View {
        if (value && draft.selected.indexOf(option.label) < 0) draft.selected.push(option.label);
        else if (!value) draft.selected.remove(option.label);
        frame();
-      });
-      check.enabled=enabled; children.push(new KeyedView("option-"+optionIndex,check));
+      }, enabled:enabled);
+      children.push(new KeyedView("option-"+optionIndex,check));
      } else {
       var radio=new Radio("question-"+index+"-option-"+optionIndex,option.label,option.label,selected,
        function(_) { draft.selected=[option.label]; draft.other=false; frame(); },null,enabled);
@@ -94,8 +94,9 @@ class SessionQuestionForm implements View {
     if (question.allowOther) {
      if (question.options.length > 0) {
       if (question.multiple) {
-       var other=new Checkbox("question-"+index+"-other","Other",draft.other,function(value) { draft.other=value; frame(); });
-       other.enabled=enabled; children.push(new KeyedView("other",other));
+       var other=new Checkbox("question-"+index+"-other","Other",draft.other,function(value) { draft.other=value; frame(); },
+        enabled:enabled);
+       children.push(new KeyedView("other",other));
       } else {
        var other=new Radio("question-"+index+"-other","Other","other",draft.other,
         function(_) { draft.selected=[]; draft.other=true; frame(); },null,enabled);

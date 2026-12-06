@@ -143,28 +143,26 @@ class SourceControlPanel implements View {
 		treeStyle.height = LayoutAxis.grow();
 		treeStyle.clipHorizontal = true;
 		var scroll = context.resourceState(context.id("scm-scroll:" + source.identity()), function() return new ScrollController(), function(_) {}).value;
-		var tree = new TreeView("scm-tree:" + source.identity(), model, treeStyle, scroll, 560.0);
-		tree.indentWidth = 10.0;
-		tree.verticalGuidesOnly = true;
-		tree.guidesOnInteraction = true;
-		tree.compactLeafIndent = true;
-		tree.expandOnSingleClick = true;
-		// Expanding or collapsing writes nothing the tree's build reads as tracked state: rebuild to show it.
-		tree.onExpandedChanged = function(_, _) changed();
-		tree.onItemActivatedWithEvent = function(key, event) {
-			var repository = model.repositoryForKey(key), group = model.groupForKey(key), resource = model.resourceForKey(key);
-			if (repository == null || group == null || resource == null) return;
-			if (event.modifiers.contains(haxeon.ui.core.UiEvent.UiModifier.Alt) && openFile != null)
-				openFile(repository, group, resource);
-			else openResource(repository, group, resource);
-		};
-		tree.onItemContextMenu = function(key, event) {
-			var repository = model.repositoryForKey(key), group = model.groupForKey(key), resource = model.resourceForKey(key);
-			if (repository == null) return;
-			if (group != null && resource == null && repositoryContextMenu != null) repositoryContextMenu(repository, group, event);
-			else if (group == null && resource == null && repositoryContextMenu != null) repositoryContextMenu(repository, null, event);
-			else if (group != null && resource != null && contextMenu != null) contextMenu(repository, group, resource, event);
-		};
+		// TreeView's settings are final: given to its constructor by name.
+		var tree = new TreeView("scm-tree:" + source.identity(), model, treeStyle, scroll, 560.0,
+			// Expanding or collapsing writes nothing the tree's build reads as tracked state: rebuild to show it.
+			onExpandedChanged: function(_, _) changed(),
+			onItemActivatedWithEvent: function(key, event) {
+				var repository = model.repositoryForKey(key), group = model.groupForKey(key), resource = model.resourceForKey(key);
+				if (repository == null || group == null || resource == null) return;
+				if (event.modifiers.contains(haxeon.ui.core.UiEvent.UiModifier.Alt) && openFile != null)
+					openFile(repository, group, resource);
+				else openResource(repository, group, resource);
+			},
+			expandOnSingleClick: true,
+			onItemContextMenu: function(key, event) {
+				var repository = model.repositoryForKey(key), group = model.groupForKey(key), resource = model.resourceForKey(key);
+				if (repository == null) return;
+				if (group != null && resource == null && repositoryContextMenu != null) repositoryContextMenu(repository, group, event);
+				else if (group == null && resource == null && repositoryContextMenu != null) repositoryContextMenu(repository, null, event);
+				else if (group != null && resource != null && contextMenu != null) contextMenu(repository, group, resource, event);
+			},
+			indentWidth: 10.0, verticalGuidesOnly: true, guidesOnInteraction: true, compactLeafIndent: true);
 		rows.push(new KeyedView("tree", tree));
 		var commitRepo = commitRepository == null ? null : commitRepository();
 		if (commitRepo != null && source.canWrite(commitRepo.id) && commitDraft != null && changeCommitDraft != null && commitAction != null) {

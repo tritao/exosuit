@@ -95,7 +95,7 @@ class StatusBarTestMain {
 						if (semantics != null && semantics.label == (toast ? "Show notification details: " + notice.message : status)) message = node;
 						if (node.layout.text != null && node.layout.text.length > 0) {
 							require(node.layout.paragraphStyle.wrap == TextWrap.None, "status text may wrap: " + node.layout.text);
-							var layout = TextLayout.createStyled(fonts, node.layout.text, 100000, node.layout.textStyle, node.layout.paragraphStyle);
+							var layout = TextLayout.create(fonts, node.layout.text, 100000, node.layout.textStyle, node.layout.paragraphStyle);
 							var measured = layout.measure(); layout.dispose();
 							require(measured.height <= 22.1, "status text broke onto another line");
 							var geometry:haxeon.ui.ResolvedLayoutItem = cast node.resolved;
@@ -182,7 +182,7 @@ class StatusBarTestMain {
 		var badgeRemains = false, restoredName = false;
 		root.walk(function(node) {
 			if (node.layout.text == "A" || node.layout.text == "M") badgeRemains = true;
-			if (node.layout.text == "src" && sameColor(node.layout.textColor, theme.tokens.text)) restoredName = true;
+			if (node.layout.text == "src" && sameColor(node.layout.textColor, theme.tokens.textPrimary)) restoredName = true;
 		});
 		require(model.revision() > before && !badgeRemains && restoredName,
 			"explorer decoration did not clear its badge and tint after owner removal");
@@ -206,9 +206,10 @@ class StatusBarTestMain {
 				require(opened.children[0].paintCacheKeys[0] != closedPaint, "Folder icon did not reflect expansion");
 				require(opened.globalBounds().width <= width + 0.1, "Folder row overflowed its viewport");
 			}
-			var tree = new haxeon.ui.widgets.collections.TreeView("folder-rename-tree", local);
+			var items = new ui.ExplorerItemBuilder(local);
+			var tree = new haxeon.ui.widgets.collections.TreeView("folder-rename-tree", local, itemBuilder: items.build);
 			var rename = new ui.ExplorerRename(Sys.getCwd(), true, function(_) return true, function(_) {}, function() {}, function(_) {});
-			var renameRoot = context.submit(new ui.ExplorerTreeView(tree, local, dark, null, rename), new LayoutFrame(160, 160));
+			var renameRoot = context.submit(new ui.ExplorerTreeView(tree, items, local, dark, null, rename), new LayoutFrame(160, 160));
 			var renameField:RenderNode = null;
 			renameRoot.walk(function(node) { if (node.semantics != null && node.semantics.label == "Rename file or folder") renameField = node; });
 			require(renameField != null && renameField.globalBounds().width > 20 && renameField.globalBounds().x + renameField.globalBounds().width <= 160.1,

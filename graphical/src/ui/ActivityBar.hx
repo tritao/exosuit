@@ -269,7 +269,7 @@ private class ActivityBarDrag {
 				clear(); suppressClick = true; event.preventDefault(); repaint();
 				return;
 			}
-			if (menu == null || !UiKey.isContextMenuRequest(event.key, event.modifiers)) return;
+			if (menu == null || !event.isContextMenuRequest()) return;
 			// The focused button is inside its item's root; the manage item is not a mode and has no entry.
 			var id:Null<String> = null;
 			for (mode => item in items) if (item.contains(event.target)) id = mode;

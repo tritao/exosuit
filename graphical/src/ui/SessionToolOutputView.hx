@@ -44,7 +44,7 @@ class SessionToolOutputView implements View {
   body.height=LayoutAxis.fixed(Math.max(40,lines.length*21+12));body.padding=new Insets(8,6,8,6);
   var field=new TextField(key+"-text",source,null,body,"Tool output",new TextStyle(13,FontFamily.Monospace),tokens.textPrimary,multiline:true,readOnly:true);
   var viewport=new LayoutStyle();viewport.width=LayoutAxis.grow();viewport.height=LayoutAxis.fixed(Math.min(280,Math.max(40,lines.length*21+12)));
-  var scroll=new ScrollView(key+"-scroll",field,viewport,ScrollAxis.Both);scroll.fillViewport=true;
+  var scroll=new ScrollView(key+"-scroll",field,viewport,ScrollAxis.Both,fillViewport:true);
   var card=new LayoutStyle();card.width=LayoutAxis.grow();card.childGap=4;card.padding=new Insets(8,6,8,6);card.background=tokens.surfaceSunken;
   card.radiusTopLeft=card.radiusTopRight=card.radiusBottomLeft=card.radiusBottomRight=5;
   var edge=new LayoutStyle();edge.width=LayoutAxis.grow();edge.padding=new Insets(1,1,1,1);edge.background=WorkbenchBoundary.color(context);

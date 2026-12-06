@@ -509,13 +509,11 @@ class EditorPane implements View {
 		containerStyle.clipVertical = true;
 		var container = new haxeon.ui.core.RenderNode(context.id("editor-container:" + document.id), LayoutVisualKind.Box, containerStyle);
 		container.setStyleIdentity("editor-container", "editor-container:" + document.id);
-		var viewport = new ScrollView("editor-scroll:" + document.id, area, scrollStyle, editSettings.wordWrap ? ScrollAxis.Vertical : ScrollAxis.Both, scrollController);
-		viewport.fillViewport = true;
-		viewport.contentExtentProvider = function(width, height) {
-			viewportGeometry.setViewport(width, height);
-			return {width: viewportGeometry.contentWidth, height: viewportGeometry.contentHeight};
-		};
-		viewport.scrollbarOverlayHost = container;
+		var viewport = new ScrollView("editor-scroll:" + document.id, area, scrollStyle, editSettings.wordWrap ? ScrollAxis.Vertical : ScrollAxis.Both, scrollController,
+			fillViewport: true, contentExtentProvider: function(width, height) {
+				viewportGeometry.setViewport(width, height);
+				return {width: viewportGeometry.contentWidth, height: viewportGeometry.contentHeight};
+			}, scrollbarOverlayHost: container);
 		var scroll = new haxeon.ui.core.RootModifier();
 		scroll.onResolved(function(_) {
 			var handler = onResolvedEditor, node = viewportNode;
@@ -538,7 +536,7 @@ class EditorPane implements View {
 			if (event.button == 1) requestMenu(event);
 		});
 		scroll.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, function(event) {
-			if (haxeon.ui.core.UiKey.isContextMenuRequest(event.key, event.modifiers)) requestMenu(event);
+			if (event.isContextMenuRequest()) requestMenu(event);
 		});
 		container.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, function(event) {
 			var handler = onNavigationKey;

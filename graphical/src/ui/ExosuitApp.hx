@@ -55,6 +55,8 @@ import haxeon.ui.widgets.controls.Tabs.TabItem;
 import haxeon.ui.widgets.controls.Tabs;
 import haxeon.ui.widgets.controls.Tabs.TabsSelectionMode;
 import haxeon.ui.widgets.collections.TreeView;
+// TreeView.hx also declares an internal PointerClickSequence; the editor tabs use Exosuit's.
+import ui.PointerClickSequence;
 import haxeon.ui.docking.DockWorkspace.DockPanelContent;
 import haxeon.ui.docking.DockWorkspace;
 import haxeon.ui.widgets.layout.AppShell;
@@ -220,6 +222,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	var filesUseWorkspaceRoots:Bool = false;
 	var explorerModel:Null<ExplorerTreeModel>;
 	var explorerTree:Null<TreeView>;
+	/** The row builder explorerTree was made with; see ExplorerItemBuilder. */
+	var explorerItems:Null<ExplorerItemBuilder>;
 	var explorerRename:Null<ExplorerRename>;
 	var renamedExplorerPath:Null<String>;
 	final scmBranches:ScmBranchController;
@@ -638,17 +642,11 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			model.register(new DockPanelDescriptor("terminal", "Terminal", true, true, IconName.Terminal, haxeon.ui.docking.DockNode.DockPanelHeaderMode.Dock, new haxeon.ui.docking.DockNode.DockPanelGrouping("tools")));
 		dockPanelContents = [
 			new DockPanelContent("explorer", function(_) {
-				var view = new haxeon.ui.sidebar.SidebarHost("sidebar-modes", sidebar,
-					function(id) { showSidebarMode(id); }, function(id) return activityIcons.get(id), true);
-				view.headerActions = function(id) return id == "files" ? explorer.explorerHeaderActions()
-					: id == "workbench" && workbenchPanel != null ? workbenchPanel.headerActions(sidebar.width) : null;
-				view.headerActionsVisible = function(node) {
-					if (sidebar.activeId == "workbench") return true;
-					var focused = ui.focus.focusedId;
-					return node.states.contains(haxeon.ui.style.StyleState.Hovered)
-						|| (focused != null && node.find(focused) != null);
-				};
-				return new SidebarHoverRebuild(view, requestFrame);
+				return new SidebarHoverRebuild(sidebar, function(id) { showSidebarMode(id); },
+					function(id) return activityIcons.get(id),
+					function(id) return id == "files" ? explorer.explorerHeaderActions()
+						: id == "workbench" && workbenchPanel != null ? workbenchPanel.headerActions(sidebar.width) : null,
+					requestFrame);
 			}),
 			new DockPanelContent("editor", function(_) return editorPanel("editor")),
 			// Retained by what it reads: the problems and the active context are plain, and every change to them bumps
@@ -1032,8 +1030,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			var style = new LayoutStyle(); style.width = LayoutAxis.fixed(width); style.height = LayoutAxis.fixed(height);
 			var popup = new haxeon.ui.widgets.overlays.Popup("notifications-popup", notificationPanel,
 				Math.max(0, viewportWidth - width - 8), Math.max(TOOLBAR_HEIGHT, viewportHeight - STATUS_HEIGHT - height - 4),
-				style, hideNotifications);
-			popup.dimBackdrop = false; popup.menuSurface = true; popup.label = "Notifications";
+				style, hideNotifications, label: "Notifications", dimBackdrop: false, menuSurface: true);
 			layers.push(new StackChild("notifications", popup, 0, 0, 45, LayoutAxis.grow(), LayoutAxis.grow()));
 		}
 
@@ -1090,8 +1087,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			], contentStyle);
 			var dialog = new haxeon.ui.widgets.overlays.Dialog("trash-confirmation",
 				'Move "' + haxe.io.Path.withoutDirectory(path) + '" to Trash?', content,
-				function() resolveTrashConfirmation(false), Math.max(240, Math.min(540, viewportWidth - 48)));
-			dialog.dismissOnOutside = false;
+				function() resolveTrashConfirmation(false), Math.max(240, Math.min(540, viewportWidth - 48)),
+				dismissOnOutside: false);
 			layers.push(new StackChild("trash-confirmation", dialog, 0, 0, 60, LayoutAxis.grow(), LayoutAxis.grow()));
 		}
 		if (saveConfirmation != null) {
@@ -1105,8 +1102,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				]))
 			]);
 			var dialog = new haxeon.ui.widgets.overlays.Dialog("save-confirmation", "Unsaved Changes", content,
-				function() resolveSaveConfirmation("cancel"), Math.max(240, Math.min(540, viewportWidth - 48)));
-			dialog.dismissOnOutside = false;
+				function() resolveSaveConfirmation("cancel"), Math.max(240, Math.min(540, viewportWidth - 48)),
+				dismissOnOutside: false);
 			layers.push(new StackChild("save-confirmation", dialog, 0, 0, 60, LayoutAxis.grow(), LayoutAxis.grow()));
 		}
 		if (saveAsHandler != null) {
@@ -1126,8 +1123,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				new KeyedView("save", new Button(saveAsReplace ? "Replace" : "Save", null, function() resolveSaveAs(), "save-as-save"))
 			])));
 			var dialog = new haxeon.ui.widgets.overlays.Dialog("save-as-dialog", "Save As", new Column("save-as-content", controls),
-				function() resolveSaveAs(true), Math.max(240, Math.min(540, viewportWidth - 48)));
-			dialog.dismissOnOutside = false;
+				function() resolveSaveAs(true), Math.max(240, Math.min(540, viewportWidth - 48)),
+				dismissOnOutside: false);
 			layers.push(new StackChild("save-as", dialog, 0, 0, 70, LayoutAxis.grow(), LayoutAxis.grow()));
 		}
 		var overlay = host.overlayView();
@@ -2202,7 +2199,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var items:Array<KeyedView> = [
 			new KeyedView("brand", new Row("exosuit-brand", [
 				new KeyedView("icon", new BrandingIcon(theme.tokens.surfaceRaised)),
-				new KeyedView("name", new Text("EXOSUIT", titleStyle, theme.tokens.text,
+				new KeyedView("name", new Text("EXOSUIT", titleStyle, theme.tokens.textPrimary,
 					TextStyleOverride.text(13.0, 0.5)))
 			], brandStyle))
 		];
@@ -2848,7 +2845,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var newButton = new Button("New File", null, function() application.newDocument(), "welcome-new", null, ButtonVariant.Primary);
 		var openButton = new Button("Open File...", null, openFileDialog, "welcome-open");
 		var items:Array<KeyedView> = [
-			new KeyedView("title", new Text("exosuit", null, theme.tokens.text,
+			new KeyedView("title", new Text("exosuit", null, theme.tokens.textPrimary,
 				TextStyleOverride.text(20.0))),
 			new KeyedView("subtitle", new Text("No documents are open.", null,
 				theme.tokens.textSecondary, TextStyleOverride.text(13.0))),
@@ -2971,6 +2968,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		if (explorerModel != null) explorerModel.dispose();
 		explorerModel = null;
 		explorerTree = null;
+		explorerItems = null;
 	}
 
 	function closePhoneSidebarAfterOpen():Void {
@@ -3015,38 +3013,69 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 }
 
 /**
-	The side bar, whose header actions show while the pointer is over it or the keyboard is in it
-	(`SidebarHost.headerActionsVisible`, read while building). Hover and focus alone change only how nodes look, which
-	haxeon updates without a build, so when entering, leaving, focusing or blurring changes whether they show, the side
-	bar asks for one.
+	The side bar, whose header actions show while the pointer is over it or the keyboard is in it, and always on the
+	Workbench. haxeon's SidebarHost lost headerActionsVisible (fb5e49925), so the side bar keeps whether it is hovered or
+	holds focus from its own events and hides the actions, keeping their space, while neither holds. Hover and focus alone
+	change only how nodes look, which haxeon updates without a build, so when entering, leaving, focusing or blurring
+	changes whether they show, the side bar asks for one.
 **/
 private class SidebarHoverRebuild implements View {
-	final host:haxeon.ui.sidebar.SidebarHost;
+	final sidebar:haxeon.ui.sidebar.SidebarModel;
+	final onSelect:String->Void;
+	final icons:String->Null<IconName>;
+	final actions:String->Null<View>;
 	final rebuild:Void->Void;
 
-	public function new(host:haxeon.ui.sidebar.SidebarHost, rebuild:Void->Void) {
-		this.host = host;
+	public function new(sidebar:haxeon.ui.sidebar.SidebarModel, onSelect:String->Void, icons:String->Null<IconName>,
+			actions:String->Null<View>, rebuild:Void->Void) {
+		this.sidebar = sidebar;
+		this.onSelect = onSelect;
+		this.icons = icons;
+		this.actions = actions;
 		this.rebuild = rebuild;
 	}
 
 	public function body(context:haxeon.ui.core.BuildContext):ViewRoot {
-		var visible = host.headerActionsVisible;
-		if (visible == null) return host.build(context);
-		var node:Null<ViewRoot> = null;
-		var shown = false;
-		var changed = function(_:UiEvent) {
-			var root = node;
-			if (root != null && visible(root) != shown) { shown = !shown; rebuild(); }
+		var pointer = context.state(context.id("sidebar-header-pointer"), new SidebarPointerState()).value;
+		var visible = function() return sidebar.activeId == "workbench" || pointer.hovered || pointer.focused;
+		var shown = visible();
+		var host = new haxeon.ui.sidebar.SidebarHost("sidebar-modes", sidebar, onSelect, icons, true, function(id) {
+			var content = actions(id);
+			return content == null ? null : new SidebarHeaderActions(content, shown);
+		});
+		var changed = function() {
+			if (visible() != shown) { shown = !shown; rebuild(); }
 		};
-		var hover = new haxeon.ui.core.RootModifier();
-		hover.on(UiEventKind.HoverEnter, changed, haxeon.ui.core.UiEvent.UiEventPhase.Target);
-		hover.on(UiEventKind.HoverLeave, changed, haxeon.ui.core.UiEvent.UiEventPhase.Target);
-		hover.on(UiEventKind.Focus, changed, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
-		hover.on(UiEventKind.Blur, changed, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
-		var root = context.build(host, hover);
-		node = root;
-		shown = visible(root);
-		return root;
+		var modifier = new haxeon.ui.core.RootModifier();
+		modifier.on(UiEventKind.HoverEnter, function(_) { pointer.hovered = true; changed(); }, haxeon.ui.core.UiEvent.UiEventPhase.Target);
+		modifier.on(UiEventKind.HoverLeave, function(_) { pointer.hovered = false; changed(); }, haxeon.ui.core.UiEvent.UiEventPhase.Target);
+		modifier.on(UiEventKind.Focus, function(_) { pointer.focused = true; changed(); }, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
+		modifier.on(UiEventKind.Blur, function(_) { pointer.focused = false; changed(); }, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
+		return context.build(host, modifier);
+	}
+}
+
+/** Whether the side bar is under the pointer or holds the keyboard focus, as its events last said. Never tracked. */
+private class SidebarPointerState {
+	public var hovered:Bool = false;
+	public var focused:Bool = false;
+	public function new() {}
+}
+
+/** A destination's header actions, hidden (keeping their space) while the side bar is neither hovered nor focused. */
+private class SidebarHeaderActions implements View {
+	final content:View;
+	final shown:Bool;
+
+	public function new(content:View, shown:Bool) {
+		this.content = content;
+		this.shown = shown;
+	}
+
+	public function body(context:haxeon.ui.core.BuildContext):ViewRoot {
+		var modifier = new haxeon.ui.core.RootModifier();
+		modifier.visible = shown;
+		return context.build(content, modifier);
 	}
 }
 

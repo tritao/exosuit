@@ -183,34 +183,28 @@ class ExplorerPanelController {
 		if (remoteModel != null) remoteModel.fontSize = app.application.settings.current.explorerFontSize;
 		if (localModel != null) localModel.fontSize = app.application.settings.current.explorerFontSize;
 		if (app.explorerTree != null) {
-			return new ExplorerTreeView(app.explorerTree, app.explorerModel, app.darkPalette, app.hostContext == null ? null : app.hostContext.events, app.explorerRename,
+			return new ExplorerTreeView(app.explorerTree, app.explorerItems, app.explorerModel, app.darkPalette, app.hostContext == null ? null : app.hostContext.events, app.explorerRename,
 			app.host.focusExplorer, function(command) app.application.commands.perform(command, app.application.context));
 		}
 		var viewportStyle = new LayoutStyle();
 		viewportStyle.width = LayoutAxis.grow();
 		viewportStyle.height = LayoutAxis.grow();
 		viewportStyle.clipHorizontal = true;
-		var tree = new TreeView("exosuit-explorer-tree", app.explorerModel, viewportStyle, app.filesScroll, 640.0,
-			null, [for (index in 0...app.explorerModel.rootCount()) app.explorerModel.rootKeyAt(index)], function(key) {
-				if (localModel == null || !localModel.isSyntheticRow(key)) app.host.setSelectedExplorerPath(key);
-			}, function(key) {
-				if (remoteModel != null) {
-					if (remoteModel.isMoreKey(key) || remoteModel.isRetryKey(key)) remoteModel.activateSpecial(key);
-					else if (!remoteModel.isDirectoryKey(key)) app.remoteFileTabs.openWorkspaceFile(remoteModel, key, true);
-				} else if (localModel != null && !localModel.isSyntheticRow(key) && !localModel.isDirectoryPath(key)) app.application.openInBackground(key);
-			}, null, null);
-		tree.indentWidth = 10.0;
-		tree.verticalGuidesOnly = true;
-		tree.guidesOnInteraction = true;
-		tree.compactLeafIndent = true;
-		tree.expandOnSingleClick = true;
+		// TreeView's settings are final: the callbacks are made first and given to its constructor by name.
+		var tree:TreeView = null;
+		var hasChildrenHint:Null<String->Bool> = null;
+		var onStateReady:Null<TreeView->Void> = null;
+		var onExpansionRequested:Null<(String, Bool, Bool) -> Bool> = null;
+		var onCollapseAll:Null<Void->Void> = null;
+		var onExpandedChanged:Null<String->Bool->Void> = null;
+		var onItemRename:Null<String->Void> = null;
 		if (remoteModel != null) {
-			tree.hasChildrenHint = function(key) return remoteModel.isDirectoryKey(key);
+			hasChildrenHint = function(key) return remoteModel.isDirectoryKey(key);
 			// After the tree's build, where expanding and selecting may write the tree's state.
-			tree.onStateReady = function(current) app.remoteFileTabs.advanceWorkspaceFolderReveal(current, remoteModel);
+			onStateReady = function(current) app.remoteFileTabs.advanceWorkspaceFolderReveal(current, remoteModel);
 		}
 		if (localModel != null) {
-			tree.onStateReady = function(current) {
+			onStateReady = function(current) {
 				var path = app.renamedExplorerPath;
 				if (path == null) return;
 				var parent = haxe.io.Path.directory(path);
@@ -221,19 +215,25 @@ class ExplorerPanelController {
 					break;
 				}
 			};
-			tree.hasChildrenHint = function(key) return localModel.hasChildrenHint(key);
-			tree.onExpansionRequested = function(path, expanded, toggle) {
+			hasChildrenHint = function(key) return localModel.hasChildrenHint(key);
+			onExpansionRequested = function(path, expanded, toggle) {
 				var allowed = localModel.requestExpansion(path, expanded, toggle);
 				app.requestFrame();
 				return allowed;
 			};
-			tree.onCollapseAll = localModel.cancelRequestedExpansions;
-			tree.onExpandedChanged = function(path, expanded) {
+			onCollapseAll = localModel.cancelRequestedExpansions;
+			onExpandedChanged = function(path, expanded) {
 				localModel.setDirectoryExpanded(path, expanded);
 				app.requestFrame();
 			};
+			onItemRename = function(path) {
+				if (app.explorerRename != null || localModel.isSyntheticRow(path)) return;
+				tree.select(path);
+				app.host.setSelectedExplorerPath(path);
+				app.application.files.openRenameFile();
+			};
 		}
-		tree.onItemClicked = function(path, count) {
+		var onItemClicked = function(path:String, count:Int) {
 			if (remoteModel != null) {
 				if (remoteModel.isMoreKey(path) || remoteModel.isRetryKey(path)) {
 					if (count == 1) remoteModel.activateSpecial(path);
@@ -251,13 +251,7 @@ class ExplorerPanelController {
 				app.application.openInBackground(path, true, false);
 			} catch (error:Dynamic) app.application.reportError("files", "Could not open file: " + Std.string(error));
 		};
-		if (localModel != null) tree.onItemRename = function(path) {
-			if (app.explorerRename != null || localModel.isSyntheticRow(path)) return;
-			tree.select(path);
-			app.host.setSelectedExplorerPath(path);
-			app.application.files.openRenameFile();
-		};
-		tree.onItemContextMenu = function(path, event) {
+		var onItemContextMenu = function(path:String, event:haxeon.ui.core.UiEvent) {
 			if (remoteModel != null) {
 				if (path == remoteModel.rootKeyAt(0))
 					app.workbenchActions.showWorkbenchMenu(remoteExplorerMenuItems(), event, function() return app.explorerModel == remoteModel);
@@ -279,8 +273,22 @@ class ExplorerPanelController {
 				new CommandMenuEntry("workspace:remove-folder", "Remove Folder from Workspace…")
 			], event, function() return app.explorerRoot == menuRoot && app.host.focusedFilePath() == path && FileSystem.exists(path));
 		};
+		var items = new ExplorerItemBuilder(app.explorerModel);
+		tree = new TreeView("exosuit-explorer-tree", app.explorerModel, viewportStyle, app.filesScroll, 640.0,
+			null, [for (index in 0...app.explorerModel.rootCount()) app.explorerModel.rootKeyAt(index)], function(key) {
+				if (localModel == null || !localModel.isSyntheticRow(key)) app.host.setSelectedExplorerPath(key);
+			}, function(key) {
+				if (remoteModel != null) {
+					if (remoteModel.isMoreKey(key) || remoteModel.isRetryKey(key)) remoteModel.activateSpecial(key);
+					else if (!remoteModel.isDirectoryKey(key)) app.remoteFileTabs.openWorkspaceFile(remoteModel, key, true);
+				} else if (localModel != null && !localModel.isSyntheticRow(key) && !localModel.isDirectoryPath(key)) app.application.openInBackground(key);
+			}, onExpandedChanged, null, onStateReady: onStateReady, onItemClicked: onItemClicked, hasChildrenHint: hasChildrenHint,
+			expandOnSingleClick: true, onItemContextMenu: onItemContextMenu, onItemRename: onItemRename, itemBuilder: items.build,
+			onExpansionRequested: onExpansionRequested, onCollapseAll: onCollapseAll, indentWidth: 10.0, verticalGuidesOnly: true,
+			guidesOnInteraction: true, compactLeafIndent: true);
 		app.explorerTree = tree;
-		return new ExplorerTreeView(tree, app.explorerModel, app.darkPalette, app.hostContext == null ? null : app.hostContext.events, app.explorerRename,
+		app.explorerItems = items;
+		return new ExplorerTreeView(tree, items, app.explorerModel, app.darkPalette, app.hostContext == null ? null : app.hostContext.events, app.explorerRename,
 			app.host.focusExplorer, function(command) app.application.commands.perform(command, app.application.context));
 	}
 }
