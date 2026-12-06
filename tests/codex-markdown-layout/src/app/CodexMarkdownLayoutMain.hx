@@ -18,12 +18,21 @@ class CodexMarkdownLayoutMain {
   static function codeModel(context:UiContext):ui.WorkspaceFileTextModel {
     for (id in context.stateStore.paths.keys()) {
       var path = context.stateStore.paths.get(id);
-      if (path != null && path.indexOf("code-model") >= 0 && context.stateStore.handles.exists(id)) {
+      if (path != null && path.toString().indexOf("code-model") >= 0 && context.stateStore.handles.exists(id)) {
         var model:ui.WorkspaceFileTextModel = cast Reflect.field(context.stateStore.handles.get(id).value,"model");
         if (model != null) return model;
       }
     }
     throw "Code model resource missing";
+  }
+
+  /** The foreground colors the editor layout's provider gives for `text`, in order. */
+  static function foreground(layout:haxeon.ui.widgets.text.TextEditorLayout, text:String):Array<haxeon.ui.TextStyle.TextColorRange> {
+    var provider=layout.colorRangeProvider;
+    require(provider!=null,"Native code editor has no foreground provider");
+    var ranges=provider(0,text.length);
+    require(ranges!=null,"Foreground provider returned null");
+    return ranges;
   }
 
   static function find(root:RenderNode, label:String):RenderNode {
@@ -64,14 +73,17 @@ class CodexMarkdownLayoutMain {
       require(codeState!=null && codeNode.focusable,"Highlighted code lost its native selectable editor");
       var layout=codeState.value.layout;
       require(layout.colorRangeProvider!=null && layout.paragraphs.length>0,"Native code editor has no foreground provider");
-      var paragraph=layout.paragraphs[0];layout.applyForegroundRanges(paragraph);
-      require(paragraph.renderRanges!=null && paragraph.renderRanges.length>0,"No native syntax colors reached the editor layout: "+sample.hint);
-      var oldColor=paragraph.renderRanges[0].color;
+      // The paragraph records are internal to haxeon-ui (f7577d520): read the colors the editor layout paints from its
+      // foreground provider, over the whole sample, instead of a record's applied ranges.
+      var ranges=foreground(layout,sample.text);
+      require(ranges.length>0,"No native syntax colors reached the editor layout: "+sample.hint);
+      var oldColor=ranges[0].color;
       palette.lightSyntax=true;highlightedRoot=highlightedContext.submit(highlightedView,new LayoutFrame(700,300));
       codeNode=find(highlightedRoot,"Code block: "+sample.hint);
       codeState=highlightedContext.buildContext.existingState(codeNode.id);layout=codeState.value.layout;
-      paragraph=layout.paragraphs[0];layout.applyForegroundRanges(paragraph);
-      var updatedColor=paragraph.renderRanges[0].color;
+      ranges=foreground(layout,sample.text);
+      require(ranges.length>0,"Theme change lost native syntax colors: "+sample.hint);
+      var updatedColor=ranges[0].color;
       require(oldColor.red!=updatedColor.red || oldColor.green!=updatedColor.green || oldColor.blue!=updatedColor.blue,
         "Theme change did not update native syntax colors: "+sample.hint);
       highlightedContext.dispose();
@@ -134,8 +146,8 @@ class CodexMarkdownLayoutMain {
     context.pointerUp(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, 0);
     require(opened == destination, "Click did not open the link");
     opened = null;
-    require(context.focus.focus(link.id), "Could not focus the link");
-    context.events.key(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, haxeon.ui.core.UiKey.Enter);
+    require(context.focusWidget(link.id), "Could not focus the link");
+    context.key(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, haxeon.ui.core.UiKey.Enter);
     require(opened == destination, "Keyboard activation did not open the link");
     var emphasis = new CodexMarkdownView("Normal **strong** and *italic* with **[bold link](src/Main.hx)**.\n\nA second **paragraph**.", new style.Theme(), syntaxes, function(url) opened=url);
     root = context.submit(emphasis, new LayoutFrame(400, 400));
