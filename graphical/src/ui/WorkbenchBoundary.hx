@@ -47,8 +47,10 @@ class WorkbenchBoundary implements View {
 			var thickness = 1.0 / Math.abs(scale);
 			var start = edge == 2 ? Math.max(0, geometry.width - thickness) :
 				edge == 1 ? Math.max(0, geometry.height - thickness) : 0;
-			var device = (edge == 2 ? transform.transformedX(geometry.x + start, geometry.y) :
-				transform.transformedY(geometry.x, geometry.y + start)) * density;
+			// The edge's viewport position, as Transform2D.transformPoint maps it (its allocation-free form is internal).
+			var x = edge == 2 ? geometry.x + start : geometry.x, y = edge == 2 ? geometry.y : geometry.y + start;
+			var device = (edge == 2 ? transform.a * x + transform.c * y + transform.tx :
+				transform.b * x + transform.d * y + transform.ty) * density;
 			start += (Math.round(device) - device) / scale;
 			var epsilon = thickness * 0.001;
 			var rect = edge == 2 ? new Rect(start - epsilon, 0, thickness + 2 * epsilon, geometry.height) :
