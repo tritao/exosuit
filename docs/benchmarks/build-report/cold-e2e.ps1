@@ -83,7 +83,10 @@ param(
 	[string]$Source = '',
 	# After a successful build, the run also times what the user does next: `python scripts/run.py` until the window's
 	# first frame (perf-harness/measure.ps1 -FirstFrame, isolated app state, the build's caches and PATH). Skipped with this.
-	[switch]$NoFirstFrame
+	[switch]$NoFirstFrame,
+	# Build even while other builds run (machines shared with other work): they are recorded in meta.json (busyAtStart)
+	# and the run is not comparable with a quiet one.
+	[switch]$AllowBusy
 )
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
@@ -170,9 +173,11 @@ if ($busy -and $QuietTimeoutSeconds -gt 0) {
 		ForEach-Object { Log "wait-quiet: $_" }
 	$busy = Get-OtherBuilds
 }
+$busyAtStart = @($busy | ForEach-Object { "$($_.Name) $([string]$_.CommandLine)" })
 if ($busy) {
 	$busy | ForEach-Object { Log "busy: $($_.ProcessId) $($_.Name) $([string]$_.CommandLine)" }
-	throw 'other build processes are running; the run would not be clean'
+	if (-not $AllowBusy) { throw 'other build processes are running; the run would not be clean' }
+	Log "building anyway (-AllowBusy): $($busy.Count) other build processes"
 }
 # A program running from the checkout (the editor, exohost, a test) holds files the clean has to delete.
 $inside = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($root + '\', [StringComparison]::OrdinalIgnoreCase) })
@@ -234,7 +239,7 @@ $meta = [ordered]@{
 		memoryGB = [math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
 		disks = @(Get-PhysicalDisk | ForEach-Object { "$($_.FriendlyName) $($_.MediaType) $($_.BusType)" })
 		os = (Get-CimInstance Win32_OperatingSystem).Caption + ' ' + [Environment]::OSVersion.Version.ToString() }
-	defender = $defender; powerScheme = $power
+	defender = $defender; powerScheme = $power; busyAtStart = $busyAtStart
 	inheritedEnvironment = $inherited
 	cloneReused = $cloneReused
 	path = @($pathKept); pathRemoved = @($pathRemoved)
