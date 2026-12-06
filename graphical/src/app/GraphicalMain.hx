@@ -114,10 +114,15 @@ class GraphicalMain {
 		if (current != null) current.releaseRetained();
 	}
 
-	/** After every live patch, applied or refused: the next frame builds the UI from the code that now runs. */
+	/**
+		After every live patch, applied or refused: the next frame builds the UI from the code that now runs. The retained
+		tree goes too, as a view it keeps would otherwise show the old code's output until something changes it.
+	**/
 	@:keep public static function liveRebuild():Void {
 		var current = app;
-		if (current != null) current.requestFrame();
+		if (current == null) return;
+		current.releaseRetained();
+		current.requestFrame();
 	}
 
 	/** Opens the window; `positions` puts the cursor on the line the command line gave for a path (LaunchForwarding). */
