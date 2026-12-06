@@ -5,7 +5,7 @@ import workspace.service.WorkspaceAgentProtocol;
 import workspace.service.AgentNames;
 
 typedef NativeNameReadDone = (Null<String>, Null<RpcError>)->Void;
-typedef NativeNameRead = NativeNameReadDone->Void;
+typedef NativeNameRead = ((Null<String>, Null<RpcError>)->Void)->Void;
 typedef NativeNameWrite = (String, Null<String>, Null<RpcError>->Void)->Void;
 
 /** Native title is authoritative only after opt-in. A saved intent reconciles partial failures without repeating writes. */
