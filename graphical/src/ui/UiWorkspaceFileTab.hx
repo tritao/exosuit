@@ -53,17 +53,23 @@ class UiWorkspaceFileTab {
 		var document = textModel.document();
 		if (line >= document.paragraphCount()) return;
 		var paragraph = document.paragraphRangeAtIndex(line);
-		var lineStart = document.utf8OffsetForCodepoint(paragraph.start);
-		var lineEnd = document.utf8OffsetForCodepoint(paragraph.end);
-		var byteStart = lineStart + byteColumn;
-		var byteEnd = byteStart + byteLength;
-		if (byteStart < lineStart || byteEnd < byteStart || byteEnd > lineEnd) return;
-		try {
-			searchSelection = new TextSelection(document.codepointOffsetForUtf8(byteStart),
-				document.codepointOffsetForUtf8(byteEnd));
-		} catch (_:Dynamic) {
-			searchSelection = null;
+		var lineText = document.sliceCodepoints(paragraph.start, paragraph.end);
+		var byteEnd = byteColumn + byteLength;
+		if (byteEnd < byteColumn || byteEnd > lineText.byteLength()) return;
+		var start = codepointsBeforeByte(lineText, byteColumn), end = codepointsBeforeByte(lineText, byteEnd);
+		searchSelection = start == null || end == null ? null
+			: new TextSelection(paragraph.start + start, paragraph.start + end);
+	}
+
+	/** How many code points the first `bytes` UTF-8 bytes of `text` hold, or null when `bytes` splits one. */
+	static function codepointsBeforeByte(text:String, bytes:Int):Null<Int> {
+		var count = 0, offset = 0;
+		for (code in text.codePoints()) {
+			if (offset >= bytes) break;
+			offset += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+			count++;
 		}
+		return offset == bytes ? count : null;
 	}
 
 	public function clearSearchSelection():Void searchSelection = null;
