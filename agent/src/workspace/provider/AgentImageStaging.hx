@@ -81,7 +81,9 @@ class AgentImageStaging {
         if (!secureFile(file) || metadata == null) throw "Staged image is unavailable";
         if (metadata.size != size) {
           if (pinned) throw "Staged image is unavailable";
-          FileSystem.deleteFile(file); dirty = true; continue;
+          // Best effort, as before haxeon's deletes threw: the journal drops the entry either way.
+          try FileSystem.deleteFile(file) catch (_:Dynamic) {}
+          dirty = true; continue;
         }
       }
       total += size; if (total > 72 * 1024 * 1024) throw "Image lease quota exceeded";

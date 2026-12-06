@@ -60,9 +60,11 @@ class PragticalPipes {
 		// A hub of its own: one listener per window, beside the main pipe's hub and its caps.
 		hub = new NativeRpcHub(events, 128, 64);
 		// Descriptors of an earlier exohost point at pipes nobody serves now.
-		try for (name in FileSystem.readDirectory(directory()))
-			FileSystem.deleteFile(Path.join([directory(), name]))
-		catch (_:Dynamic) {}
+		// Each one it can: one another process holds does not keep the rest.
+		try {
+			for (name in FileSystem.readDirectory(directory()))
+				try FileSystem.deleteFile(Path.join([directory(), name])) catch (_:Dynamic) {}
+		} catch (_:Dynamic) {}
 	}
 
 	/** The pipe name of window `instance`. */

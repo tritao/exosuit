@@ -91,7 +91,8 @@ class FileSystemService implements EditorFileSystem {
 
 	public function deleteFile(path:String):Bool {
 		if (!exists(path) || isDirectory(path)) return false;
-		FileSystem.deleteFile(path);
+		// Answers false when it cannot, as rename does (haxeon's deleteFile throws then).
+		try FileSystem.deleteFile(path) catch (_:Dynamic) return false;
 		return !exists(path);
 	}
 }

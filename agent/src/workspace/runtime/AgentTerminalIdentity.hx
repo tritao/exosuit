@@ -48,7 +48,8 @@ class AgentTerminalIdentity {
    if (!FileSystem.exists(parent)) FileSystem.createDirectory(parent);
    if (!FileSystem.exists(full)) FileSystem.createDirectory(full);
    var log = Path.join([full, "sessions.log"]);
-   if (fresh && FileSystem.exists(log)) FileSystem.deleteFile(log);
+   // Best effort: a log that cannot be removed leaves the reporting on, as before haxeon's deletes threw.
+   if (fresh && FileSystem.exists(log)) try FileSystem.deleteFile(log) catch (_:Dynamic) {}
    var windows = Sys.systemName() == "Windows";
    switch (provider) {
     case "claude":
@@ -113,7 +114,8 @@ class AgentTerminalIdentity {
   if (folder == null) return;
   try {
    if (!FileSystem.exists(folder)) return;
-   for (name in FileSystem.readDirectory(folder)) FileSystem.deleteFile(Path.join([folder, name]));
+   // Every file it can, then the folder: a file another process holds does not keep the rest.
+   for (name in FileSystem.readDirectory(folder)) try FileSystem.deleteFile(Path.join([folder, name])) catch (_:Dynamic) {}
    FileSystem.deleteDirectory(folder);
   } catch (_:Dynamic) {}
  }

@@ -293,10 +293,13 @@ class MachineRemote implements MachineSessionHost {
 	**/
 	function disable():Void {
 		teardown();
+		// The relay stops either way; an address that cannot be deleted is reported, since it would come back on restart.
+		var failure:Null<String> = null;
 		if (FileSystem.exists(configFile()))
-			FileSystem.deleteFile(configFile());
+			try FileSystem.deleteFile(configFile()) catch (error:Dynamic) failure = Std.string(error);
 		setupError = storeError;
 		version++;
+		if (failure != null) throw "Could not delete " + configFile() + ": " + failure;
 	}
 
 	// ---- polling

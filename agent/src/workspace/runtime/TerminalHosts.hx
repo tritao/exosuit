@@ -380,7 +380,7 @@ class TerminalHosts {
 			try {
 				var names = FileSystem.readDirectory(directory);
 				if (names.indexOf(TerminalHostProtocol.SCREEN_FILE) >= 0 || TerminalHostRuntime.age(directory) < DEAD_FOLDER_SECONDS) continue;
-				for (file in names) FileSystem.deleteFile(Path.join([directory, file]));
+				for (file in names) try FileSystem.deleteFile(Path.join([directory, file])) catch (_:Dynamic) {}
 				FileSystem.deleteDirectory(directory);
 				ServiceLog.note("removed the folder of a terminal host that is gone: " + name);
 			} catch (_:Dynamic) {}
@@ -560,7 +560,7 @@ class TerminalHosts {
 		try FileSystem.deleteFile(Path.join([directory, TerminalHostProtocol.SCREEN_FILE])) catch (_:Dynamic) {}
 		if (runs(directory)) return;
 		try {
-			for (file in FileSystem.readDirectory(directory)) FileSystem.deleteFile(Path.join([directory, file]));
+			for (file in FileSystem.readDirectory(directory)) try FileSystem.deleteFile(Path.join([directory, file])) catch (_:Dynamic) {}
 			FileSystem.deleteDirectory(directory);
 		} catch (_:Dynamic) {}
 	}
