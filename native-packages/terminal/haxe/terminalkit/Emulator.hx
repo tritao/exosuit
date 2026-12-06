@@ -85,27 +85,20 @@ class Emulator {
         return copied.buffer.toString();
     }
 
-    /** Copies one styled row from the borrowed native snapshot. */
-    public function rowCells(row:Int):Array<Cell> {
+    /** Reads one styled row of the last snapshot into `into`, reusing its storage: no allocation per cell. */
+    public function readRow(row:Int, into:CellRow):CellRow {
         var copied = TerminalKit.terminalkit_row_cells_copy(live(), row);
         if (copied.status != 0) throw "Terminal cell copy failed";
-        var bytes:haxe.io.Bytes = copied.buffer;
+        into.load(copied.buffer, columns());
+        return into;
+    }
+
+    /** One styled row as a Cell per column. Allocates per cell, for tests and comparisons; renderers use readRow. */
+    public function rowCells(row:Int):Array<Cell> {
+        var read = readRow(row, new CellRow());
         var cells:Array<Cell> = [];
-        var offset = 0;
-        for (_ in 0...columns()) {
-            if (offset + 16 > bytes.length) throw "Terminal cell data is truncated";
-            var low = read32(bytes, offset);
-            var high = read32(bytes, offset + 4);
-            var width = read32(bytes, offset + 8);
-            var length = read32(bytes, offset + 12);
-            offset += 16;
-            if (length < 0 || length > bytes.length - offset)
-                throw "Terminal cell text is truncated";
-            cells.push({text: bytes.sub(offset, length).toString(), width: width,
-                style: haxe.Int64.make(high, low)});
-            offset += length;
-        }
-        if (offset != bytes.length) throw "Terminal cell data has trailing bytes";
+        for (column in 0...read.length)
+            cells.push({text: read.text(column), width: read.width(column), style: read.style(column)});
         return cells;
     }
 
@@ -231,19 +224,25 @@ class Emulator {
         writeU32(output, synchronizedOutput() ? 1 : 0);
         writeU32(output, win32InputMode() ? 1 : 0);
         var size = 68;
+        var cells = new CellRow();
+        var space = Bytes.ofString(" ");
         for (row in 0...rows()) {
-            var cells = rowCells(row);
+            readRow(row, cells);
             if (cells.length != columns()) throw "Terminal row width changed during snapshot";
-            for (cell in cells) {
-                var text = Bytes.ofString(cell.width > 0 && cell.text.length == 0 ? " " : cell.text);
-                if (text.length > 3 * 1024 * 1024 - size - 16)
+            for (column in 0...cells.length) {
+                var width = cells.width(column);
+                var length = cells.textLength(column);
+                var blank = width > 0 && length == 0;
+                if (blank) length = 1;
+                if (length > 3 * 1024 * 1024 - size - 16)
                     throw "Terminal screen snapshot exceeds limit";
-                size += 16 + text.length;
-                writeU32(output, cell.width);
-                writeU32(output, text.length);
-                writeU32(output, haxe.Int64.toInt(cell.style));
-                writeU32(output, haxe.Int64.toInt(cell.style >>> 32));
-                output.write(text);
+                size += 16 + length;
+                writeU32(output, width);
+                writeU32(output, length);
+                writeU32(output, cells.foreground(column));
+                writeU32(output, cells.background(column));
+                if (blank) output.write(space);
+                else cells.writeText(column, output);
             }
         }
         return output.getBytes();
@@ -263,10 +262,6 @@ class Emulator {
         output.writeByte((value >>> 16) & 255);
         output.writeByte((value >>> 24) & 255);
     }
-
-    private static function read32(bytes:haxe.io.Bytes, offset:Int):Int
-        return bytes.get(offset) | (bytes.get(offset + 1) << 8) |
-            (bytes.get(offset + 2) << 16) | (bytes.get(offset + 3) << 24);
 
     public function cursor():{column:Int, row:Int, mode:Int} {
         var got = TerminalKit.terminalkit_cursor(live());
