@@ -322,10 +322,15 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			// DesktopUiHost resolves default script and emoji fallbacks on demand.
 			// Explicit lists retain their configured font order and family.
 			var fallbacks = preferences.store.isDefault("editor/fonts/font_fallback_paths")
-				? config.Settings.bundledFontFallbackPaths() : preferences.current.fontFallbackPaths;
+				? config.Settings.bundledFontFallbackPaths().concat(PlatformFonts.symbolFallbacks()) : preferences.current.fontFallbackPaths;
 			for (path in fallbacks) {
 				if (FileSystem.exists(path) && !FileSystem.isDirectory(path))
 					try fonts.add(path, FontFamily.Monospace) catch (error:Dynamic) { fontErrors.push("Editor fallback: " + Std.string(error)); }
+			}
+			// The default family's own faces keep the platform fallback from loading every system font at start.
+			for (path in PlatformFonts.defaultFaces()) {
+				if (FileSystem.exists(path) && !FileSystem.isDirectory(path))
+					try fonts.add(path, FontFamily.Default) catch (error:Dynamic) { fontErrors.push("UI font: " + Std.string(error)); }
 			}
 		}
 		ui = new UiContext(null, fonts, this.theme);
