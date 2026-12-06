@@ -219,8 +219,9 @@ class SidebarLayoutTestMain {
     require(root.layout.style.clipHorizontal, "sidebar missing pane clipping");
     var found = false;
     function visit(node:haxeon.ui.core.RenderNode):Void {
-     if (node.resolved != null) {
-      var clip = node.resolved.clipBounds;
+     var resolved = node.resolved;
+     if (resolved != null) {
+      var clip = resolved.clipBounds;
       require(!node.containsGlobalPoint(new haxeon.ui.Point(width + 1, 60)), "sidebar hit testing escaped pane");
       // Fully clipped floating accents may retain an offscreen origin with no area.
      if (clip.width > 0 && clip.height > 0)
@@ -262,7 +263,8 @@ class SidebarLayoutTestMain {
      previousBottom=bounds.y+bounds.height;
      var labels=0,icons=0;
      row.walk(function(node) {
-      if (node.resolved==null || !node.resolved.visible) return;
+      var resolved=node.resolved;
+      if (resolved==null || !resolved.visible) return;
       var box=node.globalBounds();
       if (node.layout.text!=null && node.layout.text.length>0) {
        labels++;
