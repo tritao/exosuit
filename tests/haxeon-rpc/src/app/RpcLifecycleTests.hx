@@ -36,6 +36,61 @@ class RpcLifecycleTests {
 			throw message;
 	}
 
+	/** The Welcome a server offering `offered` sends a client that offered the same, as raw bytes. */
+	static function capturedWelcome(clock:Void->Float, offered:Array<String>):Bytes {
+		var toServer = MemoryTransport.pair(4096, 16), fromServer = MemoryTransport.pair(4096, 16);
+		var client = RpcHandshake.client(toServer.client, new ClockTimeSource(clock),
+			new RpcPeerOptions("client/1", offered, [], 50, 1024, 4, 4096), offered);
+		client.poll();
+		var hello = toServer.server.receive();
+		require(hello != null, "client sent no Hello");
+		var server = RpcHandshake.server(fromServer.server, new ClockTimeSource(clock),
+			new RpcPeerOptions(WELCOME_APPLICATION, offered, [], 50, 1024, 4, 4096));
+		fromServer.client.send(hello);
+		for (_ in 0...4)
+			server.poll();
+		var welcome = fromServer.client.receive();
+		require(welcome != null, "server sent no Welcome");
+		return welcome;
+	}
+
+	static final WELCOME_APPLICATION = "server/w";
+
+	/**
+		`welcome` with its protocol and codec versions raised by `protocolStep` and `codecStep`. They are encoded as the
+		two positive fixints just before the application name's fixstr, which is found by its bytes. (haxeon keeps
+		RpcProtocol, its encoder and its version constants, internal.)
+	**/
+	static function versioned(welcome:Bytes, protocolStep:Int, codecStep:Int):Bytes {
+		var name = Bytes.ofString(WELCOME_APPLICATION);
+		for (at in 2...welcome.length - name.length) {
+			var protocol = welcome.get(at - 2), codec = welcome.get(at - 1);
+			if (welcome.get(at) != 0xA0 + name.length || protocol < 1 || protocol > 0x7E || codec < 1 || codec > 0x7E
+				|| welcome.sub(at + 1, name.length).compare(name) != 0)
+				continue;
+			var copy = welcome.sub(0, welcome.length);
+			copy.set(at - 2, protocol + protocolStep);
+			copy.set(at - 1, codec + codecStep);
+			return copy;
+		}
+		throw "the captured Welcome has no protocol and codec versions before its application name";
+	}
+
+	/** How a client offering `options` refuses `welcome`; throws when it does not, or publishes a connection. */
+	static function welcomeRefused(clock:Void->Float, options:RpcPeerOptions, welcome:Bytes):RpcError {
+		var pair = MemoryTransport.pair(4096, 16);
+		var negotiating = RpcHandshake.client(pair.client, new ClockTimeSource(clock), options, options.offered());
+		negotiating.poll();
+		require(pair.server.receive() != null, "client sent no Hello");
+		pair.server.send(welcome);
+		for (_ in 0...4)
+			negotiating.poll();
+		require(negotiating.connection == null, "a refused Welcome published a connection");
+		if (negotiating.failure == null)
+			throw "the client accepted a Welcome it must refuse";
+		return negotiating.failure;
+	}
+
 	/** When the client wants its next poll, on the test's millisecond clock, or null. */
 	static function wakeAt(client:RpcClient):Null<Float> {
 		var at = client.nextWakeAt();
@@ -289,7 +344,7 @@ class RpcLifecycleTests {
 			&& server.isFinished(),
 			"authorization refusal lost");
 
-		// Codec compatibility is independent; required capabilities cannot disappear.
+		// Required capabilities cannot disappear.
 		pair = MemoryTransport.pair();
 		negotiating = RpcHandshake.client(pair.client, new ClockTimeSource(clock), options, options.offered());
 		server = RpcHandshake.server(pair.server, new ClockTimeSource(clock), new RpcPeerOptions("peer", [], [], 50, 1024, 4, 4096));
@@ -298,6 +353,16 @@ class RpcLifecycleTests {
 			server.poll();
 		}
 		require(negotiating.failure != null && negotiating.failure.match(MissingCapability("read")), "compatibility gate failed");
+
+		// A Welcome the client must refuse. RpcProtocol.encode is internal to haxeon, so the Welcome comes from a real
+		// handshake of a client that offered more, and is replayed (altered for the version checks) to one that offered less.
+		var welcome = capturedWelcome(clock, ["read", "secret"]);
+		var narrow = new RpcPeerOptions("client/1", ["read"], ["read"], 50, 1024, 4, 4096);
+		require(welcomeRefused(clock, narrow, welcome).match(HandshakeFailed("capability_widening")), "forged Welcome widened policy");
+		require(welcomeRefused(clock, narrow, versioned(welcome, 1, 0))
+			.match(HandshakeFailed("unsupported_protocol")), "incompatible protocol version not refused");
+		require(welcomeRefused(clock, narrow, versioned(welcome, 0, 1))
+			.match(HandshakeFailed("unsupported_codec")), "codec gate failed");
 		retryNow(options);
 
 		Sys.println("PASS: RPC handshake, capability ceiling, reconnect, jitter, attempt cancellation and stale-generation fencing");
