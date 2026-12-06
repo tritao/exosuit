@@ -64,6 +64,7 @@
     "../src/core/WelcomeActions.hx",
     "../src/core/WorkbenchHost.hx",
     "../src/devtools/DevToolsEndpoint.hx",
+    "../src/devtools/DiagnosticJson.hx",
     "../src/devtools/HangWatchdog.hx",
     "../src/devtools/InspectionAgent.hx",
     "../src/devtools/InspectionClient.hx",

@@ -1847,8 +1847,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	public function context():UiContext return ui;
 
 	/** The view tree and window state a host's diagnostics read (UiDiagnosticsProvider); see ExosuitDiagnostics. */
-	public function diagnosticState():Dynamic
-		return diagnostics.diagnosticState();
+	public function diagnosticState():std.json.JsonValue
+		return devtools.DiagnosticJson.of(diagnostics.diagnosticState());
 
 	public function dispose():Void {
 		if (shell != null) shell.dispose();
