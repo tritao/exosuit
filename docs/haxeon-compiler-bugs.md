@@ -21,6 +21,20 @@ and the status.
 - **Workaround:** Exosuit's JsonRpcTransport accepts any number of `\r` before a header line's `\n`.
 - **Status:** open in haxeon: binary stdio should also be set when Haxeon builds LspMain.
 
+### The language server keeps IR objects it never lowers with (found 2026-12-06, goal-1206 t3-mem)
+
+- **Symptom:** LspMain private bytes 842 MB after one of Exosuit's files, 2.1 GB after two, 2.5 GB after six
+  (`evidence/t3-mem/d/lsp-ab-*.log`). A live-heap census at the peak (`HL_GC_CENSUS_AT=0`) puts 460 MB of 1.16 GB
+  live in `SessionState.irObjects` (`KeptObject.inputs` 302 MB, `.declaration` 154 MB), then
+  `ProgramPurity.signatures` 107 MB and `ModuleState.semanticModel` 122 MB.
+- **Cause:** analysis runs the frontend with `lowerToIr = false`, but `publishObjects` still made and kept an IR object
+  per class and structure of the typed closure, holding the typed declarations they came from.
+- **Fix (haxeon branch goal-1206-t3-lsp-mem 2ad9865e1, not upstream):** `Compiler.analysisOnly`, set by
+  `LanguageService` for LspMain, skips the objects; such a compiler refuses to build. Medians (old 4 runs, new 3):
+  840 -> 838 MB after one file, 2070 -> 1496 MB after two, 2530 -> 2131 MB after six; the same diagnostics.
+- **Status:** the remaining size is the typed closure's semantic models and the GC keeping its pages mapped after the
+  peak (536 MB live in 1409 MB mapped at the end before the fix).
+
 Found during the port to haxeon upstream `ff7e29aac` + our commits (`exosuit-upstream` 5d2c7ab19), 2026-11-17. Each
 entry has the minimal source.
 
