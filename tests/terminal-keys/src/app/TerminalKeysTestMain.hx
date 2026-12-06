@@ -13,7 +13,7 @@ class TerminalKeysTestMain {
 		var prefix = root();
 		var fonts = haxeon.ui.FontCollection.create();
 		fonts.add(sys.FileSystem.fullPath(prefix + "haxeon/packages/ui/vendor/skribidi/example/data/IBMPlexMono-Regular.ttf"),
-			haxeon.ui.FontFamily.Monospace);
+			haxeon.ui.FontCollection.FontFamily.Monospace);
 		ui.TerminalSymbolFont.addTo(fonts);
 		TerminalKeyTests.run(fonts);
 		Sys.println("PASS: modified cursor and editing keys are encoded for the PTY");

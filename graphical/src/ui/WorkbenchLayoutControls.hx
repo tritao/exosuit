@@ -2,10 +2,10 @@ package ui;
 
 import haxeon.ui.docking.DockNode;
 import haxeon.ui.docking.DockNodeTools;
-import haxeon.ui.docking.DockSplitAxis;
+import haxeon.ui.docking.DockNode.DockSplitAxis;
 import haxeon.ui.docking.DockWorkspaceModel;
 import haxeon.ui.docking.DockWorkspaceSnapshot;
-import haxeon.ui.docking.DockWorkspaceSnapshotCodec;
+import haxeon.ui.docking.DockWorkspaceSnapshot.DockWorkspaceSnapshotCodec;
 
 /** Region toggles retain closed content and sizes independently of dock visibility. */
 class WorkbenchLayoutControls {

@@ -5,12 +5,12 @@ import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
-import haxeon.ui.core.UiEventKind;
+import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
-import haxeon.ui.semantics.AccessibilityRole;
-import haxeon.ui.widgets.controls.TabItem;
+import haxeon.ui.semantics.Semantics.AccessibilityRole;
+import haxeon.ui.widgets.controls.Tabs.TabItem;
 import haxeon.ui.widgets.controls.Tabs;
-import haxeon.ui.widgets.controls.TabsSelectionMode;
+import haxeon.ui.widgets.controls.Tabs.TabsSelectionMode;
 import haxeon.ui.widgets.text.Text;
 
 class NarrowTabsTestMain {

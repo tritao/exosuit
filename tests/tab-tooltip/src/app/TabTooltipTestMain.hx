@@ -1,16 +1,16 @@
 package app;
 
-import haxeon.ui.widgets.overlays.TooltipHoverDelay;
+import haxeon.ui.widgets.overlays.Tooltip.TooltipHoverDelay;
 import ui.TabTooltip;
 import haxeon.ui.Rect;
 import haxeon.ui.animation.AnimationScheduler;
 import config.Settings;
 
-private class ExplorerInputModel implements haxeon.ui.widgets.collections.TreeViewModel {
+private class ExplorerInputModel implements haxeon.ui.widgets.collections.TreeView.TreeViewModel {
 	public function new() {}
 	public function rootCount():Int return 2;
-	public function rootRange(start:Int, count:Int):Array<haxeon.ui.widgets.collections.TreeRootMetadata>
-		return [for (i in start...Std.int(Math.min(2, start + count))) new haxeon.ui.widgets.collections.TreeRootMetadata("file" + i)];
+	public function rootRange(start:Int, count:Int):Array<haxeon.ui.widgets.collections.TreeView.TreeRootMetadata>
+		return [for (i in start...Std.int(Math.min(2, start + count))) new haxeon.ui.widgets.collections.TreeView.TreeRootMetadata("file" + i)];
 	public function rootKeyAt(index:Int):String return "file" + index;
 	public function childCount(key:String):Int return 0;
 	public function childKeyAt(key:String, index:Int):String return "";
@@ -51,7 +51,7 @@ private class TooltipTypographyFixture implements haxeon.ui.core.View {
 		var content = new haxeon.ui.widgets.layout.Column("typography-content", [
 			new haxeon.ui.widgets.KeyedView("plain", new haxeon.ui.widgets.text.Text("Plain tooltip")),
 			new haxeon.ui.widgets.KeyedView("wrapped", new haxeon.ui.widgets.text.Text("Wrapped tooltip", null, null,
-				haxeon.ui.core.TextStyleOverride.paragraph(haxeon.ui.TextWrap.WordCharacter))),
+				haxeon.ui.core.TextStyleOverride.paragraph(haxeon.ui.TextStyle.TextWrap.WordCharacter))),
 			new haxeon.ui.widgets.KeyedView("rich", new haxeon.ui.widgets.text.Text("Rich tooltip", null, null,
 				haxeon.ui.core.TextStyleOverride.text(17)))
 		]);
@@ -59,7 +59,7 @@ private class TooltipTypographyFixture implements haxeon.ui.core.View {
 		if (standard) tooltip = new haxeon.ui.widgets.overlays.Tooltip("typography-tooltip", anchor, content, 0, 36);
 		else tooltip = new TabTooltip("typography-tab-tooltip", anchor, content,
 			function() return new Rect(0, 0, context.viewportWidth, context.viewportHeight), 0,
-			Below, new haxeon.ui.widgets.overlays.TooltipHoverGroup(context.animations, function(_) {}, 0), true);
+			Below, new haxeon.ui.widgets.overlays.Tooltip.TooltipHoverGroup(context.animations, function(_) {}, 0), true);
 		return new haxeon.ui.widgets.layout.Column("typography-fixture", [
 			new haxeon.ui.widgets.KeyedView("outside", new haxeon.ui.widgets.text.Text("Outside text")),
 			new haxeon.ui.widgets.KeyedView("tooltip", tooltip)
@@ -68,19 +68,19 @@ private class TooltipTypographyFixture implements haxeon.ui.core.View {
 }
 
 private class NarrowTooltipFixture implements haxeon.ui.core.View {
-	final placement:haxeon.ui.widgets.overlays.TooltipPlacement;
+	final placement:haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement;
 	final midpoint:Bool;
-	public function new(placement:haxeon.ui.widgets.overlays.TooltipPlacement = Below, midpoint:Bool = false) {
+	public function new(placement:haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement = Below, midpoint:Bool = false) {
 		this.placement = placement; this.midpoint = midpoint;
 	}
 	public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.RenderNode {
 		var anchorStyle = new haxeon.ui.LayoutStyle();
 		anchorStyle.width = haxeon.ui.LayoutAxis.fixed(24);
 		anchorStyle.height = haxeon.ui.LayoutAxis.fixed(24);
-		var group = new haxeon.ui.widgets.overlays.TooltipHoverGroup(context.animations, function(_) {}, 0);
+		var group = new haxeon.ui.widgets.overlays.Tooltip.TooltipHoverGroup(context.animations, function(_) {}, 0);
 		var tooltip = new TabTooltip("narrow-tooltip", new haxeon.ui.widgets.text.Text("+", anchorStyle),
 			new haxeon.ui.widgets.text.Text("Open", null, null,
-				new haxeon.ui.core.TextStyleOverride(null, 13, null, haxeon.ui.TextWrap.WordCharacter)),
+				new haxeon.ui.core.TextStyleOverride(null, 13, null, haxeon.ui.TextStyle.TextWrap.WordCharacter)),
 			function() return new Rect(0, 0, 800, 600), 0, placement, group, true);
 		tooltip.startAtAnchorMiddle = midpoint;
 		return tooltip.build(context);
@@ -95,7 +95,7 @@ private class ClippedToolbarFixture implements haxeon.ui.core.View {
 		style.height = haxeon.ui.LayoutAxis.fixed(40);
 		style.clipHorizontal = true;
 		style.clipVertical = true;
-		var root = new haxeon.ui.core.RenderNode(context.id("clipped-toolbar"), haxeon.ui.LayoutVisualKind.Box, style);
+		var root = new haxeon.ui.core.RenderNode(context.id("clipped-toolbar"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, style);
 		root.add(new NarrowTooltipFixture().build(context));
 		return root;
 	}
@@ -109,7 +109,7 @@ private class EllipsisFixture implements haxeon.ui.core.View {
 	public function new(width:Float, value:String, middle:Bool, fontSize:Float) {
 		this.width = width; this.value = value; this.middle = middle;
 		label = new haxeon.ui.widgets.text.MiddleEllipsisText("boundary-label", value, middle,
-			new haxeon.ui.core.TextStyleOverride(null, fontSize, null, haxeon.ui.TextWrap.None));
+			new haxeon.ui.core.TextStyleOverride(null, fontSize, null, haxeon.ui.TextStyle.TextWrap.None));
 	}
 	public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.RenderNode {
 		var style = new haxeon.ui.LayoutStyle();
@@ -128,7 +128,7 @@ private class FeedbackFixture implements haxeon.ui.core.View {
 		var style = new haxeon.ui.LayoutStyle();
 		style.width = haxeon.ui.LayoutAxis.fixed(20 + extra);
 		style.height = haxeon.ui.LayoutAxis.fixed(20);
-		var node = new haxeon.ui.core.RenderNode(context.id("feedback-fixture"), haxeon.ui.LayoutVisualKind.Box, style);
+		var node = new haxeon.ui.core.RenderNode(context.id("feedback-fixture"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, style);
 		node.onResolved(function(_) {
 			// Layouts after the first quiet one belong to the retention check's rebuild, not to the feedback being counted.
 			if (changes >= 0 && passes > changes) return;
@@ -146,7 +146,7 @@ private class FeedbackFixture implements haxeon.ui.core.View {
 }
 
 @:access(haxeon.ui.widgets.WindowFrame)
-@:access(haxeon.ui.LayoutMeasureConstraints)
+@:access(haxeon.ui.LayoutContent.LayoutMeasureConstraints)
 
 class TabTooltipTestMain {
 	static function require(value:Bool, message:String):Void { if (!value) throw message; }
@@ -158,7 +158,7 @@ class TabTooltipTestMain {
 			// The tooltip outline is the app's rule over haxeon's theme, which the context's theme refresh drops: as ExosuitApp.
 			context.setStyleSheet(ui.ExosuitPalette.styleSheet(theme, dark));
 			context.buildContext.environment.pixelDensity = density;
-			var fixture = new haxeon.ui.widgets.overlays.TooltipOverlayHost(new TooltipTypographyFixture(standard));
+			var fixture = new haxeon.ui.widgets.overlays.Tooltip.TooltipOverlayHost(new TooltipTypographyFixture(standard));
 			var root = context.submit(fixture, new haxeon.ui.LayoutFrame(320, 240));
 			var anchor:haxeon.ui.core.RenderNode = null;
 			root.walk(function(node) { if (node.styleKey == "typography-trigger") anchor = node; });
@@ -190,7 +190,7 @@ class TabTooltipTestMain {
 	static function sharedControlTiming():Void {
 		var scheduler=new AnimationScheduler();
 		var visible:Null<String>=null;
-		var group=new haxeon.ui.widgets.overlays.TooltipHoverGroup(scheduler,function(key) visible=key,Settings.DEFAULT_TOOLTIP_DELAY);
+		var group=new haxeon.ui.widgets.overlays.Tooltip.TooltipHoverGroup(scheduler,function(key) visible=key,Settings.DEFAULT_TOOLTIP_DELAY);
 		group.enter("terminal");scheduler.advance(0.4);
 		require(visible==null,"Workbench control tooltip opened before the configured delay");
 		group.leave("terminal");scheduler.advance(1);
@@ -285,22 +285,22 @@ class TabTooltipTestMain {
 		var paintedTooltip = false;
 		root.walk(function(node) {
 			if (node.styleType != "tooltip") return;
-			require(node.layout.visualKind == haxeon.ui.LayoutVisualKind.Custom,
+			require(node.layout.visualKind == haxeon.ui.LayoutNode.LayoutVisualKind.Custom,
 				"tooltip surface cannot host its themed paint decorations");
 			var decorations = node.computedStyle.getDecorations();
 			require(decorations != null && decorations.decorations.length == 2
-				&& decorations.decorations[1].kind == haxeon.ui.style.DecorationKind.Border,
+				&& decorations.decorations[1].kind == haxeon.ui.style.Decoration.DecorationKind.Border,
 				"tooltip theme did not attach a painted border");
 			var effects = node.computedStyle.getEffects(haxeon.ui.style.StyleProperty.Effects);
 			require(effects != null && effects.effects.length == 1
-				&& effects.effects[0].kind == haxeon.ui.style.EffectKind.DropShadow,
+				&& effects.effects[0].kind == haxeon.ui.style.VisualEffect.EffectKind.DropShadow,
 				"tooltip theme did not attach a painted drop shadow");
 			paintedTooltip = true;
 		});
 		require(paintedTooltip, "tooltip fixture did not build a styled tooltip");
 		require(open != null && open.globalBounds().width > 25 && open.globalBounds().height < 25,
 			"short tooltip wrapped to its narrow anchor: " + (open == null ? "missing" : open.globalBounds().width + " x " + open.globalBounds().height));
-		var midpointRoot = context.submit(new haxeon.ui.widgets.overlays.TooltipOverlayHost(new NarrowTooltipFixture(Below, true)),
+		var midpointRoot = context.submit(new haxeon.ui.widgets.overlays.Tooltip.TooltipOverlayHost(new NarrowTooltipFixture(Below, true)),
 			new haxeon.ui.LayoutFrame(800, 600));
 		var midpointTip:haxeon.ui.core.RenderNode = null;
 		midpointRoot.walk(function(node) { if (node.styleType == "tooltip") midpointTip = node; });
@@ -315,7 +315,7 @@ class TabTooltipTestMain {
 		require(escapedGeometry.clipBounds.width == 800 && escapedGeometry.clipBounds.height == 600,
 			"unclipped tooltip inherited sidebar clipping instead of viewport clipping");
 
-		var overlayFixture = new haxeon.ui.widgets.overlays.TooltipOverlayHost(new ClippedToolbarFixture());
+		var overlayFixture = new haxeon.ui.widgets.overlays.Tooltip.TooltipOverlayHost(new ClippedToolbarFixture());
 		for (_ in 0...3) {
 			var overlayRoot = context.submit(overlayFixture, new haxeon.ui.LayoutFrame(800, 600));
 			var liftedTip:haxeon.ui.core.RenderNode = null;
@@ -327,7 +327,7 @@ class TabTooltipTestMain {
 		}
 
 		for (offset in [-32.0, -200.0, 900.0]) {
-			var toolbarFixture = new haxeon.ui.widgets.overlays.TooltipOverlayHost(new ToolbarTooltipFixture(offset));
+			var toolbarFixture = new haxeon.ui.widgets.overlays.Tooltip.TooltipOverlayHost(new ToolbarTooltipFixture(offset));
 			context.submit(toolbarFixture, new haxeon.ui.LayoutFrame(800, 600));
 			context.pointerMove(90, 50);
 			var toolbarRoot = context.submit(toolbarFixture, new haxeon.ui.LayoutFrame(800, 600));
@@ -348,7 +348,7 @@ class TabTooltipTestMain {
 			"right tooltip resolved below its anchor: " + (sideTip == null ? "missing" : Std.string(sideTip.globalBounds().x)));
 		for (fontSize in [11.0, 13.0, 13.5, 17.25]) {
 			var style = new haxeon.ui.TextStyle(fontSize);
-			var paragraph = new haxeon.ui.ParagraphStyle(haxeon.ui.TextWrap.None);
+			var paragraph = new haxeon.ui.TextStyle.ParagraphStyle(haxeon.ui.TextStyle.TextWrap.None);
 			var layout = haxeon.ui.TextLayout.createStyled(fonts, "Open", 10000, style, paragraph);
 			var fullWidth = layout.measure().width;
 			for (middle in [false, true]) {
@@ -370,10 +370,10 @@ class TabTooltipTestMain {
 				"blank space below document must hit its end independently of x");
 			require(editor.hitTest(0, metrics.height / 2).offset == 0,
 				"document-end clamping changed hit testing inside the last line");
-			var measured = editor.measureForConstraints(new haxeon.ui.LayoutMeasureConstraints(0, 200.5, 0, 100));
+			var measured = editor.measureForConstraints(new haxeon.ui.LayoutContent.LayoutMeasureConstraints(0, 200.5, 0, 100));
 			require(measured.width == metrics.width && measured.height == metrics.height,
 				"editor measurement changed fractional shaping geometry");
-			var bounded = editor.measureForConstraints(new haxeon.ui.LayoutMeasureConstraints(0, 10.5, 0, 8.5));
+			var bounded = editor.measureForConstraints(new haxeon.ui.LayoutContent.LayoutMeasureConstraints(0, 10.5, 0, 8.5));
 			require(bounded.width <= 10.5 && bounded.height <= 8.5, "editor measurement exceeded hard constraints");
 			editor.dispose();
 		}
@@ -388,7 +388,7 @@ class TabTooltipTestMain {
 		var treeRoot = context.submit(treeInput, new haxeon.ui.LayoutFrame(800, 600));
 		var row:haxeon.ui.core.RenderNode = null;
 		treeRoot.walk(function(node) {
-			if (node.semantics != null && node.semantics.role == haxeon.ui.semantics.AccessibilityRole.TreeItem && node.semantics.label == "file0") row = node;
+			if (node.semantics != null && node.semantics.role == haxeon.ui.semantics.Semantics.AccessibilityRole.TreeItem && node.semantics.label == "file0") row = node;
 		});
 		require(row != null, "missing explorer fixture row");
 		var rowBounds = row.globalBounds();
@@ -396,10 +396,10 @@ class TabTooltipTestMain {
 		context.pointerUp(rowBounds.x + 50, rowBounds.y + 12, 0);
 		context.submit(treeInput, new haxeon.ui.LayoutFrame(800, 600));
 		require(treeFocused, "preview click retained editor command focus");
-		context.key(haxeon.ui.core.UiEventKind.KeyDown, haxeon.ui.core.UiKey.Delete);
-		context.key(haxeon.ui.core.UiEventKind.KeyDown, haxeon.ui.core.UiKey.F2);
+		context.key(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, haxeon.ui.core.UiKey.Delete);
+		context.key(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, haxeon.ui.core.UiKey.F2);
 		require(commands.join(",") == "file:delete,file:rename", "explorer file operation keys escaped the tree");
-		context.key(haxeon.ui.core.UiEventKind.KeyDown, haxeon.ui.core.UiKey.Down);
+		context.key(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, haxeon.ui.core.UiKey.Down);
 		require(tree.selectedKey == "file1", "explorer arrow navigation lost keyboard focus");
 
 		var feedback = new FeedbackFixture(3);

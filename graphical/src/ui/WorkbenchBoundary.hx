@@ -27,13 +27,13 @@ class WorkbenchBoundary implements View {
 	public static function right(context:BuildContext, node:RenderNode):Void add(context, node, 2);
 	static function add(context:BuildContext, node:RenderNode, edge:Int):Void {
 		var layout = new LayoutStyle();
-		layout.positioning = haxeon.ui.LayoutPositioning.Absolute;
+		layout.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
 		layout.width = LayoutAxis.stretch();
 		layout.height = LayoutAxis.stretch();
 		layout.zIndex = 1;
-		var line = new RenderNode(context.id("workbench-boundary-" + edge), haxeon.ui.LayoutVisualKind.Custom, layout);
+		var line = new RenderNode(context.id("workbench-boundary-" + edge), haxeon.ui.LayoutNode.LayoutVisualKind.Custom, layout);
 		line.hitTestSelf = false;
-		line.cachePolicy = haxeon.ui.core.CachePolicy.None;
+		line.cachePolicy = haxeon.ui.core.RenderNode.CachePolicy.None;
 		var ink = color(context);
 		line.onPaint(function(canvas, geometry) {
 			var density = context.environment.pixelDensity;

@@ -3,7 +3,7 @@ package app;
 import haxe.io.Bytes;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.core.UiContext;
-import haxeon.ui.core.UiEventKind;
+import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
 import terminalsession.TerminalBackend;
 import terminalsession.TerminalEvent;

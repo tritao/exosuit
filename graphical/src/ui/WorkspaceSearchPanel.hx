@@ -184,7 +184,7 @@ class WorkspaceSearchPanel implements View {
 	}
 
 	static function findQuery(node:RenderNode):Null<RenderNode> {
-		if (node.semantics != null && node.semantics.role == haxeon.ui.semantics.AccessibilityRole.TextField &&
+		if (node.semantics != null && node.semantics.role == haxeon.ui.semantics.Semantics.AccessibilityRole.TextField &&
 			node.semantics.label == "Search in projects") return node;
 		for (child in node.children) { var found = findQuery(child); if (found != null) return found; }
 		return null;

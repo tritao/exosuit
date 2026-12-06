@@ -3,8 +3,8 @@ package ui;
 import haxeon.ui.FontCollection;
 import haxeon.ui.TextLayout;
 import haxeon.ui.TextStyle;
-import haxeon.ui.ParagraphStyle;
-import haxeon.ui.TextWrap;
+import haxeon.ui.TextStyle.ParagraphStyle;
+import haxeon.ui.TextStyle.TextWrap;
 
 /** One isolated font collection per mounted icon group, with shared retained glyph layouts. */
 class SetiIconAtlas {

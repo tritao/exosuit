@@ -10,7 +10,7 @@ import ui.ExosuitPalette;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.StateStore;
 import haxeon.ui.widgets.controls.Button;
-import haxeon.ui.widgets.controls.ButtonVariant;
+import haxeon.ui.widgets.controls.Button.ButtonVariant;
 
 class ButtonThemeTestMain {
 	static function require(value:Bool, message:String):Void { if (!value) throw message; }

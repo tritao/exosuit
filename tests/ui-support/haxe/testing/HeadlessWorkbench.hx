@@ -3,7 +3,7 @@ package testing;
 import config.Settings;
 import core.FocusManager;
 import haxeon.ui.docking.DockNode;
-import haxeon.ui.docking.DockPanelDescriptor;
+import haxeon.ui.docking.DockNode.DockPanelDescriptor;
 import haxeon.ui.docking.DockWorkspaceModel;
 import haxeon.ui.Rect;
 import style.Theme;

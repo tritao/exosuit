@@ -1,8 +1,8 @@
 package app;
 
 import haxe.crypto.Base64;
-import haxeon.ui.host.ApplicationIconSet;
-import haxeon.ui.host.WindowIcon;
+import haxeon.ui.host.UiHostOptions.ApplicationIconSet;
+import haxeon.ui.host.UiHostOptions.WindowIcon;
 
 // Generated from icon.png by scripts/generate-app-icons.py.
 // Embedded so packaged apps and launches from other directories use the same icon.

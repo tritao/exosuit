@@ -1,22 +1,22 @@
 package ui;
 
 import haxeon.ui.Image;
-import haxeon.ui.ImageFilter;
-import haxeon.ui.ImageFormat;
+import haxeon.ui.Image.ImageFilter;
+import haxeon.ui.Image.ImageFormat;
 
 import haxeon.ui.Color;
 import haxeon.ui.Rect;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutVisualKind;
+import haxeon.ui.LayoutNode.LayoutVisualKind;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.core.UiEventKind;
+import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.scroll.ScrollbarVisibilityController;
-import haxeon.ui.widgets.scroll.ScrollbarVisibility;
+import haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.widgets.text.TextEditorLayout;
 import editor.Document;

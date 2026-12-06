@@ -2,10 +2,10 @@ package ui;
 
 import workspace.client.CodexMarkdown;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutWrapMode;
+import haxeon.ui.LayoutStyle.LayoutWrapMode;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Insets;
-import haxeon.ui.FontFamily;
+import haxeon.ui.FontCollection.FontFamily;
 import haxeon.ui.TextStyle;
 import haxeon.ui.TextLayout;
 import haxeon.ui.TextLayout.TextPosition;
@@ -14,23 +14,23 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
 import haxeon.ui.core.TextStyleOverride;
-import haxeon.ui.core.CursorShape;
-import haxeon.ui.core.UiEventKind;
+import haxeon.ui.core.RenderNode.CursorShape;
+import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.semantics.Semantics;
-import haxeon.ui.semantics.AccessibilityRole;
-import haxeon.ui.semantics.AccessibilityAction;
+import haxeon.ui.semantics.Semantics.AccessibilityRole;
+import haxeon.ui.semantics.Semantics.AccessibilityAction;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.controls.Button;
-import haxeon.ui.widgets.controls.ButtonVariant;
+import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.widgets.text.Text;
 import haxeon.ui.widgets.text.TextArea;
 import haxeon.ui.widgets.scroll.ScrollView;
-import haxeon.ui.widgets.scroll.ScrollAxis;
+import haxeon.ui.widgets.scroll.ScrollView.ScrollAxis;
 import syntax.SyntaxRegistry;
 
 /** Read-only Markdown projection using the editor's syntax engine and palette. */
@@ -156,7 +156,7 @@ class CodexMarkdownView implements View {
         var copy = new Button("", copyStyle, function() context.clipboard.writeText(code), key + "-copy", null, ButtonVariant.Navigation,
           null, ["viewport-tool"], IconName.Copy, null, null, null, null, null, 16, "Copy code");
         var header = new LayoutStyle(); header.width = LayoutAxis.fit(); header.childGap = 8;
-        header.childAlignY = haxeon.ui.LayoutAlignmentY.Center;
+        header.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
         var label = new LayoutStyle(); label.width = LayoutAxis.fit();
         var scroll = new LayoutStyle(); scroll.width = LayoutAxis.grow(); scroll.height = body.height;
         var card = new LayoutStyle(); card.width = LayoutAxis.grow(); card.childGap = 12;

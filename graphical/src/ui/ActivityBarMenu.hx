@@ -1,6 +1,6 @@
 package ui;
 
-import haxeon.ui.widgets.overlays.MenuItem;
+import haxeon.ui.widgets.overlays.Menu.MenuItem;
 import haxeon.ui.sidebar.SidebarModel;
 
 /**

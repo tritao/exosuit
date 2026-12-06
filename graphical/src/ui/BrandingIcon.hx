@@ -2,7 +2,7 @@ package ui;
 
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutVisualKind;
+import haxeon.ui.LayoutNode.LayoutVisualKind;
 import haxeon.ui.Color;
 import haxeon.ui.Path;
 import haxeon.ui.Paint.SolidPaint;

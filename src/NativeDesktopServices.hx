@@ -1,4 +1,4 @@
-import haxeon.ui.host.DesktopUiHostContext;
+import haxeon.ui.host.UiHostContext.DesktopUiHostContext;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
 import std.async.Future;

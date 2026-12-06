@@ -25,7 +25,7 @@ class AgentTabs {
 	final githubOriginsPending:Map<String, Bool> = [];
 	final githubOriginsCheckedAt:Map<String, Float> = [];
  function makeAgentTab(id:String,resource:String,root:String,title:String):UiAgentTab {
-  var artifactPreviewAvailable = Std.isOfType(app.hostContext, haxeon.ui.host.DesktopUiHostContext) && SessionArtifactPreview.available();
+  var artifactPreviewAvailable = Std.isOfType(app.hostContext, haxeon.ui.host.UiHostContext.DesktopUiHostContext) && SessionArtifactPreview.available();
   return new UiAgentTab(id,resource,root,title,new CodexSessionPanel(function() return app.workbenchClient==null?null:app.workbenchClient.agentService(),resource,root,app.requestFrame,app.editorPalette,app.application.syntaxes,app.workbenchActions.showWorkbenchMenu,
    function(group:String) {
     createProviderAgent(app.application.settings.current.defaultAgentProvider, group);
@@ -62,7 +62,7 @@ class AgentTabs {
     githubRepository: function() openSessionGithub(resource, root, false),
     githubPullRequest: function() openSessionGithub(resource, root, true),
     previewArtifact: artifactPreviewAvailable ? function(_, source) {
-     var desktopHost:haxeon.ui.host.DesktopUiHostContext = cast app.hostContext;
+     var desktopHost:haxeon.ui.host.UiHostContext.DesktopUiHostContext = cast app.hostContext;
      if (!SessionArtifactPreview.open(desktopHost.window.rawValue(), source))
       app.application.reportError("agent", "Static artifact preview is unavailable or the source exceeds 512 KiB");
     } : null

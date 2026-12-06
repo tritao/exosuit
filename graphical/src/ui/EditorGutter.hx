@@ -1,24 +1,24 @@
 package ui;
 
-import haxeon.ui.FontFamily;
+import haxeon.ui.FontCollection.FontFamily;
 
 import haxeon.ui.Color;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutDirection;
+import haxeon.ui.LayoutStyle.LayoutDirection;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutVisualKind;
-import haxeon.ui.LayoutMeasuredContent;
-import haxeon.ui.LayoutMeasureResult;
-import haxeon.ui.LayoutRenderableContent;
+import haxeon.ui.LayoutNode.LayoutVisualKind;
+import haxeon.ui.LayoutContent.LayoutMeasuredContent;
+import haxeon.ui.LayoutContent.LayoutMeasureResult;
+import haxeon.ui.LayoutContent.LayoutRenderableContent;
 import haxeon.ui.TextLayout;
 import haxeon.ui.TextStyle;
-import haxeon.ui.ParagraphStyle;
-import haxeon.ui.TextWrap;
+import haxeon.ui.TextStyle.ParagraphStyle;
+import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
-import haxeon.ui.core.UiEventKind;
+import haxeon.ui.core.UiEvent.UiEventKind;
 import editor.TextBuffer;
 import plugin.PluginGutterMarker;
 import plugin.PluginGutterMarkerKind;

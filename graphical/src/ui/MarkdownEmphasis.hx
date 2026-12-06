@@ -4,16 +4,16 @@ import haxeon.ui.Color;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutVisualKind;
-import haxeon.ui.ParagraphStyle;
+import haxeon.ui.LayoutNode.LayoutVisualKind;
+import haxeon.ui.TextStyle.ParagraphStyle;
 import haxeon.ui.TextLayout;
 import haxeon.ui.TextLayout.TextPosition;
 import haxeon.ui.TextStyle;
-import haxeon.ui.TextWrap;
+import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
-import haxeon.ui.semantics.AccessibilityRole;
+import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.semantics.Semantics;
 
 /** Shared real font faces; mounted Markdown views hold leases and release the pool on unmount. */

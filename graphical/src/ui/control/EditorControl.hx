@@ -145,11 +145,11 @@ class EditorControl {
 				app.quitWindow(text(params, "mode", "prompt"), answer);
 			case "window.focus":
 				var host = app.hostContext;
-				if (!Std.isOfType(host, haxeon.ui.host.DesktopUiHostContext)) {
+				if (!Std.isOfType(host, haxeon.ui.host.UiHostContext.DesktopUiHostContext)) {
 					answer(null, new ControlError("unsupported", "this window cannot be raised"));
 					return;
 				}
-				var desktop:haxeon.ui.host.DesktopUiHostContext = cast host;
+				var desktop:haxeon.ui.host.UiHostContext.DesktopUiHostContext = cast host;
 				NativeKit.nk_window_restore(desktop.window);
 				NativeKit.nk_window_activate(desktop.window);
 				link.focused();

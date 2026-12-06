@@ -2,7 +2,7 @@ package ui;
 
 import style.Theme;
 import syntax.SyntaxRegistry;
-import haxeon.ui.widgets.text.TextSelection;
+import haxeon.ui.widgets.text.TextEditorState.TextSelection;
 
 /** Immutable remote file contents displayed in a workbench preview tab. */
 class UiWorkspaceFileTab {

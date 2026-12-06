@@ -4,7 +4,7 @@ import haxeon.ui.Image;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutVisualKind;
+import haxeon.ui.LayoutNode.LayoutVisualKind;
 import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
@@ -70,7 +70,7 @@ class SessionImageView implements View {
     var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.fixed(240);
     style.clipHorizontal = true; style.clipVertical = true; style.background = context.theme.tokens.surfaceSunken;
     var node = new RenderNode(context.id("raster"), LayoutVisualKind.Custom, style);
-    node.semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.AccessibilityRole.Image, label + ", " + image.width + " by " + image.height + " pixels");
+    node.semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Image, label + ", " + image.width + " by " + image.height + " pixels");
     node.onPaint(function(canvas, geometry) {
      if (!image.isDisposed()) canvas.drawImage(image, ImagePreviewView.fittedBounds(image.width, image.height, geometry.width, geometry.height));
     }, key + ":" + image.identity);

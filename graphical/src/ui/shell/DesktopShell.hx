@@ -8,7 +8,7 @@ import haxeon.ui.docking.DockWorkspace;
 import haxeon.ui.widgets.layout.AppShell;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
-import haxeon.ui.widgets.overlays.MenuItem;
+import haxeon.ui.widgets.overlays.Menu.MenuItem;
 import ui.ActivityBar;
 import ui.CommandMenu;
 import ui.ExosuitApp;

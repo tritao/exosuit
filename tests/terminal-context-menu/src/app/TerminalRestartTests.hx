@@ -77,7 +77,7 @@ class TerminalRestartTests {
   context.pointerDown(12,12,0);context.pointerUp(12,12,0);for(_ in 0...4) pump();submit();
   require(requests==1,"clicking status text restarted terminal");
   mode="error";require(context.focusWidget(button().id),"restart button cannot receive keyboard focus");
-  context.key(haxeon.ui.core.UiEventKind.KeyDown,haxeon.ui.core.UiKey.Enter);for(_ in 0...8) {pump();submit();}
+  context.key(haxeon.ui.core.UiEvent.UiEventKind.KeyDown,haxeon.ui.core.UiKey.Enter);for(_ in 0...8) {pump();submit();}
   require(requests==2 && backend.isAvailable() && backend.isSynchronized(),"failed restart destroyed retained history attachment");
   require(backend.controlStatus().indexOf("could not be confirmed")>=0,"failed restart lacked clear feedback");
   mode="";bounds=button().globalBounds();

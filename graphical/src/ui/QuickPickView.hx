@@ -2,22 +2,22 @@ package ui;
 
 import commandview.CommandView;
 import commandview.CommandViewProvider;
-import haxeon.ui.LayoutAlignmentY;
+import haxeon.ui.LayoutStyle.LayoutAlignmentY;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Insets;
-import haxeon.ui.TextWrap;
+import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.TextStyleOverride;
-import haxeon.ui.core.UiEventKind;
+import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
-import haxeon.ui.core.UiModifier;
+import haxeon.ui.core.UiEvent.UiModifier;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.commands.SearchPicker;
-import haxeon.ui.widgets.commands.SearchPickerModel;
+import haxeon.ui.widgets.commands.SearchPicker.SearchPickerModel;
 import haxeon.ui.widgets.commands.ShortcutKeycaps;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
@@ -70,7 +70,7 @@ class QuickPickView implements View {
 		var width = Math.max(1.0, Math.min(720.0, context.viewportWidth - 24.0));
 		var narrow = width < 520, files = provider.prompt.length == 0, commands = provider.prompt == "> ";
 		var rowHeight = picker.rowHeight;
-		var dark = context.environment.colorScheme == haxeon.ui.style.EnvironmentColorScheme.Dark;
+		var dark = context.environment.colorScheme == haxeon.ui.style.StyleEnvironment.EnvironmentColorScheme.Dark;
 		var entry = model.results[index];
 		var foreground = !entry.enabled ? tokens.textSecondary : selected ? tokens.textOnAccent : tokens.textPrimary;
 		var secondary = selected ? tokens.textOnAccent : tokens.textSecondary;
@@ -160,12 +160,12 @@ private class QuickPickGear implements View {
 	}
 	public function build(context:BuildContext):RenderNode {
 		var style = new LayoutStyle(); style.width = LayoutAxis.fixed(24); style.height = LayoutAxis.fixed(24);
-		style.childDistribution = haxeon.ui.LayoutDistribution.Center;
+		style.childDistribution = haxeon.ui.LayoutStyle.LayoutDistribution.Center;
 		style.childAlignY = LayoutAlignmentY.Center;
 		var icon:View = new haxeon.ui.widgets.Icon("configure-keybinding", haxeon.ui.icons.IconName.Settings, 16, color);
 		var node = new Row("cv-configure", [new KeyedView("icon", icon)], style).build(context);
-		node.semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.AccessibilityRole.Button, "Configure Keybinding");
-		node.semantics.actions = haxeon.ui.semantics.AccessibilityAction.Activate;
+		node.semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Button, "Configure Keybinding");
+		node.semantics.actions = haxeon.ui.semantics.Semantics.AccessibilityAction.Activate;
 		node.on(UiEventKind.Click, function(event) { event.stopPropagation(); configure(); });
 		node.on(UiEventKind.Activate, function(event) { event.stopPropagation(); configure(); });
 		return node;

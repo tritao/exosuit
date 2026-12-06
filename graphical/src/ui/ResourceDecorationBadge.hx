@@ -2,8 +2,8 @@ package ui;
 
 import haxeon.ui.Rect;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.TextAlignment;
-import haxeon.ui.TextWrap;
+import haxeon.ui.TextStyle.TextAlignment;
+import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;

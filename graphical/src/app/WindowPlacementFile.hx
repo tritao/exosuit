@@ -1,6 +1,6 @@
 package app;
 
-import haxeon.ui.host.WindowPlacement;
+import haxeon.ui.host.UiHostOptions.WindowPlacement;
 import sys.FileSystem;
 import sys.io.File;
 

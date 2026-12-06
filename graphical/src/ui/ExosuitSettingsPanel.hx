@@ -1,9 +1,9 @@
 package ui;
 
 import haxeon.ui.properties.PropertyDescriptor;
-import haxeon.ui.properties.PropertyDescriptorOptions;
-import haxeon.ui.properties.PropertyOption;
-import haxeon.ui.properties.PropertyType;
+import haxeon.ui.properties.PropertyDescriptor.PropertyDescriptorOptions;
+import haxeon.ui.properties.PropertyValue.PropertyOption;
+import haxeon.ui.properties.PropertyValue.PropertyType;
 import haxeon.ui.properties.PropertyValue;
 import haxeon.ui.settings.SettingsStore;
 import haxeon.ui.properties.PropertyInspector;
@@ -26,12 +26,12 @@ class ExosuitSettingsPanel extends SettingsPanel {
 		this.modelState = modelState == null ? function() return new SettingsModelPickerState(false, null, false,
 			function() {}, function() {}, function() {}) : modelState;
 		editorRegistry.register(new SettingsModelEditor(this.modelState));
-		var lists = new haxeon.ui.properties.ListPropertyEditor();
+		var lists = new haxeon.ui.properties.StructuredPropertyEditor.ListPropertyEditor();
 		trackDrafts(lists);
 		editorRegistry.register(lists);
 		pathEditor = new SettingsPathEditor(dialogs);
 		editorRegistry.register(pathEditor);
-		var fonts = new haxeon.ui.properties.ListPropertyEditor("exosuit.font-list");
+		var fonts = new haxeon.ui.properties.StructuredPropertyEditor.ListPropertyEditor("exosuit.font-list");
 		var chooser = dialogs;
 		if (chooser != null) fonts.chooseItems = function(handler) {
 			chooser.openFile(function(accepted, paths) { if (accepted) handler(paths); }, "Choose fallback fonts", null, true);
@@ -39,7 +39,7 @@ class ExosuitSettingsPanel extends SettingsPanel {
 		trackDrafts(fonts);
 		editorRegistry.register(fonts);
 		for (path in ["editor/fonts/font_fallback_paths", "files/explorer/excluded_names", "languages/haxeon/command"])
-			installEditor(path, path == "editor/fonts/font_fallback_paths" ? "exosuit.font-list" : haxeon.ui.properties.ListPropertyEditor.TYPE);
+			installEditor(path, path == "editor/fonts/font_fallback_paths" ? "exosuit.font-list" : haxeon.ui.properties.StructuredPropertyEditor.ListPropertyEditor.TYPE);
 		installEditor("editor/fonts/font_path", SettingsPathEditor.TYPE);
 		// A saved font path replaces whatever was typed over the previous one.
 		unsubscribeFontPath = store.onChanged("editor/fonts/font_path", function(_) pathEditor.previewPath.update(null));
@@ -103,8 +103,8 @@ class ExosuitSettingsPanel extends SettingsPanel {
 		}
 		options.defaultValue = decode(definition.defaultValue);
 		if (typeId != SettingsPathEditor.TYPE)
-			options.structure = haxeon.ui.properties.PropertyStructure.List(
-				haxeon.ui.properties.PropertyStructure.Value(PropertyType.Text), null, null, path == "editor/fonts/font_fallback_paths" ? "Font" : path == "files/explorer/excluded_names" ? "Name" : "Command part");
+			options.structure = haxeon.ui.properties.PropertyValue.PropertyStructure.List(
+				haxeon.ui.properties.PropertyValue.PropertyStructure.Value(PropertyType.Text), null, null, path == "editor/fonts/font_fallback_paths" ? "Font" : path == "files/explorer/excluded_names" ? "Name" : "Command part");
 		options.validator = function(_, value) return switch value {
 			case Custom(_, data): definition.validate(PropertyValue.Text(typeId == SettingsPathEditor.TYPE ? cast data : haxe.Json.stringify(data)));
 			default: "Invalid setting value";

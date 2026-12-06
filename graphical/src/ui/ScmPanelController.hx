@@ -141,7 +141,7 @@ class ScmPanelController {
 		if (source == null) {
 			clearSourceControlPanel();
 			return new Text(app.explorerRoot == null && app.contextScope() == null ? "Open a folder to view source control" : "Source control access is unavailable",
-				null, app.theme.tokens.textSecondary, new TextStyleOverride(null, 13.0, null, haxeon.ui.TextWrap.WordCharacter));
+				null, app.theme.tokens.textSecondary, new TextStyleOverride(null, 13.0, null, haxeon.ui.TextStyle.TextWrap.WordCharacter));
 		}
 		// Compare the source itself: the local source cache replaces a disposed source with one of the same identity, and a
 		// panel kept on the disposed one shows "disconnected" and "Loading repositories…" for good.

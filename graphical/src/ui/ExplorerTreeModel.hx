@@ -1,7 +1,7 @@
 package ui;
 
 import haxeon.ui.core.View;
-import haxeon.ui.widgets.collections.TreeViewModel;
+import haxeon.ui.widgets.collections.TreeView.TreeViewModel;
 import plugin.PluginResourceDecorationRegistry;
 
 /**

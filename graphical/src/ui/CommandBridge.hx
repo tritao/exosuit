@@ -7,7 +7,7 @@ import haxeon.ui.core.Command;
 import haxeon.ui.core.CommandRegistry as UiCommandRegistry;
 import haxeon.ui.core.Shortcut;
 import haxeon.ui.core.UiKey;
-import haxeon.ui.core.UiModifier;
+import haxeon.ui.core.UiEvent.UiModifier;
 import platform.Platform;
 
 /**

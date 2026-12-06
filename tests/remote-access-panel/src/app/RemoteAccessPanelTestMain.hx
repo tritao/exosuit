@@ -92,7 +92,7 @@ class RemoteAccessPanelTestMain {
    require(target != null, "No button labelled " + label);
    var dispatcher = new haxeon.ui.core.EventDispatcher(new haxeon.ui.core.FocusManager());
    dispatcher.setRoot(root);
-   var hit = target; if (hit != null) dispatcher.targetEvent(haxeon.ui.core.UiEventKind.Activate, hit.id);
+   var hit = target; if (hit != null) dispatcher.targetEvent(haxeon.ui.core.UiEvent.UiEventKind.Activate, hit.id);
   }
   relayText();
   require(relayPanel.relayOrigin == config.RelayUrl.DEFAULT, "An empty setting shows the default relay");

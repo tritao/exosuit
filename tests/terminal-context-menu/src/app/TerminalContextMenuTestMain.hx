@@ -2,8 +2,8 @@ package app;
 
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.core.UiEventKind;
-import haxeon.ui.widgets.overlays.MenuItem;
+import haxeon.ui.core.UiEvent.UiEventKind;
+import haxeon.ui.widgets.overlays.Menu.MenuItem;
 import ui.TerminalContextActions;
 import workspace.service.WorkspaceTerminalProtocol.TerminalRecord;
 
@@ -124,7 +124,7 @@ class TerminalContextMenuTestMain {
 		var root = app.submit(new LayoutFrame(900,600));
 		var header:haxeon.ui.core.RenderNode = null;
 		root.walk(function(node) {
-			if (node.semantics != null && node.semantics.role == haxeon.ui.semantics.AccessibilityRole.Tab && node.semantics.label == "First") header = node;
+			if (node.semantics != null && node.semantics.role == haxeon.ui.semantics.Semantics.AccessibilityRole.Tab && node.semantics.label == "First") header = node;
 		});
 		require(header != null, "missing terminal tab header");
 		var bounds = header.globalBounds();

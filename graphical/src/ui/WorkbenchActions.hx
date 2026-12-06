@@ -6,7 +6,7 @@ import exohost.MachineCatalog.MachineWorkspace;
 import workspace.client.MachineClient;
 import workspace.client.WorkspaceLink;
 import workspace.client.WorkspaceWorkbenchClient;
-import haxeon.ui.widgets.overlays.MenuItem;
+import haxeon.ui.widgets.overlays.Menu.MenuItem;
 import haxeon.ui.core.UiEvent;
 
 /**

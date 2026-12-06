@@ -123,7 +123,7 @@ class CodexMarkdownLayoutMain {
     var links = new CodexMarkdownView("Microsoft documents `_wrename` ([Microsoft Learn](" + destination + ")).", new style.Theme(), syntaxes, function(url) opened = url);
     root = context.submit(links, new LayoutFrame(1000, 400));
     var link = find(root, "Microsoft Learn");
-    require(link.semantics != null && link.semantics.role == haxeon.ui.semantics.AccessibilityRole.Link && link.focusable, "Link is not keyboard accessible");
+    require(link.semantics != null && link.semantics.role == haxeon.ui.semantics.Semantics.AccessibilityRole.Link && link.focusable, "Link is not keyboard accessible");
     require(link.semantics != null && link.semantics.value == destination, "Changed the link destination");
     root.walk(function(node) {
       if (node.semantics != null && node.semantics.label != null)
@@ -135,7 +135,7 @@ class CodexMarkdownLayoutMain {
     require(opened == destination, "Click did not open the link");
     opened = null;
     require(context.focus.focus(link.id), "Could not focus the link");
-    context.events.key(haxeon.ui.core.UiEventKind.KeyDown, haxeon.ui.core.UiKey.Enter);
+    context.events.key(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, haxeon.ui.core.UiKey.Enter);
     require(opened == destination, "Keyboard activation did not open the link");
     var emphasis = new CodexMarkdownView("Normal **strong** and *italic* with **[bold link](src/Main.hx)**.\n\nA second **paragraph**.", new style.Theme(), syntaxes, function(url) opened=url);
     root = context.submit(emphasis, new LayoutFrame(400, 400));
@@ -151,7 +151,7 @@ class CodexMarkdownLayoutMain {
       normal.dispose(); bold.dispose(); normalFonts.dispose(); faces.dispose();
     }
     var emphasizedSemantics:haxeon.ui.semantics.Semantics = cast emphasizedLink.semantics;
-    require(emphasizedLink.focusable && emphasizedSemantics.role == haxeon.ui.semantics.AccessibilityRole.Link,
+    require(emphasizedLink.focusable && emphasizedSemantics.role == haxeon.ui.semantics.Semantics.AccessibilityRole.Link,
       "Emphasized link lost its accessible action");
     var emphasizedBounds = emphasizedLink.globalBounds(); opened = null;
     context.pointerDown(emphasizedBounds.x + emphasizedBounds.width / 2, emphasizedBounds.y + emphasizedBounds.height / 2, 0);

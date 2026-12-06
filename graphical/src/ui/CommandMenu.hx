@@ -6,7 +6,7 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.overlays.Menu;
-import haxeon.ui.widgets.overlays.MenuItem;
+import haxeon.ui.widgets.overlays.Menu.MenuItem;
 
 /** A contextual command surface whose target and predicates stay live. */
 class CommandMenu implements View {

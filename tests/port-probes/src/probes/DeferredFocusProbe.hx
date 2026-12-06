@@ -3,10 +3,10 @@ package probes;
 import haxeon.ui.FontCollection;
 import haxeon.ui.core.Command;
 import haxeon.ui.core.Shortcut;
-import haxeon.ui.core.UiEventKind;
+import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.WidgetId;
-import haxeon.ui.semantics.AccessibilityRole;
+import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.text.TextField;
 

@@ -1,8 +1,8 @@
 package probes;
 
 import haxeon.ui.FontCollection;
-import haxeon.ui.core.UiEventKind;
-import haxeon.ui.semantics.AccessibilityRole;
+import haxeon.ui.core.UiEvent.UiEventKind;
+import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.widgets.text.Text;
 import haxeon.ui.widgets.text.TextField;
 

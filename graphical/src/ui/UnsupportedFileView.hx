@@ -27,15 +27,15 @@ class UnsupportedFileView implements View {
 			var style = new LayoutStyle();
 			style.width = LayoutAxis.stretch(); style.height = LayoutAxis.grow();
 			var text = new TextArea(tab.id + ":bytes", tab.file.bytePreview, null, style,
-				"Read-only file bytes", new haxeon.ui.TextStyle(14, haxeon.ui.FontFamily.Monospace));
+				"Read-only file bytes", new haxeon.ui.TextStyle(14, haxeon.ui.FontCollection.FontFamily.Monospace));
 			text.readOnly = true;
 			return new Column(tab.id, [
 				new KeyedView("info", new Text("Read-only byte preview · " + tab.file.previewBytes + " of " + tab.file.sizeBytes + " bytes")),
 				new KeyedView("bytes", text)
 			], outer).build(context);
 		}
-		outer.childDistribution = haxeon.ui.LayoutDistribution.Center;
-		outer.childAlignX = haxeon.ui.LayoutAlignmentX.Center;
+		outer.childDistribution = haxeon.ui.LayoutStyle.LayoutDistribution.Center;
+		outer.childAlignX = haxeon.ui.LayoutStyle.LayoutAlignmentX.Center;
 		outer.childGap = 16;
 		var message = new LayoutStyle(); message.width = LayoutAxis.grow(0, 560);
 		return new Column(tab.id, [

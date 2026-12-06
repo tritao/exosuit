@@ -5,7 +5,7 @@ import haxeon.ui.Path;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutAlignmentY;
+import haxeon.ui.LayoutStyle.LayoutAlignmentY;
 import feedback.Problem;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
@@ -14,7 +14,7 @@ import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
-import haxeon.ui.widgets.controls.ButtonVariant;
+import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.scroll.ScrollView;
@@ -49,7 +49,7 @@ class ProblemsPanel implements View {
 	public function build(context:BuildContext):RenderNode {
 		var values = [for (problem in host.getProblems().values()) if (includes(problem)) problem];
 		var atlas = context.resourceState(context.id("problem-file-icons"), function() return new SetiIconAtlas(), function(value) value.dispose()).value;
-		var dark = context.environment.colorScheme == haxeon.ui.style.EnvironmentColorScheme.Dark;
+		var dark = context.environment.colorScheme == haxeon.ui.style.StyleEnvironment.EnvironmentColorScheme.Dark;
 		var selected = context.state(context.id("problem-selection"), "");
 		var collapsed = context.state(context.id("problem-groups"), new Map<String, Bool>());
 		var groups:Map<String, Array<Problem>> = [];
@@ -140,7 +140,7 @@ class ProblemsPanel implements View {
 					messageStyle.padding = new Insets(64, 6, 12, 6);
 					rows.push(new KeyedView("message-detail:" + problem.key(), new Text(problem.message, messageStyle,
 						context.theme.tokens.textPrimary, TextStyleOverride.combine(TextStyleOverride.text(12),
-							TextStyleOverride.paragraph(haxeon.ui.TextWrap.WordCharacter)))));
+							TextStyleOverride.paragraph(haxeon.ui.TextStyle.TextWrap.WordCharacter)))));
 					for (index in 0...problem.actions.length) {
 						var action = problem.actions[index];
 						var actionButton = new Button(action.label, null, function() host.activateProblem(problem.forAction(action)), "problem-action:" + index,

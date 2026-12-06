@@ -5,8 +5,8 @@ package ui;
 
 
 import haxeon.ui.docking.DockNode;
-import haxeon.ui.docking.DockSplitAxis;
-import haxeon.ui.docking.DockDropZone;
+import haxeon.ui.docking.DockNode.DockSplitAxis;
+import haxeon.ui.docking.DockNode.DockDropZone;
 import haxeon.ui.docking.DockWorkspace;
 
 /**
@@ -160,7 +160,7 @@ class ResponsiveLayout {
 			layout = app.layoutControls.withRight(layout);
 		if (active != null && !haxeon.ui.docking.DockNodeTools.contains(layout, active))
 			active = haxeon.ui.docking.DockNodeTools.firstPanel(layout);
-		return haxeon.ui.docking.DockWorkspaceSnapshotCodec.encode(
+		return haxeon.ui.docking.DockWorkspaceSnapshot.DockWorkspaceSnapshotCodec.encode(
 			new haxeon.ui.docking.DockWorkspaceSnapshot(layout, active));
 	}
 }

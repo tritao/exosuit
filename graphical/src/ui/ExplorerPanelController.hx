@@ -1,7 +1,7 @@
 package ui;
 
 
-import haxeon.ui.widgets.overlays.MenuItem;
+import haxeon.ui.widgets.overlays.Menu.MenuItem;
 
 import haxeon.ui.Path;
 
@@ -9,7 +9,7 @@ import haxeon.ui.Rect;
 
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutAlignmentY;
+import haxeon.ui.LayoutStyle.LayoutAlignmentY;
 import haxeon.ui.LayoutStyle;
 import sys.FileSystem;
 import sys.io.File;
@@ -18,7 +18,7 @@ import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
-import haxeon.ui.widgets.controls.ButtonVariant;
+import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
@@ -65,7 +65,7 @@ class ExplorerPanelController {
 		style.width = LayoutAxis.fixed(24);
 		style.height = LayoutAxis.fixed(24);
 		style.padding = new Insets(4, 4, 4, 4);
-		style.childDistribution = haxeon.ui.LayoutDistribution.Center;
+		style.childDistribution = haxeon.ui.LayoutStyle.LayoutDistribution.Center;
 		style.childAlignY = LayoutAlignmentY.Center;
 		var button = new Button("", style, action, "explorer-action:" + label, enabled, ButtonVariant.Navigation, null, null,
 			icon, null, null, null, null, null, 16, label, onEvent);

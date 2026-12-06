@@ -9,7 +9,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
-import haxeon.ui.semantics.AccessibilityRole;
+import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.Icon;
 import haxeon.ui.widgets.KeyedView;
@@ -43,13 +43,13 @@ class WorkbenchSessionLabel implements View {
 			default: context.theme.tokens.textSecondary;
 		};
 		var style = new LayoutStyle(); style.width = LayoutAxis.stretch(); style.height = LayoutAxis.fixed(ROW_HEIGHT);
-		style.childAlignY = haxeon.ui.LayoutAlignmentY.Center; style.childGap = 6;
+		style.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center; style.childGap = 6;
 		style.padding = new Insets(0, 0, context.theme.tokens.spacingLarge, 0);
 		var statusStyle = new LayoutStyle();
 		statusStyle.width = LayoutAxis.fixed(24);
 		statusStyle.height = LayoutAxis.grow();
-		statusStyle.childDistribution = haxeon.ui.LayoutDistribution.Center;
-		statusStyle.childAlignY = haxeon.ui.LayoutAlignmentY.Center;
+		statusStyle.childDistribution = haxeon.ui.LayoutStyle.LayoutDistribution.Center;
+		statusStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
 		var row = new Row("workbench-session-label", [
 			new KeyedView("name", new MiddleEllipsisText("session-name", name, false, TextStyleOverride.text(ExosuitPalette.WORKBENCH_TEXT_SIZE))),
 			new KeyedView("status", new Row("session-status-slot", [

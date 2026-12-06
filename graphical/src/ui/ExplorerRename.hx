@@ -7,11 +7,11 @@ import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.UiEventKind;
+import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.text.TextField;
-import haxeon.ui.widgets.text.TextSelection;
+import haxeon.ui.widgets.text.TextEditorState.TextSelection;
 
 /** One inline editing session; the controller owns the filesystem operation. */
 class ExplorerRename implements View {

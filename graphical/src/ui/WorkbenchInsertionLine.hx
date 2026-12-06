@@ -1,9 +1,9 @@
 package ui;
 
-import haxeon.ui.LayoutAlignmentY;
+import haxeon.ui.LayoutStyle.LayoutAlignmentY;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutVisualKind;
+import haxeon.ui.LayoutNode.LayoutVisualKind;
 import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;

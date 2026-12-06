@@ -2,7 +2,7 @@ package app;
 
 import haxeon.ui.docking.DockNode;
 import haxeon.ui.docking.DockWorkspaceModel;
-import haxeon.ui.docking.DockPanelDescriptor;
+import haxeon.ui.docking.DockNode.DockPanelDescriptor;
 import haxeon.ui.sidebar.SidebarModel;
 import haxeon.ui.sidebar.SidebarModel.SidebarModeOptions;
 import haxeon.ui.widgets.text.Text;
@@ -23,7 +23,7 @@ class LayoutModesTestMain {
 		for (id in ["files", "search", "scm", "workbench"]) { var key = id; sidebar.register(key, function() return new Text(key), new SidebarModeOptions(key, order++, true)); }
 		sidebar.onChange = function() {
 			if (!sidebar.visible && dock.isOpen("explorer")) dock.close("explorer");
-			else if (sidebar.visible && !dock.isOpen("explorer")) dock.dock("explorer", "editor", haxeon.ui.docking.DockDropZone.Left);
+			else if (sidebar.visible && !dock.isOpen("explorer")) dock.dock("explorer", "editor", haxeon.ui.docking.DockNode.DockDropZone.Left);
 		};
 		return sidebar;
 	}

@@ -2,10 +2,10 @@ package ui;
 
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.Insets;
-import haxeon.ui.core.UiEventKind;
+import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiKey;
-import haxeon.ui.core.UiModifier;
+import haxeon.ui.core.UiEvent.UiModifier;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
@@ -15,11 +15,11 @@ import std.reactive.Signal;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
-import haxeon.ui.widgets.controls.ButtonVariant;
+import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
-import haxeon.ui.widgets.overlays.MenuItem;
+import haxeon.ui.widgets.overlays.Menu.MenuItem;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.text.Text;
@@ -435,7 +435,7 @@ class CodexSessionPanel implements View {
     var headerStyle = new LayoutStyle();
     headerStyle.width = LayoutAxis.grow();
     headerStyle.childGap = 12;
-    headerStyle.wrapMode = haxeon.ui.LayoutWrapMode.Wrap;
+    headerStyle.wrapMode = haxeon.ui.LayoutStyle.LayoutWrapMode.Wrap;
     var headerButtonStyle = new LayoutStyle();
     headerButtonStyle.height = LayoutAxis.fixed(32);
     var titleStyle = new LayoutStyle();
@@ -529,15 +529,15 @@ class CodexSessionPanel implements View {
       workspaceControls.push(navigation);
       var stripStyle = new LayoutStyle(); stripStyle.width = LayoutAxis.grow(0, 880);
       stripStyle.padding = new Insets(10, 2, 10, 2); stripStyle.childGap = 4;
-      stripStyle.wrapMode = haxeon.ui.LayoutWrapMode.Wrap;
+      stripStyle.wrapMode = haxeon.ui.LayoutStyle.LayoutWrapMode.Wrap;
       stripStyle.background = tokens.surfaceRaised;
       stripStyle.radiusTopLeft = stripStyle.radiusTopRight = 0;
       stripStyle.radiusBottomLeft = stripStyle.radiusBottomRight = 7;
-      stripStyle.childAlignY = haxeon.ui.LayoutAlignmentY.Center;
+      stripStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
       workspaceStrip = new KeyedView("workspace-strip", new Row("agent-workspace-strip", stripItems, stripStyle));
     }
     var workspaceStyle = new LayoutStyle(); workspaceStyle.width = LayoutAxis.grow(); workspaceStyle.childGap = 8;
-    workspaceStyle.wrapMode = haxeon.ui.LayoutWrapMode.Wrap;
+    workspaceStyle.wrapMode = haxeon.ui.LayoutStyle.LayoutWrapMode.Wrap;
     rows.push(new KeyedView("workspace", new Row("agent-workspace-actions", workspaceControls, workspaceStyle)));
     if (details) {
       rows.push(new KeyedView("directory", paragraph(view.record.cwd)));
@@ -832,7 +832,7 @@ class CodexSessionPanel implements View {
           var commandStyle = new LayoutStyle();
           commandStyle.width = LayoutAxis.grow();
           commandStyle.childGap = 8;
-          commandStyle.childAlignY = haxeon.ui.LayoutAlignmentY.Center;
+          commandStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
           var toggle=quietButton("",function() {expanded.set(key,expanded.get(key)!=true);invalidate();},"command-toggle-"+key,null,
             expanded.get(key)==true ? IconName.ChevronDown : IconName.ChevronRight,16,expanded.get(key)==true ? "Hide details" : "Show details");
           toggle.style.width=LayoutAxis.fixed(30);
@@ -971,13 +971,13 @@ class CodexSessionPanel implements View {
     if (error != null) activity.push(new KeyedView("error", paragraph(error)));
     var activityStyle = new LayoutStyle();
     activityStyle.width = LayoutAxis.grow();
-    activityStyle.childAlignX = haxeon.ui.LayoutAlignmentX.Center;
+    activityStyle.childAlignX = haxeon.ui.LayoutStyle.LayoutAlignmentX.Center;
     activityStyle.childGap = 12;
     activityStyle.padding = new Insets(0, 12, 0, 16);
     if (view.requests.length > 0) {
       var requestCount = view.requests.length + (view.requestsOmitted == null ? 0 : view.requestsOmitted);
       var noticeStyle = new LayoutStyle(); noticeStyle.width = LayoutAxis.grow(); noticeStyle.childGap = 8;
-      noticeStyle.childAlignY = haxeon.ui.LayoutAlignmentY.Center; noticeStyle.wrapMode = haxeon.ui.LayoutWrapMode.Wrap;
+      noticeStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center; noticeStyle.wrapMode = haxeon.ui.LayoutStyle.LayoutWrapMode.Wrap;
       var noticeLabel = new LayoutStyle(); noticeLabel.width = LayoutAxis.grow();
       rows.push(new KeyedView("request-notice", new Row("agent-request-notice", [
         new KeyedView("label", new Text("Input needed · " + requestCount + (requestCount == 1 ? " request" : " requests"), noticeLabel, tokens.textSecondary)),
@@ -1124,8 +1124,8 @@ class CodexSessionPanel implements View {
     }
     var modelControlsStyle = new LayoutStyle();
     modelControlsStyle.width = LayoutAxis.grow(); modelControlsStyle.childGap = 6;
-    modelControlsStyle.childAlignY = haxeon.ui.LayoutAlignmentY.Center;
-    modelControlsStyle.wrapMode = haxeon.ui.LayoutWrapMode.Wrap;
+    modelControlsStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
+    modelControlsStyle.wrapMode = haxeon.ui.LayoutStyle.LayoutWrapMode.Wrap;
     var composerStyle = new LayoutStyle();
     composerStyle.width = LayoutAxis.grow();
     composerStyle.childGap = 8;
@@ -1182,7 +1182,7 @@ class CodexSessionPanel implements View {
           event.stopImmediatePropagation();
           submit();
         }
-      }, haxeon.ui.core.UiEventPhase.Capture);
+      }, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
     });
     var composerFrame = new LayoutStyle();
     composerFrame.width = LayoutAxis.grow(0, 880);
@@ -1217,7 +1217,7 @@ class CodexSessionPanel implements View {
     for (index in 0...imageDrafts.length) {
       var image = imageDrafts[index], imageIndex = index;
       var imageStyle = new LayoutStyle(); imageStyle.width = LayoutAxis.grow(); imageStyle.childGap = 8;
-      imageStyle.childAlignY = haxeon.ui.LayoutAlignmentY.Center;
+      imageStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
       var imageLabel = new MiddleEllipsisText("image-label-" + index, image.name + " · image attached", true,
         TextStyleOverride.text(12, null, tokens.textSecondary));
       var removeImage = quietButton("", function() {
@@ -1271,7 +1271,7 @@ class CodexSessionPanel implements View {
     for (index in 0...textContext.length) {
       var file = textContext[index], fileIndex = index;
       var fileStyle = new LayoutStyle(); fileStyle.width = LayoutAxis.grow(); fileStyle.childGap = 8;
-      fileStyle.childAlignY = haxeon.ui.LayoutAlignmentY.Center;
+      fileStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
       var pathLabel = new MiddleEllipsisText("context-file-label-" + index, file.path + " · included as text", true,
         TextStyleOverride.text(12, null, tokens.textSecondary));
       var removeText = quietButton("", function() {
@@ -1290,7 +1290,7 @@ class CodexSessionPanel implements View {
     for (action in contextActions) trailing.push(action);
     for (action in footerControls) trailing.push(action);
     var trailingStyle = new LayoutStyle(); trailingStyle.width = LayoutAxis.grow(piActive ? 170 : 110); trailingStyle.childGap = 6;
-    trailingStyle.childAlignY = haxeon.ui.LayoutAlignmentY.Center;
+    trailingStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
     modelControls.push(new KeyedView("trailing", new Row("composer-trailing", trailing, trailingStyle)));
     var composerChildren:Array<KeyedView> = [new KeyedView("content", new Column("codex-composer", [
       new KeyedView("prompt", promptView),
@@ -1305,7 +1305,7 @@ class CodexSessionPanel implements View {
     var viewport = new LayoutStyle();
     viewport.height = LayoutAxis.grow(MIN_SESSION_HEIGHT + inputStyle.height.value - 56);
     viewport.width = LayoutAxis.grow();
-    viewport.childAlignX = haxeon.ui.LayoutAlignmentX.Center;
+    viewport.childAlignX = haxeon.ui.LayoutStyle.LayoutAlignmentX.Center;
     viewport.background = tokens.surface;
     viewport.padding = new Insets(20, 16, 20, 16);
     viewport.childGap = 12;
@@ -1316,7 +1316,7 @@ class CodexSessionPanel implements View {
     scrollStyle.width = LayoutAxis.grow();
     scrollStyle.background = tokens.surface;
     var session = new ScrollView("codex-session-viewport", new Column("codex-session", rows, viewport), scrollStyle,
-      haxeon.ui.widgets.scroll.ScrollAxis.Vertical, sessionScroll);
+      haxeon.ui.widgets.scroll.ScrollView.ScrollAxis.Vertical, sessionScroll);
     session.fillViewport = true;
     return session.build(context);
   }
@@ -1356,7 +1356,7 @@ private class SessionDirectoryTooltip implements View {
   public function build(context:BuildContext):RenderNode {
     var tip = new TabTooltip("session-directory-tooltip", new SettingMenuButton(button, path), new Text(path),
       function() return new haxeon.ui.Rect(0, 0, context.viewportWidth, context.viewportHeight),
-      config.Settings.DEFAULT_TOOLTIP_DELAY, haxeon.ui.widgets.overlays.TooltipPlacement.Above);
+      config.Settings.DEFAULT_TOOLTIP_DELAY, haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement.Above);
     tip.fillAnchor = true;
     var node = tip.build(context);
     node.layout.style.width = LayoutAxis.grow(124, 220);
@@ -1374,7 +1374,7 @@ private class SettingMenuButton implements View {
     var semantics = node.semantics;
     if (semantics != null) {
       semantics.value = value;
-      semantics.states |= haxeon.ui.semantics.AccessibilityState.HasPopup;
+      semantics.states |= haxeon.ui.semantics.Semantics.AccessibilityState.HasPopup;
     }
     return node;
   }
@@ -1403,7 +1403,7 @@ private class AgentTranscript implements View {
     var node:Null<RenderNode> = null;
     // Follow new output only while the reader is already at the bottom.
     var follow = forceFollow || (!preserveAnchor && controller.maxScrollY - controller.offsetY <= 2);
-    var scroll = new ScrollView("codex-activity",content,style, haxeon.ui.widgets.scroll.ScrollAxis.Vertical, controller);
+    var scroll = new ScrollView("codex-activity",content,style, haxeon.ui.widgets.scroll.ScrollView.ScrollAxis.Vertical, controller);
     scroll.onScroll = function(_) invalidate();
     scroll.contentExtentProvider = function(width,height) {
       var geometry = node == null || node.children.length == 0 ? null : node.children[0].resolved;

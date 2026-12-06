@@ -1,28 +1,28 @@
 package ui;
 
-import haxeon.ui.widgets.overlays.TooltipHoverGroup;
+import haxeon.ui.widgets.overlays.Tooltip.TooltipHoverGroup;
 
-import haxeon.ui.widgets.overlays.TooltipPlacement;
+import haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement;
 
 import haxeon.ui.Rect;
 
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.TextWrap;
+import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.core.UiEventPhase;
-import haxeon.ui.core.UiEventKind;
+import haxeon.ui.core.UiEvent.UiEventPhase;
+import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.Point;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
-import haxeon.ui.widgets.controls.ButtonVariant;
+import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.sidebar.SidebarModel;
 import haxeon.ui.widgets.text.Text;
@@ -136,25 +136,25 @@ private class ActivityBarItem implements View {
 		node.hitTestSelf = false;
 		if (selected) {
 			var railStyle = new LayoutStyle();
-			railStyle.positioning = haxeon.ui.LayoutPositioning.Absolute;
+			railStyle.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
 			railStyle.width = LayoutAxis.fixed(2);
 			railStyle.height = LayoutAxis.grow();
 			railStyle.background = context.theme.tokens.accent;
-			var rail = new RenderNode(context.id("activity-selection-rail"), haxeon.ui.LayoutVisualKind.Box, railStyle);
+			var rail = new RenderNode(context.id("activity-selection-rail"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, railStyle);
 			rail.hitTestSelf = false;
 			node.add(rail);
 		}
 		if (marker != DropMarker.None) {
 			// Centered in the 6 px gap between items.
 			var lineStyle = new LayoutStyle();
-			lineStyle.positioning = haxeon.ui.LayoutPositioning.Absolute;
+			lineStyle.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
 			lineStyle.positionX = 8;
 			lineStyle.positionY = marker == DropMarker.Above ? -4 : 42;
 			lineStyle.width = LayoutAxis.fixed(40);
 			lineStyle.height = LayoutAxis.fixed(2);
 			lineStyle.background = context.theme.tokens.accent;
 			lineStyle.clipToParent = false;
-			var line = new RenderNode(context.id("activity-drop-line"), haxeon.ui.LayoutVisualKind.Box, lineStyle);
+			var line = new RenderNode(context.id("activity-drop-line"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, lineStyle);
 			line.hitTestSelf = false;
 			node.add(line);
 		}

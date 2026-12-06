@@ -4,10 +4,10 @@ import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
-import haxeon.ui.core.UiEventKind;
+import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
-import haxeon.ui.core.UiModifier;
-import haxeon.ui.semantics.AccessibilityRole;
+import haxeon.ui.core.UiEvent.UiModifier;
+import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import workspace.client.WorkspaceAgentClient;
 import workspace.client.AgentSessionDefaults;
 import workspace.service.WorkspaceAgentProtocol;
@@ -62,14 +62,14 @@ class SessionChatUiTestMain {
 	}
 	static function settingValue(root:RenderNode,label:String,value:String):Void {
 		var semantics:haxeon.ui.semantics.Semantics=cast find(root,label).semantics;
-		require(semantics.value==value && semantics.states.contains(haxeon.ui.semantics.AccessibilityState.HasPopup),
+		require(semantics.value==value && semantics.states.contains(haxeon.ui.semantics.Semantics.AccessibilityState.HasPopup),
 			"Setting menu lost its accessible value or popup state: "+label);
 	}
-	static function selectMenu(items:Array<haxeon.ui.widgets.overlays.MenuItem>,label:String):Void {
+	static function selectMenu(items:Array<haxeon.ui.widgets.overlays.Menu.MenuItem>,label:String):Void {
 		if (items != null) for (item in items) if (item.label==label && item.enabled) {item.onSelect();return;}
 		throw "Missing menu item: "+label;
 	}
-	static function chooseMenu(items:Array<haxeon.ui.widgets.overlays.MenuItem>, label:String):Void {
+	static function chooseMenu(items:Array<haxeon.ui.widgets.overlays.Menu.MenuItem>, label:String):Void {
 		if (items != null) for (item in items) if (item.label == label && item.enabled) { item.onSelect(); return; }
 		throw "Missing menu action: " + label;
 	}
@@ -128,7 +128,7 @@ class SessionChatUiTestMain {
 		SessionQuestionFormTest.run(fonts);
 		startFailureTab(fonts);
 		for (dark in [true, false]) for (width in [320.0, 420.0, 1000.0]) {
-			var height = 900.0, client = new FakeAgent(), menu:Array<haxeon.ui.widgets.overlays.MenuItem> = null;
+			var height = 900.0, client = new FakeAgent(), menu:Array<haxeon.ui.widgets.overlays.Menu.MenuItem> = null;
 			var opened:String = null, files = 0, changes = 0;
 			var context = new UiContext(null, fonts, ui.ExosuitPalette.theme(dark));
 			context.setStyleSheet(ui.ExosuitPalette.styleSheet(context.buildContext.theme, dark));
@@ -240,7 +240,7 @@ class SessionChatUiTestMain {
 		var answerClient = new FakeAgent();
 		answerClient.view.requests = [{id:"question", method:"item/tool/requestUserInput", detail:"Choose", reviewable:true, inputKind:"text"}];
 		var answerContext = new UiContext(null, fonts, ui.ExosuitPalette.theme(true));
-		var commits = 0, mayCommit = true, answerMenu:Array<haxeon.ui.widgets.overlays.MenuItem> = null;
+		var commits = 0, mayCommit = true, answerMenu:Array<haxeon.ui.widgets.overlays.Menu.MenuItem> = null;
 		var answerPanel = new CodexSessionPanel(function() return answerClient, "session", "/repo", function() {},
 			new style.Theme(), new syntax.SyntaxRegistry(), function(items, _, _) answerMenu = items, function(_) {}, null,
 			{context:function() return "Project", explore:function() {}, reviewChanges:function() {},
@@ -607,7 +607,7 @@ class SessionChatUiTestMain {
         var modelClient=new FakeAgent();modelClient.deferModelSettings=true;
         modelClient.record.preferredModel="test-model";modelClient.record.preferredEffort="low";
         modelClient.view.models.push({model:"other-model",name:"Other model",supportedEfforts:["low","high"]});
-        var modelContext=new UiContext(null,fonts,ui.ExosuitPalette.theme(true)), modelMenu:Array<haxeon.ui.widgets.overlays.MenuItem>=null;
+        var modelContext=new UiContext(null,fonts,ui.ExosuitPalette.theme(true)), modelMenu:Array<haxeon.ui.widgets.overlays.Menu.MenuItem>=null;
         var modelPanel=new CodexSessionPanel(function() return modelClient,"session","/repo",function() {},new style.Theme(),new syntax.SyntaxRegistry(),function(items,_,_) modelMenu=items,function(_) {});
         function modelBuild():RenderNode return modelContext.submit(modelPanel,new LayoutFrame(1000,900));
         var modelRoot=modelBuild();activate(modelContext,find(modelRoot,"Conversation model"));selectMenu(modelMenu,"Other model");
@@ -670,7 +670,7 @@ class SessionChatUiTestMain {
           "Session replacement retained a stale image upload");cancelContext.dispose();
 		var requestedPath:String = null; var clipboardBytes:Null<haxe.io.Bytes> = null; var pasteReads = 0;
 		var worktreeOpens = 0, githubOpens = 0, pullRequestOpens = 0, availableActions = true;
-		var repositoryMenu:Array<haxeon.ui.widgets.overlays.MenuItem> = null;
+		var repositoryMenu:Array<haxeon.ui.widgets.overlays.Menu.MenuItem> = null;
 		var draftPanel = new CodexSessionPanel(function() return draftClient, "session", "/repo", function() {},
 			new style.Theme(), new syntax.SyntaxRegistry(), function(items, _, _) repositoryMenu = items, function(_) {}, null,
 			{context:function() return "Project", explore:function() {}, reviewChanges:function() {},

@@ -2,16 +2,16 @@ package ui;
 
 import haxe.io.Bytes;
 import haxeon.ui.Image;
-import haxeon.ui.ImageFormat;
+import haxeon.ui.Image.ImageFormat;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutVisualKind;
+import haxeon.ui.LayoutNode.LayoutVisualKind;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.ImageView;
-import haxeon.ui.widgets.ImageFit;
+import haxeon.ui.widgets.ImageView.ImageFit;
 
 /** The keyed UI resource owns the decoded texture until this draft leaves the tree. */
 class SessionDraftThumbnail implements View {

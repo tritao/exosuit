@@ -31,8 +31,8 @@ import style.Theme;
 import view.View;
 import view.LayoutKind;
 import haxeon.ui.docking.DockWorkspaceModel;
-import haxeon.ui.docking.DockPanelDescriptor;
-import haxeon.ui.docking.DockDropZone;
+import haxeon.ui.docking.DockNode.DockPanelDescriptor;
+import haxeon.ui.docking.DockNode.DockDropZone;
 import haxeon.ui.docking.DockNode;
 import haxeon.ui.docking.DockNodeTools;
 import haxeon.ui.core.WidgetId;
@@ -43,7 +43,7 @@ import workspace.UnsupportedTextFile;
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutDirection;
+import haxeon.ui.LayoutStyle.LayoutDirection;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.View as NkView;
 import haxeon.ui.widgets.KeyedView;
@@ -226,9 +226,9 @@ class UiWorkbenchHost implements WorkbenchHost {
 	var scrollSettings:Settings;
 	public var scrollbarVisibility(get, never):Int;
 	function get_scrollbarVisibility():Int return switch scrollSettings.scrollbarVisibility {
-		case "always": haxeon.ui.widgets.scroll.ScrollbarVisibility.Always;
-		case "hidden": haxeon.ui.widgets.scroll.ScrollbarVisibility.Hidden;
-		default: haxeon.ui.widgets.scroll.ScrollbarVisibility.Auto;
+		case "always": haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Always;
+		case "hidden": haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Hidden;
+		default: haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Auto;
 	};
 
 	public function new(theme:Theme, focus:FocusManager, workspace:Workspace, settings:Settings, requestFrame:Void->Void,
@@ -292,7 +292,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 		var first = newFirst == true;
 		var source = activeView();
 		var created = new UiEditorPane("editor-pane-" + nextPaneId++);
-		dockActions.model.register(new DockPanelDescriptor(created.id, "Editor", false, true, null, haxeon.ui.docking.DockPanelHeaderMode.Content, new haxeon.ui.docking.DockPanelGrouping("editors", false)));
+		dockActions.model.register(new DockPanelDescriptor(created.id, "Editor", false, true, null, haxeon.ui.docking.DockNode.DockPanelHeaderMode.Content, new haxeon.ui.docking.DockNode.DockPanelGrouping("editors", false)));
 		var zone = kind == LayoutKind.Horizontal ?
 			(first ? DockDropZone.Left : DockDropZone.Right) :
 			(first ? DockDropZone.Top : DockDropZone.Bottom);
@@ -1775,7 +1775,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 
 	function registerContextPanes():Void {
 		for (pane in panes) dockActions.model.register(new DockPanelDescriptor(pane.id, "Editor", false, true, null,
-			haxeon.ui.docking.DockPanelHeaderMode.Content, new haxeon.ui.docking.DockPanelGrouping("editors", false)));
+			haxeon.ui.docking.DockNode.DockPanelHeaderMode.Content, new haxeon.ui.docking.DockNode.DockPanelGrouping("editors", false)));
 	}
 
 	function restoreChrome(lines:Array<String>):Void {
@@ -1962,7 +1962,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 			modern = true;
 			var pane = new UiEditorPane(fields[1]);
 			panes.push(pane);
-			dockActions.model.register(new DockPanelDescriptor(pane.id, "Editor", false, true, null, haxeon.ui.docking.DockPanelHeaderMode.Content, new haxeon.ui.docking.DockPanelGrouping("editors", false)));
+			dockActions.model.register(new DockPanelDescriptor(pane.id, "Editor", false, true, null, haxeon.ui.docking.DockNode.DockPanelHeaderMode.Content, new haxeon.ui.docking.DockNode.DockPanelGrouping("editors", false)));
 			if (pane.id != "editor") {
 				var number = Std.parseInt(pane.id.substring(12));
 				if (number != null && number >= nextPaneId) nextPaneId = number + 1;
@@ -1971,7 +1971,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 		if (panes.length == 0) {
 			var pane = new UiEditorPane("editor");
 			panes.push(pane);
-			dockActions.model.register(new DockPanelDescriptor(pane.id, "Editor", false, true, null, haxeon.ui.docking.DockPanelHeaderMode.Content, new haxeon.ui.docking.DockPanelGrouping("editors", false)));
+			dockActions.model.register(new DockPanelDescriptor(pane.id, "Editor", false, true, null, haxeon.ui.docking.DockNode.DockPanelHeaderMode.Content, new haxeon.ui.docking.DockNode.DockPanelGrouping("editors", false)));
 		}
 		activePane = panes[0];
 		for (raw in lines) {
@@ -2295,7 +2295,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 			scrollStyle.width = panelStyle.width;
 			var maxHeight = Math.max(1.0, context.viewportHeight - 16.0);
 			scrollStyle.height = LayoutAxis.fit(0.0, maxHeight);
-			var scroll = new ScrollView("language-scroll", content, scrollStyle, haxeon.ui.widgets.scroll.ScrollAxis.Vertical, languageScroll);
+			var scroll = new ScrollView("language-scroll", content, scrollStyle, haxeon.ui.widgets.scroll.ScrollView.ScrollAxis.Vertical, languageScroll);
 			return languagePopup(scroll);
 		});
 	}

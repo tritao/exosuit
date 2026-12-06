@@ -2,7 +2,7 @@ package app;
 
 import haxeon.ui.docking.DockNode;
 import haxeon.ui.docking.DockWorkspaceModel;
-import haxeon.ui.docking.DockPanelDescriptor;
+import haxeon.ui.docking.DockNode.DockPanelDescriptor;
 import ui.WorkbenchLayoutControls;
 
 class LayoutControlsTestMain {

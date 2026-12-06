@@ -1,12 +1,12 @@
 package ui;
 
 import config.Settings;
-import haxeon.ui.widgets.overlays.TooltipHoverGroup;
+import haxeon.ui.widgets.overlays.Tooltip.TooltipHoverGroup;
 
 import haxeon.ui.Rect;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.overlays.Tooltip;
-import haxeon.ui.widgets.overlays.TooltipPlacement;
+import haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement;
 
 /** Editor defaults for UIKit's positioned tooltip. */
 class TabTooltip extends Tooltip {

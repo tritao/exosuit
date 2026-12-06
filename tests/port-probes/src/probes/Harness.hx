@@ -3,17 +3,17 @@ package probes;
 import std.reactive.Signal;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutDirection;
+import haxeon.ui.LayoutStyle.LayoutDirection;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutVisualKind;
+import haxeon.ui.LayoutNode.LayoutVisualKind;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.WidgetId;
-import haxeon.ui.semantics.AccessibilityRole;
+import haxeon.ui.semantics.Semantics.AccessibilityRole;
 
 /**
 	The frame loop the port gives ExosuitApp (plan D1), headless: a `frameTick` signal that `view()` reads first, a

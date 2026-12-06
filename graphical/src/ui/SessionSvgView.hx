@@ -4,9 +4,9 @@ import haxe.crypto.Sha256;
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutVisualKind;
+import haxeon.ui.LayoutNode.LayoutVisualKind;
 import haxeon.ui.Path;
-import haxeon.ui.PathBuilder;
+import haxeon.ui.Path.PathBuilder;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
@@ -36,7 +36,7 @@ class SessionSvgView implements View {
     var doc = state.document, style = new LayoutStyle(); style.width=LayoutAxis.grow();style.height=LayoutAxis.fixed(240);
     style.background=context.theme.tokens.surfaceSunken;style.clipHorizontal=true;style.clipVertical=true;
     var node=new RenderNode(context.id("svg-image"),LayoutVisualKind.Custom,style);
-    node.semantics=new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.AccessibilityRole.Image,"SVG preview");
+    node.semantics=new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Image,"SVG preview");
     node.onPaint(function(canvas,geometry) {
      var scale=Math.min((geometry.width-16)/doc.width,(geometry.height-16)/doc.height);
      if (scale <= 0) return;

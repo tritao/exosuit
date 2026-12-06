@@ -1,11 +1,11 @@
 package ui;
 
-import haxeon.ui.widgets.overlays.TooltipOverlayHost;
+import haxeon.ui.widgets.overlays.Tooltip.TooltipOverlayHost;
 
-import haxeon.ui.widgets.overlays.TooltipPlacement;
-import haxeon.ui.widgets.overlays.MenuItem;
+import haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement;
+import haxeon.ui.widgets.overlays.Menu.MenuItem;
 
-import haxeon.ui.FontFamily;
+import haxeon.ui.FontCollection.FontFamily;
 import haxeon.ui.Path;
 
 import haxeon.ui.Color;
@@ -13,8 +13,8 @@ import haxeon.ui.Rect;
 
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutDirection;
-import haxeon.ui.LayoutAlignmentY;
+import haxeon.ui.LayoutStyle.LayoutDirection;
+import haxeon.ui.LayoutStyle.LayoutAlignmentY;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.FontCollection;
@@ -27,34 +27,34 @@ import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.Shortcut;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.core.UiEventKind;
+import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
-import haxeon.ui.core.UiModifier;
+import haxeon.ui.core.UiEvent.UiModifier;
 import haxeon.ui.core.View;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.docking.DockNode;
-import haxeon.ui.docking.DockPanelDescriptor;
-import haxeon.ui.docking.DockSplitAxis;
-import haxeon.ui.docking.DockDropZone;
+import haxeon.ui.docking.DockNode.DockPanelDescriptor;
+import haxeon.ui.docking.DockNode.DockSplitAxis;
+import haxeon.ui.docking.DockNode.DockDropZone;
 import haxeon.ui.docking.DockWorkspaceModel;
 import haxeon.ui.host.UiApplication;
-import haxeon.ui.host.UiDiagnosticsProvider;
+import haxeon.ui.host.UiApplication.UiDiagnosticsProvider;
 import haxeon.ui.host.UiHostContext;
 import haxeon.platform.event.PlatformEvent;
 import haxeon.platform.event.EventSubscription;
 import nativekit.ffi.NativeKitTypes;
 import platform.HostFileDialogs;
 import haxeon.ui.icons.IconName;
-import haxeon.ui.semantics.AccessibilityState;
+import haxeon.ui.semantics.Semantics.AccessibilityState;
 import haxeon.ui.theme.Theme;
-import haxeon.ui.style.EnvironmentColorScheme;
+import haxeon.ui.style.StyleEnvironment.EnvironmentColorScheme;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
-import haxeon.ui.widgets.controls.ButtonVariant;
-import haxeon.ui.widgets.controls.TabItem;
+import haxeon.ui.widgets.controls.Button.ButtonVariant;
+import haxeon.ui.widgets.controls.Tabs.TabItem;
 import haxeon.ui.widgets.controls.Tabs;
 import haxeon.ui.widgets.controls.TabsOptions;
-import haxeon.ui.widgets.controls.TabsSelectionMode;
+import haxeon.ui.widgets.controls.Tabs.TabsSelectionMode;
 import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.docking.DockWorkspace.DockPanelContent;
 import haxeon.ui.docking.DockWorkspace;
@@ -63,7 +63,7 @@ import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.layout.Spacer;
 import haxeon.ui.widgets.layout.Stack;
-import haxeon.ui.widgets.layout.StackChild;
+import haxeon.ui.widgets.layout.Stack.StackChild;
 import haxeon.ui.widgets.text.Text;
 import core.Application;
 import platform.HostCapabilities;
@@ -508,7 +508,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		host.beforeContextDetach = layoutModes.suspend;
 		layoutModes.beforeApply = function() {
 			if (!phoneLayoutActive) return;
-			var saved = haxeon.ui.docking.DockWorkspaceSnapshotCodec.decode(responsive.captureDockLayout());
+			var saved = haxeon.ui.docking.DockWorkspaceSnapshot.DockWorkspaceSnapshotCodec.decode(responsive.captureDockLayout());
 			if (saved == null) return;
 			phoneModeApplying = true; phoneLayoutActive = false;
 			sidebar.rememberWidth(desktopSidebarWidth);
@@ -620,15 +620,15 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	function makeDock():DockWorkspaceModel {
 		var model = new DockWorkspaceModel();
 		var terminalUiAvailable = capabilities.supports(Processes) || createWorkspaceTerminal != null;
-		model.register(new DockPanelDescriptor("explorer", "Sidebar", true, true, IconName.FolderOpen, haxeon.ui.docking.DockPanelHeaderMode.Content, new haxeon.ui.docking.DockPanelGrouping("sidebar")));
+		model.register(new DockPanelDescriptor("explorer", "Sidebar", true, true, IconName.FolderOpen, haxeon.ui.docking.DockNode.DockPanelHeaderMode.Content, new haxeon.ui.docking.DockNode.DockPanelGrouping("sidebar")));
 		if (capabilities.supports(HostCapability.Filesystem))
-			model.register(new DockPanelDescriptor("context-panel", "Context", true, true, IconName.FolderOpen, haxeon.ui.docking.DockPanelHeaderMode.Content, new haxeon.ui.docking.DockPanelGrouping("context", false)));
-		model.register(new DockPanelDescriptor("editor", "Editor", false, true, IconName.NewFile, haxeon.ui.docking.DockPanelHeaderMode.Content, new haxeon.ui.docking.DockPanelGrouping("editors", false)));
-		model.register(new DockPanelDescriptor("problems", "Problems", true, true, IconName.AlertTriangle, haxeon.ui.docking.DockPanelHeaderMode.Dock, new haxeon.ui.docking.DockPanelGrouping("tools")));
+			model.register(new DockPanelDescriptor("context-panel", "Context", true, true, IconName.FolderOpen, haxeon.ui.docking.DockNode.DockPanelHeaderMode.Content, new haxeon.ui.docking.DockNode.DockPanelGrouping("context", false)));
+		model.register(new DockPanelDescriptor("editor", "Editor", false, true, IconName.NewFile, haxeon.ui.docking.DockNode.DockPanelHeaderMode.Content, new haxeon.ui.docking.DockNode.DockPanelGrouping("editors", false)));
+		model.register(new DockPanelDescriptor("problems", "Problems", true, true, IconName.AlertTriangle, haxeon.ui.docking.DockNode.DockPanelHeaderMode.Dock, new haxeon.ui.docking.DockNode.DockPanelGrouping("tools")));
 		if (capabilities.supports(Processes))
-			model.register(new DockPanelDescriptor("build", "Build Output", true, true, IconName.Terminal, haxeon.ui.docking.DockPanelHeaderMode.Dock, new haxeon.ui.docking.DockPanelGrouping("tools")));
+			model.register(new DockPanelDescriptor("build", "Build Output", true, true, IconName.Terminal, haxeon.ui.docking.DockNode.DockPanelHeaderMode.Dock, new haxeon.ui.docking.DockNode.DockPanelGrouping("tools")));
 		if (terminalUiAvailable)
-			model.register(new DockPanelDescriptor("terminal", "Terminal", true, true, IconName.Terminal, haxeon.ui.docking.DockPanelHeaderMode.Dock, new haxeon.ui.docking.DockPanelGrouping("tools")));
+			model.register(new DockPanelDescriptor("terminal", "Terminal", true, true, IconName.Terminal, haxeon.ui.docking.DockNode.DockPanelHeaderMode.Dock, new haxeon.ui.docking.DockNode.DockPanelGrouping("tools")));
 		dockPanelContents = [
 			new DockPanelContent("explorer", function(_) {
 				var view = new haxeon.ui.sidebar.SidebarHost("sidebar-modes", sidebar,
@@ -1052,7 +1052,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.childGap = 8;
 			var content = new Column("settings-unsaved", [
 				new KeyedView("message", new Text("Lists have unsaved changes. Keep editing to apply them, or discard the drafts.", style, null,
-					haxeon.ui.core.TextStyleOverride.paragraph(haxeon.ui.TextWrap.WordCharacter))),
+					haxeon.ui.core.TextStyleOverride.paragraph(haxeon.ui.TextStyle.TextWrap.WordCharacter))),
 				new KeyedView("keep", new Button("Keep editing", null, keepEditing, "settings-keep-editing")),
 				new KeyedView("discard", new Button("Discard and close", null, discard, "settings-discard-close"))
 			], style);
@@ -1195,7 +1195,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		if (explorerReturnPath != null && explorerRename == null && trashConfirmationHandler == null) {
 			var target:Null<RenderNode> = null;
 			root.walk(function(node) {
-				if (node.semantics != null && node.semantics.role == haxeon.ui.semantics.AccessibilityRole.TreeItem &&
+				if (node.semantics != null && node.semantics.role == haxeon.ui.semantics.Semantics.AccessibilityRole.TreeItem &&
 					node.semantics.label == explorerReturnPath) target = node;
 			});
 			var returned = target;
@@ -1936,7 +1936,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var captionStyle = new LayoutStyle(); captionStyle.padding = new Insets(10, 6, 10, 0); captionStyle.width = LayoutAxis.grow();
 		return new Column("context-panel-scope", [new KeyedView("caption",
 			new haxeon.ui.widgets.text.MiddleEllipsisText("context-panel-scope-text", caption, true,
-				new TextStyleOverride(null, 12, null, haxeon.ui.TextWrap.None, null, null, null, theme.tokens.textSecondary)))], captionStyle);
+				new TextStyleOverride(null, 12, null, haxeon.ui.TextStyle.TextWrap.None, null, null, null, theme.tokens.textSecondary)))], captionStyle);
 	}
 
 	/**
@@ -1947,7 +1947,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	function unscopedRemoteContextPanel():View {
 		var style = fillStyle(); style.childGap = 6;
 		var bodyStyle = new LayoutStyle(); bodyStyle.padding = new Insets(10, 0, 10, 0); bodyStyle.width = LayoutAxis.grow();
-		var text = new TextStyleOverride(null, 13.0, null, haxeon.ui.TextWrap.WordCharacter);
+		var text = new TextStyleOverride(null, 13.0, null, haxeon.ui.TextStyle.TextWrap.WordCharacter);
 		return new Column("context-panel-content", [
 			new KeyedView("scope", contextCaption("Not scoped for remote workspaces")),
 			new KeyedView("body", new Column("context-panel-remote", [
@@ -2176,11 +2176,11 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		if (custom) {
 			var caption = workspaceTitle + (workspaceStatus.length == 0 ? "" : (workspaceTitle.length == 0 ? "" : " · ") + workspaceStatus);
 			items.push(new KeyedView("workspace-title", new haxeon.ui.widgets.text.MiddleEllipsisText("toolbar-workspace-title", caption, true,
-				new TextStyleOverride(null, 12, null, haxeon.ui.TextWrap.None, null, null, null, theme.tokens.textSecondary))));
+				new TextStyleOverride(null, 12, null, haxeon.ui.TextStyle.TextWrap.None, null, null, null, theme.tokens.textSecondary))));
 		} else items.push(new KeyedView("workspace-title", new Text(workspaceTitle, workspaceTitleStyle, theme.tokens.textSecondary,
-			new TextStyleOverride(null, 12, null, haxeon.ui.TextWrap.None))));
+			new TextStyleOverride(null, 12, null, haxeon.ui.TextStyle.TextWrap.None))));
 		if (!custom && !phoneLayoutActive && workspaceStatus.length > 0)
-			items.push(new KeyedView("workspace-status", new Text(workspaceStatus, null, theme.tokens.textSecondary, new TextStyleOverride(null, 12, null, haxeon.ui.TextWrap.None))));
+			items.push(new KeyedView("workspace-status", new Text(workspaceStatus, null, theme.tokens.textSecondary, new TextStyleOverride(null, 12, null, haxeon.ui.TextStyle.TextWrap.None))));
 		items.push(new KeyedView("palette", toolbarButton("Commands", IconName.Search, togglePalette)));
 		if (!phoneLayoutActive) {
 			items.push(new KeyedView("layout-left", layoutButton("left", "Toggle Left Sidebar", "exosuit.workbench:toggle-sidebar", dock.isOpen("explorer"))));
@@ -2493,7 +2493,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			function(key) host.activateEditorTab(key, paneId), options);
 		widget.onTabHeaderBuilt = function(key, node) {
 			headers.set(key, node);
-			node.on(haxeon.ui.core.UiEventKind.Click, function(event) {
+			node.on(haxeon.ui.core.UiEvent.UiEventKind.Click, function(event) {
 				if (event.button != 0 || tabClicks.register(paneId + ":" + key, event) != 2) return;
 				for (view in tabs) if (key == "doc:" + view.document.id) host.keepDocument(view.document, paneId);
 				for (item in editorPane.items) {
@@ -2761,7 +2761,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				var bounds = node.globalBounds();
 				anchor.x = bounds.x;
 				anchor.y = bounds.y + bounds.height;
-				if (node.semantics != null && node.semantics.role == haxeon.ui.semantics.AccessibilityRole.TextField) {
+				if (node.semantics != null && node.semantics.role == haxeon.ui.semantics.Semantics.AccessibilityRole.TextField) {
 					var caret = host.textInputArea();
 					if (caret != null) { anchor.x = caret.x; anchor.y = caret.y + caret.height; }
 				}
@@ -2831,7 +2831,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				buttonStyle.width = LayoutAxis.grow(0, path.length * 8.0 + 32); buttonStyle.clipHorizontal = true;
 				var recent = new Button(path, buttonStyle, function() actions.openRecent(path), "welcome-recent-" + index, null, null, null,
 					null, null, null, null, null, new haxeon.ui.widgets.text.MiddleEllipsisText("welcome-recent-label", path, true,
-						new TextStyleOverride(null, null, null, haxeon.ui.TextWrap.None)), null, null, path);
+						new TextStyleOverride(null, null, null, haxeon.ui.TextStyle.TextWrap.None)), null, null, path);
 				recentRows.push(new KeyedView("recent" + index, recent));
 			}
 			items.push(new KeyedView("recent", new Column("welcome-recent", recentRows, recentStyle)));
@@ -3006,10 +3006,10 @@ private class SidebarHoverRebuild implements View {
 		var changed = function(_:UiEvent) {
 			if (visible(node) != shown) { shown = !shown; rebuild(); }
 		};
-		node.on(UiEventKind.HoverEnter, changed, haxeon.ui.core.UiEventPhase.Target);
-		node.on(UiEventKind.HoverLeave, changed, haxeon.ui.core.UiEventPhase.Target);
-		node.on(UiEventKind.Focus, changed, haxeon.ui.core.UiEventPhase.Capture);
-		node.on(UiEventKind.Blur, changed, haxeon.ui.core.UiEventPhase.Capture);
+		node.on(UiEventKind.HoverEnter, changed, haxeon.ui.core.UiEvent.UiEventPhase.Target);
+		node.on(UiEventKind.HoverLeave, changed, haxeon.ui.core.UiEvent.UiEventPhase.Target);
+		node.on(UiEventKind.Focus, changed, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
+		node.on(UiEventKind.Blur, changed, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
 		return node;
 	}
 }

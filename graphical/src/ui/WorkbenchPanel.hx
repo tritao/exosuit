@@ -1,6 +1,6 @@
 package ui;
 
-import haxeon.ui.widgets.overlays.TooltipHoverGroup;
+import haxeon.ui.widgets.overlays.Tooltip.TooltipHoverGroup;
 
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
@@ -10,15 +10,15 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.core.UiEventPhase;
+import haxeon.ui.core.UiEvent.UiEventPhase;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.widgets.controls.Button;
-import haxeon.ui.widgets.controls.ButtonVariant;
+import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
-import haxeon.ui.widgets.overlays.MenuItem;
+import haxeon.ui.widgets.overlays.Menu.MenuItem;
 import haxeon.ui.widgets.text.Text;
 import exohost.MachineCatalog.MachineWorkspace;
 import ui.WorkbenchOrder;
@@ -171,7 +171,7 @@ class WorkbenchPanel implements View {
 		tree.onActivate = function(key, _) return openRow(key);
 		tree.onItemActivatedWithEvent = function(key, event) {
 			// A click already ran New Workspace… (or Add Workspace from Folder…) on its first press.
-			if (event.kind == haxeon.ui.core.UiEventKind.Click) return;
+			if (event.kind == haxeon.ui.core.UiEvent.UiEventKind.Click) return;
 			if (key == WorkbenchRowKey.NEW_WORKSPACE) createWorkspace();
 			else if (key == WorkbenchRowKey.FOLDER_WORKSPACE) createWorkspaceFromFolder();
 		};
@@ -1223,7 +1223,7 @@ class WorkbenchPanel implements View {
 		var more = toolbarButton("Workbench actions", IconName.ChevronDown, null, "workbench-actions", true, function(event) {
 			if (liveRows(id) != null) menu(id, selected, event, null, overflow);
 		});
-		var toolbarStyle = new LayoutStyle(); toolbarStyle.childAlignY = haxeon.ui.LayoutAlignmentY.Center; toolbarStyle.childGap = 2;
+		var toolbarStyle = new LayoutStyle(); toolbarStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center; toolbarStyle.childGap = 2;
 		toolbarStyle.padding = new Insets(2, 0, 4, 0);
 		var delay = tooltipDelay();
 		var visibleTooltip = context.resourceState(context.id("workbench-tooltip-visible"),
@@ -1274,14 +1274,14 @@ class WorkbenchPanel implements View {
 			}
 		});
 		// The tree owns the drag; these only watch it from the capture phase to place rows between their siblings.
-		node.on(haxeon.ui.core.UiEventKind.PointerDown, function(event) {
+		node.on(haxeon.ui.core.UiEvent.UiEventKind.PointerDown, function(event) {
 			if (event.button != 0) return;
 			pressX = event.x; pressY = event.y; pointerY = event.y; dragMoved = false;
 			// The row under the press is the one a drag would carry; hover queries of the tree must not decide that.
 			var pressed = model.rowAt(event.y);
 			dragSource = pressed != null && canDragRow(pressed.key) ? pressed.key : null;
 		}, UiEventPhase.Capture);
-		node.on(haxeon.ui.core.UiEventKind.PointerMove, function(event) {
+		node.on(haxeon.ui.core.UiEvent.UiEventKind.PointerMove, function(event) {
 			pointerY = event.y;
 			if (dragSource == null) return;
 			if (!dragMoved) {
@@ -1293,7 +1293,7 @@ class WorkbenchPanel implements View {
 			if (overPanel(node, event.x, event.y)) dragMovedTo(event.y);
 			else if (model.insertion != null) { model.setInsertion(null); requestFrame(); }
 		}, UiEventPhase.Capture);
-		node.on(haxeon.ui.core.UiEventKind.PointerUp, function(event) {
+		node.on(haxeon.ui.core.UiEvent.UiEventKind.PointerUp, function(event) {
 			pointerY = event.y;
 			var source = dragSource, moved = dragMoved;
 			if (event.button != 0 || source == null) return;
@@ -1308,18 +1308,18 @@ class WorkbenchPanel implements View {
 			if (workspace != null) startPlan(workspace, placement.steps);
 			requestFrame();
 		}, UiEventPhase.Capture);
-		node.on(haxeon.ui.core.UiEventKind.PointerCancel, function(_) endDrag(), UiEventPhase.Capture);
-		node.on(haxeon.ui.core.UiEventKind.KeyDown, function(event) {
+		node.on(haxeon.ui.core.UiEvent.UiEventKind.PointerCancel, function(_) endDrag(), UiEventPhase.Capture);
+		node.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, function(event) {
 			if (event.key == haxeon.ui.core.UiKey.Escape && dragSource != null) {
 				// The tree's own drag ends too, so a release after Escape cannot still move a row into a group.
 				endDrag(); tree.cancelDrag(); event.cancelPointerCapture();
 			}
-			else if ((event.key == haxeon.ui.core.UiKey.Up || event.key == haxeon.ui.core.UiKey.Down) && event.modifiers.contains(haxeon.ui.core.UiModifier.Alt)
+			else if ((event.key == haxeon.ui.core.UiKey.Up || event.key == haxeon.ui.core.UiKey.Down) && event.modifiers.contains(haxeon.ui.core.UiEvent.UiModifier.Alt)
 				&& draft == null && agentDraft == null && nudge(event.key == haxeon.ui.core.UiKey.Up ? -1 : 1)) {
 				event.preventDefault(); event.stopPropagation();
 			}
 		}, UiEventPhase.Capture);
-		node.on(haxeon.ui.core.UiEventKind.KeyDown, function(event) {
+		node.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, function(event) {
 			if (event.key == haxeon.ui.core.UiKey.F2 && draft == null && agentDraft == null) {
 				var key = tree.selectedKey, row = WorkbenchRowKey.parse(key);
 				var workspaceId = WorkbenchRowKey.workspaceId(key), act = actions;
@@ -1336,7 +1336,7 @@ class WorkbenchPanel implements View {
 				}
 			}
 		}, UiEventPhase.Capture);
-		node.on(haxeon.ui.core.UiEventKind.PointerDown, function(event) {
+		node.on(haxeon.ui.core.UiEvent.UiEventKind.PointerDown, function(event) {
 			if (event.button == 1 && !event.defaultPrevented) {
 				var open = model.openWorkspace;
 				event.preventDefault(); event.stopPropagation();
@@ -1360,10 +1360,10 @@ private class WorkbenchNameEditor implements View {
     var focusRequested = false;
 	final kind:String;
 	final label:String;
-	var selection:haxeon.ui.widgets.text.TextSelection;
+	var selection:haxeon.ui.widgets.text.TextEditorState.TextSelection;
     public function new(id:String, value:String, change:String->Void, save:Void->Void, cancel:Void->Void, kind:String = "group", ?label:String) {
         this.id = id; this.value = value; this.change = change; this.save = save; this.cancel = cancel;
-		this.kind = kind; this.label=label==null ? "Group name" : label; selection = new haxeon.ui.widgets.text.TextSelection(0, new haxeon.editor.TextDocument(value).codepointCount);
+		this.kind = kind; this.label=label==null ? "Group name" : label; selection = new haxeon.ui.widgets.text.TextEditorState.TextSelection(0, new haxeon.editor.TextDocument(value).codepointCount);
     }
     public function build(context:BuildContext):RenderNode {
         var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.fixed(28);
@@ -1378,19 +1378,19 @@ private class WorkbenchNameEditor implements View {
 			var handler = onBlur;
 			if (handler != null) handler();
 		};
-		input.on(haxeon.ui.core.UiEventKind.Blur, blur);
-		input.on(haxeon.ui.core.UiEventKind.FocusLost, blur);
+		input.on(haxeon.ui.core.UiEvent.UiEventKind.Blur, blur);
+		input.on(haxeon.ui.core.UiEvent.UiEventKind.FocusLost, blur);
         input.onResolved(function(_) { if (!focusRequested) focusRequested = context.requestFocus(input.id); });
         var containerStyle = new LayoutStyle(); containerStyle.width = LayoutAxis.grow(); containerStyle.height = LayoutAxis.fixed(28);
-        var node = new RenderNode(context.id(kind + "-name-editor"), haxeon.ui.LayoutVisualKind.Box, containerStyle);
+        var node = new RenderNode(context.id(kind + "-name-editor"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, containerStyle);
         node.add(input);
 		restoreFocus = function() {
 			var row = node.parent;
 			while (row != null && !row.focusable) row = row.parent;
 			if (row != null) context.requestFocusAfterLayout(row.id);
 		};
-		node.on(haxeon.ui.core.UiEventKind.Click, function(event) event.stopPropagation());
-        node.on(haxeon.ui.core.UiEventKind.KeyDown, function(event) {
+		node.on(haxeon.ui.core.UiEvent.UiEventKind.Click, function(event) event.stopPropagation());
+        node.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, function(event) {
             if (event.key == haxeon.ui.core.UiKey.Enter || event.key == haxeon.ui.core.UiKey.Escape) {
                 event.preventDefault(); event.stopImmediatePropagation();
                 if (event.key == haxeon.ui.core.UiKey.Enter) save(); else cancel();

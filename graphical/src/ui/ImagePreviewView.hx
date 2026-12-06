@@ -3,7 +3,7 @@ package ui;
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutVisualKind;
+import haxeon.ui.LayoutNode.LayoutVisualKind;
 import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
@@ -34,9 +34,9 @@ class ImagePreviewView implements View {
 		surface.background = context.theme.tokens.surface;
 		var node = new RenderNode(context.id(tab.id + ":preview"), LayoutVisualKind.Custom, surface);
 		node.focusable = true;
-		node.semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.AccessibilityRole.Image,
+		node.semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Image,
 			tab.title + ", " + tab.image.width + " by " + tab.image.height + " pixels");
-		node.on(haxeon.ui.core.UiEventKind.PointerDown, function(_) activate());
+		node.on(haxeon.ui.core.UiEvent.UiEventKind.PointerDown, function(_) activate());
 		var onResolved = resolved;
 		if (onResolved != null) node.onResolved(function(_) onResolved(node.globalBounds(), node.id));
 		node.onPaint(function(canvas, geometry) {

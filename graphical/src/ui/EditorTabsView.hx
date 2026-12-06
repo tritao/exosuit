@@ -2,9 +2,9 @@ package ui;
 
 import config.Settings;
 
-import haxeon.ui.widgets.overlays.TooltipHoverGroup;
+import haxeon.ui.widgets.overlays.Tooltip.TooltipHoverGroup;
 
-import haxeon.ui.widgets.overlays.TooltipPlacement;
+import haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement;
 
 import haxeon.ui.Rect;
 import haxeon.ui.Color;
@@ -12,7 +12,7 @@ import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextLayout;
-import haxeon.ui.TextWrap;
+import haxeon.ui.TextStyle.TextWrap;
 import haxeon.editor.TextDocument;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
@@ -22,7 +22,7 @@ import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.widgets.controls.Tabs;
-import haxeon.ui.widgets.scroll.ScrollAxis;
+import haxeon.ui.widgets.scroll.ScrollView.ScrollAxis;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.text.Text;
@@ -144,7 +144,7 @@ class EditorTabsView implements View {
 					if ([for (_ in memo.keys()) 1].length > 128) memo.clear();
 					memo.set(cacheKey, label);
 				}
-				var displayed = new haxeon.ui.widgets.controls.TabItem(item.key, item.label, item.content, item.enabled, item.icon, label);
+				var displayed = new haxeon.ui.widgets.controls.Tabs.TabItem(item.key, item.label, item.content, item.enabled, item.icon, label);
 				displayed.onClose = item.onClose;
 				displayed.iconView = item.iconView;
 			displayed.badgeCount = item.badgeCount;

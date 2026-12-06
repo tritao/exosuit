@@ -6,7 +6,7 @@ import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.RpcConnection;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.UiEventKind;
+import haxeon.ui.core.UiEvent.UiEventKind;
 import workspace.client.RpcWorkspaceWorkbenchClient;
 import workspace.service.WorkspaceAgentProtocol;
 import workspace.service.WorkspaceTerminalProtocol;
@@ -49,7 +49,7 @@ class SubgroupDropTest {
   var client=new RpcWorkspaceWorkbenchClient(endpoint,clock);
   function pump():Void {for(_ in 0...2) {client.poll();server.poll();connection.poll();}}
   pump();client.refreshTerminals(true);client.refreshAgents();pump();
-  var menuItems:Array<haxeon.ui.widgets.overlays.MenuItem>=[];
+  var menuItems:Array<haxeon.ui.widgets.overlays.Menu.MenuItem>=[];
   var created:Array<String>=[];
   var panel=new ui.WorkbenchPanel(function() return client,function(_,_) { return true; },function(_,group) { created.push(group); },function(_,_,_) {},
    function(_,_) { return []; },function() {},function(_) {},function(items,_,_) {menuItems=items;},function(_,_,_) {},function(_,_) {},

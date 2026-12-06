@@ -1,10 +1,10 @@
 package ui;
 
 import haxeon.ui.Insets;
-import haxeon.ui.LayoutAlignmentY;
+import haxeon.ui.LayoutStyle.LayoutAlignmentY;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.TextWrap;
+import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.TextStyleOverride;
@@ -14,7 +14,7 @@ import haxeon.ui.theme.Theme;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.widgets.controls.Button;
-import haxeon.ui.widgets.controls.ButtonVariant;
+import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.scroll.ScrollController;
@@ -153,7 +153,7 @@ class SourceControlPanel implements View {
 		tree.onItemActivatedWithEvent = function(key, event) {
 			var repository = model.repositoryForKey(key), group = model.groupForKey(key), resource = model.resourceForKey(key);
 			if (repository == null || group == null || resource == null) return;
-			if (event.modifiers.contains(haxeon.ui.core.UiModifier.Alt) && openFile != null)
+			if (event.modifiers.contains(haxeon.ui.core.UiEvent.UiModifier.Alt) && openFile != null)
 				openFile(repository, group, resource);
 			else openResource(repository, group, resource);
 		};
@@ -189,7 +189,7 @@ class SourceControlPanel implements View {
 			var commitActions = new Row("scm-commit-actions", actionViews);
 			var commitColumnStyle = new LayoutStyle();
 			commitColumnStyle.width = LayoutAxis.grow();
-			commitColumnStyle.direction = haxeon.ui.LayoutDirection.TopToBottom;
+			commitColumnStyle.direction = haxeon.ui.LayoutStyle.LayoutDirection.TopToBottom;
 			commitColumnStyle.childGap = 5.0;
 			commitColumnStyle.padding = new Insets(8.0, 8.0, 8.0, 8.0);
 			rows.push(new KeyedView("commit", new Column("scm-commit", [new KeyedView("editor", editor),
@@ -198,7 +198,7 @@ class SourceControlPanel implements View {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow();
 		style.height = LayoutAxis.grow();
-		style.direction = haxeon.ui.LayoutDirection.TopToBottom;
+		style.direction = haxeon.ui.LayoutStyle.LayoutDirection.TopToBottom;
 		style.childGap = 2.0;
 		var node = new Column("source-control-panel", rows, style).build(context);
 		if (commitFocusRequested) node.walk(function(child) {

@@ -1,7 +1,7 @@
 package ui;
 
 
-import haxeon.ui.widgets.overlays.MenuItem;
+import haxeon.ui.widgets.overlays.Menu.MenuItem;
 
 
 
@@ -10,11 +10,11 @@ import haxeon.ui.LayoutStyle;
 import sys.FileSystem;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.View;
-import haxeon.ui.docking.DockDropZone;
-import haxeon.ui.widgets.controls.TabItem;
+import haxeon.ui.docking.DockNode.DockDropZone;
+import haxeon.ui.widgets.controls.Tabs.TabItem;
 import haxeon.ui.widgets.controls.Tabs;
 import haxeon.ui.widgets.controls.TabsOptions;
-import haxeon.ui.widgets.controls.TabsSelectionMode;
+import haxeon.ui.widgets.controls.Tabs.TabsSelectionMode;
 import feedback.NotificationKind;
 
 /**

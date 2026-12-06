@@ -2,7 +2,7 @@ package ui;
 
 import haxe.io.Bytes;
 import haxeon.ui.Image;
-import haxeon.ui.ImageFormat;
+import haxeon.ui.Image.ImageFormat;
 
 /** Bounded header probe before asking the native decoder to allocate pixels. */
 class SessionImageProbe {

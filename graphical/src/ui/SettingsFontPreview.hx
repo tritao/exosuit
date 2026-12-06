@@ -1,6 +1,13 @@
 package ui;
 
 import haxeon.ui.*;
+import haxeon.ui.FontCollection.FontFamily;
+import haxeon.ui.LayoutContent.LayoutMeasureResult;
+import haxeon.ui.LayoutContent.LayoutMeasuredContent;
+import haxeon.ui.LayoutContent.LayoutRenderableContent;
+import haxeon.ui.LayoutNode.LayoutVisualKind;
+import haxeon.ui.TextStyle.ParagraphStyle;
+import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.*;
 import haxeon.ui.widgets.text.Text;
 
@@ -21,7 +28,7 @@ class SettingsFontPreview implements View {
 		var node = new RenderNode(context.id("font-preview"), LayoutVisualKind.Custom, style);
 		resource.setColor(context.theme.tokens.textPrimary);
 		node.layout.intrinsicContent = resource.content;
-		node.semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.AccessibilityRole.Text,
+		node.semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Text,
 			"Font preview at " + size + " pixels: The quick brown fox. 0123456789 {} [] => !=");
 		return node;
 	}

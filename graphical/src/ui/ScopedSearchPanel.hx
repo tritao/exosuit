@@ -200,7 +200,7 @@ private class QueryField implements View {
 		return node;
 	}
 	static function textInput(node:RenderNode):Null<RenderNode> {
-		if (node.semantics != null && node.semantics.role == haxeon.ui.semantics.AccessibilityRole.TextField) return node;
+		if (node.semantics != null && node.semantics.role == haxeon.ui.semantics.Semantics.AccessibilityRole.TextField) return node;
 		for (child in node.children) { var found = textInput(child); if (found != null) return found; }
 		return null;
 	}

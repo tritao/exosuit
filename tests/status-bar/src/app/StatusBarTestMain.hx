@@ -3,10 +3,10 @@ package app;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.Rect;
 import haxeon.ui.TextLayout;
-import haxeon.ui.TextWrap;
+import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
-import haxeon.ui.semantics.AccessibilityRole;
+import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import ui.StatusBarView;
 import ui.StatusBarCursor;
 import haxeon.ui.icons.IconName;
@@ -22,9 +22,9 @@ private class StatusFixture implements haxeon.ui.core.View {
 	public function build(context:haxeon.ui.core.BuildContext):RenderNode {
 		var style = new haxeon.ui.LayoutStyle();
 		style.width = haxeon.ui.LayoutAxis.fixed(width); style.height = haxeon.ui.LayoutAxis.fixed(200);
-		var root = new RenderNode(context.id("status-fixture"), haxeon.ui.LayoutVisualKind.Box, style);
+		var root = new RenderNode(context.id("status-fixture"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, style);
 		var spaceStyle = new haxeon.ui.LayoutStyle(); spaceStyle.height = haxeon.ui.LayoutAxis.grow();
-		root.add(new RenderNode(context.id("status-fixture-space"), haxeon.ui.LayoutVisualKind.Box, spaceStyle));
+		root.add(new RenderNode(context.id("status-fixture-space"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, spaceStyle));
 		root.add(view.build(context));
 		return root;
 	}
@@ -228,7 +228,7 @@ class StatusBarTestMain {
 		require(decoration != null, "resource decoration registry lost the editor-tab fixture");
 		var colors = new Map<String, haxeon.ui.Color>();
 		colors.set("new-file", ui.ResourceDecorationBadge.colorFor(decoration, theme));
-		var item = new haxeon.ui.widgets.controls.TabItem("new-file", "new.hx",
+		var item = new haxeon.ui.widgets.controls.Tabs.TabItem("new-file", "new.hx",
 			new haxeon.ui.widgets.text.Text("fixture"));
 		var view = new ui.EditorTabsView(new haxeon.ui.widgets.controls.Tabs("resource-tabs", [item], item.key),
 			new Map<String, String>(), true, 0.0, colors, registry.revision);

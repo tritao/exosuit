@@ -1,7 +1,7 @@
 package app;
 
 import haxeon.ui.host.DesktopUiHost;
-import haxeon.ui.host.DesktopUiHostOptions;
+import haxeon.ui.host.UiHostOptions.DesktopUiHostOptions;
 
 class DevToolsMain {
 	static function main():Int {

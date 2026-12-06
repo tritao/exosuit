@@ -8,15 +8,15 @@ import std.reactive.Signal;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutAlignmentY;
-import haxeon.ui.TextWrap;
+import haxeon.ui.LayoutStyle.LayoutAlignmentY;
+import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.layout.SizedBox;
 import haxeon.ui.core.View;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.theme.Theme;
-import haxeon.ui.widgets.collections.TreeRootMetadata;
+import haxeon.ui.widgets.collections.TreeView.TreeRootMetadata;
 import haxeon.ui.widgets.text.MiddleEllipsisText;
 import plugin.PluginResourceDecoration;
 import plugin.PluginResourceDecorationRegistry;
@@ -254,7 +254,7 @@ class DirectoryTreeModel implements ExplorerTreeModel {
 			indicatorStyle.width = LayoutAxis.fixed(16.0);
 			indicatorStyle.height = LayoutAxis.fixed(3.0);
 			var indicator = new haxeon.ui.widgets.controls.ProgressBar("folder-loading", 0.0, 0.0, 1.0, "Loading folder", indicatorStyle);
-			indicator.mode = haxeon.ui.widgets.controls.ProgressMode.Indeterminate;
+			indicator.mode = haxeon.ui.widgets.controls.ProgressBar.ProgressMode.Indeterminate;
 			children.push(new KeyedView("loading", indicator));
 		}
 		if (decoration != null) children.push(new KeyedView("decoration", new ResourceDecorationBadge(decoration, fontSize)));

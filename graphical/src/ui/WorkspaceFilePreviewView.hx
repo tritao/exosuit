@@ -2,12 +2,12 @@ package ui;
 
 import haxeon.ui.Insets;
 import haxeon.ui.Color;
-import haxeon.ui.FontFamily;
+import haxeon.ui.FontCollection.FontFamily;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutDirection;
+import haxeon.ui.LayoutStyle.LayoutDirection;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.TextWrap;
-import haxeon.ui.LayoutAlignmentY;
+import haxeon.ui.TextStyle.TextWrap;
+import haxeon.ui.LayoutStyle.LayoutAlignmentY;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.theme.Theme;
@@ -19,7 +19,7 @@ import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.text.MiddleEllipsisText;
 import haxeon.ui.widgets.text.Text;
 import haxeon.ui.widgets.text.TextArea;
-import haxeon.ui.widgets.text.TextSelection;
+import haxeon.ui.widgets.text.TextEditorState.TextSelection;
 import style.Theme as EditorTheme;
 
 /** Selectable, copyable text surface with all edits disabled by UIKit. */

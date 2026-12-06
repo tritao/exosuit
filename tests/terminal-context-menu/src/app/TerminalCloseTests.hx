@@ -7,7 +7,7 @@ import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcError;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.client.RpcWorkspaceWorkbenchClient;
-import haxeon.ui.widgets.overlays.MenuItem;
+import haxeon.ui.widgets.overlays.Menu.MenuItem;
 
 @:access(ui.ExosuitApp)
 @:access(ui.TerminalTabs)
@@ -42,7 +42,7 @@ class TerminalCloseTests {
   app.host.activePane.items.push(ui.UiEditorTab.Terminal(editor));
   app.host.hiddenTerminals.push(hidden);
   var root=app.submit(new haxeon.ui.LayoutFrame(900,600));
-  var event=new haxeon.ui.core.UiEvent(haxeon.ui.core.UiEventKind.PointerDown,root.id,100,100,0,0,1);
+  var event=new haxeon.ui.core.UiEvent(haxeon.ui.core.UiEvent.UiEventKind.PointerDown,root.id,100,100,0,0,1);
   function closeAction():MenuItem {
    app.terminalTabs.showTerminalContextMenu(target,event);
    var menu:ui.CommandMenu=cast app.contextMenu,items:Array<MenuItem>=cast menu.customItems;

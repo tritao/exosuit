@@ -5,7 +5,7 @@ package ui;
 
 
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.semantics.AccessibilityState;
+import haxeon.ui.semantics.Semantics.AccessibilityState;
 import core.Application;
 import ui.UiWorkbenchHost;
 
@@ -106,7 +106,7 @@ class ExosuitDiagnostics {
 	}
 	function diagnosticTreeItems(node:Null<RenderNode>, result:Array<Dynamic>):Void {
 		if (node == null) return;
-		if (node.semantics != null && node.semantics.role == haxeon.ui.semantics.AccessibilityRole.TreeItem)
+		if (node.semantics != null && node.semantics.role == haxeon.ui.semantics.Semantics.AccessibilityRole.TreeItem)
 			result.push({key: node.semantics.label, bounds: targetBounds(node)});
 		for (child in node.children) diagnosticTreeItems(child, result);
 	}

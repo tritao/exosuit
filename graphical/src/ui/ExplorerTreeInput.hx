@@ -2,11 +2,11 @@ package ui;
 
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.UiEventKind;
-import haxeon.ui.core.UiEventPhase;
+import haxeon.ui.core.UiEvent.UiEventKind;
+import haxeon.ui.core.UiEvent.UiEventPhase;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
-import haxeon.ui.semantics.AccessibilityRole;
+import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.widgets.collections.TreeView;
 
 /** Keep preview clicks and file operations in the explorer's focus scope. */

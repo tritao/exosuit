@@ -4,7 +4,7 @@ import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
-import haxeon.ui.core.UiEventKind;
+import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
 import ui.SessionQuestionForm;
 import workspace.service.WorkspaceAgentProtocol.AgentQuestion;

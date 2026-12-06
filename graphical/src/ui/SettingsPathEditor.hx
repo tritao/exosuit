@@ -3,7 +3,7 @@ package ui;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.CommandContext;
+import haxeon.ui.core.Command.CommandContext;
 import haxeon.ui.core.View;
 import haxeon.ui.properties.PropertyDescriptor;
 import haxeon.ui.properties.PropertyValue;

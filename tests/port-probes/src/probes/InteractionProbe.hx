@@ -3,7 +3,7 @@ package probes;
 import haxeon.ui.FontCollection;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
-import haxeon.ui.semantics.AccessibilityRole;
+import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.style.StyleState;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.sidebar.SidebarHost;

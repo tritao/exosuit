@@ -3,15 +3,15 @@ package ui;
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
 import haxeon.ui.FontCollection;
-import haxeon.ui.FontFamily;
+import haxeon.ui.FontCollection.FontFamily;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.ParagraphStyle;
+import haxeon.ui.TextStyle.ParagraphStyle;
 import haxeon.ui.Rect;
 import haxeon.ui.TextLayout;
-import haxeon.ui.TextColorRange;
+import haxeon.ui.TextStyle.TextColorRange;
 import haxeon.ui.TextStyle;
-import haxeon.ui.TextWrap;
+import haxeon.ui.TextStyle.TextWrap;
 import haxe.io.Bytes;
 import std.reactive.Signal;
 import haxeon.ui.component.TrackedScope;
@@ -20,16 +20,16 @@ import haxeon.platform.input.TextEdit;
 import nativekit.ffi.NativeKitTypes.TextEditAction;
 import nativekit.ffi.NativeKitTypes.TextInputFlags;
 import haxeon.ui.widgets.text.TextInputWindow;
-import haxeon.ui.core.CachePolicy;
+import haxeon.ui.core.RenderNode.CachePolicy;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.core.UiEventKind;
+import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
-import haxeon.ui.core.UiModifier;
+import haxeon.ui.core.UiEvent.UiModifier;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.CanvasView;
 import haxeon.ui.widgets.layout.Stack;
-import haxeon.ui.widgets.layout.StackChild;
+import haxeon.ui.widgets.layout.Stack.StackChild;
 import sys.FileSystem;
 import terminalsession.TerminalSession;
 import terminalkit.Cell;
@@ -536,7 +536,7 @@ class TerminalPane implements AgentTerminalPanel {
 		sendText(text);
 	}
 
-	static function isTouch(event:UiEvent):Bool return Std.isOfType(event.data, haxeon.ui.core.UiTouchData);
+	static function isTouch(event:UiEvent):Bool return Std.isOfType(event.data, haxeon.ui.core.UiEvent.UiTouchData);
 
 	function bottomInset():Float return touchKeys ? TOUCH_KEYS_HEIGHT + 4.0 : 0.0;
 
@@ -556,8 +556,8 @@ class TerminalPane implements AgentTerminalPanel {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow();
 		style.height = LayoutAxis.fixed(TOUCH_KEYS_HEIGHT);
-		style.direction = haxeon.ui.LayoutDirection.LeftToRight;
-		style.childAlignY = haxeon.ui.LayoutAlignmentY.Center;
+		style.direction = haxeon.ui.LayoutStyle.LayoutDirection.LeftToRight;
+		style.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
 		style.childGap = 3;
 		style.padding = new haxeon.ui.Insets(3, 2, 3, 2);
 		style.background = Color.rgba(palette.foreground.red, palette.foreground.green, palette.foreground.blue, 0.10);
@@ -578,7 +578,7 @@ class TerminalPane implements AgentTerminalPanel {
 			style.height = LayoutAxis.fixed(TOUCH_KEYS_HEIGHT - 6.0);
 			style.padding = new haxeon.ui.Insets(0, 0, 0, 0);
 			var id = key.id;
-			var labelView = new haxeon.ui.widgets.text.Text(key.label, null, null, new haxeon.ui.core.TextStyleOverride(null, 12, null, TextWrap.None, haxeon.ui.TextAlignment.Center, null, null, null));
+			var labelView = new haxeon.ui.widgets.text.Text(key.label, null, null, new haxeon.ui.core.TextStyleOverride(null, 12, null, TextWrap.None, haxeon.ui.TextStyle.TextAlignment.Center, null, null, null));
 			var button = new TouchKeyButton(key.label, style, function() touchKey(id), "touch-key-" + id, id == "ctrl" && ctrlSticky, labelView,
 				id == "shift-tab" ? "Shift Tab" : key.label);
 			result.push(new haxeon.ui.widgets.KeyedView(id, button));
@@ -738,8 +738,8 @@ class TerminalPane implements AgentTerminalPanel {
 			var controlStyle = new LayoutStyle();
 			controlStyle.width = LayoutAxis.grow();
 			controlStyle.height = LayoutAxis.fixed(CONTROL_BAR_HEIGHT);
-			controlStyle.direction = haxeon.ui.LayoutDirection.LeftToRight;
-			controlStyle.childAlignY = haxeon.ui.LayoutAlignmentY.Center;
+			controlStyle.direction = haxeon.ui.LayoutStyle.LayoutDirection.LeftToRight;
+			controlStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
 			controlStyle.childGap = 8;
 			controlStyle.padding = new haxeon.ui.Insets(8, 1, 8, 1);
 			controlStyle.background = Color.rgba(palette.cursor.red, palette.cursor.green, palette.cursor.blue, 0.12);
@@ -748,7 +748,7 @@ class TerminalPane implements AgentTerminalPanel {
 			var hint = new haxeon.ui.widgets.overlays.Tooltip("terminal-control-status-tip",status,
 				new haxeon.ui.widgets.text.Text(controlStatusText));
 			hint.fillAnchor = true;
-			hint.placement = haxeon.ui.widgets.overlays.TooltipPlacement.Below;
+			hint.placement = haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement.Below;
 			hint.showWhen = function() return status.truncated;
 			var controls:Array<haxeon.ui.widgets.KeyedView> = [new haxeon.ui.widgets.KeyedView("status",hint)];
 			if (controlActionText.length > 0) {
@@ -760,12 +760,12 @@ class TerminalPane implements AgentTerminalPanel {
 					// A focus request is applied by a full build only.
 					if (terminalNode != null) context.requestFocusAfterLayout(terminalNode.id);
 					requestFrame();
-				},"terminal-control-action",null,haxeon.ui.widgets.controls.ButtonVariant.Secondary,null,null,null,null,null,null,null,null,null,controlActionText);
+				},"terminal-control-action",null,haxeon.ui.widgets.controls.Button.ButtonVariant.Secondary,null,null,null,null,null,null,null,null,null,controlActionText);
 				controls.push(new haxeon.ui.widgets.KeyedView("action",action));
 				if (controlDeclineText.length > 0) {
 					var decline = new haxeon.ui.widgets.controls.Button(controlDeclineText,buttonStyle,function() {
 						remoteBackend.declineControl();syncControlLayout();requestFrame();
-					},"terminal-control-decline",null,haxeon.ui.widgets.controls.ButtonVariant.Secondary,null,null,null,null,null,null,null,null,null,controlDeclineText);
+					},"terminal-control-decline",null,haxeon.ui.widgets.controls.Button.ButtonVariant.Secondary,null,null,null,null,null,null,null,null,null,controlDeclineText);
 					controls.push(new haxeon.ui.widgets.KeyedView("decline",decline));
 				}
 			}

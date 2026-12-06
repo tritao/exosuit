@@ -167,7 +167,7 @@ class WorkbenchLayoutModes {
 			// With nothing left on the rail for the sidebar, e.g. Agents before its Workbench exists, the sidebar stays closed.
 			var left = current.left && selected != null;
 			sidebar.setVisible(left);
-			if (left && !dock.isOpen("explorer")) dock.dock("explorer", DockNodeTools.firstPanel(dock.root), haxeon.ui.docking.DockDropZone.Left);
+			if (left && !dock.isOpen("explorer")) dock.dock("explorer", DockNodeTools.firstPanel(dock.root), haxeon.ui.docking.DockNode.DockDropZone.Left);
 			else if (!left && dock.isOpen("explorer")) dock.close("explorer");
 		}
 		computeRail();

@@ -49,7 +49,7 @@ class WorkbenchFeedbackTest {
   var client=new RpcWorkspaceWorkbenchClient(endpoint,clock);
   function pump():Void {client.poll();server.poll();connection.poll();}
   pump();client.refreshTerminals(true);client.refreshAgents();pump();
-  var menuItems:Array<haxeon.ui.widgets.overlays.MenuItem>=[];
+  var menuItems:Array<haxeon.ui.widgets.overlays.Menu.MenuItem>=[];
   var panel=new ui.WorkbenchPanel(function() return client,function(_,_) return true,function(_,_) {},function(_,_,_) {},function(_,_) return [],
    function() {},function(_) {},function(items,_,_) menuItems=items,function(_,_,_) {},function(_,_) {},function(_,_) {},function() return true);
   panel.actions=new FakeWorkbenchActions({machine:{id:"m",name:"m",workspaces:[{id:"",name:"work",folders:[],scratch:null,revision:1}]},
@@ -88,33 +88,33 @@ class WorkbenchFeedbackTest {
   require(requests==1 && agent.group=="other","updated service could not move disconnected Claude session");
   var agentBounds=row("a:|agent");
   context.pointerDown(120,agentBounds.y+15,1);context.pointerUp(120,agentBounds.y+15,1);submit();
-  var rename:haxeon.ui.widgets.overlays.MenuItem=null;
+  var rename:haxeon.ui.widgets.overlays.Menu.MenuItem=null;
   for(item in menuItems) if(item.key=="rename-agent") rename=item;
   require(rename!=null && rename.enabled,"rename context action missing");
   rename.onSelect();submit();
-  context.text(haxeon.ui.core.UiEventKind.TextInput,"Design session");submit();
+  context.text(haxeon.ui.core.UiEvent.UiEventKind.TextInput,"Design session");submit();
   var staleAgent:AgentRecord=cast Reflect.copy(agent);
   deferCatalog=true;now+=2000;client.refreshAgents();server.poll();
   require(pendingCatalog!=null,"missing in-flight catalog coverage");
-  context.key(haxeon.ui.core.UiEventKind.KeyDown,haxeon.ui.core.UiKey.Enter);pump();submit();
+  context.key(haxeon.ui.core.UiEvent.UiEventKind.KeyDown,haxeon.ui.core.UiKey.Enter);pump();submit();
   require(requests==2 && agent.name=="Design session","inline rename did not commit");
   var stale=pendingCatalog;
   stale.respond({instance:"owner",root:"/workspace",records:[staleAgent],status:"",canMove:true,canRename:true});
   deferCatalog=false;connection.poll();submit();
   var current=client.agents();
   require(current!=null && current.records[0].name=="Design session","accepted rename was missing or overwritten by stale catalog");
-  context.key(haxeon.ui.core.UiEventKind.KeyDown,haxeon.ui.core.UiKey.F2);submit();
+  context.key(haxeon.ui.core.UiEvent.UiEventKind.KeyDown,haxeon.ui.core.UiKey.F2);submit();
   var hasEditor=false;
   root.walk(function(node) {if(node.semantics!=null && node.semantics.label=="Workbench label") hasEditor=true;});
   require(hasEditor,"F2 did not start agent rename");
-  context.text(haxeon.ui.core.UiEventKind.TextInput,"   ");submit();
-  context.key(haxeon.ui.core.UiEventKind.KeyDown,haxeon.ui.core.UiKey.Enter);pump();submit();
+  context.text(haxeon.ui.core.UiEvent.UiEventKind.TextInput,"   ");submit();
+  context.key(haxeon.ui.core.UiEvent.UiEventKind.KeyDown,haxeon.ui.core.UiKey.Enter);pump();submit();
   require(requests==2 && agent.name=="Design session","blank inline rename reached service");
-  context.text(haxeon.ui.core.UiEventKind.TextInput,"Cancelled edit");submit();
-  context.key(haxeon.ui.core.UiEventKind.KeyDown,haxeon.ui.core.UiKey.Escape);pump();submit();
+  context.text(haxeon.ui.core.UiEvent.UiEventKind.TextInput,"Cancelled edit");submit();
+  context.key(haxeon.ui.core.UiEvent.UiEventKind.KeyDown,haxeon.ui.core.UiKey.Escape);pump();submit();
   require(requests==2 && agent.name=="Design session","Escape saved cancelled rename");
-  context.key(haxeon.ui.core.UiEventKind.KeyDown,haxeon.ui.core.UiKey.F2);submit();
-  context.text(haxeon.ui.core.UiEventKind.TextInput,"Unsaved blur");submit();
+  context.key(haxeon.ui.core.UiEvent.UiEventKind.KeyDown,haxeon.ui.core.UiKey.F2);submit();
+  context.text(haxeon.ui.core.UiEvent.UiEventKind.TextInput,"Unsaved blur");submit();
   var group=row("g:|work");context.pointerDown(120,group.y+15,0);context.pointerUp(120,group.y+15,0);submit();
   var editorAfterBlur=false;
   root.walk(function(node) {if(node.semantics!=null && node.semantics.label=="Workbench label") editorAfterBlur=true;});
@@ -139,7 +139,7 @@ class WorkbenchFeedbackTest {
    var more:RenderNode=null,actions=0;
    root.walk(function(node) {
     if (node.styleKey==null || !StringTools.startsWith(node.styleKey,"workbench-") || node.semantics==null
-     || node.semantics.role!=haxeon.ui.semantics.AccessibilityRole.Button) return;
+     || node.semantics.role!=haxeon.ui.semantics.Semantics.AccessibilityRole.Button) return;
     var box=node.globalBounds();
     require(box.x>=0 && box.x+box.width<=width+0.1,"header action escaped narrow sidebar");
     if(node.styleKey=="workbench-actions") more=node;
@@ -154,7 +154,7 @@ class WorkbenchFeedbackTest {
   nativeSupported=true;now+=2000;client.refreshAgents();pump();submit();
   var nativeBounds=row("a:|agent");
   context.pointerDown(120,nativeBounds.y+15,1);context.pointerUp(120,nativeBounds.y+15,1);submit();
-  var nativeRename:haxeon.ui.widgets.overlays.MenuItem=null,localRename:haxeon.ui.widgets.overlays.MenuItem=null;
+  var nativeRename:haxeon.ui.widgets.overlays.Menu.MenuItem=null,localRename:haxeon.ui.widgets.overlays.Menu.MenuItem=null;
   for(item in menuItems) {
    if(item.key=="rename-agent") nativeRename=item;
    if(item.key=="rename-agent-label") localRename=item;
@@ -165,8 +165,8 @@ class WorkbenchFeedbackTest {
   var nativeEditor=false;
   root.walk(function(node) {if(node.semantics!=null && node.semantics.label=="Session name") nativeEditor=true;});
   require(inspections==1 && nativeEditor,"native rename opened without inspecting the current native title");
-  context.text(haxeon.ui.core.UiEventKind.TextInput,"Native rename from UI");submit();
-  context.key(haxeon.ui.core.UiEventKind.KeyDown,haxeon.ui.core.UiKey.Enter);pump();submit();
+  context.text(haxeon.ui.core.UiEvent.UiEventKind.TextInput,"Native rename from UI");submit();
+  context.key(haxeon.ui.core.UiEvent.UiEventKind.KeyDown,haxeon.ui.core.UiKey.Enter);pump();submit();
   require(nativeTitle=="Native rename from UI" && agent.name==nativeTitle && requests==3,"native editor did not rename both stores");
   var renamed=client.agents();require(renamed!=null && ui.UiEditorTabs.syncAgentNames([pane,second],renamed),"native name did not update open tabs");
   require(firstTab.title==nativeTitle && secondTab.title==nativeTitle && foreignTab.title=="Foreign","native rename missed a pane or crossed workspace scope");

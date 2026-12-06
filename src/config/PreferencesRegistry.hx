@@ -1,13 +1,13 @@
 package config;
 
 import haxeon.ui.settings.SettingsRegistry;
-import haxeon.ui.settings.SettingOptions;
+import haxeon.ui.settings.SettingDefinition.SettingOptions;
 import haxeon.ui.settings.SettingsStore;
 import haxeon.ui.settings.SettingDefinition;
 import platform.Platform;
-import haxeon.ui.properties.PropertyType;
+import haxeon.ui.properties.PropertyValue.PropertyType;
 import haxeon.ui.properties.PropertyValue;
-import haxeon.ui.properties.PropertyOption;
+import haxeon.ui.properties.PropertyValue.PropertyOption;
 
 /** Exosuit definitions and typed snapshots over UIKit settings. */
 class PreferencesRegistry {

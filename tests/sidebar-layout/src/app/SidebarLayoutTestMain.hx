@@ -162,13 +162,13 @@ class SidebarLayoutTestMain {
    for (_ in 0...4) root = context.submit(fixture, frame);
    var panes = 0;
    root.walk(function(node) {
-    if (node.semantics == null || node.semantics.role != haxeon.ui.semantics.AccessibilityRole.TabList) return;
+    if (node.semantics == null || node.semantics.role != haxeon.ui.semantics.Semantics.AccessibilityRole.TabList) return;
     panes++;
     var bounds = node.globalBounds(), header = node.children[0].globalBounds(), panel = node.children[1].globalBounds();
     require(Math.abs(header.height - height) < 0.01, "tab header height differs between sidebar, editor and bottom panel");
     require(Math.abs(panel.y - bounds.y - height) < 0.01, "tab content has a gap below its header");
     node.walk(function(tab) {
-     if (tab.semantics == null || tab.semantics.role != haxeon.ui.semantics.AccessibilityRole.Tab) return;
+     if (tab.semantics == null || tab.semantics.role != haxeon.ui.semantics.Semantics.AccessibilityRole.Tab) return;
      var button = tab.globalBounds();
      require(Math.abs(button.height - height) < 0.01 && Math.abs(button.y - bounds.y) < 0.01,
       "tab background does not fill its header");
@@ -269,7 +269,7 @@ class SidebarLayoutTestMain {
        require(box.height<=30 && box.y>=bounds.y-0.1 && box.y+box.height<=previousBottom+0.1,"session text escaped its row");
        require(node.layout.text.indexOf("…")>=0,"long session name was clipped instead of ellipsized");
       }
-      if (node.layout.visualKind==haxeon.ui.LayoutVisualKind.Custom && box.width==14 && box.height==14) {
+      if (node.layout.visualKind==haxeon.ui.LayoutNode.LayoutVisualKind.Custom && box.width==14 && box.height==14) {
        icons++;
        require(box.width==14 && box.x>=0 && box.x+box.width<=width+0.1,"status icon was clipped by a narrow row: width="+width+", x="+box.x+", row="+bounds.width);
       }
@@ -293,9 +293,9 @@ private class AlignedHeadersFixture implements haxeon.ui.core.View {
    function() return new haxeon.ui.widgets.text.Text("Sidebar content"),
    new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions(name));
  }
- function items(prefix:String):Array<haxeon.ui.widgets.controls.TabItem> {
+ function items(prefix:String):Array<haxeon.ui.widgets.controls.Tabs.TabItem> {
   var result = [for (name in ["One", "Two", "Terminal 9"])
-   new haxeon.ui.widgets.controls.TabItem(prefix + name, name, new haxeon.ui.widgets.text.Text("Panel content"))];
+   new haxeon.ui.widgets.controls.Tabs.TabItem(prefix + name, name, new haxeon.ui.widgets.text.Text("Panel content"))];
   result[2].onClose = function() closes++;
   return result;
  }

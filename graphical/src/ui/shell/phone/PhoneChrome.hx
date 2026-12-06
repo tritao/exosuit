@@ -1,14 +1,14 @@
 package ui.shell.phone;
 
 import haxeon.ui.Insets;
-import haxeon.ui.LayoutAlignmentX;
+import haxeon.ui.LayoutStyle.LayoutAlignmentX;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.navigation.Chip;
-import haxeon.ui.widgets.navigation.ChipTrailing;
+import haxeon.ui.widgets.navigation.Chip.ChipTrailing;
 import workspace.sessions.SessionIndex;
 import workspace.sessions.SessionIndex.SessionSectioning;
 

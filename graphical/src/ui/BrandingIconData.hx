@@ -1,7 +1,7 @@
 package ui;
 
 import haxeon.ui.Path;
-import haxeon.ui.PathBuilder;
+import haxeon.ui.Path.PathBuilder;
 
 // Generated from exosuit-mark.svg by scripts/generate-icon.py.
 class BrandingIconData {

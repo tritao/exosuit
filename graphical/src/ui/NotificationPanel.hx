@@ -6,7 +6,7 @@ import feedback.NotificationText;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutAlignmentY;
+import haxeon.ui.LayoutStyle.LayoutAlignmentY;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.TextStyleOverride;
@@ -15,7 +15,7 @@ import haxeon.ui.icons.IconName;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.Icon;
 import haxeon.ui.widgets.controls.Button;
-import haxeon.ui.widgets.controls.ButtonVariant;
+import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.layout.Spacer;
@@ -133,7 +133,7 @@ class NotificationPanel implements View {
 			var content:Array<KeyedView> = [new KeyedView("summary", summary),
 				new KeyedView("metadata", new Text(metadata, null, context.theme.tokens.textSecondary, TextStyleOverride.text(11)))];
 			var actionStyle = new LayoutStyle(); actionStyle.width = LayoutAxis.grow(); actionStyle.childGap = 4;
-			actionStyle.wrapMode = haxeon.ui.LayoutWrapMode.Wrap;
+			actionStyle.wrapMode = haxeon.ui.LayoutStyle.LayoutWrapMode.Wrap;
 			if (actions.length > 0) content.push(new KeyedView("actions", new Row("notification-actions", actions, actionStyle)));
 			if (expanded == id) {
 				content.push(new KeyedView("full-details", new Text(entry.message, null, context.theme.tokens.textPrimary, TextStyleOverride.text(12))));

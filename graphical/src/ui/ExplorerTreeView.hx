@@ -43,7 +43,7 @@ class ExplorerTreeView implements View {
 				if (rename == null || rename.path != key) return model.buildItemWithIcons(key, expanded, atlas, dark);
 				var style = new haxeon.ui.LayoutStyle();
 				style.width = haxeon.ui.LayoutAxis.grow();
-				style.childAlignY = haxeon.ui.LayoutAlignmentY.Center;
+				style.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
 				style.childGap = 2;
 				var children:Array<haxeon.ui.widgets.KeyedView> = [];
 				if (rename.directory) children.push(new haxeon.ui.widgets.KeyedView("icon",

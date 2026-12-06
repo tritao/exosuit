@@ -4,7 +4,7 @@ import editor.SyntaxPresentation;
 import editor.TextBuffer;
 import haxeon.editor.TextDocument;
 import haxeon.ui.Color;
-import haxeon.ui.TextColorRange;
+import haxeon.ui.TextStyle.TextColorRange;
 import style.Theme;
 import syntax.Highlighter;
 import syntax.SyntaxDefinition;

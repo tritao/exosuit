@@ -7,7 +7,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
-import haxeon.ui.semantics.AccessibilityRole;
+import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.widgets.Icon;
 import haxeon.ui.widgets.KeyedView;
@@ -81,7 +81,7 @@ class WorkbenchMachineLabel implements View {
 	public function build(context:BuildContext):RenderNode {
 		var tokens = context.theme.tokens;
 		var style = new LayoutStyle(); style.width = LayoutAxis.stretch(); style.height = LayoutAxis.fixed(WorkbenchSessionLabel.ROW_HEIGHT);
-		style.childGap = 6; style.childAlignY = haxeon.ui.LayoutAlignmentY.Center; style.clipHorizontal = true;
+		style.childGap = 6; style.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center; style.clipHorizontal = true;
 		var children:Array<KeyedView> = [];
 		var glyph = icon;
 		if (glyph != null) children.push(new KeyedView("icon", new Icon("machine-row-icon", glyph, 14, warning ? tokens.warning : null)));
@@ -91,7 +91,7 @@ class WorkbenchMachineLabel implements View {
 		// tooltip and the accessibility label still give whole, rather than the workspace's state.
 		var note = detail;
 		if (note != null) children.push(new KeyedView("detail", new Muted(new Text(note, null, null,
-			new TextStyleOverride(null, 12, null, haxeon.ui.TextWrap.None)))));
+			new TextStyleOverride(null, 12, null, haxeon.ui.TextStyle.TextWrap.None)))));
 		var folder = directory;
 		if (folder != null)
 			children.push(new KeyedView("directory", new Muted(new MiddleEllipsisText("machine-row-directory",

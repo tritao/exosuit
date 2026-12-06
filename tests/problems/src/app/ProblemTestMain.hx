@@ -32,7 +32,7 @@ class ProblemTestMain {
 		require(project.forAction(project.actions[0]).location == null && project.forAction(project.actions[0]).actions[0].command == "build:show-output", "action request lost command");
 		require(file.key() != new Problem("other", "one", "/project/Main.hx", 0, 0, 0, "Other", 1).key(), "producer identities collided");
 		var dock = new haxeon.ui.docking.DockWorkspaceModel();
-		dock.register(new haxeon.ui.docking.DockPanelDescriptor("problems", "Problems"));
+		dock.register(new haxeon.ui.docking.DockNode.DockPanelDescriptor("problems", "Problems"));
 		require(dock.setPanelBadge("problems", 3), "badge update rejected");
 		var badged = dock.get("problems");
 		require(!dock.setPanelBadge("problems", 3) && badged != null && badged.badgeCount == 3, "identical badge was reported as a change");

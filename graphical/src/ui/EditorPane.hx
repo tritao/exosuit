@@ -2,36 +2,36 @@ package ui;
 
 import haxeon.ui.TextLayout.TextPosition;
 
-import haxeon.ui.FontFamily;
-import haxeon.ui.LayoutVisualKind;
+import haxeon.ui.FontCollection.FontFamily;
+import haxeon.ui.LayoutNode.LayoutVisualKind;
 
 import haxeon.ui.TextStyle;
 
 import haxeon.ui.Rect;
 import haxeon.ui.widgets.scroll.ScrollController;
-import haxeon.ui.widgets.scroll.ScrollAxis;
+import haxeon.ui.widgets.scroll.ScrollView.ScrollAxis;
 
 import haxeon.ui.Color;
 import haxeon.ui.Point;
 import haxeon.ui.Insets;
-import haxeon.ui.TextColorRange;
+import haxeon.ui.TextStyle.TextColorRange;
 import editor.SyntaxPresentation;
 import editor.DecorationPresentation;
 import editor.EditorCoordinates;
 import editor.CaretPresentation;
-import haxeon.ui.widgets.text.TextSelection;
-import haxeon.ui.widgets.text.TextEditIntent;
+import haxeon.ui.widgets.text.TextEditorState.TextSelection;
+import haxeon.ui.widgets.text.TextEditorState.TextEditIntent;
 import plugin.PluginDecorationRegistry;
 import plugin.PluginGutterMarker;
 import plugin.PluginGutterMarkerRegistry;
 import search.SearchMatch;
 import haxeon.ui.widgets.text.TextDecoration;
-import haxeon.ui.widgets.text.TextDecorationKind;
+import haxeon.ui.widgets.text.TextDecoration.TextDecorationKind;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutDirection;
+import haxeon.ui.LayoutStyle.LayoutDirection;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.core.UiEventPhase;
-import haxeon.ui.core.UiModifier;
+import haxeon.ui.core.UiEvent.UiEventPhase;
+import haxeon.ui.core.UiEvent.UiModifier;
 import haxeon.ui.core.View;
 import haxeon.ui.theme.Theme;
 import haxeon.ui.widgets.KeyedView;
@@ -366,7 +366,7 @@ class EditorPane implements View {
 	function applySourceGeometry(context:haxeon.ui.core.BuildContext, node:Null<haxeon.ui.core.RenderNode>):Bool {
 		if (node == null) return false;
 		var latest = haxeon.ui.core.RenderNode.latest(node), style = latest.layout.style;
-		var changed = style.width.sizing != haxeon.ui.LayoutSizing.Fixed || style.height.sizing != haxeon.ui.LayoutSizing.Fixed ||
+		var changed = style.width.sizing != haxeon.ui.LayoutAxis.LayoutSizing.Fixed || style.height.sizing != haxeon.ui.LayoutAxis.LayoutSizing.Fixed ||
 			Math.abs(style.width.value - viewportGeometry.contentWidth) > 0.01 || Math.abs(style.height.value - viewportGeometry.contentHeight) > 0.01 ||
 			Math.abs(style.padding.right - viewportGeometry.rightPadding()) > 0.01 || Math.abs(style.padding.bottom - viewportGeometry.trailingSpace()) > 0.01;
 		if (changed) {
@@ -395,7 +395,7 @@ class EditorPane implements View {
 			handleEdit, editorStyle, null, new TextStyle(fontSize, FontFamily.Monospace), color(editorTheme.editorForeground));
 		area.readOnly = readOnly;
 		area.codeWordBoundaries = true;
-		area.wrap = editSettings.wordWrap ? haxeon.ui.TextWrap.WordCharacter : haxeon.ui.TextWrap.None;
+		area.wrap = editSettings.wordWrap ? haxeon.ui.TextStyle.TextWrap.WordCharacter : haxeon.ui.TextStyle.TextWrap.None;
 		if (previousWrap != null && previousWrap != editSettings.wordWrap) {
 			if (editingLayout != null && editingLayout.paragraphCount > 0)
 				wrapAnchorLine = editingLayout.paragraphIndexAtY(scrollController.offsetY + editingLayout.paragraphCaret(0).y);
@@ -519,8 +519,8 @@ class EditorPane implements View {
 		});
 		var activate = function(event:haxeon.ui.core.UiEvent) { if (onActivated != null) onActivated(); };
 		// Capture: focus entering the pane (the text area, a scrollbar, the minimap) activates it, as a pointer press does.
-		container.on(haxeon.ui.core.UiEventKind.Focus, activate, UiEventPhase.Capture);
-		container.on(haxeon.ui.core.UiEventKind.PointerDown, activate, UiEventPhase.Capture);
+		container.on(haxeon.ui.core.UiEvent.UiEventKind.Focus, activate, UiEventPhase.Capture);
+		container.on(haxeon.ui.core.UiEvent.UiEventKind.PointerDown, activate, UiEventPhase.Capture);
 		var requestMenu = function(event:haxeon.ui.core.UiEvent) {
 			var handler = onContextMenu;
 			if (handler == null) return;
@@ -528,20 +528,20 @@ class EditorPane implements View {
 			event.preventDefault();
 			event.stopPropagation();
 		};
-		node.on(haxeon.ui.core.UiEventKind.PointerDown, function(event) {
+		node.on(haxeon.ui.core.UiEvent.UiEventKind.PointerDown, function(event) {
 			if (event.button == 1) requestMenu(event);
 		});
-		node.on(haxeon.ui.core.UiEventKind.KeyDown, function(event) {
+		node.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, function(event) {
 			if (haxeon.ui.core.UiKey.isContextMenuRequest(event.key, event.modifiers)) requestMenu(event);
 		});
-		container.on(haxeon.ui.core.UiEventKind.KeyDown, function(event) {
+		container.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, function(event) {
 			var handler = onNavigationKey;
 			if (handler != null && handler(event)) { event.preventDefault(); event.stopPropagation(); }
 		}, UiEventPhase.Capture);
-		container.on(haxeon.ui.core.UiEventKind.FocusLost, function(_) {
+		container.on(haxeon.ui.core.UiEvent.UiEventKind.FocusLost, function(_) {
 			if (updateDefinitionUnderline(false)) onEdited();
 		}, UiEventPhase.Capture);
-		node.on(haxeon.ui.core.UiEventKind.HoverLeave, function(_) {
+		node.on(haxeon.ui.core.UiEvent.UiEventKind.HoverLeave, function(_) {
 			pointerOffset = -1;
 			if (updateDefinitionUnderline(false)) onEdited();
 		});
@@ -550,11 +550,11 @@ class EditorPane implements View {
 		if (!minimapEnabled) return container;
 		minimap.applicationZoom = applicationZoom;
 		var preview = minimap.build(context);
-		preview.layout.style.positioning = haxeon.ui.LayoutPositioning.Absolute;
+		preview.layout.style.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
 		preview.layout.style.zIndex = 10;
 		container.add(preview);
 		var shadowStyle = new LayoutStyle();
-		shadowStyle.positioning = haxeon.ui.LayoutPositioning.Absolute;
+		shadowStyle.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
 		shadowStyle.width = LayoutAxis.fixed(8.0);
 		shadowStyle.height = LayoutAxis.grow();
 		shadowStyle.zIndex = 9;
@@ -563,8 +563,8 @@ class EditorPane implements View {
 		shadow.onPaint(function(canvas, geometry) {
 			if (!viewportGeometry.overlapsMinimap(scrollController.offsetX) || geometry.height <= 0) return;
 			canvas.fillLinearGradientRect(new Rect(0, 0, geometry.width, geometry.height), 0, 0, geometry.width, 0, [
-				new haxeon.ui.GradientStop(0.0, Color.rgba(0, 0, 0, 0)),
-				new haxeon.ui.GradientStop(1.0, Color.rgba(0, 0, 0, editorTheme.lightSyntax ? 0.15 : 0.35))
+				new haxeon.ui.Paint.GradientStop(0.0, Color.rgba(0, 0, 0, 0)),
+				new haxeon.ui.Paint.GradientStop(1.0, Color.rgba(0, 0, 0, editorTheme.lightSyntax ? 0.15 : 0.35))
 			]);
 		}, "minimap-shadow:" + editorTheme.lightSyntax + ":" + viewportGeometry.overlapsMinimap(scrollController.offsetX));
 		container.add(shadow);

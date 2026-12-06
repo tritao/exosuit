@@ -6,7 +6,7 @@ import haxeon.ui.Rect;
 import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.style.ComputedStyle;
 import haxeon.ui.style.Decoration;
-import haxeon.ui.style.DecorationChain;
+import haxeon.ui.style.Decoration.DecorationChain;
 import haxeon.ui.style.StyleProperty;
 import style.WorkbenchColors;
 

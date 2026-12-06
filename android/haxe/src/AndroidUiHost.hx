@@ -2,11 +2,11 @@ import haxeon.platform.event.EventPump;
 import haxeon.platform.event.EventSubscription;
 import haxeon.platform.event.PlatformEvent;
 import haxeon.ui.FontCollection;
-import haxeon.ui.FontFamily;
+import haxeon.ui.FontCollection.FontFamily;
 import haxeon.ui.host.UiHostContext;
 import haxeon.ui.host.UiHostRuntime;
-import haxeon.ui.host.UiHostSession;
-import haxeon.ui.host.UiHostSession.UiHostLifecycle;
+import haxeon.ui.host.UiHostRuntime.UiHostSession;
+import haxeon.ui.host.UiHostRuntime.UiHostLifecycle;
 import nativekit.ffi.NativeKitTypes;
 
 /**

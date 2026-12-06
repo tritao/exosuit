@@ -1,6 +1,6 @@
 package app;
 
-import haxeon.ui.FontFamily;
+import haxeon.ui.FontCollection.FontFamily;
 import haxeon.ui.core.Command;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes.Result;
@@ -9,7 +9,7 @@ import haxeon.ui.host.BrowserUiHost;
 import haxeon.ui.host.BrowserUiHostOptions;
 import haxeon.ui.host.BrowserUiHostOptions.BrowserUiFontAsset;
 import haxeon.ui.host.BrowserUiHostSession;
-import haxeon.ui.host.UiHostSession.UiHostLifecycle;
+import haxeon.ui.host.UiHostRuntime.UiHostLifecycle;
 import ui.ExosuitPalette;
 import platform.HostCapabilities;
 import workspace.client.RemoteMachines;

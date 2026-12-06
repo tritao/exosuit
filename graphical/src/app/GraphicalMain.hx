@@ -4,7 +4,7 @@ import haxe.io.Bytes;
 
 import haxeon.ui.host.DesktopUiHost;
 import haxeon.ui.host.DesktopUiHostSession;
-import haxeon.ui.host.DesktopUiHostOptions;
+import haxeon.ui.host.UiHostOptions.DesktopUiHostOptions;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
 import ui.ExosuitApp;
@@ -31,7 +31,7 @@ class GraphicalMain {
 	static var placementFile:Null<WindowPlacementFile> = null;
 	/** Writes the state folder's logs/ui-hang.log when the UI thread stops ticking for 5 s. */
 	static var hangWatchdog:Null<devtools.HangWatchdog> = null;
-	static var placementReader:Null<Void->Null<haxeon.ui.host.WindowPlacement>> = null;
+	static var placementReader:Null<Void->Null<haxeon.ui.host.UiHostOptions.WindowPlacement>> = null;
 
 	static function main():Int {
 		var launch = LaunchForwarding.forward(Sys.args());

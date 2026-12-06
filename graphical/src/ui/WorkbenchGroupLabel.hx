@@ -7,7 +7,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
-import haxeon.ui.semantics.AccessibilityRole;
+import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.widgets.Icon;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.layout.Row;
@@ -28,7 +28,7 @@ class WorkbenchGroupLabel implements View {
 	}
 	public function build(context:BuildContext):RenderNode {
 		var style = new LayoutStyle(); style.width = LayoutAxis.stretch(); style.childGap = 6;
-		style.childAlignY = haxeon.ui.LayoutAlignmentY.Center; style.clipHorizontal = true;
+		style.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center; style.clipHorizontal = true;
 		var children = [
 			new KeyedView("icon", new Icon("group-folder", IconName.FolderClosed, 14)),
 			new KeyedView("name", new Text(name, null, null,

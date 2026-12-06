@@ -3,9 +3,11 @@ package ui;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.*;
+import haxeon.ui.core.Command.CommandContext;
 import haxeon.ui.properties.*;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.*;
+import haxeon.ui.widgets.controls.Select.SelectOption;
 import haxeon.ui.widgets.layout.*;
 import haxeon.ui.widgets.text.Text;
 
@@ -40,7 +42,7 @@ class SettingsModelEditor extends StructuredPropertyEditor {
 		children.push(new KeyedView("actions", new Row(key + ":actions", actions, style)));
 		if (state.loading || state.error != null) children.push(new KeyedView("status", new Text(
 			state.loading ? "Loading Codex models…" : state.error, style, null,
-			TextStyleOverride.paragraph(haxeon.ui.TextWrap.WordCharacter))));
+			TextStyleOverride.paragraph(haxeon.ui.TextStyle.TextWrap.WordCharacter))));
 		return new Column(key, children, style);
 	}
 }

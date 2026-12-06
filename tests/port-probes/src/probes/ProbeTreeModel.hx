@@ -2,8 +2,8 @@ package probes;
 
 import std.reactive.Signal;
 import haxeon.ui.core.View;
-import haxeon.ui.widgets.collections.TreeRootMetadata;
-import haxeon.ui.widgets.collections.TreeViewModel;
+import haxeon.ui.widgets.collections.TreeView.TreeRootMetadata;
+import haxeon.ui.widgets.collections.TreeView.TreeViewModel;
 import haxeon.ui.widgets.text.Text;
 
 /**

@@ -3,13 +3,13 @@ package ui;
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutAlignmentY;
+import haxeon.ui.LayoutStyle.LayoutAlignmentY;
 import haxeon.ui.widgets.Icon;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.core.UiEvent;
-import haxeon.ui.core.UiEventKind;
+import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.TextWrap;
+import haxeon.ui.TextStyle.TextWrap;
 import editor.Document;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
@@ -17,7 +17,7 @@ import haxeon.ui.core.RetainedView;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.layout.Row;
-import haxeon.ui.widgets.scroll.ScrollAxis;
+import haxeon.ui.widgets.scroll.ScrollView.ScrollAxis;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.text.Text;
 
@@ -104,7 +104,7 @@ private class BreadcrumbLabel implements View {
 		var activate = onClick;
 		if (activate != null) {
 			node.on(UiEventKind.Click, function(event) { if (event.button == 0) activate(event); });
-			node.semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.AccessibilityRole.Button, label);
+			node.semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Button, label);
 			node.focusable = true;
 			node.on(UiEventKind.KeyDown, function(event) {
 				if (event.key == haxeon.ui.core.UiKey.Enter || event.key == haxeon.ui.core.UiKey.Space) { activate(event); event.preventDefault(); }

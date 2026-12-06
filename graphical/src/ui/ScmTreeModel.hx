@@ -1,15 +1,15 @@
 package ui;
 
 import haxe.io.Bytes;
-import haxeon.ui.LayoutAlignmentY;
+import haxeon.ui.LayoutStyle.LayoutAlignmentY;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Insets;
-import haxeon.ui.TextAlignment;
-import haxeon.ui.TextWrap;
+import haxeon.ui.TextStyle.TextAlignment;
+import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.View;
-import haxeon.ui.widgets.collections.TreeRootMetadata;
-import haxeon.ui.widgets.collections.TreeViewModel;
+import haxeon.ui.widgets.collections.TreeView.TreeRootMetadata;
+import haxeon.ui.widgets.collections.TreeView.TreeViewModel;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.layout.SizedBox;
 import haxeon.ui.widgets.text.MiddleEllipsisText;
@@ -171,7 +171,7 @@ class ScmTreeModel implements TreeViewModel implements Observable {
 					trustStyle.width = LayoutAxis.fixed(58.0);
 					trustStyle.height = LayoutAxis.fixed(22.0);
 					var trust = new Button("Trust", trustStyle, function() trustAction(repo), "scm-trust:" + repo.id, null,
-						haxeon.ui.widgets.controls.ButtonVariant.Secondary, null, null, null, null, null, null, null, null, null,
+						haxeon.ui.widgets.controls.Button.ButtonVariant.Secondary, null, null, null, null, null, null, null, null, null,
 						"Trust repository " + repo.root);
 					actionChildren.push(new KeyedView("trust-action", trust));
 				}
@@ -398,7 +398,7 @@ private class ScmSyncCount implements View {
       new KeyedView("count", new Text(Std.string(count), null, color, TextStyleOverride.text(12.0)))
     ], style).build(context);
     for (child in node.children) child.semantics = null;
-    node.semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.AccessibilityRole.Text, description);
+    node.semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Text, description);
     return node;
   }
 }
