@@ -553,6 +553,28 @@ we did not take. Nothing here is pushed.
 - **Status:** fixed on our branch in `f99b23d85` ("StructuredPropertyEditor.chooseItems may keep its handler"): one
   line, `(@:escaping Array<String> -> Void) -> Void`. The cast is gone from Exosuit. Not on upstream main.
 
+#### M-TD: the runtime type descriptors' one boot function took 1.4 GB to JIT
+
+- **Symptom:** the window's private bytes peaked at 1,663 MB at every start, against 577 MB before upstream
+  `25a493102` ("Make a class named as a value its runtime type descriptor"); after the JIT the C heap was 146 MB.
+  `HL_JIT_REGSTATS=2` against private bytes sampled every 4 ms put 1,457 MB on one function,
+  `__init$type-descriptors` (2,203 descriptors, 140 k JIT instructions); the next largest is 103 MB.
+- **Repro:** `hl.exe graphical/build/host/main.hl` with the native package folders off PATH runs the JIT and stops at
+  the first native call; the peak is the same 1.66 GB (`W/mtd-run/startup-peak.py`, a copy of
+  `W/w5-mem-run/startup-peak.py`).
+- **Cause:** `IrTypeDescriptors.initializer` made every descriptor in one function and kept each for a second loop that
+  sets `base`. HashLink's register allocation grows faster than linearly in such a function (thousands of allocation
+  calls and write-barrier block splits). Its size follows the declarations named as values in the whole program,
+  including the compiler Exosuit embeds, so Exosuit cannot shrink it.
+- **Workaround:** none possible in Exosuit.
+- **Status:** fixed on our branch (H2, `ml-1205-haxeon-embed`) in `e535db7d7` ("Type descriptors are made by boot
+  functions of at most 128 each"). Reading the bases from the globals alone (the first half of the approved patch)
+  only took the peak to 1,491 MB, so the descriptors are now made in boot functions of at most 128 each, and the bases
+  set afterwards, read from the globals, in functions of at most 128; `__init` calls them first. Measured on Exosuit
+  `fb547158` (3 runs each): peak private 1,659 -> 285 MB, the descriptor functions' JIT cost 1,457 MB -> 0.3 MB at
+  most, and the run to the first native call 2.5 -> 1.6 s. `TypeDescriptorInitializerMain` covers it. Not on upstream
+  main.
+
 ### Open on main, worked around in Exosuit
 
 #### M1: a bare `case Ctor:` resolves to a same-named module of an enclosing package
