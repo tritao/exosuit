@@ -30,7 +30,7 @@ private typedef Waiting = {
 	- `exosuit.quit {mode}` (prompt, recover, save).
 	- T1, reading: `exosuit.ui.snapshot {state?}` (devtools.UiSnapshot, plus the app's state when asked),
 	  `exosuit.state.get {path?}` (ExosuitDiagnostics.automationState, or one field of it), `exosuit.memory {collect?, census?, path?}`
-	  (devtools.MemoryStats); the event `exosuit.ui.changed`.
+	  (devtools.MemoryStats, and the renderer's GPU counters under `renderer`); the event `exosuit.ui.changed`.
 	- T2, commands: `exosuit.commands.list {available?}`, `exosuit.command.run {name}`.
 	- T3, workspaces and windows: `exosuit.workspace.open {id}`, `exosuit.context.switch {context}`,
 	  `exosuit.window.new {context?, paths?}`, `exosuit.folder.add {path, workspace?}`.
@@ -220,12 +220,16 @@ class EditorControl {
 				answer({state: state}, null);
 			case "exosuit.memory":
 				// GC counters for memory measurements (docs/benchmarks/memory); collect: true runs a full collection first.
+				// `renderer` adds the GPU resources the window's renderer holds, as of its last frame.
 				var census = text(params, "census", null);
 				var refused = census == null ? null : devtools.MemoryStats.census(census, text(params, "path", null));
 				if (refused != null)
 					answer(null, new ControlError("invalid_argument", refused));
-				else
-					answer(devtools.MemoryStats.sample(Reflect.field(params, "collect") == true), null);
+				else {
+					var sample:Dynamic = devtools.MemoryStats.sample(Reflect.field(params, "collect") == true);
+					sample.renderer = rendererCounters();
+					answer(sample, null);
+				}
 			case "exosuit.commands.list":
 				installCommands();
 				var available = Reflect.field(params, "available") == true;
@@ -551,6 +555,28 @@ class EditorControl {
 			return null;
 		}
 		return path;
+	}
+
+	/**
+		The GPU resources the window's renderer holds, from haxeon's public counters (UiHostContext.rendererStats): image
+		bytes (glyph atlas pages and uploaded images), render-target bytes, the raster cache, and live resources (created
+		less destroyed) beside those its bounded caches hold, which is what a leak would grow. Null before the first frame.
+	**/
+	function rendererCounters():Null<Dynamic> {
+		var host = app.hostContext;
+		var stats = host == null ? null : host.rendererStats();
+		if (stats == null) return null;
+		var created = haxe.Int64.toFloat(stats.resourceCreations), destroyed = haxe.Int64.toFloat(stats.resourceDestructions);
+		return {
+			imageBytes: haxe.Int64.toFloat(stats.imageBytes),
+			renderTargetBytes: haxe.Int64.toFloat(stats.renderTargetBytes),
+			rasterCacheBytes: haxe.Int64.toFloat(stats.rasterCacheBytes),
+			rasterCacheEntries: haxe.Int64.toFloat(stats.rasterCacheEntries),
+			pathGeometryBytes: haxe.Int64.toFloat(stats.pathGeometryBytesRetained),
+			resourcesLive: created - destroyed,
+			cacheResources: haxe.Int64.toFloat(stats.cacheResources),
+			surfaceTargetsLive: haxe.Int64.toFloat(stats.surfaceTargetsLive)
+		};
 	}
 
 	static function text(params:Dynamic, field:String, fallback:Null<String>):Null<String> {

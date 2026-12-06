@@ -164,7 +164,15 @@ def measure_process(pid: int) -> dict:
 
 
 def gc(stats: dict) -> dict:
-    return {"gc_heap_mb": round(stats["heapBytes"] / 2**20, 1), "collections": stats["collections"]}
+    result = {"gc_heap_mb": round(stats["heapBytes"] / 2**20, 1), "collections": stats["collections"]}
+    renderer = stats.get("renderer")
+    if renderer:
+        # The window's renderer: GPU images (glyph atlas pages, uploaded images), render targets, and live resources.
+        result["gpu_image_mb"] = round(renderer["imageBytes"] / 2**20, 1)
+        result["gpu_target_mb"] = round(renderer["renderTargetBytes"] / 2**20, 1)
+        result["gpu_raster_cache_mb"] = round(renderer["rasterCacheBytes"] / 2**20, 1)
+        result["gpu_resources_live"] = int(renderer["resourcesLive"])
+    return result
 
 
 def service_stats(run: Path, pid: int) -> dict | None:
