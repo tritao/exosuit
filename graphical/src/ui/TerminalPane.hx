@@ -81,8 +81,8 @@ class TerminalPane implements AgentTerminalPanel {
 		rows read it in their own scope, which runs again by itself and asks for its frame: no root build.
 	**/
 	final changes = new Signal<Int>(0);
-	/** Made once, with a body closure made once: the scope a root build mounts is the same component each time. */
-	final scope:TrackedScope;
+	/** What the rows' scope runs; a root build describes the scope again around it (see `rowsScope`). */
+	final rowsBody:TerminalRowsBody;
 	/** Publishes the IME caret at the cursor; made by the pane's build, run when the rows are laid out. */
 	var textInputSync:Null<Void->Void> = null;
 	final fonts:FontCollection;
@@ -205,12 +205,7 @@ class TerminalPane implements AgentTerminalPanel {
 		this.requestFrame = requestFrame;
 		this.palette = palette;
 		this.remoteBackend = remoteBackend;
-		var body = new TerminalRowsBody(this);
-		scope = new TrackedScope("terminal-rows-scope", function():View {
-			// The read is the subscription: invalidate() runs this scope again.
-			changes.value;
-			return body;
-		});
+		rowsBody = new TerminalRowsBody(this);
 		ownsFonts = providedFonts == null;
 		foreground = palette.foreground;
 		background = palette.background;
@@ -719,8 +714,23 @@ class TerminalPane implements AgentTerminalPanel {
 	}
 
 	/**
+		The rows' scope, described again by each root build with a new body function, so the scope runs again with the
+		root build: haxeon main keeps the body of a scope described again with equal inputs (29980765e), and the rows read
+		what a root build changes without tracking it (focus, size, control strip). Between root builds `invalidate` runs
+		the scope alone.
+	**/
+	function rowsScope():TrackedScope {
+		var body = rowsBody, changes = this.changes;
+		return new TrackedScope("terminal-rows-scope", function():View {
+			// The read is the subscription: invalidate() runs this scope again.
+			changes.value;
+			return body;
+		});
+	}
+
+	/**
 		The pane's frame, its control strip and touch keys, and its input handlers: built by the enclosing build. The rows
-		are a scope inside it (see `scope`); everything else changes through `requestFrame()`.
+		are a scope inside it (see `rowsScope`); everything else changes through `requestFrame()`.
 	**/
 	public function body(context:BuildContext):ViewRoot {
 		// Resize before creating row painters; painting must not invalidate this frame.
@@ -778,7 +788,7 @@ class TerminalPane implements AgentTerminalPanel {
 			layers.push(new StackChild("touch-keys", keys, 0.0, Math.max(0.0, resolvedHeight - TOUCH_KEYS_HEIGHT), 4,
 				LayoutAxis.grow(), LayoutAxis.fixed(TOUCH_KEYS_HEIGHT)));
 		}
-		layers.push(new StackChild("rows", scope, 0.0, terminalTop, 1, LayoutAxis.grow(), LayoutAxis.grow()));
+		layers.push(new StackChild("rows", rowsScope(), 0.0, terminalTop, 1, LayoutAxis.grow(), LayoutAxis.grow()));
 		// The pane's own root, around its layers: the focus target, which carries the shortcut filter and the input
 		// handlers (a Stack's root is the Stack's to change).
 		var node = context.createNode(context.rootId("terminal-pane-root"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, fill);
@@ -800,9 +810,10 @@ class TerminalPane implements AgentTerminalPanel {
 		textInputSync = syncTextInput;
 		node.onResolved(function(_) {
 			selectionDrag.layoutResolved();
-			// Not in the build: focusing dispatches Focus at once, and its handlers (setFocused, the tab view's activate)
-			// write tracked state, which throws inside a build.
-			if (!focusRequested) focusRequested = context.requestFocus(node.id);
+			// A pane built this frame is not focusable until the frame is published: requestFocus from here is refused
+			// then, so the pane asks once for focus after layout, which the publish applies (and dispatches Focus outside
+			// the build, where its handlers may write tracked state).
+			if (!focusRequested) { focusRequested = true; context.requestFocusAfterLayout(node.id); }
 			syncTextInput();
 			var bounds = node.globalBounds();
 			if (bounds.width != resolvedWidth || bounds.height != resolvedHeight) {
