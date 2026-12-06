@@ -18,29 +18,22 @@ class ExosuitPalette {
 	public static inline final WORKBENCH_TEXT_SIZE:Float = 14.0;
 	/** Copies every token in place. Reflect.setField on a struct-valued field crashes (see docs/haxeon-compiler-bugs.md), so the list is explicit: add new ThemeTokens fields here. */
 	public static function copyTokens(from:haxeon.ui.theme.ThemeTokens, to:haxeon.ui.theme.ThemeTokens):Void {
-		to.accent = from.accent; to.text = from.text; to.mutedText = from.mutedText; to.disabledText = from.disabledText;
-		to.buttonText = from.buttonText; to.disabledButtonText = from.disabledButtonText;
-		to.buttonBackground = from.buttonBackground; to.buttonHover = from.buttonHover; to.buttonPressed = from.buttonPressed;
-		to.buttonFocused = from.buttonFocused; to.buttonSelected = from.buttonSelected; to.buttonDisabled = from.buttonDisabled;
-		to.navigationBackground = from.navigationBackground; to.navigationHover = from.navigationHover;
-		to.navigationPressed = from.navigationPressed; to.navigationFocused = from.navigationFocused;
-		to.navigationSelected = from.navigationSelected; to.navigationDisabled = from.navigationDisabled;
-		to.controlSelected = from.controlSelected; to.controlUnselected = from.controlUnselected;
-		to.controlDisabled = from.controlDisabled; to.progressTrack = from.progressTrack; to.progressFill = from.progressFill;
-		to.selectionField = from.selectionField; to.selectionHover = from.selectionHover;
-		to.selectionPressed = from.selectionPressed; to.selectionHighlight = from.selectionHighlight;
-		to.selectionBorder = from.selectionBorder; to.selectionPopupShadow = from.selectionPopupShadow;
-		to.panelBackground = from.panelBackground; to.overlayBackdrop = from.overlayBackdrop;
-		to.tooltipBackground = from.tooltipBackground; to.tooltipFontSize = from.tooltipFontSize;
-		to.tabHeaderHeight = from.tabHeaderHeight; to.tabHeaderFontSize = from.tabHeaderFontSize;
-		to.radiusSmall = from.radiusSmall; to.radiusMedium = from.radiusMedium; to.radiusLarge = from.radiusLarge;
-		to.spacingSmall = from.spacingSmall; to.spacingMedium = from.spacingMedium; to.spacingLarge = from.spacingLarge;
-		to.accentHover = from.accentHover; to.accentPressed = from.accentPressed;
+		to.accent = from.accent; to.accentHover = from.accentHover; to.accentPressed = from.accentPressed;
 		to.textPrimary = from.textPrimary; to.textSecondary = from.textSecondary; to.textDisabled = from.textDisabled;
 		to.textOnAccent = from.textOnAccent; to.surface = from.surface; to.surfaceRaised = from.surfaceRaised;
 		to.surfaceSunken = from.surfaceSunken; to.surfaceHover = from.surfaceHover; to.border = from.border;
-		to.borderStrong = from.borderStrong; to.focusRing = from.focusRing; to.info = from.info; to.success = from.success;
-		to.warning = from.warning; to.danger = from.danger; to.selection = from.selection;
+		to.borderStrong = from.borderStrong; to.focusRing = from.focusRing; to.selection = from.selection;
+		to.info = from.info; to.success = from.success; to.warning = from.warning; to.danger = from.danger;
+		to.overlayBackdrop = from.overlayBackdrop; to.tooltipBackground = from.tooltipBackground;
+		to.selectionPopupShadow = from.selectionPopupShadow;
+		to.tooltipFontSize = from.tooltipFontSize; to.tabHeaderHeight = from.tabHeaderHeight;
+		to.tabHeaderFontSize = from.tabHeaderFontSize;
+		to.radiusSmall = from.radiusSmall; to.radiusMedium = from.radiusMedium; to.radiusLarge = from.radiusLarge;
+		to.spacingSmall = from.spacingSmall; to.spacingMedium = from.spacingMedium; to.spacingLarge = from.spacingLarge;
+		to.controlHeight = from.controlHeight; to.controlWidth = from.controlWidth; to.choiceHeight = from.choiceHeight;
+		to.choicePadding = from.choicePadding; to.choiceLabelGap = from.choiceLabelGap; to.fieldHeight = from.fieldHeight;
+		to.fieldPadding = from.fieldPadding; to.sliderWidth = from.sliderWidth; to.progressWidth = from.progressWidth;
+		to.progressThickness = from.progressThickness; to.spinnerSize = from.spinnerSize;
 	}
 
 	public static function theme(dark:Bool, ?target:Theme):Theme {
@@ -76,7 +69,6 @@ class ExosuitPalette {
 		tokens.borderStrong = hex(dark ? WorkbenchColors.darkBorderStrong : WorkbenchColors.lightBorderStrong);
 		tokens.focusRing = hex(dark ? WorkbenchColors.darkAccentHover : WorkbenchColors.lightAccent);
 		tokens.selection = hex(dark ? WorkbenchColors.darkSelection : WorkbenchColors.lightSelection);
-		tokens.deriveComponents();
 		result.textSelection = Color.rgba(dark ? 0.23 : 0.38,
 			dark ? 0.47 : 0.63, dark ? 0.76 : 0.89, dark ? 0.65 : 0.50);
 		result.textCaret = tokens.textPrimary;
@@ -106,7 +98,7 @@ class ExosuitPalette {
 		sheet.rule(StyleSelector.widget("button").className("chrome-action").state(StyleState.Disabled), [StyleValue.background(transparent)]);
 
 		// Menu rows and tooltips keep the look they had before haxeon refined them (rows 8/4 padding, square, focus on
-		// selectionField; tooltips outlined).
+		// the sunken surface; tooltips outlined).
 		sheet.rule(StyleSelector.widget("button").className("menu-item"), [
 			StyleValue.height(LayoutAxis.fit()),
 			StyleValue.padding(new Insets(8.0, 4.0, 8.0, 4.0)),
@@ -116,7 +108,7 @@ class ExosuitPalette {
 			StyleValue.radius(StyleProperty.RadiusBottomLeft, 0.0)
 		]);
 		sheet.rule(StyleSelector.widget("button").className("menu-item").state(StyleState.Focused),
-			[StyleValue.background(tokens.selectionField)]);
+			[StyleValue.background(tokens.surfaceSunken)]);
 		sheet.rule(StyleSelector.widget("tooltip"), [
 			StyleValue.borderColor(tokens.border), StyleValue.borderWidth(1.0),
 			StyleValue.decorations(DecorationChain.of([new BackgroundDecoration(), BorderDecoration.deviceHairline()]))

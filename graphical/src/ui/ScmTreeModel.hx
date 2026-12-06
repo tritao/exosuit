@@ -139,7 +139,7 @@ class ScmTreeModel implements TreeViewModel implements Observable {
 		var children:Array<KeyedView> = [];
 		var actionChildren:Array<KeyedView> = [];
 		var syncChildren:Array<KeyedView> = [];
-		var foreground = theme.tokens.text;
+		var foreground = theme.tokens.textPrimary;
 		var label = "";
 		var badge = "";
 		var badgeColor = theme.tokens.textSecondary;

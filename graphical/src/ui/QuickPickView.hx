@@ -80,7 +80,7 @@ class QuickPickView implements View {
 		rowStyle.padding = new Insets(8.0, 0.0, 8.0, 0.0);
 		rowStyle.childGap = 8.0;
 		rowStyle.childAlignY = LayoutAlignmentY.Center;
-		rowStyle.background = selected ? tokens.accent : hovered ? tokens.navigationHover : tokens.navigationBackground;
+		rowStyle.background = selected ? tokens.accent : hovered ? tokens.surfaceHover : tokens.surfaceRaised;
 		var label = entry.label, detail = entry.detail;
 		var cells:Array<KeyedView> = [];
 		if (provider.prompt.length == 0) {

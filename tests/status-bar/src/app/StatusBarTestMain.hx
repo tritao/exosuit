@@ -181,7 +181,7 @@ class StatusBarTestMain {
 		var badgeRemains = false, restoredName = false;
 		root.walk(function(node) {
 			if (node.layout.text == "A" || node.layout.text == "M") badgeRemains = true;
-			if (node.layout.text == "src" && sameColor(node.layout.textColor, theme.tokens.text)) restoredName = true;
+			if (node.layout.text == "src" && sameColor(node.layout.textColor, theme.tokens.textPrimary)) restoredName = true;
 		});
 		require(model.revision() > before && !badgeRemains && restoredName,
 			"explorer decoration did not clear its badge and tint after owner removal");

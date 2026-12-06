@@ -58,7 +58,7 @@ class ExplorerRename implements View {
 			style.width = LayoutAxis.grow();
 			style.height = LayoutAxis.fixed(Math.max(24, Math.ceil(fontSize * 1.4 + 2)));
 			style.padding = new Insets(3, 0, 3, 0);
-			style.background = context.theme.tokens.selectionField;
+			style.background = context.theme.tokens.surfaceSunken;
 			var field = new TextField("name", name, function(value) {
 				name = value; selectName = false; revision++; changed();
 			}, style, "Rename file or folder", new TextStyle(fontSize), context.theme.tokens.textPrimary,

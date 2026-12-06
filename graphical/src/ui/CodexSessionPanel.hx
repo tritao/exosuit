@@ -1030,7 +1030,7 @@ class CodexSessionPanel implements View {
     var send = new Button("", sendStyle, function() submitAction(piActive ? "queue" : "prompt"), "codex-send",
       (piActive ? canQueue : canSend) && imagesSupported && !contextLoading && !imageUploading && promptBytes <= submitLimit && (StringTools.trim(prompt) != "" || imageDrafts.length > 0),
       ButtonVariant.Primary, null, null, IconName.ArrowUp, null, null, null, null, null, 16, piActive ? "Queue message" : "Send");
-    var hint = new Text(deliveryUncertain ? "Sending is paused until you confirm the last message" : (piActive ? (view.requests.length > 0 ? "Answer the request, or use Queue / Steer" : "Enter to queue · Shift+Enter for newline") : "Enter to send · Shift+Enter for newline") + (view.commands == null ? "" : " · / commands · $ skills"), paragraph("").style, tokens.mutedText);
+    var hint = new Text(deliveryUncertain ? "Sending is paused until you confirm the last message" : (piActive ? (view.requests.length > 0 ? "Answer the request, or use Queue / Steer" : "Enter to queue · Shift+Enter for newline") : "Enter to send · Shift+Enter for newline") + (view.commands == null ? "" : " · / commands · $ skills"), paragraph("").style, tokens.textSecondary);
     var footerControls:Array<KeyedView> = [];
     if (piActive) {
       var steer = new Button("Steer now",null,function() submitAction("steer"),"agent-steer",

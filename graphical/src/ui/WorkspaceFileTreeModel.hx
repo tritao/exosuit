@@ -313,7 +313,7 @@ class WorkspaceFileTreeModel implements ExplorerTreeModel {
 
 	public function buildItem(key:String):View {
 		track();
-		return new Text(displayName(key), null, theme.tokens.text, TextStyleOverride.text(fontSize));
+		return new Text(displayName(key), null, theme.tokens.textPrimary, TextStyleOverride.text(fontSize));
 	}
 
 	public function buildItemWithIcons(key:String, expanded:Bool, atlas:SetiIconAtlas, dark:Bool):View {
@@ -335,7 +335,7 @@ class WorkspaceFileTreeModel implements ExplorerTreeModel {
 		var relative = relativePath(key);
 		var decorationPath = relative == null ? null : relative.length == 0 ? "." : relative;
 		var decoration = decorationProvider == null || decorationPath == null ? null : decorationProvider.forPath(decorationPath);
-		var foreground = decoration == null ? theme.tokens.text : decorationColor(decoration);
+		var foreground = decoration == null ? theme.tokens.textPrimary : decorationColor(decoration);
 		var filename = new SizedBox("filename-box", new MiddleEllipsisText("filename", label, false,
 			new TextStyleOverride(null, fontSize, null, TextWrap.None, null, null, null, foreground)));
 		filename.style.clipHorizontal = true;
@@ -345,7 +345,7 @@ class WorkspaceFileTreeModel implements ExplorerTreeModel {
 	}
 
 	function decorationColor(value:PluginResourceDecoration):haxeon.ui.Color return switch value.color {
-		case Text: theme.tokens.text;
+		case Text: theme.tokens.textPrimary;
 		case Secondary: theme.tokens.textSecondary;
 		case Accent: theme.tokens.accent;
 		case Success: theme.tokens.success;

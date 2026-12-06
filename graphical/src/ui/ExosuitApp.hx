@@ -2196,7 +2196,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var items:Array<KeyedView> = [
 			new KeyedView("brand", new Row("exosuit-brand", [
 				new KeyedView("icon", new BrandingIcon(theme.tokens.surfaceRaised)),
-				new KeyedView("name", new Text("EXOSUIT", titleStyle, theme.tokens.text,
+				new KeyedView("name", new Text("EXOSUIT", titleStyle, theme.tokens.textPrimary,
 					TextStyleOverride.text(13.0, 0.5)))
 			], brandStyle))
 		];
@@ -2842,7 +2842,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var newButton = new Button("New File", null, function() application.newDocument(), "welcome-new", null, ButtonVariant.Primary);
 		var openButton = new Button("Open File...", null, openFileDialog, "welcome-open");
 		var items:Array<KeyedView> = [
-			new KeyedView("title", new Text("exosuit", null, theme.tokens.text,
+			new KeyedView("title", new Text("exosuit", null, theme.tokens.textPrimary,
 				TextStyleOverride.text(20.0))),
 			new KeyedView("subtitle", new Text("No documents are open.", null,
 				theme.tokens.textSecondary, TextStyleOverride.text(13.0))),

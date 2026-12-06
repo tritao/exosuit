@@ -147,7 +147,7 @@ class CodexMarkdownView implements View {
         body.height = LayoutAxis.fit();
         body.padding = new Insets(0, 4, 0, 4);
         var field = new TextField(key + "-code", "", null, body,
-          "Code block: " + (block.language == "" ? "plain text" : block.language), new TextStyle(15, FontFamily.Monospace), context.theme.tokens.text,
+          "Code block: " + (block.language == "" ? "plain text" : block.language), new TextStyle(15, FontFamily.Monospace), context.theme.tokens.textPrimary,
           multiline:true, document:model.document(), readOnly:true, presentationRevision:model.presentationRevision,
           colorRangeProvider:model.foregroundProvider);
         var code = raw;
@@ -166,7 +166,7 @@ class CodexMarkdownView implements View {
         cardFrame.radiusTopLeft = cardFrame.radiusTopRight = cardFrame.radiusBottomLeft = cardFrame.radiusBottomRight = 8;
         header.width = LayoutAxis.grow();
         label.width = LayoutAxis.grow();
-        var heading:Array<KeyedView> = [new KeyedView("language", new Text(artifact == null ? (block.language == "" ? "Code" : block.language) : artifact, label, context.theme.tokens.mutedText))];
+        var heading:Array<KeyedView> = [new KeyedView("language", new Text(artifact == null ? (block.language == "" ? "Code" : block.language) : artifact, label, context.theme.tokens.textSecondary))];
         if (artifact != null) heading.push(new KeyedView("hide", new Button("Hide source", null, function() shown.update(false), key + "-hide-source")));
         heading.push(new KeyedView("copy", copy));
         rows.push(new KeyedView(key, new Column(key + "-frame", [new KeyedView("card", new Column(key, [

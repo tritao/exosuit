@@ -39,7 +39,7 @@ class ResourceDecorationBadge implements View {
 
 	public static function colorFor(decoration:PluginResourceDecoration, theme:haxeon.ui.theme.Theme):haxeon.ui.Color
 		return switch decoration.color {
-			case Text: theme.tokens.text;
+			case Text: theme.tokens.textPrimary;
 			case Secondary: theme.tokens.textSecondary;
 			case Accent: theme.tokens.accent;
 			case Success: theme.tokens.success;
