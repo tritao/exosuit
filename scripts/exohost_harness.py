@@ -59,8 +59,10 @@ class Exohost:
         credentials = base / "relay-credentials"
         credentials.mkdir(mode=0o700, exist_ok=True)
         self.environment = with_libraries(
-            dict(os.environ, EXOSUIT_RELAY_TEST_CREDENTIALS_DIR=str(credentials), EXOSUIT_EXOHOST_HOME=str(self.home), EXOSUIT_EXOHOST_SCAN="0", EXOSUIT_EXOHOST_TRAY="0", EXOSUIT_EXOHOST_AUTOSTART="0",
-                 EXOSUIT_EXOHOST_LAUNCHER=str(EXOHOST), PRAGTICAL_PORTABLE=str(portable), **extra),
+            # `extra` wins over these defaults (mobile-machine-host.py names its own credentials folder).
+            {**os.environ, "EXOSUIT_RELAY_TEST_CREDENTIALS_DIR": str(credentials), "EXOSUIT_EXOHOST_HOME": str(self.home),
+             "EXOSUIT_EXOHOST_SCAN": "0", "EXOSUIT_EXOHOST_TRAY": "0", "EXOSUIT_EXOHOST_AUTOSTART": "0",
+             "EXOSUIT_EXOHOST_LAUNCHER": str(EXOHOST), "PRAGTICAL_PORTABLE": str(portable), **extra},
             EXOHOST.parent / "native", AGENT.parent / "native")
 
     def run(self, *arguments: str, timeout: float = 60, check: bool = True) -> subprocess.CompletedProcess:
