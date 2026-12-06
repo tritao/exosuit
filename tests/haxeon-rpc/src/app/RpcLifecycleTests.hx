@@ -227,7 +227,8 @@ class RpcLifecycleTests {
 		late = MemoryTransport.pair();
 		connector.callbacks[0](Ok(late.client));
 		require(!late.client.isOpen(), "timed-out attempt leaked transport");
-		now = 1035;
+		// The retry is due at 1035 to an Instant's rounding, which can put it a hair after the millisecond.
+		now = 1035 + 1e-6;
 		client.poll();
 		client.close();
 		require(connector.attempts[1].cancelled, "close did not cancel pending attempt");
