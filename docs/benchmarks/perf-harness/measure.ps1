@@ -8,6 +8,8 @@ because the scenario moves the real mouse.
 pwsh -NoProfile -File docs/benchmarks/perf-harness/measure.ps1 -Name m19-workspaces -Drive m19_workspaces
 (GUI check: output in runs/<Name>/result/results.json and screenshots; exit 0 when every check passed, 1 when one failed.)
 pwsh -NoProfile -File docs/benchmarks/perf-harness/measure.ps1 -Name baseline
+pwsh -NoProfile -File docs/benchmarks/perf-harness/measure.ps1 -Name first-frame -Root C:\src\exosuit -FirstFrame
+(first frame: runs/<Name>/first-frame.json)
 pwsh -NoProfile -File docs/benchmarks/perf-harness/measure.ps1 -Name longline -File graphical/src/app/ApplicationIcons.hx -Profile instrument
 
 Output: docs/benchmarks/perf-harness/runs/<Name>/ (run.log, guard.txt, scenario.json, metrics.txt, metrics.json, and
@@ -30,7 +32,10 @@ param(
 	# Drive the editor with a GUI scenario (gui_scenarios/<Drive>.py, gui_driver.py) instead of the profiler scenario:
 	# over exohost's control plane (synthetic input, the app's ui.snapshot), isolated state and exohost; no trace or metrics.
 	[string]$Drive = '',
-	[int]$DriveSeconds = 100
+	[int]$DriveSeconds = 100,
+	# Time `python scripts/run.py` (what a user runs after building) to the window's first drawn frame; writes
+	# first-frame.json (launch, editor process start, the app's startup marks) and stops the editor. No input, no profiler.
+	[switch]$FirstFrame
 )
 $ErrorActionPreference = 'Stop'
 # A whole capture takes at most 7 minutes. Instrumented runs build and export more slowly; after a clean build, build
@@ -155,6 +160,68 @@ public static class PreviewWindowBounds {
 		if (-not $preview.captured) { Note "preview screenshot failed: $($preview.error)"; exit 1 }
 		Note "captured $(Join-Path $out 'frame.png')"
 		exit 0
+	}
+	if ($FirstFrame) {
+		# Time from `python scripts/run.py` (what a user types after building) to the window's first presented frame, with
+		# the app's own startup marks (EXOSUIT_CONNECT_LOG prints each ConnectTimeline mark to stderr). No input, no
+		# profiler; isolated state as for any run. The editor is stopped as soon as its first frame is reported.
+		$env:PRAGTICAL_PORTABLE = Join-Path $out 'state'
+		$env:EXOSUIT_AGENT_STATE_HOME = Join-Path $out 'agent-state'
+		$env:EXOSUIT_SCRATCH_HOME = Join-Path $out 'scratch'
+		$env:EXOSUIT_EXOHOST_HOME = Join-Path $out 'exohost-home'
+		$env:EXOSUIT_EXOHOST_SCAN = '0'
+		$env:EXOSUIT_EXOHOST_TRAY = '0'
+		$env:EXOSUIT_EXOHOST_LAUNCHER = Join-Path $root 'exohost\build\host\main.hl'
+		$env:EXOSUIT_CONNECT_LOG = '1'
+		$log = Join-Path $out 'run.log'
+		$appPattern = [regex]::Escape(($root -replace '\\', '/')) + '/graphical/build[^/]*/host/'
+		$ff = [ordered]@{ launched = (Get-Date).ToUniversalTime().ToString('o'); editorPid = $null; editorCreated = $null; editorCreatedAt = $null
+			editorSeenSeconds = $null; firstFrameSeenSeconds = $null; firstFrameAppMs = $null; marks = @() }
+		$launchedAt = Get-Date
+		$tickFirst = {
+			param($process, $elapsed, $tree)
+			$err = Get-Content "$log.err" -Raw -ErrorAction SilentlyContinue
+			$drawn = $err -and $err -match 'connect (\d+)ms first-frame'
+			$drawnMs = if ($drawn) { [int]$Matches[1] } else { $null }
+			# Looked for after reading the log, so an editor that started and drew within one tick is still found.
+			if (-not $ff.editorPid) {
+				$editor = Get-CimInstance Win32_Process -Filter "Name='hl.exe'" |
+					Where-Object { $tree.Contains([int]$_.ProcessId) -and ($_.CommandLine -replace '\\', '/') -match $appPattern -and $_.CommandLine -notmatch 'haxeon[\\/]compiler|--output|--launch-plan' } |
+					Select-Object -First 1
+				if ($editor) {
+					$ff.editorPid = [int]$editor.ProcessId
+					$ff.editorCreatedAt = $editor.CreationDate
+					$ff.editorCreated = $editor.CreationDate.ToUniversalTime().ToString('o')
+					$ff.editorSeenSeconds = [math]::Round($elapsed, 2)
+					Note "editor started: pid $($ff.editorPid) after $([math]::Round(($editor.CreationDate - $launchedAt).TotalSeconds, 2)) s"
+				}
+			}
+			if ($drawn) {
+				$ff.firstFrameAppMs = $drawnMs
+				$ff.firstFrameSeenSeconds = [math]::Round($elapsed, 2)
+				if ($ff.editorPid) { Stop-Process -Id $ff.editorPid -Force -ErrorAction SilentlyContinue }
+				return 'first frame drawn'
+			}
+			if ($elapsed -gt $editorSeconds) { return "no first frame after $editorSeconds s" }
+			return $null
+		}
+		$result = Invoke-Guarded -FilePath python -ArgumentList @('scripts/run.py') -WorkingDirectory $root -TimeoutSeconds $DeadlineSeconds -LogPath $log -OnTick $tickFirst
+		Format-GuardResult $result | Set-Content (Join-Path $out 'guard.txt')
+		Note (Format-GuardResult $result)
+		$err = Get-Content "$log.err" -ErrorAction SilentlyContinue
+		$ff.marks = @($err | ForEach-Object { if ($_ -match '^connect (\d+)ms (\S+)') { [ordered]@{ ms = [int]$Matches[1]; event = $Matches[2] } } })
+		if ($ff.editorCreatedAt -and $null -ne $ff.firstFrameAppMs) {
+			# The app's marks count from its main class's static init, after the VM loaded and JIT-compiled the program: the
+			# frame is seen at most one guard tick (0.5 s) after it was drawn, and at least app ms after the process began.
+			$ff.editorStartSeconds = [math]::Round(($ff.editorCreatedAt - $launchedAt).TotalSeconds, 3)
+			$ff.firstFrameSeconds = [math]::Round($ff.firstFrameSeenSeconds, 2)
+			$ff.vmLoadUpperSeconds = [math]::Round($ff.firstFrameSeenSeconds - $ff.editorStartSeconds - $ff.firstFrameAppMs / 1000, 2)
+			Note "first frame seen $($ff.firstFrameSeconds) s after launch: run.py before the editor $($ff.editorStartSeconds) s, VM load + JIT <= $($ff.vmLoadUpperSeconds) s, app $($ff.firstFrameAppMs) ms"
+		}
+		$ff.Remove('editorCreatedAt')
+		$ff.exitCode = $result.ExitCode
+		$ff | ConvertTo-Json -Depth 4 | Set-Content -Encoding utf8 (Join-Path $out 'first-frame.json')
+		exit $(if ($null -ne $ff.firstFrameAppMs) { 0 } elseif ($result.ExitCode -in 124, 125) { $result.ExitCode } else { 1 })
 	}
 	if ($Drive) {
 		$driveScript = Join-Path $PSScriptRoot "gui_scenarios\$Drive.py"

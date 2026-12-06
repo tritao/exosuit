@@ -78,7 +78,12 @@ param(
 	# builds included: they are waited for first, with wait-quiet.ps1). -NoQuietWait skips the CPU wait.
 	[ValidateRange(1, 100)][int]$QuietPercent = 15,
 	[ValidateRange(0, 3600)][int]$QuietTimeoutSeconds = 300,
-	[switch]$NoQuietWait
+	[switch]$NoQuietWait,
+	# The checkout a fresh clone is made from (fresh-clone.ps1 -Source); this script's own by default.
+	[string]$Source = '',
+	# After a successful build, the run also times what the user does next: `python scripts/run.py` until the window's
+	# first frame (perf-harness/measure.ps1 -FirstFrame, isolated app state, the build's caches and PATH). Skipped with this.
+	[switch]$NoFirstFrame
 )
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
@@ -103,10 +108,10 @@ foreach ($item in @(Get-ChildItem Env: | Where-Object { $_.Name -match '^(HAXEON
 	Remove-Item "Env:$($item.Name)"
 }
 
-$source = (Resolve-Path (Join-Path $here '..\..\..')).Path
+$source = if ($Source) { (Resolve-Path $Source).Path } else { (Resolve-Path (Join-Path $here '..\..\..')).Path }
 $cloneReused = $null
 if ($mode -eq 'fresh-clone') {
-	$cloneArguments = @('-NoProfile', '-File', (Join-Path $here 'fresh-clone.ps1'), '-Dest', $CloneDir)
+	$cloneArguments = @('-NoProfile', '-File', (Join-Path $here 'fresh-clone.ps1'), '-Dest', $CloneDir, '-Source', $source)
 	if ($Ref) { $cloneArguments += @('-Ref', $Ref) }
 	if ($ReuseClone) { $cloneArguments += '-Reuse' }
 	$cloneOutput = @(& pwsh @cloneArguments)
@@ -378,6 +383,33 @@ try {
 		if (-not $sampler.WaitForExit(30000)) { Stop-Process -Id $sampler.Id -Force -ErrorAction SilentlyContinue }
 	}
 	$meta.exitCode = $code
+	$meta | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 (Join-Path $Out 'meta.json')
+}
+
+# --- Window drawn. ---------------------------------------------------------------------------------------------------
+# What a first-time user runs after the build: `python scripts/run.py`, timed until the window's first frame. It runs in
+# this environment (the run's caches, the cleaned PATH, no inherited HAXEON_* / EXOSUIT_*), from a plain shell's point of
+# view: the build's Visual Studio environment stayed in its own process. measure.ps1 holds the machine-wide GUI lock.
+if (-not $NoFirstFrame -and $code -eq 0) {
+	$firstFrameName = "$Name-first-frame"
+	Log 'window drawn: python scripts/run.py until the first frame (perf-harness/measure.ps1 -FirstFrame)'
+	$measure = Join-Path $here '..\perf-harness\measure.ps1'
+	pwsh -NoProfile -File $measure -Name $firstFrameName -Root $root -FirstFrame -DeadlineSeconds 300 | ForEach-Object { Log "first frame: $_" }
+	$firstFrameRun = Join-Path $here "..\perf-harness\runs\$firstFrameName"
+	if (Test-Path (Join-Path $firstFrameRun 'first-frame.json')) {
+		Copy-Item (Join-Path $firstFrameRun 'first-frame.json') (Join-Path $Out 'first-frame.json')
+		Copy-Item (Join-Path $firstFrameRun 'run.log') (Join-Path $Out 'first-frame-run.log') -ErrorAction SilentlyContinue
+		Copy-Item (Join-Path $firstFrameRun 'run.log.err') (Join-Path $Out 'first-frame-run.log.err') -ErrorAction SilentlyContinue
+		$firstFrame = Get-Content -Raw (Join-Path $Out 'first-frame.json') | ConvertFrom-Json
+		$buildSeconds = ([datetime]$meta.finished - [datetime]$meta.started).TotalSeconds
+		if ($null -ne $firstFrame.firstFrameSeconds) {
+			Log ("window drawn {0:0.0} s after the build started: build {1:0.0} s + run.py to first frame {2:0.0} s (run.py before the editor {3:0.0} s)" -f `
+				($buildSeconds + $firstFrame.firstFrameSeconds), $buildSeconds, $firstFrame.firstFrameSeconds, $firstFrame.editorStartSeconds)
+			$meta.windowDrawn = [ordered]@{ buildSeconds = [math]::Round($buildSeconds, 1); runToFirstFrameSeconds = $firstFrame.firstFrameSeconds
+				runBeforeEditorSeconds = $firstFrame.editorStartSeconds; appFirstFrameMs = $firstFrame.firstFrameAppMs
+				totalSeconds = [math]::Round($buildSeconds + $firstFrame.firstFrameSeconds, 1) }
+		} else { Log 'window drawn: no first frame was reported'; $meta.windowDrawn = 'no first frame' }
+	} else { Log 'window drawn: measure.ps1 wrote no first-frame.json'; $meta.windowDrawn = 'not measured' }
 	$meta | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 (Join-Path $Out 'meta.json')
 }
 
