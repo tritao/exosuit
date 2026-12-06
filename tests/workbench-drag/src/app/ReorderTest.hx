@@ -81,7 +81,7 @@ class ReorderTest {
    error:null,openWorkspace:"resume",revision:1,manages:true};
   var actions=new FakeWorkbenchActions(view,client);panel.actions=actions;
   var opened=actions.opened;
-  var fonts=haxeon.ui.FontCollection.create();fonts.add("../../haxeon/packages/ui/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+  var fonts=haxeon.ui.FontCollection.create();fonts.add("../../haxeon/packages/ui/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
   var context=new UiContext(null,fonts),frame=new haxeon.ui.LayoutFrame(320,600);
   var root:RenderNode=null;
   function submit():Void {for(_ in 0...3) {panel.prepareBuild();root=context.submit(panel,frame);}}

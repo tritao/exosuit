@@ -124,7 +124,7 @@ class SessionChatUiTestMain {
 		CodexMarkdownLayoutMain.main();
 		SessionProjectionTestMain.main();
 		var fonts = FontCollection.create();
-		fonts.add("../../haxeon/packages/ui/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+		fonts.add("../../haxeon/packages/ui/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
 		SessionQuestionFormTest.run(fonts);
 		startFailureTab(fonts);
 		for (dark in [true, false]) for (width in [320.0, 420.0, 1000.0]) {
@@ -579,7 +579,9 @@ class SessionChatUiTestMain {
           settingValue(footerRoot,"Select worktree",footerClient.record.cwd);settingValue(footerRoot,"Select branch","feature/chat");
           var worktreeBounds=find(footerRoot,"Select worktree").globalBounds();
           footerContext.pointerMove(worktreeBounds.x+worktreeBounds.width/2,worktreeBounds.y+worktreeBounds.height/2);
-          footerContext.animations.advance(config.Settings.DEFAULT_TOOLTIP_DELAY+0.1);
+          // Animations advance by a frame's deltaSeconds (AnimationScheduler.advance is internal to haxeon-ui).
+          var tooltipFrame=new LayoutFrame(footerWidth,footerHeight);tooltipFrame.deltaSeconds=config.Settings.DEFAULT_TOOLTIP_DELAY+0.1;
+          footerContext.submit(footerPanel,tooltipFrame);
           footerRoot=footerBuild();
           var fullDirectoryTip=false;
           footerRoot.walk(function(node) {
@@ -711,7 +713,7 @@ class SessionChatUiTestMain {
         var firstThumbnail:Null<haxeon.ui.Image> = null;
         for (stateId in draftContext.stateStore.paths.keys()) {
           var statePath = draftContext.stateStore.paths.get(stateId);
-          if (statePath != null && statePath.indexOf("draft-thumbnail") >= 0 && draftContext.stateStore.handles.exists(stateId))
+          if (statePath != null && statePath.toString().indexOf("draft-thumbnail") >= 0 && draftContext.stateStore.handles.exists(stateId))
             firstThumbnail = cast Reflect.field(draftContext.stateStore.handles.get(stateId).value, "image");
         }
         require(firstThumbnail != null && !firstThumbnail.isDisposed(), "Thumbnail texture was not created");
@@ -746,7 +748,7 @@ class SessionChatUiTestMain {
         var removedThumbnail:Null<haxeon.ui.Image> = null;
         for (stateId in draftContext.stateStore.paths.keys()) {
           var statePath = draftContext.stateStore.paths.get(stateId);
-          if (statePath != null && statePath.indexOf("draft-thumbnail") >= 0 && draftContext.stateStore.handles.exists(stateId))
+          if (statePath != null && statePath.toString().indexOf("draft-thumbnail") >= 0 && draftContext.stateStore.handles.exists(stateId))
             removedThumbnail = cast Reflect.field(draftContext.stateStore.handles.get(stateId).value, "image");
         }
         require(removedThumbnail != null && !removedThumbnail.isDisposed(), "Remove test thumbnail missing");
@@ -756,7 +758,7 @@ class SessionChatUiTestMain {
         var unmountedThumbnail:Null<haxeon.ui.Image> = null;
         for (stateId in draftContext.stateStore.paths.keys()) {
           var statePath = draftContext.stateStore.paths.get(stateId);
-          if (statePath != null && statePath.indexOf("draft-thumbnail") >= 0 && draftContext.stateStore.handles.exists(stateId))
+          if (statePath != null && statePath.toString().indexOf("draft-thumbnail") >= 0 && draftContext.stateStore.handles.exists(stateId))
             unmountedThumbnail = cast Reflect.field(draftContext.stateStore.handles.get(stateId).value, "image");
         }
         require(unmountedThumbnail != null && !unmountedThumbnail.isDisposed(), "Unmount test thumbnail missing");

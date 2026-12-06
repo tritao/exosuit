@@ -431,7 +431,7 @@ class WorkbenchTreeTestMain {
 		// Through a real TreeView: the row says why, and that clicking it retries.
 		model.update(view(null, null, reasons[3]), []);
 		var fonts = haxeon.ui.FontCollection.create();
-		fonts.add("../../haxeon/packages/ui/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+		fonts.add("../../haxeon/packages/ui/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
 		var context = new UiContext(null, fonts);
 		var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.grow();
 		var tree = new TreeView("workbench-tree", model, style);
@@ -452,11 +452,13 @@ class WorkbenchTreeTestMain {
 		var resume = lists(catalog("C:/work/resume"), agents("C:/work/resume"));
 		model.update(view(machineWorkspaces, "resume"), ["resume" => resume]);
 		var fonts = haxeon.ui.FontCollection.create();
-		fonts.add("../../haxeon/packages/ui/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+		fonts.add("../../haxeon/packages/ui/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
 		var context = new UiContext(null, fonts);
 		var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.grow();
-		var tree = new TreeView("workbench-tree", model, style);
-		tree.hasChildrenHint = model.expandable;
+		// The tree takes its callbacks at construction (haxeon cfb2b3eec); onActivate records the keyboard check below.
+		var activated:Array<String> = [];
+		var tree = new TreeView("workbench-tree", model, style,
+			onActivate: function(key, _) { activated.push(key); return true; }, hasChildrenHint: model.expandable);
 		var root:RenderNode = null;
 		function submit():Void { for (_ in 0...2) root = context.submit(tree, new haxeon.ui.LayoutFrame(320, 600)); }
 		function visible():Array<String> {
@@ -482,8 +484,6 @@ class WorkbenchTreeTestMain {
 		require(text.indexOf("Workspace eon-series · no folders attached") >= 0, "folderless workspace label: " + text);
 		require(text.indexOf("Group Work in workspace resume-2026 · C:/work/resume") >= 0, "group label names its workspace: " + text);
 		// The keyboard: with the open workspace's row selected and focused, Down selects its first group and Enter activates that row.
-		var activated:Array<String> = [];
-		tree.onActivate = function(key, _) { activated.push(key); return true; }
 		tree.select("w:resume", false);
 		tree.focusItem("w:resume");
 		submit();

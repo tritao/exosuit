@@ -28,8 +28,8 @@ class StateReadyProbe {
 			var style = new LayoutStyle();
 			style.width = LayoutAxis.fixed(320);
 			style.height = LayoutAxis.fixed(240);
-			var made = new TreeView("tree", model, style, null, 240.0, null, ["root", "group"]);
-			made.onStateReady = function(current) {
+			// onStateReady is given at construction (haxeon cfb2b3eec).
+			var made = new TreeView("tree", model, style, null, 240.0, null, ["root", "group"], onStateReady: function(current:TreeView) {
 				calls++;
 				buildsAtCall = harness.rootBuilds;
 				if (ReactiveRuntime.isTracking()) trackingSeen = true;
@@ -44,7 +44,7 @@ class StateReadyProbe {
 						break;
 					}
 				} catch (error:Dynamic) threw = Std.string(error);
-			};
+			});
 			tree = made;
 			return [made];
 		});

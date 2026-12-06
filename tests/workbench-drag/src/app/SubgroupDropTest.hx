@@ -58,7 +58,7 @@ class SubgroupDropTest {
   var view:ui.WorkbenchMachineView={machine:{id:"m",name:"cube",workspaces:[{id:"resume",name:"resume-2026",folders:["/workspace"],scratch:null,revision:1},
    {id:"elsewhere",name:"elsewhere",folders:["/elsewhere"],scratch:null,revision:1}]},error:null,openWorkspace:"resume",revision:1,manages:true};
   var actions=new FakeWorkbenchActions(view,client);panel.actions=actions;
-  var fonts=haxeon.ui.FontCollection.create();fonts.add("../../haxeon/packages/ui/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+  var fonts=haxeon.ui.FontCollection.create();fonts.add("../../haxeon/packages/ui/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
   var context=new UiContext(null,fonts),frame=new haxeon.ui.LayoutFrame(320,600);
   var root:RenderNode=null;
   function submit():Void {for(_ in 0...3) {panel.prepareBuild();root=context.submit(panel,frame);}}

@@ -36,7 +36,7 @@ class StatusBarTestMain {
 	static function require(value:Bool, message:String):Void { if (!value) throw message; }
 	static function main():Int {
 		var fonts = haxeon.ui.FontCollection.create();
-		fonts.add("../../haxeon/packages/ui/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+		fonts.add("../../haxeon/packages/ui/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
 		resourceDecorationRollup();
 		resourceDecorationRendering(fonts);
 		folderIconRendering(fonts);
@@ -118,7 +118,10 @@ class StatusBarTestMain {
 						}
 						var bounds = message.globalBounds();
 						context.pointerMove(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2);
-						context.animations.advance(config.Settings.DEFAULT_TOOLTIP_DELAY + 0.1);
+						// Animations advance by a frame's deltaSeconds (AnimationScheduler.advance is internal to haxeon-ui).
+						var tooltipFrame = new LayoutFrame(1000, 200);
+						tooltipFrame.deltaSeconds = config.Settings.DEFAULT_TOOLTIP_DELAY + 0.1;
+						context.submit(fixture, tooltipFrame);
 						root = context.submit(fixture, new LayoutFrame(1000, 200)).children[1];
 						var fullTip = false;
 						root.walk(function(node) {

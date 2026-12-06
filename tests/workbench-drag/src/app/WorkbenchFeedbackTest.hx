@@ -57,7 +57,7 @@ class WorkbenchFeedbackTest {
    error:null,openWorkspace:"",revision:1,manages:true},client);
   var center=new feedback.NotificationCenter();
   panel.onError=function(message) center.publish(message,feedback.NotificationKind.Error,"workbench");
-  var fonts=haxeon.ui.FontCollection.create();fonts.add("../../haxeon/packages/ui/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+  var fonts=haxeon.ui.FontCollection.create();fonts.add("../../haxeon/packages/ui/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
   var context=new UiContext(null,fonts),frame=new haxeon.ui.LayoutFrame(300,240);
   var root:RenderNode=null;
   function submit():Void {for(_ in 0...3) {panel.prepareBuild();root=context.submit(panel,frame);}}
@@ -134,8 +134,8 @@ class WorkbenchFeedbackTest {
   var sidebar=new haxeon.ui.sidebar.SidebarModel();
   sidebar.register("workbench",function() return panel,new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions("Workbench"));
   for (width in [160.0,190.0,220.0,320.0,180.0,300.0]) {
-   var host=new haxeon.ui.sidebar.SidebarHost("responsive-workbench",sidebar,function(_) {},null,true);
-   host.headerActions=function(_) return panel.headerActions(width);
+   var host=new haxeon.ui.sidebar.SidebarHost("responsive-workbench",sidebar,function(_) {},null,true,
+    function(_) return panel.headerActions(width));
    for (_ in 0...3) root=context.submit(host,new haxeon.ui.LayoutFrame(width,240));
    var more:RenderNode=null,actions=0;
    root.walk(function(node) {

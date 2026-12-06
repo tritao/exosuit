@@ -46,7 +46,7 @@ class TerminalInputFailureTests {
 			// The pane learns its size while the first frame is laid out; the retention check compares settled frames only.
 			context.verifyRetentionEvery = 0;
 			for (_ in 0...4) { pane.poll(); root = context.submit(pane, new LayoutFrame(640, 400)); }
-			if (!context.focus.focus(root.id)) throw "the pane did not take focus";
+			if (!context.focusWidget(root.id)) throw "the pane did not take focus";
 			// The program asked for kitty's report-all-keys mode (so the emulator encodes keys) and for mouse reports.
 			session.emulator.feedString("\x1b[>8u\x1b[?1000h\x1b[?1006h");
 			pane.poll();
