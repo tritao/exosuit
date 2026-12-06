@@ -25,7 +25,8 @@ target_link_libraries(haxeon PRIVATE nativekit)
 target_include_directories(haxeon PRIVATE "${HAXEON_ROOT}/vendor/nativekit/include")
 target_compile_definitions(haxeon PRIVATE HAXEON_WITH_NATIVEKIT)
 set(NKUI_NATIVEKIT_DIR "${HAXEON_ROOT}/vendor/nativekit" CACHE PATH "" FORCE)
-add_subdirectory("${HAXEON_ROOT}/packages/ui" uikit)
+# The UI package keeps its native project in packages/ui/native.
+add_subdirectory("${HAXEON_ROOT}/packages/ui/native" uikit)
 
 # Exosuit's native packages.
 add_subdirectory("${REPO_ROOT}/native-packages/noise" noisekit)
