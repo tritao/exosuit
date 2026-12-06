@@ -261,8 +261,9 @@ def checkout_processes(state: Path) -> list[dict]:
     roots = [str(ROOT).lower() + os.sep, str(state).lower() + os.sep]
     # HAXEON_ROOT may be a haxeon outside the checkout (or a junction to one): its hl.exe runs this checkout's programs.
     runtimes = [str(HAXEON.resolve()).lower() + os.sep]
-    candidates = []
+    candidates, parents = [], {}
     for process in psutil.process_iter(["pid", "ppid", "exe", "cmdline"]):
+        parents[process.info["pid"]] = process.info["ppid"]
         exe, arguments = process.info["exe"] or "", process.info["cmdline"] or []
         line = " ".join(arguments)
         local = any(exe.lower().startswith(root) for root in roots)
@@ -270,13 +271,25 @@ def checkout_processes(state: Path) -> list[dict]:
         if local or runtime:
             candidates.append((process.info["pid"], process.info["ppid"], exe, arguments, line,
                                local or mentions(line, ROOT) or mentions(line, state)))
-    # A runtime process the checkout's programs started (a language server) counts too.
+    # A runtime process the checkout's programs started (a language server) counts too, also through a process that is
+    # not one (`haxeon lsp` runs the server as `cmd.exe /c hl.exe LspMain-*.hl`).
     ours = {pid for pid, _, _, _, _, named in candidates if named}
+
+    def started_by_ours(pid: int) -> bool:
+        seen = set()
+        parent = parents.get(pid)
+        while parent and parent not in seen:
+            if parent in ours:
+                return True
+            seen.add(parent)
+            parent = parents.get(parent)
+        return False
+
     grew = True
     while grew:
         grew = False
-        for pid, parent, _, _, _, _ in candidates:
-            if pid not in ours and parent in ours:
+        for pid, _, _, _, _, _ in candidates:
+            if pid not in ours and started_by_ours(pid):
                 ours.add(pid)
                 grew = True
     for pid, _, exe, arguments, line, _ in candidates:
