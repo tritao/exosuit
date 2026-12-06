@@ -5,6 +5,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.Insets;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
@@ -51,7 +52,7 @@ class AgentAttachPanel implements View {
 		requestFrame();
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var service = client.agentService();
 		var found = service.discoveredAgents();
 		if (found != null && found != last) {

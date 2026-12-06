@@ -13,6 +13,7 @@ import haxeon.ui.TextStyle.TextWrap;
 import editor.Document;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.layout.Row;
@@ -38,7 +39,7 @@ class EditorBreadcrumbs implements View {
 		this.onNavigate = onNavigate;
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var atlas = context.resourceState(context.id("breadcrumb-icons"), function() return new SetiIconAtlas(),
 			function(value) value.dispose()).value;
 		var path = document.path == null ? "" : document.path;
@@ -96,7 +97,7 @@ private class BreadcrumbLabel implements View {
 	public function new(label:String, color:Color, onClick:Null<UiEvent->Void>) {
 		this.label = label; this.color = color; this.onClick = onClick;
 	}
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var node = new Text(label, null, color, new TextStyleOverride(null, 14, null, TextWrap.None)).build(context);
 		var activate = onClick;
 		if (activate != null) {

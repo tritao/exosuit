@@ -8,6 +8,7 @@ import haxeon.ui.Insets;
 import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiEvent.UiEventPhase;
@@ -1257,7 +1258,7 @@ class WorkbenchPanel implements View {
 		return open != null && id != null && model.childCount(open) == 1 && model.childKeyAt(open, 0) == WorkbenchRowKey.note(WorkbenchRowKey.NOTE_EMPTY, id);
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var rows:Array<KeyedView> = [];
 		rows.push(new KeyedView("tree", tree));
 		var creation = client.agentService().agentCreation();
@@ -1371,7 +1372,7 @@ private class WorkbenchNameEditor implements View {
         this.id = id; this.value = value; this.change = change; this.save = save; this.cancel = cancel;
 		this.kind = kind; this.label=label==null ? "Group name" : label; selection = new haxeon.ui.widgets.text.TextEditorState.TextSelection(0, new haxeon.editor.TextDocument(value).codepointCount);
     }
-    public function build(context:BuildContext):RenderNode {
+    public function body(context:BuildContext):ViewRoot {
         var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.fixed(28);
         style.padding = new Insets(4, 2, 4, 2);
         var field = new haxeon.ui.widgets.text.TextField(kind + "-name-" + id, value, function(next) { value = next; change(next); }, style, label,
@@ -1409,5 +1410,5 @@ private class WorkbenchHeaderActions implements View {
 	final panel:WorkbenchPanel;
 	final width:Float;
 	public function new(panel:WorkbenchPanel, width:Float) { this.panel = panel; this.width = width; }
-	public function build(context:BuildContext):RenderNode return panel.buildHeaderActions(context, width);
+	public function body(context:BuildContext):ViewRoot return panel.buildHeaderActions(context, width);
 }

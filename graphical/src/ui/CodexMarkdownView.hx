@@ -12,6 +12,7 @@ import haxeon.ui.TextLayout.TextPosition;
 import haxeon.ui.theme.TextRole;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.RenderNode.CursorShape;
@@ -83,7 +84,7 @@ class CodexMarkdownView implements View {
     return true;
   }
 
-  public function build(context:BuildContext):RenderNode {
+  public function body(context:BuildContext):ViewRoot {
     var faces = context.resourceState(context.id("markdown-emphasis-faces"), MarkdownEmphasis.acquire, function(value) value.dispose()).value;
     var emphasisRuns = 0;
     function emphasisFace(value:String, bold:Bool, italic:Bool):Null<haxeon.ui.FontCollection> {
@@ -299,7 +300,7 @@ private class CodexMarkdownLink implements View {
     this.label = label; this.destination = destination; this.size = size; this.openLink = openLink; this.face = face; this.code = code; this.variant = variant;
   }
 
-  public function build(context:BuildContext):RenderNode {
+  public function body(context:BuildContext):ViewRoot {
     var layout = new LayoutStyle(); layout.width = LayoutAxis.fit();
     var view:View = face == null || code ? new Text(label, layout, context.theme.tokens.accent,
       TextStyleOverride.text(size, null, null, code ? FontFamily.Monospace : FontFamily.Default)) :

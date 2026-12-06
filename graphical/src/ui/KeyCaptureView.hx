@@ -2,6 +2,7 @@ package ui;
 
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
@@ -33,7 +34,7 @@ class KeyCaptureView implements View {
 		this.onPreedit = onPreedit;
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var node = child.build(context);
 		node.focusable = true;
 		var handleKey = function(event:UiEvent) {

@@ -13,7 +13,7 @@ class SettingsTabView implements View {
 	public function new(tab:UiSettingsTab, refresh:Void->Void, resolved:(Rect, WidgetId)->Void) {
 		this.tab = tab; this.refresh = refresh; this.resolved = resolved;
 	}
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow(); style.height = LayoutAxis.grow(); style.padding = new Insets(16, 16, 16, 16);
 		var node = new Column("settings-tab-content", [new KeyedView("settings", tab.panel)], style).build(context);

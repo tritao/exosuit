@@ -4,6 +4,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
@@ -78,7 +79,7 @@ class WorkbenchMachineLabel implements View {
 	public static function status(message:String, warning:Bool = false):WorkbenchMachineLabel
 		return new WorkbenchMachineLabel(warning ? IconName.AlertTriangle : null, message, null, message, true, warning);
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var tokens = context.theme.tokens;
 		var style = new LayoutStyle(); style.width = LayoutAxis.stretch(); style.height = LayoutAxis.fixed(WorkbenchSessionLabel.ROW_HEIGHT);
 		style.childGap = 6; style.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center; style.clipHorizontal = true;
@@ -109,7 +110,7 @@ class WorkbenchMachineLabel implements View {
 private class Muted implements View {
 	final child:View;
 	public function new(child:View) this.child = child;
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var node = child.build(context);
 		node.layout.textColor = context.theme.tokens.textSecondary;
 		return node;

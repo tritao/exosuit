@@ -2,6 +2,7 @@ package ui;
 
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiEvent.UiEventPhase;
 import haxeon.ui.core.UiKey;
@@ -19,7 +20,7 @@ class ExplorerTreeInput implements View {
 		this.onFocus = onFocus;
 		this.runCommand = runCommand;
 	}
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var root = tree.build(context);
 		root.walk(function(node) {
 			if (node.semantics != null && node.semantics.role == AccessibilityRole.TreeItem)

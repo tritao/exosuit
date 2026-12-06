@@ -8,6 +8,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.KeyedView;
@@ -47,7 +48,7 @@ class RemoteMachinesPanel implements View {
 		requestFrame();
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var tokens = context.theme.tokens;
 		var rows:Array<KeyedView> = [new KeyedView("heading", new Text(remote.machines.length == 0 ? "Remote machines" : "Remote machines (" + remote.machines.length + ")"))];
 		for (machine in remote.machines) machineRows(rows, machine, context);

@@ -9,6 +9,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.LayoutStyle.LayoutAlignmentY;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
@@ -69,7 +70,7 @@ class NotificationPanel implements View {
 			null, 14, accessibilityLabel);
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var headerStyle = new LayoutStyle();
 		headerStyle.width = LayoutAxis.grow();
 		headerStyle.childAlignY = LayoutAlignmentY.Center;

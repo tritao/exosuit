@@ -2341,7 +2341,7 @@ private class OverlayBuilderView implements NkView {
 		this.factory = factory;
 	}
 
-	public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.RenderNode
+	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot
 		return factory(context).build(context);
 }
 

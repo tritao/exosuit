@@ -16,7 +16,7 @@ class SettingsFontPreview implements View {
 	final path:String;
 	final size:Float;
 	public function new(path:String, size:Float) { this.path = path; this.size = size; }
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		if (path == "") return new Text("Font preview uses the application default when no file is selected.").build(context);
 		var resource = context.resourceState(context.id("settings-font-preview"),
 			function() return new PreviewFont(), function(font) font.dispose()).value;

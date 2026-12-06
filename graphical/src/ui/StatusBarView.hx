@@ -13,6 +13,7 @@ import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
@@ -34,7 +35,7 @@ class StatusBarView implements View {
 	final data:StatusBarData;
 	public function new(data:StatusBarData) this.data = data;
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key("exosuit-status"), function() {
 			var toast = data.notification;
 			var showToast = toast != null && !data.notificationsVisible;

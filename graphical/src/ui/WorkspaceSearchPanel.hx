@@ -6,6 +6,7 @@ import haxeon.ui.Insets;
 import core.Application;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
@@ -69,7 +70,7 @@ class WorkspaceSearchPanel implements View {
 		return previewVisible;
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var search = application.search.workspaceSearch;
 		if (!remoteSearch.active && queryValue != search.query) queryValue = search.query;
 		var remoteActive = remoteSearch.active;

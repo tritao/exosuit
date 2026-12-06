@@ -6,6 +6,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
@@ -26,7 +27,7 @@ class WorkbenchSessionLabel implements View {
 	public function new(name:String, state:String, status:String) {
 		this.name = name; this.state = state; this.status = status;
 	}
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var icon = switch (state) {
 			case "running", "working": IconName.Play;
 			case "completed": IconName.Check;

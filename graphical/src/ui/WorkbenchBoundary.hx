@@ -6,13 +6,14 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 
 /** Paint a structural edge without changing layout or intercepting input. */
 class WorkbenchBoundary implements View {
 	final child:View;
 	public function new(child:View) this.child = child;
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var node = child.build(context);
 		bottom(context, node);
 		return node;

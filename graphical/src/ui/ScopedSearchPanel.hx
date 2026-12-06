@@ -5,6 +5,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.collections.VirtualList;
@@ -139,7 +140,7 @@ class ScopedSearchPanel implements View {
 		return false;
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var current = directories();
 		// A new scope reruns the query there instead of showing another folder's results.
 		if (query.length > 0 && (current.join("
@@ -193,7 +194,7 @@ private class QueryField implements View {
 	final field:SearchField;
 	final built:RenderNode->Void;
 	public function new(field:SearchField, built:RenderNode->Void) { this.field = field; this.built = built; }
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var node = field.build(context);
 		var input = textInput(node);
 		if (input != null) built(input);

@@ -12,6 +12,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.core.UiEvent;
@@ -51,7 +52,7 @@ class ActivityBar implements View {
 		this.manageOpen = manageOpen;
 		this.model = model; this.icons = icons; this.activate = activate; this.tooltipDelay = tooltipDelay;
 	}
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var visibleTooltip = context.resourceState(context.id("activity-tooltip-visible"),
 			function():Null<String> return null, function(_) {});
 		var hover = context.resourceState(context.id("activity-tooltip-hover"),
@@ -126,7 +127,7 @@ private class ActivityBarItem implements View {
 	public function new(child:View, selected:Bool, marker:DropMarker, built:Null<RenderNode->Void>) {
 		this.child = child; this.selected = selected; this.marker = marker; this.built = built;
 	}
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(ActivityBar.WIDTH);
 		style.height = LayoutAxis.fixed(40);

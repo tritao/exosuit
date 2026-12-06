@@ -83,5 +83,5 @@ private class CloseView implements ui.TerminalPanel {
  public function workspaceName():Null<String> return null;
  public function columns():Int return 80;
  public function rows():Int return 24;
- public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.RenderNode return new haxeon.ui.widgets.text.Text("remote fixture").build(context);
+ public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot return new haxeon.ui.widgets.text.Text("remote fixture").build(context);
 }

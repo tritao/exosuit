@@ -53,8 +53,8 @@ class ExosuitSettingsPanel extends SettingsPanel {
 		}
 	}
 
-	override public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.RenderNode {
-		var node = super.build(context);
+	override public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
+		var node = super.body(context);
 		if (selectedCategory == "editor/fonts") {
 			var style = new haxeon.ui.LayoutStyle();
 			style.width = haxeon.ui.LayoutAxis.grow(); style.height = haxeon.ui.LayoutAxis.fit();

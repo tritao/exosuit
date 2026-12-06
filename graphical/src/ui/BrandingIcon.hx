@@ -8,13 +8,14 @@ import haxeon.ui.Path;
 import haxeon.ui.Paint.SolidPaint;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 
 /** Decorative brand mark; the adjacent EXOSUIT label owns the accessible name. */
 class BrandingIcon implements View {
 	final background:Color;
 	public function new(background:Color) { this.background = background; }
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var resources = context.resourceState(context.id("branding-paths:" + background.red + ":" + background.green + ":" + background.blue),
 			function() return new BrandingPaths(background), function(value:BrandingPaths) value.dispose()).value;
 		var style = new LayoutStyle();

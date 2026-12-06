@@ -4,6 +4,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.layout.Column;
@@ -18,7 +19,7 @@ class UnsupportedFileView implements View {
 	public function new(tab:UiUnsupportedFileTab, changed:Void->Void) {
 		this.tab = tab; this.changed = changed;
 	}
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var outer = new LayoutStyle();
 		outer.width = LayoutAxis.grow(); outer.height = LayoutAxis.grow();
 		outer.background = context.theme.tokens.surface;

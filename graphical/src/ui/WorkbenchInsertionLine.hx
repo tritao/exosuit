@@ -7,6 +7,7 @@ import haxeon.ui.LayoutNode.LayoutVisualKind;
 import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 
 /** A row with an accent line on its upper or lower edge: where a dragged row would land between its siblings. */
@@ -19,7 +20,7 @@ class WorkbenchInsertionLine implements View {
 		this.row = row; this.after = after;
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.stretch(); style.height = LayoutAxis.fixed(WorkbenchSessionLabel.ROW_HEIGHT);
 		style.childAlignY = LayoutAlignmentY.Center;

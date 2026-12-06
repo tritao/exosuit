@@ -8,6 +8,7 @@ import haxeon.ui.LayoutNode.LayoutVisualKind;
 import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 
 /** A quiet framed workspace, with room around the dock for a contact shadow. */
@@ -15,7 +16,7 @@ class WorkbenchSurface implements View {
 	public static inline final INSET:Float = 5;
 	final child:View;
 	public function new(child:View) this.child = child;
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow(); style.height = LayoutAxis.grow();
 		style.padding = new Insets(INSET, INSET, INSET, INSET);

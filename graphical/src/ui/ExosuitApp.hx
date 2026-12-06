@@ -22,6 +22,7 @@ import sys.FileSystem;
 import sys.io.File;
 import haxeon.ui.core.Command;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.Shortcut;
 import haxeon.ui.core.UiContext;
@@ -3023,7 +3024,7 @@ private class SidebarHoverRebuild implements View {
 		this.rebuild = rebuild;
 	}
 
-	public function build(context:haxeon.ui.core.BuildContext):RenderNode {
+	public function body(context:haxeon.ui.core.BuildContext):ViewRoot {
 		var node = host.build(context);
 		var visible = host.headerActionsVisible;
 		if (visible == null) return node;

@@ -9,6 +9,7 @@ import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
@@ -28,7 +29,7 @@ class SessionToolOutputView implements View {
  public function new(key:String,source:String,partial:Bool,?copy:String->Void) {
   this.key=key;this.source=source;this.partial=partial;this.copy=copy;
  }
- public function build(context:BuildContext):RenderNode return context.withScope(new Key(key),function() {
+ public function body(context:BuildContext):ViewRoot return context.withScope(new Key(key),function() {
   var tokens=context.theme.tokens, copied=context.state(context.id("copied"),"");
   var actionStyle=new LayoutStyle();actionStyle.height=LayoutAxis.fixed(30);actionStyle.padding=new Insets(8,4,8,4);
   var action=new Button("",actionStyle,function() {

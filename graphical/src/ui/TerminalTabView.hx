@@ -3,6 +3,7 @@ package ui;
 import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiEvent.UiEventPhase;
 import haxeon.ui.core.UiEvent;
@@ -26,7 +27,7 @@ class TerminalTabView implements View {
 		this.commandFilter = commandFilter;
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var node = terminal.panel.build(context);
 		if (commandFilter != null) node.commandShortcutFilter = commandFilter;
 		node.on(UiEventKind.Focus, function(_) activate(), UiEventPhase.Capture);

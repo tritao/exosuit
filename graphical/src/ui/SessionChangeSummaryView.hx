@@ -5,6 +5,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.KeyedView;
@@ -26,7 +27,7 @@ class SessionChangeSummaryView implements View {
   public function new(files:Array<AgentFileChange>, detail:String, ?openLink:String->Void) {
     this.files = files; this.detail = detail; this.openLink = openLink;
   }
-  public function build(context:BuildContext):RenderNode {
+  public function body(context:BuildContext):ViewRoot {
     var rows:Array<KeyedView> = [], tokens = context.theme.tokens;
     for (index in 0...files.length) {
       var file = files[index], path = file.path;

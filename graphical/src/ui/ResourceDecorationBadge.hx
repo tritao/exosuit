@@ -21,7 +21,7 @@ class ResourceDecorationBadge implements View {
 		this.fontSize = fontSize;
 	}
 
-	public function build(context:BuildContext):haxeon.ui.core.RenderNode {
+	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {
 		var color = colorFor(decoration, context.theme);
 		var anchor = new Text(decoration.badge, null, color,
 			new TextStyleOverride(null, fontSize, null, TextWrap.None, TextAlignment.Center));

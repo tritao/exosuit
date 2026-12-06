@@ -6,6 +6,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.widgets.KeyedView;
@@ -34,7 +35,7 @@ class MachinesScreen extends PhoneUi implements View {
 		this.remote = remote;
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var cards:Array<KeyedView> = [];
 		var devices = remote();
 		if (devices == null) cards.push(PhoneUi.kv("this-machine", thisMachine()));

@@ -384,7 +384,7 @@ class EditorPane implements View {
 		return changed;
 	}
 
-	public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.RenderNode {
+	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
 		var viewportNode:Null<haxeon.ui.core.RenderNode> = null;
 		var editorNode:Null<haxeon.ui.core.RenderNode> = null;
 		var gutter = new EditorGutter("gutter:" + document.id, document.buffer,

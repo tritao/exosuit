@@ -386,7 +386,7 @@ private class ScmSyncCount implements View {
     this.description = description;
     this.color = color;
   }
-  public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.RenderNode {
+  public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
     var style = new LayoutStyle();
     style.width = LayoutAxis.fit();
     style.height = LayoutAxis.fixed(22.0);

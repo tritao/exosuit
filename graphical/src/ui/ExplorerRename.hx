@@ -7,6 +7,7 @@ import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
@@ -52,7 +53,7 @@ class ExplorerRename implements View {
 		if (rename(destination)) done(destination);
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		return context.withScope(new Key("explorer-rename:" + path), function() {
 			var style = new LayoutStyle();
 			style.width = LayoutAxis.grow();

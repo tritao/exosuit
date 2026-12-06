@@ -9,6 +9,7 @@ import haxeon.ui.core.UiEvent.UiModifier;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.component.TrackedScope;
 import std.reactive.Signal;
@@ -340,7 +341,7 @@ class CodexSessionPanel implements View {
     return value;
   }
 
-  public function build(context:BuildContext):RenderNode return session.build(context);
+  public function body(context:BuildContext):ViewRoot return session.build(context);
 
   function buildStartFailure(context:BuildContext, failure:{message:String, retry:Void->Void}):RenderNode {
     var style = new LayoutStyle();
@@ -1324,7 +1325,7 @@ class CodexSessionPanel implements View {
 private class SessionBody implements View {
   final panel:CodexSessionPanel;
   public function new(panel:CodexSessionPanel) this.panel = panel;
-  public function build(context:BuildContext):RenderNode return panel.buildSession(context);
+  public function body(context:BuildContext):ViewRoot return panel.buildSession(context);
 }
 
 /**
@@ -1350,7 +1351,7 @@ private class SessionDirectoryTooltip implements View {
   final button:Button;
   final path:String;
   public function new(button:Button, path:String) { this.button = button; this.path = path; }
-  public function build(context:BuildContext):RenderNode {
+  public function body(context:BuildContext):ViewRoot {
     var tip = new TabTooltip("session-directory-tooltip", new SettingMenuButton(button, path), new Text(path),
       function() return new haxeon.ui.Rect(0, 0, context.viewportWidth, context.viewportHeight),
       config.Settings.DEFAULT_TOOLTIP_DELAY, haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement.Above);
@@ -1366,7 +1367,7 @@ private class SettingMenuButton implements View {
   final button:Button;
   final value:String;
   public function new(button:Button, value:String) { this.button = button; this.value = value; }
-  public function build(context:BuildContext):RenderNode {
+  public function body(context:BuildContext):ViewRoot {
     var node = button.build(context);
     var semantics = node.semantics;
     if (semantics != null) {
@@ -1381,7 +1382,7 @@ private class RequestAnchor implements View {
   final child:View;
   final capture:RenderNode->Void;
   public function new(child:View, capture:RenderNode->Void) { this.child = child; this.capture = capture; }
-  public function build(context:BuildContext):RenderNode { var node = child.build(context); capture(node); return node; }
+  public function body(context:BuildContext):ViewRoot { var node = child.build(context); capture(node); return node; }
 }
 
 /** History has its own scroll extent; its natural height must not push the composer out of the viewport. */
@@ -1396,7 +1397,7 @@ private class AgentTranscript implements View {
   final forceFollow:Bool;
   final followed:Void->Void;
   public function new(content:View, style:LayoutStyle, controller:ScrollController, invalidate:Void->Void, capture:RenderNode->Void, preserveAnchor:Bool, forceFollow:Bool, followed:Void->Void) {this.content = content;this.style = style;this.controller = controller;this.invalidate = invalidate;this.capture = capture;this.preserveAnchor = preserveAnchor;this.forceFollow = forceFollow;this.followed = followed;}
-  public function build(context:BuildContext):RenderNode {
+  public function body(context:BuildContext):ViewRoot {
     var node:Null<RenderNode> = null;
     // Follow new output only while the reader is already at the bottom.
     var follow = forceFollow || (!preserveAnchor && controller.maxScrollY - controller.offsetY <= 2);

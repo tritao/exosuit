@@ -11,6 +11,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.LayoutNode.LayoutVisualKind;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.View;
@@ -71,7 +72,7 @@ class EditorMinimap implements View {
 			viewportGeometry.minimapGeometry(height, applicationZoom, lineMap);
 	}
 
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		if (resolvedLayout == null) model.update(document);
 		var layoutStyle = new LayoutStyle();
 		layoutStyle.width = LayoutAxis.fixed(88);

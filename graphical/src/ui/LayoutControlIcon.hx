@@ -7,6 +7,7 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.LayoutNode.LayoutVisualKind;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 
 /** Small workbench-region glyphs, using the same crisp border primitive as chrome. */
@@ -14,7 +15,7 @@ class LayoutControlIcon implements View {
 	final region:String;
 	final color:Color;
 	public function new(region:String, color:Color) { this.region = region; this.color = color; }
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle(); style.width = LayoutAxis.fixed(18); style.height = LayoutAxis.fixed(18);
 		var node = new RenderNode(context.id("layout-icon-" + region), LayoutVisualKind.Custom, style);
 		node.hitTestSelf = false;

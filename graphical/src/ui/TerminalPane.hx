@@ -20,6 +20,7 @@ import haxeon.platform.input.TextEdit;
 import nativekit.ffi.NativeKitTypes.TextEditAction;
 import haxeon.ui.core.RenderNode.CachePolicy;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
@@ -713,7 +714,7 @@ class TerminalPane implements AgentTerminalPanel {
 		The pane's frame, its control strip and touch keys, and its input handlers: built by the enclosing build. The rows
 		are a scope inside it (see `scope`); everything else changes through `requestFrame()`.
 	**/
-	public function build(context:BuildContext):RenderNode {
+	public function body(context:BuildContext):ViewRoot {
 		// Resize before creating row painters; painting must not invalidate this frame.
 		resizeToViewport(resolvedWidth, resolvedHeight);
 		var fill = new LayoutStyle();
@@ -1297,6 +1298,6 @@ private class TerminalRowsBody implements View {
 	public function new(pane:TerminalPane)
 		this.pane = pane;
 
-	public function build(context:BuildContext):RenderNode
+	public function body(context:BuildContext):ViewRoot
 		return pane.buildRows(context);
 }
