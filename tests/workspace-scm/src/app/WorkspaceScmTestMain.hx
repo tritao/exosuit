@@ -27,6 +27,7 @@ import workspace.service.WorkspaceScmProtocol;
 import workspace.service.WorkspaceService;
 import workspace.transport.WorkspaceRpcServer;
 import workspace.transport.ClockTimeSource;
+import workspace.transport.RpcFailures;
 
 private typedef ClientLink = {var connection:RpcConnection; var transport:haxeon.rpc.MessageTransport;}
 
@@ -51,9 +52,9 @@ class WorkspaceScmTestMain {
 			id:"legacy", provider:"git", root:"/repo", kind:"worktree", trusted:true,
 			staging:true, partialStaging:true, amend:true, branches:true, remotes:true, stash:false
 		};
-		var decoded:workspace.service.WorkspaceScmProtocol.WorkspaceScmRepository = std.wire.MessagePack.decode(std.wire.MessagePack.encode(legacy));
+		var decoded = std.wire.MessagePack.decode<workspace.service.WorkspaceScmProtocol.WorkspaceScmRepository>(std.wire.MessagePack.encode(legacy)).unwrap();
 		require(decoded.worktrees != true, "Legacy repository unexpectedly advertised worktree creation");
-		var oldRequest = WorkspaceScmProtocol.SNAPSHOT.decodeRequest(bytes("8301a17702a17263928101a17892c301"));
+		var oldRequest = WorkspaceScmProtocol.SNAPSHOT.decodeRequest(bytes("8301a17702a17263928101a17892c301")).unwrap();
 		require(oldRequest.workspace == "w" && oldRequest.repository == "r",
 			"an older SCM client must ignore an unknown optional field containing nested values");
 		require(WorkspaceScmProtocol.READ == "workspace.scm.read"
@@ -63,7 +64,7 @@ class WorkspaceScmTestMain {
 		// A folder-scoped commit keeps its folders across the wire.
 		var scoped = ScmOperation.ScopedCommit("message", true, ["sub/", "docs/"]);
 		var request = RpcScmSource.encodeOperation("w", "r", "op", Int64.ofInt(1), scoped);
-		var received = WorkspaceScmProtocol.APPLY.decodeRequest(WorkspaceScmProtocol.APPLY.encodeRequest(request));
+		var received = WorkspaceScmProtocol.APPLY.decodeRequest(WorkspaceScmProtocol.APPLY.encodeRequest(request)).unwrap();
 		require(Std.string(WorkspaceScmService.decodeOperation(received)) == Std.string(scoped), "a scoped commit lost its folders over RPC");
 	}
 
@@ -89,7 +90,7 @@ class WorkspaceScmTestMain {
 			function(error) rawRepositoryError = error);
 		wait(server, scm, connections, null, function() return rawRepositories != null || rawRepositoryError != null,
 			"workspace RPC repository discovery responds");
-		if (rawRepositoryError != null) throw "Workspace SCM discovery failed: " + rawRepositoryError.code + ": " + rawRepositoryError.message;
+		if (rawRepositoryError != null) throw "Workspace SCM discovery failed: " + rawRepositoryError.code() + ": " + RpcFailures.message(rawRepositoryError);
 		require(rawRepositories != null && rawRepositories.repositories.length == 1,
 			"workspace RPC discovers the real Git repository");
 		source.poll();
@@ -117,7 +118,7 @@ class WorkspaceScmTestMain {
 		wait(server, scm, connections, source, function() return readOnlyError != null,
 			"read-only mutation denial returns an RPC error");
 		if (readOnlyError == null) throw "Missing read-only authorization error";
-		require(readOnlyError.code == "unauthorized", "read-only mutation is denied by the SCM service");
+		require(readOnlyError.code() == "unauthorized", "read-only mutation is denied by the SCM service");
 
 		var allGrants = [WorkspaceScmProtocol.READ, WorkspaceScmProtocol.WRITE, WorkspaceScmProtocol.REMOTE];
 		var remoteAdmin = connect(server, allGrants, false, now);
@@ -129,14 +130,14 @@ class WorkspaceScmTestMain {
 		wait(server, scm, connections, source, function() return remoteTrustError != null,
 			"remote trust request returns an RPC error");
 		if (remoteTrustError == null) throw "Missing remote trust error";
-		require(remoteTrustError.code == "local_only", "all remote grants still cannot authorize repository trust");
+		require(remoteTrustError.code() == "local_only", "all remote grants still cannot authorize repository trust");
 		remoteAdmin.connection.close();
 		server.poll();
 
 		var local = connect(server, [WorkspaceScmProtocol.READ], true, now);
 		connections.push(local.connection);
 		var localClient = new WorkspaceScmClient(local.connection), localTrust:Null<workspace.service.WorkspaceScmProtocol.ScmTrustResult> = null;
-		localClient.trust("workspace", repository.id, function(value) localTrust = value, function(error) throw error.message);
+		localClient.trust("workspace", repository.id, function(value) localTrust = value, function(error) throw RpcFailures.message(error));
 		wait(server, scm, connections, source, function() return localTrust != null,
 			"local desktop connection can trust the fixture repository");
 		if (localTrust == null) throw "Missing local trust result";
@@ -155,14 +156,14 @@ class WorkspaceScmTestMain {
 		wait(server, scm, connections, source, function() return remoteWithoutGrant != null,
 			"write-only remote operation is denied");
 		if (remoteWithoutGrant == null) throw "Missing remote capability error";
-		require(remoteWithoutGrant.code == "unauthorized", "remote Git operations require workspace.scm.remote separately from write");
+		require(remoteWithoutGrant.code() == "unauthorized", "remote Git operations require workspace.scm.remote separately from write");
 		staleClient.apply({workspace: "workspace", repository: repository.id, operationId: "stale-write",
 			expectedRevision: Int64.add(currentForStale.revision, Int64.ofInt(1)), kind: "stage",
 			path: "tracked.txt", message: null, amend: null, patch: null, reference: null, remote: null, name: null},
 			function(_) throw "stale SCM request was applied", function(error) staleError = error);
 		wait(server, scm, connections, source, function() return staleError != null, "stale write fails promptly");
 		if (staleError == null) throw "Missing stale revision error";
-		require(staleError.code == "stale_revision", "write-only grants can use the write method and receive stale_revision");
+		require(staleError.code() == "stale_revision", "write-only grants can use the write method and receive stale_revision");
 		staleLink.connection.close();
 		server.poll();
 

@@ -34,15 +34,15 @@ class RpcTestMain {
 		var frame = MessagePackFrame.pack(encoded);
 		var empty = MessagePackFrame.pack(Bytes.alloc(0));
 		var emptyReader = new MessagePackFrameReader(0, 0, 1);
-		require(emptyReader.feed(empty, 0, empty.length) == empty.length
+		require(emptyReader.feed(empty, 0, empty.length).unwrap() == empty.length
 			&& emptyReader.bufferedMessages() == 1, "empty frame lost at header boundary");
 		var emptyPayload = emptyReader.take();
 		require(emptyPayload != null && emptyPayload.length == 0, "empty payload changed");
 		rejects(function() new MessagePackFrameReader(1, 0x7fffffff, 1), "header byte budget overflow accepted");
 		for (split in 0...frame.length + 1) {
 			var reader = new MessagePackFrameReader(1024, 2048, 2);
-			require(reader.feed(frame, 0, split) == split, "first split progress");
-			require(reader.feed(frame, split, frame.length - split) == frame.length - split, "second split progress");
+			require(reader.feed(frame, 0, split).unwrap() == split, "first split progress");
+			require(reader.feed(frame, split, frame.length - split).unwrap() == frame.length - split, "second split progress");
 			var message = reader.take();
 			require(message != null && message.compare(encoded) == 0 && reader.bufferedBytes() == 0, "split frame mismatch");
 		}
@@ -50,28 +50,36 @@ class RpcTestMain {
 		for (index in 0...3)
 			coalesced.blit(index * frame.length, frame, 0, frame.length);
 		var reader = new MessagePackFrameReader(1024, 2048, 2);
-		var consumed = reader.feed(coalesced, 0, coalesced.length);
+		var consumed = reader.feed(coalesced, 0, coalesced.length).unwrap();
 		require(consumed == frame.length * 2 && reader.bufferedMessages() == 2, "message budget failed");
-		require(reader.feed(coalesced, consumed, coalesced.length - consumed) == 0, "full queue consumed bytes");
+		require(reader.feed(coalesced, consumed, coalesced.length - consumed).unwrap() == 0, "full queue consumed bytes");
 		reader.take();
-		require(reader.feed(coalesced, consumed, coalesced.length - consumed) == frame.length, "queue failed to resume");
+		require(reader.feed(coalesced, consumed, coalesced.length - consumed).unwrap() == frame.length, "queue failed to resume");
 		var budgeted = new MessagePackFrameReader(1024, 2048, 2);
-		require(budgeted.feed(frame, 0, frame.length, 3) == 3 && budgeted.bufferedMessages() == 0, "feed byte budget ignored");
+		require(budgeted.feed(frame, 0, frame.length, 3).unwrap() == 3 && budgeted.bufferedMessages() == 0, "feed byte budget ignored");
 		var oversized = frame.sub(0, 10);
 		oversized.set(6, 255);
 		oversized.set(7, 255);
 		oversized.set(8, 255);
 		oversized.set(9, 255);
-		rejects(function() MessagePackFrame.unpack(oversized), "unsigned length overflow accepted");
+		require(switch MessagePackFrame.unpack(oversized) {
+			case Err(LimitExceeded(_)): true;
+			default: false;
+		}, "unsigned length overflow accepted");
 		var poisoned = new MessagePackFrameReader(1024, 2048, 2);
-		rejects(function() poisoned.feed(oversized, 0, 10), "oversized header accepted");
+		require(switch poisoned.feed(oversized, 0, 10) {
+			case Err(LimitExceeded(_)): true;
+			default: false;
+		}, "oversized header accepted");
 		require(poisoned.bufferedBytes() == 10, "oversized header allocated payload");
-		rejects(function() poisoned.feed(frame, 0, frame.length), "failed stream continued parsing");
+		rejects(function() {
+			_ = poisoned.feed(frame, 0, frame.length);
+		}, "failed stream continued parsing");
 		var byteBound = new MessagePackFrameReader(encoded.length, encoded.length, 10);
-		consumed = byteBound.feed(coalesced, 0, coalesced.length);
+		consumed = byteBound.feed(coalesced, 0, coalesced.length).unwrap();
 		require(consumed == frame.length + 10 && byteBound.bufferedBytes() == encoded.length + 10, "byte queue budget failed");
 		byteBound.take();
-		require(byteBound.feed(coalesced, consumed, coalesced.length - consumed) > 0, "byte budget failed to resume");
+		require(byteBound.feed(coalesced, consumed, coalesced.length - consumed).unwrap() > 0, "byte budget failed to resume");
 
 		var pair = MemoryTransport.pair(encoded.length, 1);
 		require(pair.client.send(encoded), "memory send rejected");

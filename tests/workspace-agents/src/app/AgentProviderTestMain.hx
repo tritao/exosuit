@@ -13,6 +13,7 @@ import process.ProcessManager;
 import platform.Platform;
 import workspace.transport.RpcCalls;
 import workspace.transport.ClockTimeSource;
+import workspace.transport.RpcFailures;
 
 class AgentProviderTestMain {
 	/** A client's connection to a service that grants agent reading and control. */
@@ -91,7 +92,7 @@ class AgentProviderTestMain {
 		server.register(WorkspaceAgentProtocol.CREATE, function(q, ctx) {
 			creates++;
 			if (!succeed) {
-				ctx.fail(new RpcError("fixture_error", "Fixture launch failure", false));
+				ctx.fail(Remote("fixture_error", "Fixture launch failure", false));
 				return;
 			}
 			ctx.respond({id:q.id,name:q.name,group:q.group,cwd:"C:/work",thread:"claude-session",state:"idle",turn:null,
@@ -168,7 +169,7 @@ class AgentProviderTestMain {
 		pages[2].respond({instance:"test-generation",root:"C:/work",records:[saved[0]],status:"Stale"});connection.poll();
 		var catalog=client.agents();require(catalog!=null && catalog.records.length==2,"Old catalog erased a newly created session");
 		if(prompt==null) throw "Unrelated prompt was not received";
-		prompt.fail(new RpcError("provider_error", "Existing session failure", false));connection.poll();
+		prompt.fail(Remote("provider_error", "Existing session failure", false));connection.poll();
 		require(!client.agentBusy() && client.agentError()=="Existing session failure","Unrelated mutation error was lost");
 		client.createAgent("work",null,open);pump();
 		require(creates==3 && opened==3 && client.agentError()=="Existing session failure","Creation erased another session's action error");
@@ -186,8 +187,8 @@ class AgentProviderTestMain {
 		server.register(WorkspaceAgentProtocol.CREATE,function(q,ctx) {
 			calls++;
 			if(id=="") id=q.id;else require(id==q.id,"Startup retry allocated a different resource");
-			if(mode=="starting") ctx.fail(new RpcError("provider_starting", "Starting fixture", false));
-			else if(mode=="ambiguous") ctx.fail(new RpcError("provider_error", "Delivery uncertain", true));
+			if(mode=="starting") ctx.fail(Remote("provider_starting", "Starting fixture", false));
+			else if(mode=="ambiguous") ctx.fail(Remote("provider_error", "Delivery uncertain", true));
 			else {held=ctx;query=q;}
 		});
 		var endpoint=agentEndpoint(connection);
@@ -466,7 +467,7 @@ class AgentProviderTestMain {
 				record = r;
 				finished = true;
 			}, function(e) {
-				code = e.code;
+				code = e.code();
 				finished = true;
 			});
 			wait(function() return finished);
@@ -516,7 +517,7 @@ class AgentProviderTestMain {
 				view = v;
 				finished = true;
 			}, function(e) {
-				code = e.code;
+				code = e.code();
 				finished = true;
 			});
 			wait(function() return finished);
@@ -551,7 +552,7 @@ class AgentProviderTestMain {
 			text: "",
 			request: approval
 		}, 1000, function(_) throw "Read-only approval granted",
-			function(e) denied = e.code == "unauthorized");
+			function(e) denied = e.code() == "unauthorized");
 		wait(function() return denied);
 		action("approve", "", approval);
 		require(code == "", "Approval failed");
@@ -640,13 +641,13 @@ class AgentProviderTestMain {
 		var opened = false;
 		RpcCalls.call(recoveryClient, WorkspaceAgentProtocol.ACTION, {
 			workspace: "w", instance: "next-owner", id: "a", action: "read", text: "", request: null
-		}, 5000, function(_) opened = true, function(error) throw error.message);
+		}, 5000, function(_) opened = true, function(error) throw RpcFailures.message(error));
 		recoveryWait(function() return opened);
 		recoveryWait(function() return StringTools.startsWith(provider.status, "Codex connected; some sessions need attention"));
 		var recoveredView:Null<AgentView> = null, recoveredFinished = false;
 		RpcCalls.call(recoveryClient, WorkspaceAgentProtocol.ACTION, {
 			workspace: "w", instance: "next-owner", id: "a", action: "read", text: "", request: null
-		}, 5000, function(value) { recoveredView = value; recoveredFinished = true; }, function(error) throw error.message);
+		}, 5000, function(value) { recoveredView = value; recoveredFinished = true; }, function(error) throw RpcFailures.message(error));
 		recoveryWait(function() return recoveredFinished);
 		require(recoveredView != null && recoveredView.record.state == "working" && recoveredView.record.turn != null
 			&& recoveredView.error == null
@@ -655,7 +656,7 @@ class AgentProviderTestMain {
 		var blockedView:Null<AgentView> = null, blockedFinished = false;
 		RpcCalls.call(recoveryClient, WorkspaceAgentProtocol.ACTION, {
 			workspace: "w", instance: "next-owner", id: "foreign-resource", action: "read", text: "", request: null
-		}, 5000, function(value) { blockedView = value; blockedFinished = true; }, function(error) throw error.message);
+		}, 5000, function(value) { blockedView = value; blockedFinished = true; }, function(error) throw RpcFailures.message(error));
 		recoveryWait(function() return blockedFinished);
 		require(blockedView != null && blockedView.record.state == "reconnect-failed"
 			&& blockedView.error != null && blockedView.error.indexOf("directory") >= 0
@@ -664,7 +665,7 @@ class AgentProviderTestMain {
 		var missingView:Null<AgentView> = null, missingFinished = false;
 		RpcCalls.call(recoveryClient, WorkspaceAgentProtocol.ACTION, {
 			workspace: "w", instance: "next-owner", id: "missing-resource", action: "read", text: "", request: null
-		}, 5000, function(value) { missingView = value; missingFinished = true; }, function(error) throw error.message);
+		}, 5000, function(value) { missingView = value; missingFinished = true; }, function(error) throw RpcFailures.message(error));
 		recoveryWait(function() return missingFinished);
 		require(missingView != null && missingView.record.state == "reconnect-failed"
 			&& missingView.connectionState == "disconnected" && missingView.recoveryReason == "thread-unavailable",
@@ -672,7 +673,7 @@ class AgentProviderTestMain {
 		var ownedView:Null<AgentView> = null, ownedFinished = false;
 		RpcCalls.call(recoveryClient, WorkspaceAgentProtocol.ACTION, {
 			workspace: "w", instance: "next-owner", id: "owned-resource", action: "read", text: "", request: null
-		}, 5000, function(value) { ownedView = value; ownedFinished = true; }, function(error) throw error.message);
+		}, 5000, function(value) { ownedView = value; ownedFinished = true; }, function(error) throw RpcFailures.message(error));
 		recoveryWait(function() return ownedFinished);
 		require(ownedView != null && ownedView.record.state == "reconnect-failed"
 			&& ownedView.recoveryReason == "active-writer",
@@ -697,7 +698,7 @@ class AgentProviderTestMain {
 			group: "work",
 			thread: null
 		}, 1000, function(_) throw "Create completed before Codex startup", function(error) {
-			newerVersionCode = error.code;
+			newerVersionCode = error.code();
 			newerVersionDone = true;
 		});
 		function badWait(done:Void->Bool):Void {
@@ -727,7 +728,7 @@ class AgentProviderTestMain {
 		}, 5000, function(value) {
 			newerRecord = value;
 			newerCreateDone = true;
-		}, function(error) throw "Compatible newer Codex version could not create a thread: " + error.message);
+		}, function(error) throw "Compatible newer Codex version could not create a thread: " + RpcFailures.message(error));
 		badWait(function() return newerCreateDone);
 		require(newerRecord != null && newerRecord.thread != "", "Compatible newer Codex version did not create a thread");
 		provider.dispose();

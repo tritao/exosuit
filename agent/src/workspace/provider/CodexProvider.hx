@@ -62,21 +62,21 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		var lower=message.toLowerCase();
 		var unsupported=lower.indexOf("method not found")>=0 || lower.indexOf("unknown method")>=0 || lower.indexOf("unsupported method")>=0;
 		if(unsupported) nativeNamingUnsupported=true;
-		return new RpcError(unsupported ? "unsupported_operation" : phase!="ready" ? "provider_starting" : "provider_error", unsupported ? "This Codex version does not support native session naming. Update Codex or use Rename in Workbench." : message, lower.indexOf("timeout")>=0);
+		return Remote(unsupported ? "unsupported_operation" : phase!="ready" ? "provider_starting" : "provider_error", unsupported ? "This Codex version does not support native session naming. Update Codex or use Rename in Workbench." : message, lower.indexOf("timeout")>=0);
 	}
 	function names(s:Session):AgentNameSync {
 		var existing=nameSync.get(s.record.id);if(existing!=null) return existing;
 		var sync=new AgentNameSync(s.record,function() save(s),function(done) {
-			if(s.record.thread=="") {done(null,new RpcError("unknown_session", "The native Codex thread has not been created", false));return;}
+			if(s.record.thread=="") {done(null,Remote("unknown_session", "The native Codex thread has not been created", false));return;}
 			call("thread/read",{threadId:s.record.thread,includeTurns:false},function(result) {
 				if(result.error!=null) {done(null,nameError(result.error));return;}
 				var thread=Reflect.field(result.result,"thread");
 				if(string(thread,"id")!=s.record.thread || string(thread,"cwd")!=s.record.cwd) {
-					done(null,new RpcError("invalid_scope", "Codex thread does not belong to this workspace resource", false));return;
+					done(null,Remote("invalid_scope", "Codex thread does not belong to this workspace resource", false));return;
 				}
 				var name:Dynamic=Reflect.field(thread,"name");
 				if(name!=null && (!Std.isOfType(name,String) || Std.string(name).length>2048)) {
-					done(null,new RpcError("invalid_response", "Invalid native Codex name", false));return;
+					done(null,Remote("invalid_response", "Invalid native Codex name", false));return;
 				}
 				done(name,null);
 			});
@@ -229,13 +229,13 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 
 	function nativeHistory(s:Session, cursor:String, ctx:RpcContext<AgentView>):Void {
 		var epoch=s.conversation.epoch(), native=s.historyPages.resolve(epoch,cursor);
-		if(native==null) {ctx.fail(new RpcError("invalid_cursor", "Activity history changed; refresh the session", false));return;}
+		if(native==null) {ctx.fail(Remote("invalid_cursor", "Activity history changed; refresh the session", false));return;}
 		function respond(page:workspace.provider.CodexHistoryPages.NativePage):Void {
 			var result=view(s);
 			result.items=CodexHistoryPages.merge(page,s.conversation);
 			result.itemsNext=page.next==null ? null : s.historyPages.following(epoch,cursor,page.next);
 			if(page.next!=null && result.itemsNext==null) {
-				ctx.fail(new RpcError("history_unavailable", "Earlier activity cursor limit or cycle reached; reconnect the session to restart history", false));return;
+				ctx.fail(Remote("history_unavailable", "Earlier activity cursor limit or cycle reached; reconnect the session to restart history", false));return;
 			}
 			ctx.respond(result);
 		}
@@ -245,13 +245,13 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		call("thread/items/list",{threadId:s.record.thread,limit:8,sortDirection:"desc",cursor:native},function(reply) {
 			if(ctx.isCancelled()) return;
 			if(sessions.get(s.record.id)!=s || generation!=connectionGeneration || s.conversation.epoch()!=epoch) {
-				ctx.fail(new RpcError("invalid_cursor", "Activity history changed; refresh the session", false));return;
+				ctx.fail(Remote("invalid_cursor", "Activity history changed; refresh the session", false));return;
 			}
-			if(reply.error!=null) {ctx.fail(new RpcError("history_unavailable", "Could not load earlier activity: "+reply.error, false));return;}
+			if(reply.error!=null) {ctx.fail(Remote("history_unavailable", "Could not load earlier activity: "+reply.error, false));return;}
 			var data:Dynamic=Reflect.field(reply.result,"data"), next=string(reply.result,"nextCursor");
 			if(!Std.isOfType(data,Array) || (cast data:Array<Dynamic>).length>8
 				|| !CodexHistoryPages.validNext(epoch,native,next,(cast data:Array<Dynamic>).length)) {
-				ctx.fail(new RpcError("invalid_response", "Invalid native activity history page", false));return;
+				ctx.fail(Remote("invalid_response", "Invalid native activity history page", false));return;
 			}
 			respond(s.historyPages.remember(native,next=="" ? null : next,cast data));
 		});
@@ -815,26 +815,26 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 
 	public function modelCatalog(q:AgentModelsQuery, ctx:RpcContext<AgentModelsPage>):Void {
 		if (storageFailed) {
-			ctx.fail(new RpcError("storage_unavailable", "Agent storage requires recovery", false));
+			ctx.fail(Remote("storage_unavailable", "Agent storage requires recovery", false));
 			return;
 		}
 		if (q.cursor != null && !valid(q.cursor, 2048)) {
-			ctx.fail(new RpcError("invalid_cursor", "Invalid model catalog cursor", false));
+			ctx.fail(Remote("invalid_cursor", "Invalid model catalog cursor", false));
 			return;
 		}
 		if (phase != "ready") {
 			start(true);
-			ctx.fail(new RpcError("provider_starting", status, false));
+			ctx.fail(Remote("provider_starting", status, false));
 			return;
 		}
 		call("model/list", {limit: 32, includeHidden: false, cursor: q.cursor}, function(r) {
 			if (r.error != null) {
-				ctx.fail(new RpcError("provider_error", r.error, false));
+				ctx.fail(Remote("provider_error", r.error, false));
 				return;
 			}
 			var data:Dynamic = Reflect.field(r.result, "data");
 			if (!Std.isOfType(data, Array) || (cast data:Array<Dynamic>).length > 32) {
-				ctx.fail(new RpcError("provider_error", "Invalid model catalog", false));
+				ctx.fail(Remote("provider_error", "Invalid model catalog", false));
 				return;
 			}
 			var page:Array<AgentModel> = [];
@@ -842,14 +842,14 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				if (Reflect.field(entry, "hidden") == true) continue;
 				var model = string(entry, "model"), name = string(entry, "displayName");
 				if (!valid(model, 256) || !valid(name, 256)) {
-					ctx.fail(new RpcError("provider_error", "Invalid model catalog entry", false));
+					ctx.fail(Remote("provider_error", "Invalid model catalog entry", false));
 					return;
 				}
 				page.push({model: model, name: name, defaultEffort: null, supportedEfforts: null});
 			}
 			var next = string(r.result, "nextCursor");
 			if (next.length > 2048) {
-				ctx.fail(new RpcError("provider_error", "Invalid model catalog cursor", false));
+				ctx.fail(Remote("provider_error", "Invalid model catalog cursor", false));
 				return;
 			}
 			ctx.respond({models: page, next: next == "" ? null : next});
@@ -858,17 +858,17 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 
 	public function discover(q:AgentDiscoveryQuery, ctx:RpcContext<AgentDiscovery>):Void {
 		if (storageFailed) {
-			ctx.fail(new RpcError("storage_unavailable", "Agent storage requires recovery", false));
+			ctx.fail(Remote("storage_unavailable", "Agent storage requires recovery", false));
 			return;
 		}
 		var cwd = directory(q.group);
 		if (cwd == null || (q.cursor != null && q.cursor.length > 2048)) {
-			ctx.fail(new RpcError("invalid_request", "Invalid thread discovery directory or cursor", false));
+			ctx.fail(Remote("invalid_request", "Invalid thread discovery directory or cursor", false));
 			return;
 		}
 		if (phase != "ready") {
 			start(true);
-			ctx.fail(new RpcError("provider_starting", status, false));
+			ctx.fail(Remote("provider_starting", status, false));
 			return;
 		}
 		call("thread/list", {
@@ -878,12 +878,12 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			archived: false
 		}, function(r) {
 			if (r.error != null) {
-				ctx.fail(new RpcError("provider_error", r.error, false));
+				ctx.fail(Remote("provider_error", r.error, false));
 				return;
 			}
 			var data:Array<Dynamic> = Reflect.field(r.result, "data");
 			if (data == null || data.length > 6) {
-				ctx.fail(new RpcError("provider_error", "Invalid Codex discovery page", false));
+				ctx.fail(Remote("provider_error", "Invalid Codex discovery page", false));
 				return;
 			}
 			var threads:Array<AgentThread> = [];
@@ -899,7 +899,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			}
 			var next:Null<String> = Reflect.field(r.result, "nextCursor");
 			if (next != null && next.length > 2048) {
-				ctx.fail(new RpcError("provider_error", "Invalid Codex discovery cursor", false));
+				ctx.fail(Remote("provider_error", "Invalid Codex discovery cursor", false));
 				return;
 			}
 			ctx.respond({threads: threads, next: next});
@@ -908,11 +908,11 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 
 	public function create(q:AgentCreate, ctx:RpcContext<AgentRecord>):Void {
 		if (storageFailed) {
-			ctx.fail(new RpcError("storage_unavailable", "Agent storage requires recovery", false));
+			ctx.fail(Remote("storage_unavailable", "Agent storage requires recovery", false));
 			return;
 		}
 		if (!valid(q.id, 128) || !valid(q.name, 256) || (q.thread != null && !valid(q.thread, 128))) {
-			ctx.fail(new RpcError("invalid_request", "Invalid agent identity", false));
+			ctx.fail(Remote("invalid_request", "Invalid agent identity", false));
 			return;
 		}
 		var cwd = directories.forAgent(groups(), q.group, q.directory, error -> ctx.fail(error));
@@ -923,18 +923,18 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				|| previous.record.name != q.name
 				|| directories.differs(q.directory, previous.record.cwd)
 				|| (q.thread != null && previous.record.thread != q.thread)) {
-				ctx.fail(new RpcError("conflict", "Agent id already belongs to another resource", false));
+				ctx.fail(Remote("conflict", "Agent id already belongs to another resource", false));
 				return;
 			}
 			ctx.respond(copy(previous.record));
 			return;
 		}
 		if (sessionsCount() >= 32) {
-			ctx.fail(new RpcError("limit", "Agent catalog is full", false));
+			ctx.fail(Remote("limit", "Agent catalog is full", false));
 			return;
 		}
 		if (q.thread != null && threadSession(q.thread) != null) {
-			ctx.fail(new RpcError("conflict", "Thread already attached", false));
+			ctx.fail(Remote("conflict", "Thread already attached", false));
 			return;
 		}
 		var defaultModel:Null<String> = null;
@@ -944,27 +944,27 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			if (q.defaultModel != null && StringTools.trim(q.defaultModel).length > 0) {
 				defaultModel = StringTools.trim(q.defaultModel);
 				if (!valid(defaultModel, 256)) {
-					ctx.fail(new RpcError("invalid_model", "Default Codex model must be a model ID of at most 256 characters", false));
+					ctx.fail(Remote("invalid_model", "Default Codex model must be a model ID of at most 256 characters", false));
 					return;
 				}
 			}
 			if (q.defaultEffort != null) {
 				defaultEffort = q.defaultEffort;
 				if (!effortSupported(defaultEffort, defaultModel)) {
-					ctx.fail(new RpcError("invalid_effort", "Choose an effort supported by the selected Codex model", false));
+					ctx.fail(Remote("invalid_effort", "Choose an effort supported by the selected Codex model", false));
 					return;
 				}
 			}
 			var profileId = q.permissionProfile == null ? "workspace-write" : q.permissionProfile;
 			permissionProfile = CodexPermissions.find(profileId);
 			if (permissionProfile == null) {
-				ctx.fail(new RpcError("invalid_permissions", "Choose a supported default Codex permission preset", false));
+				ctx.fail(Remote("invalid_permissions", "Choose a supported default Codex permission preset", false));
 				return;
 			}
 		}
 		if (phase != "ready") {
 			start(true);
-			ctx.fail(new RpcError("provider_starting", status + "; retry when connected", false));
+			ctx.fail(Remote("provider_starting", status + "; retry when connected", false));
 			return;
 		}
 		var s:Session = {
@@ -1003,7 +1003,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		try
 			save(s)
 		catch (e:Dynamic) {
-			ctx.fail(new RpcError("storage_unavailable", "Agent reservation failed", false));
+			ctx.fail(Remote("storage_unavailable", "Agent reservation failed", false));
 			return;
 		}
 		sessions.set(q.id, s);
@@ -1022,7 +1022,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				try
 					save(s)
 				catch (_:Dynamic) {}
-				ctx.fail(new RpcError("provider_error", r.error, true));
+				ctx.fail(Remote("provider_error", r.error, true));
 				return;
 			}
 			var thread = Reflect.field(r.result, "thread"),
@@ -1030,7 +1030,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			if (!valid(id, 128)) {
 				s.error = "Invalid Codex thread response";
 				s.record.state = "uncertain";
-				ctx.fail(new RpcError("provider_error", s.error, true));
+				ctx.fail(Remote("provider_error", s.error, true));
 				return;
 			}
 			s.record.thread = id;
@@ -1043,7 +1043,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			try
 				save(s)
 			catch (e:Dynamic) {
-				ctx.fail(new RpcError("storage_unavailable", "Codex thread created but resource storage failed", true));
+				ctx.fail(Remote("storage_unavailable", "Codex thread created but resource storage failed", true));
 				return;
 			}
 			ctx.respond(copy(s.record));
@@ -1051,7 +1051,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		if (q.thread == null) {
 			var startProfile = permissionProfile;
 			if (startProfile == null) {
-				ctx.fail(new RpcError("invalid_permissions", "Missing Codex permission preset", false));
+				ctx.fail(Remote("invalid_permissions", "Missing Codex permission preset", false));
 				return;
 			}
 			call("thread/start", {
@@ -1067,19 +1067,19 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 
 	public function actionWithImages(q:AgentAction, ctx:RpcContext<AgentView>, imagePaths:Array<String>, ?pinImages:String->Bool):Void {
 		if (storageFailed) {
-			ctx.fail(new RpcError("storage_unavailable", "Agent storage requires recovery", false));
+			ctx.fail(Remote("storage_unavailable", "Agent storage requires recovery", false));
 			return;
 		}
 		var s = sessions.get(q.id);
 		if (s == null) {
-			ctx.fail(new RpcError("unknown_agent", "Unknown agent", false));
+			ctx.fail(Remote("unknown_agent", "Unknown agent", false));
 			return;
 		}
 		if(q.action == "inspect-name" || q.action == "rename-native") {
-			if(!nativeNamingSupported()) {ctx.fail(new RpcError("unsupported_operation", "This Codex version does not support native naming. Use Rename in Workbench or update Codex.", false));return;}
+			if(!nativeNamingSupported()) {ctx.fail(Remote("unsupported_operation", "This Codex version does not support native naming. Use Rename in Workbench or update Codex.", false));return;}
 			var sync=names(s);
 			if(q.action == "inspect-name") sync.inspect(function() ctx.respond(view(s)),function(problem) ctx.fail(problem));
-			else if(q.request==null) ctx.fail(new RpcError("invalid_request", "Reopen Rename before saving", false));
+			else if(q.request==null) ctx.fail(Remote("invalid_request", "Reopen Rename before saving", false));
 			else sync.rename(q.request,q.expectedNativeName,q.text,function() ctx.respond(view(s)),function(problem) ctx.fail(problem));
 			return;
 		}
@@ -1091,7 +1091,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			if (q.after != null) {
 				before = s.conversation.cursorOffset(q.after);
 				if (before == null) {
-					ctx.fail(new RpcError("invalid_cursor", "Activity history changed while loading. Refreshing activity.", false));
+					ctx.fail(Remote("invalid_cursor", "Activity history changed while loading. Refreshing activity.", false));
 					return;
 				}
 			}
@@ -1104,12 +1104,12 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 					? AgentMetadata.move(s.record, q.request, q.text, groups(), function() save(s), q.order)
 					: AgentMetadata.rename(s.record, q.request, q.text, function() save(s));
 				if (error != null) {
-					ctx.fail(new RpcError(error, "Session metadata changed or the new name or destination is invalid", false));
+					ctx.fail(Remote(error, "Session metadata changed or the new name or destination is invalid", false));
 					return;
 				}
 			} catch (_:Dynamic) {
 				storageFailed = true;
-				ctx.fail(new RpcError("storage_unavailable", "Session metadata could not be saved", false));
+				ctx.fail(Remote("storage_unavailable", "Session metadata could not be saved", false));
 				return;
 			}
 			ctx.respond(view(s));
@@ -1117,7 +1117,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		}
 		if (q.action == "delete") {
 			if (s.busy || s.record.state == "working" || s.record.state == "needs-attention") {
-				ctx.fail(new RpcError("busy", "Wait for this Codex turn to finish before removing its Workbench leaf", false));
+				ctx.fail(Remote("busy", "Wait for this Codex turn to finish before removing its Workbench leaf", false));
 				return;
 			}
 			var result = view(s);
@@ -1125,7 +1125,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				if (persistence != null) persistence.removeAgent(q.id);
 			} catch (e:Dynamic) {
 				storageFailed = true;
-				ctx.fail(new RpcError("storage_unavailable", "Agent leaf could not be removed from storage", false));
+				ctx.fail(Remote("storage_unavailable", "Agent leaf could not be removed from storage", false));
 				return;
 			}
 			var sync=nameSync.get(q.id);if(sync!=null) sync.dispose();nameSync.remove(q.id);
@@ -1135,24 +1135,24 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		}
 		if (q.action == "models") {
                 if (q.request != null && (q.request != modelsNext || models == null || models.length >= 128)) {
-                    ctx.fail(new RpcError("invalid_cursor", "Refresh the model catalog", false));
+                    ctx.fail(Remote("invalid_cursor", "Refresh the model catalog", false));
                     return;
                 }
                 call("model/list", {limit: 32, includeHidden: false, cursor: q.request}, function(r) {
                     if (r.error != null) {
-                        ctx.fail(new RpcError("provider_error", r.error, false));
+                        ctx.fail(Remote("provider_error", r.error, false));
                         return;
                     }
                     var data:Dynamic = Reflect.field(r.result, "data");
                     if (!Std.isOfType(data, Array) || (cast data:Array<Dynamic>).length > 32) {
-                        ctx.fail(new RpcError("provider_error", "Invalid model catalog", false));
+                        ctx.fail(Remote("provider_error", "Invalid model catalog", false));
                         return;
                     }
                     var found:Array<AgentModel> = q.request == null ? [] : models.copy();
                     for (entry in (cast data:Array<Dynamic>)) {
                         var model = string(entry, "model"), name = string(entry, "displayName");
                         if (!valid(model, 256) || !valid(name, 256)) {
-                            ctx.fail(new RpcError("provider_error", "Invalid model catalog entry", false));
+                            ctx.fail(Remote("provider_error", "Invalid model catalog entry", false));
                             return;
                         }
                         var duplicate = false;
@@ -1162,7 +1162,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 						var rawEfforts:Dynamic = Reflect.field(entry, "supportedReasoningEfforts");
 						if (rawEfforts != null) {
 							if (!Std.isOfType(rawEfforts, Array) || (cast rawEfforts:Array<Dynamic>).length > 16) {
-								ctx.fail(new RpcError("provider_error", "Invalid model effort catalog", false));
+								ctx.fail(Remote("provider_error", "Invalid model effort catalog", false));
 								return;
 							}
 							for (option in (cast rawEfforts:Array<Dynamic>)) {
@@ -1188,18 +1188,18 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		if (q.action == "permissions") {
 			var profile = CodexPermissions.find(q.text);
 			if (profile == null) {
-				ctx.fail(new RpcError("invalid_permissions", "Choose a supported Codex permission preset", false));
+				ctx.fail(Remote("invalid_permissions", "Choose a supported Codex permission preset", false));
 				return;
 			}
 			if (s.busy || s.record.state == "working" || s.record.state == "needs-attention") {
-				ctx.fail(new RpcError("busy", "Wait for the Codex turn to finish before changing permissions", false));
+				ctx.fail(Remote("busy", "Wait for the Codex turn to finish before changing permissions", false));
 				return;
 			}
 			s.record.sandboxPolicy = profile.sandboxPolicy;
 			s.record.approvalPolicy = profile.approvalPolicy;
 			s.record.permissionProfile = profile.id;
 			try save(s) catch (_:Dynamic) {
-				ctx.fail(new RpcError("storage_unavailable", "Codex permission choice could not be saved", false));
+				ctx.fail(Remote("storage_unavailable", "Codex permission choice could not be saved", false));
 				return;
 			}
 			ctx.respond(view(s));
@@ -1207,11 +1207,11 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		}
 		if (q.action == "connect") {
 			if (s.record.thread == "") {
-				ctx.fail(new RpcError("uncertain_create", "Creation outcome is uncertain; discover and attach the thread explicitly", false));
+				ctx.fail(Remote("uncertain_create", "Creation outcome is uncertain; discover and attach the thread explicitly", false));
 				return;
 			}
 			if (s.busy) {
-				ctx.fail(new RpcError("busy", "Agent request in progress", false));
+				ctx.fail(Remote("busy", "Agent request in progress", false));
 				return;
 			}
 			if (startupBlocked) for (other in sessions) {
@@ -1227,7 +1227,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			s.error = null;
 			if (phase != "ready") {
 				start();
-				ctx.fail(new RpcError("provider_starting", status, false));
+				ctx.fail(Remote("provider_starting", status, false));
 				return;
 			}
 			s.busy = true;
@@ -1255,7 +1255,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		if (q.action == "model-settings") {
 			if (q.model != null) {
 				if (!valid(q.model, 256) || catalogModel(q.model) == null) {
-					ctx.fail(new RpcError("invalid_model", "Choose a model from the current catalog", false));
+					ctx.fail(Remote("invalid_model", "Choose a model from the current catalog", false));
 					return;
 				}
 			}
@@ -1263,7 +1263,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				var effortModel = q.model == null
 					? (s.record.preferredModel == null ? s.currentModel : s.record.preferredModel) : q.model;
 				if (!effortSupported(q.effort, effortModel)) {
-					ctx.fail(new RpcError("invalid_effort", "Choose a reasoning effort supported by the selected model", false));
+					ctx.fail(Remote("invalid_effort", "Choose a reasoning effort supported by the selected model", false));
 					return;
 				}
 			}
@@ -1273,40 +1273,40 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			try save(s) catch (_:Dynamic) {
 				s.record.preferredModel = previousModel;
 				s.record.preferredEffort = previousEffort;
-				ctx.fail(new RpcError("storage_unavailable", "Codex model and effort choice could not be saved", false));
+				ctx.fail(Remote("storage_unavailable", "Codex model and effort choice could not be saved", false));
 				return;
 			}
 			ctx.respond(view(s));
 			return;
 		}
 		if (!s.attached || phase != "ready") {
-			ctx.fail(new RpcError("disconnected", "Reconnect this agent before sending requests", false));
+			ctx.fail(Remote("disconnected", "Reconnect this agent before sending requests", false));
 			return;
 		}
 		if (q.action == "prompt") {
 			if (q.text == null || q.text.length > 8192 || (q.text.length == 0 && imagePaths.length == 0)
 				|| s.busy
 				|| (s.record.state != "idle" && s.record.state != "completed" && s.record.state != "failed" && s.record.state != "interrupted")) {
-				ctx.fail(new RpcError("busy", "Agent is busy or prompt is invalid", false));
+				ctx.fail(Remote("busy", "Agent is busy or prompt is invalid", false));
 				return;
 			}
 			var effectiveModel = q.model == null ? s.record.preferredModel : q.model;
 			var effectiveEffort = q.effort == null ? s.record.preferredEffort : q.effort;
 			if (effectiveModel != null && !valid(effectiveModel, 256)) {
-				ctx.fail(new RpcError("invalid_model", "Choose a valid Codex model ID", false));
+				ctx.fail(Remote("invalid_model", "Choose a valid Codex model ID", false));
 				return;
 			}
 			if (effectiveModel != null && models != null && modelsNext == null && catalogModel(effectiveModel) == null) {
-				ctx.fail(new RpcError("invalid_model", "Choose a model from the current catalog", false));
+				ctx.fail(Remote("invalid_model", "Choose a model from the current catalog", false));
 				return;
 			}
 			var effortModel = effectiveModel == null ? s.currentModel : effectiveModel;
 			if (!effortSupported(effectiveEffort, effortModel)) {
-				ctx.fail(new RpcError("invalid_effort", "Choose a reasoning effort supported by the selected model", false));
+				ctx.fail(Remote("invalid_effort", "Choose a reasoning effort supported by the selected model", false));
 				return;
 			}
 			if (imagePaths.length > 0 && (pinImages == null || !pinImages(s.record.thread))) {
-				ctx.fail(new RpcError("image_unavailable", "An image expired or is unavailable. Remove it and upload it again.", false)); return;
+				ctx.fail(Remote("image_unavailable", "An image expired or is unavailable. Remove it and upload it again.", false)); return;
 			}
 			s.busy = true;
 			s.record.state = "working";
@@ -1325,7 +1325,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 					for (path in imagePaths) message = StringTools.replace(message, path, "[attached image]");
 					s.error = message;
 					s.record.state = "uncertain";
-					ctx.fail(new RpcError("provider_error", message, true));
+					ctx.fail(Remote("provider_error", message, true));
 					return;
 				}
 				var t = Reflect.field(r.result, "turn");
@@ -1341,7 +1341,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		}
 		if (q.action == "stop") {
 			if (s.record.turn == null) {
-				ctx.fail(new RpcError("unknown_turn", "Reconcile the active turn before interrupting", false));
+				ctx.fail(Remote("unknown_turn", "Reconcile the active turn before interrupting", false));
 				return;
 			}
 			call("turn/interrupt", {threadId: s.record.thread, turnId: s.record.turn}, function(r) {
@@ -1353,27 +1353,27 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		}
 		var pending = q.request == null ? null : s.requests.get(q.request);
 		if (pending == null) {
-			ctx.fail(new RpcError("resolved", "This request has already resolved or disconnected", false));
+			ctx.fail(Remote("resolved", "This request has already resolved or disconnected", false));
 			return;
 		}
 		if (q.text == null || haxe.io.Bytes.ofString(q.text).length > 8192) {
-			ctx.fail(new RpcError("invalid_request", "Answer exceeds limit", false));
+			ctx.fail(Remote("invalid_request", "Answer exceeds limit", false));
 			return;
 		}
 		if (q.action == "approve" && !pending.reviewable) {
-			ctx.fail(new RpcError("unsupported_request", "Full request exceeds this view; review it in another compatible Codex client", false));
+			ctx.fail(Remote("unsupported_request", "Full request exceeds this view; review it in another compatible Codex client", false));
 			return;
 		}
 		var result:Dynamic = null;
 		if (pending.method == "item/commandExecution/requestApproval" || pending.method == "item/fileChange/requestApproval") {
 			if (q.action != "approve" && q.action != "decline") {
-				ctx.fail(new RpcError("invalid_request", "Choose approve or decline", false));
+				ctx.fail(Remote("invalid_request", "Choose approve or decline", false));
 				return;
 			}
 			result = {decision: q.action == "approve" ? "accept" : "decline"};
 		} else if (pending.method == "item/tool/requestUserInput" && q.action == "answer-questions") {
 			var validated = pending.reviewable ? StructuredQuestions.answers(pending.structured, q.text, "codex") : null;
-			if (validated == null) { ctx.fail(new RpcError("invalid_request", "Review and answer every question", false)); return; }
+			if (validated == null) { ctx.fail(Remote("invalid_request", "Review and answer every question", false)); return; }
 			var answers:Dynamic = {};
 			for (id => values in validated) Reflect.setField(answers, id, {answers:values});
 			result = {answers:answers};
@@ -1383,27 +1383,27 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			for (line in q.text.split("\n")) {
 				var at = line.indexOf("=");
 				if (at <= 0) {
-					ctx.fail(new RpcError("invalid_request", "Answer each question as id=value", false));
+					ctx.fail(Remote("invalid_request", "Answer each question as id=value", false));
 					return;
 				}
 				var id = line.substring(0, at);
 				if (pending.questions.indexOf(id) < 0 || Reflect.hasField(answers, id)) {
-					ctx.fail(new RpcError("invalid_request", "Unknown or duplicate question", false));
+					ctx.fail(Remote("invalid_request", "Unknown or duplicate question", false));
 					return;
 				}
 				Reflect.setField(answers, id, {answers: [line.substring(at + 1)]});
 			}
 			if (Reflect.fields(answers).length != pending.questions.length) {
-				ctx.fail(new RpcError("invalid_request", "Answer every question", false));
+				ctx.fail(Remote("invalid_request", "Answer every question", false));
 				return;
 			}
 			result = {answers: answers};
 		} else {
-			ctx.fail(new RpcError("unsupported_request", "This Codex request requires another compatible client", false));
+			ctx.fail(Remote("unsupported_request", "This Codex request requires another compatible client", false));
 			return;
 		}
 		if (transport == null || !transport.send({id: pending.wireId, result: result})) {
-			ctx.fail(new RpcError("backpressure", "Codex reply was not queued", false));
+			ctx.fail(Remote("backpressure", "Codex reply was not queued", false));
 			return;
 		}
 		s.requests.remove(q.request);

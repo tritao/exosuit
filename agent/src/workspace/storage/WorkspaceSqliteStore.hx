@@ -7,6 +7,8 @@ import workspace.TextFileContent;
 import sqlitekit.Database;
 import sqlitekit.Statement;
 import std.wire.MessagePack;
+import std.wire.WireError;
+import std.wire.WireFailure;
 import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspacePersistence;
 import workspace.service.WorkspaceService;
@@ -81,6 +83,13 @@ class WorkspaceSqliteStore implements WorkspacePersistence implements WorkspaceT
 			throw error;
 		}
 	}
+
+	/** A stored row's decoded value; a row that does not decode throws, as reading a damaged row always has. */
+	static function decodedValue<T>(decoded:Result<T, WireError>):T
+		return switch decoded {
+			case Ok(value): value;
+			case Err(error): throw new WireFailure(error);
+		};
 
 	static function integer(value:Int64):Int {
 		if (Int64.compare(value, Int64.ofInt(0)) < 0 || Int64.compare(value, Int64.ofInt(0x7fffffff)) > 0)
@@ -187,7 +196,8 @@ class WorkspaceSqliteStore implements WorkspacePersistence implements WorkspaceT
 				while (row.step()) {
 					if (integer(row.columnInt64(4)) > 512)
 						throw "Oversized group identity";
-					var group:WorkspaceGroup = MessagePack.decode(blob(row, 2, integer(row.columnInt64(3))));
+					var decoded:Result<WorkspaceGroup, WireError> = MessagePack.decode(blob(row, 2, integer(row.columnInt64(3))));
+					var group = decodedValue(decoded);
 					if (group.id != row.columnText(0) || group.revision != integer(row.columnInt64(1)))
 						throw "Workspace group metadata mismatch";
 					groups.push(group);
@@ -198,8 +208,8 @@ class WorkspaceSqliteStore implements WorkspacePersistence implements WorkspaceT
 					while (row.step()) {
 						if (integer(row.columnInt64(6)) > 512)
 							throw "Oversized operation identity";
-						var request = WorkspaceProtocol.GROUP.decodeRequest(blob(row, 2, integer(row.columnInt64(4))));
-						var outcome = WorkspaceProtocol.GROUP.decodeResponse(blob(row, 3, integer(row.columnInt64(5))));
+						var request:RenameGroup = decodedValue(WorkspaceProtocol.GROUP.decodeRequest(blob(row, 2, integer(row.columnInt64(4)))));
+						var outcome:RenameResult = decodedValue(WorkspaceProtocol.GROUP.decodeResponse(blob(row, 3, integer(row.columnInt64(5)))));
 						if (request.operation != row.columnText(0) || outcome.sequence != integer(row.columnInt64(1)))
 							throw "Operation metadata mismatch";
 						operations.push({request: request, outcome: outcome});
@@ -252,7 +262,8 @@ class WorkspaceSqliteStore implements WorkspacePersistence implements WorkspaceT
   statement("SELECT id,payload,length(payload),length(CAST(id AS BLOB)) FROM workspace_terminals ORDER BY id LIMIT 257",function(row) {
    while(row.step()) {
     if(integer(row.columnInt64(3))>512) throw "Oversized terminal identity";
-    var record:TerminalRecord=std.wire.MessagePack.decode(blob(row,1,integer(row.columnInt64(2)),16384));
+    var decoded:Result<TerminalRecord,WireError>=std.wire.MessagePack.decode(blob(row,1,integer(row.columnInt64(2)),16384));
+    var record=decodedValue(decoded);
     if(record.id!=row.columnText(0)) throw "Terminal identity mismatch";
     result.push(record);
    }
@@ -279,7 +290,8 @@ class WorkspaceSqliteStore implements WorkspacePersistence implements WorkspaceT
   var records:Array<workspace.service.WorkspaceAgentProtocol.AgentRecord> = [];
   statement("SELECT id,payload,length(payload) FROM workspace_agents ORDER BY id LIMIT 33",function(row) {
    while(row.step()) {
-    var r:workspace.service.WorkspaceAgentProtocol.AgentRecord=MessagePack.decode(blob(row,1,integer(row.columnInt64(2)),16384));
+    var decoded:Result<workspace.service.WorkspaceAgentProtocol.AgentRecord,WireError>=MessagePack.decode(blob(row,1,integer(row.columnInt64(2)),16384));
+    var r=decodedValue(decoded);
     if(r.id!=row.columnText(0)) throw "Agent identity mismatch";
     records.push(r);
    }
@@ -311,7 +323,8 @@ class WorkspaceSqliteStore implements WorkspacePersistence implements WorkspaceT
   statement("SELECT payload,length(payload) FROM workspace_agents WHERE id=?1",function(row) {
    row.bindText(1,session);
    if(row.step()) {
-    var record:workspace.service.WorkspaceAgentProtocol.AgentRecord=MessagePack.decode(blob(row,0,integer(row.columnInt64(1)),16384));
+    var decoded:Result<workspace.service.WorkspaceAgentProtocol.AgentRecord,WireError>=MessagePack.decode(blob(row,0,integer(row.columnInt64(1)),16384));
+    var record=decodedValue(decoded);
     accepted=record.id==session && (record.provider==null ? "codex" : record.provider)==provider;
    }
   });

@@ -114,7 +114,7 @@ class TerminalHistoryTests {
     // Duplicate restart requests cannot replace the running process.
     var error = "";
     RpcCalls.call(endpoint.connection, WorkspaceTerminalProtocol.RESTART,{workspace:"workspace",instance:"history-second",id:"history-shell"},1000,
-      function(_) { throw "Running shell restarted"; },function(e) error=e.code);
+      function(_) { throw "Running shell restarted"; },function(e) error=e.code());
     step(); step(); require(error=="terminal_running","Restart replaced a running shell");
     session.write(TestShell.line("exit"));
     until(function() return session.status=="exited","The shell did not exit");
@@ -125,7 +125,7 @@ class TerminalHistoryTests {
     manager.bind(readServer,[WorkspaceTerminalProtocol.READ]);
     error = "";
     RpcCalls.call(reader, WorkspaceTerminalProtocol.RESTART,{workspace:"workspace",instance:"history-second",id:"history-shell"},1000,
-      function(_) { throw "Read-only peer restarted shell"; },function(e) error=e.code);
+      function(_) { throw "Read-only peer restarted shell"; },function(e) error=e.code());
     reader.poll(); readServer.poll(); reader.poll();
     require(error=="unauthorized","Restart ignored control grant"); reader.close(); readServer.close();
     // An ended terminal nobody reads is let go; a view that opens it later gets the last screen its host kept.

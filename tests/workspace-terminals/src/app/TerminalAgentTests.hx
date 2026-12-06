@@ -174,7 +174,7 @@ class TerminalAgentTests {
   connect("first");
   var invalidDone=false, invalidCode="";
   RpcCalls.call(endpoint.connection, WorkspaceTerminalProtocol.OPEN,{workspace:"workspace",instance:"first",id:"invalid-agent",create:true,
-   columns:80,rows:24,agentProvider:"codex; echo injected"},1000,function(_) invalidDone=true,function(error) { invalidCode=error.code;invalidDone=true; });
+   columns:80,rows:24,agentProvider:"codex; echo injected"},1000,function(_) invalidDone=true,function(error) { invalidCode=error.code();invalidDone=true; });
   for (_ in 0...10) { endpoint.connection.poll();server.poll(); }
   require(invalidDone && invalidCode=="invalid_request" && manager.snapshot().terminals.length==0 && manager.activeCount()==0,
    "Unsupported CLI command reached terminal creation");

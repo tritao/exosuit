@@ -18,16 +18,16 @@ class AgentNameSyncTest {
    durable=cast Reflect.copy(record);
   }
   function read(callback:workspace.provider.AgentNameSync.NativeNameReadDone):Void {
-   if(failRead) callback(null,new RpcError("disconnected", "offline", false));else callback(nativeName,null);
+   if(failRead) callback(null,Remote("disconnected", "offline", false));else callback(nativeName,null);
   }
   function write(name:String,expected:Null<String>,callback:Null<haxeon.rpc.RpcError>->Void):Void {
    require(record.nameMetadata!=null && metadata().pending!=null,"native write preceded durable intent");
    require(durable.nameMetadata!=null && durable.nameMetadata.pending!=null,"intent was not durable before native write");
    writes++;nativeName=name;
-   callback(loseResponse ? new RpcError("timeout", "response lost", true) : null);
+   callback(loseResponse ? Remote("timeout", "response lost", true) : null);
   }
   function success():Void done=true;
-  function failure(error:haxeon.rpc.RpcError):Void {code=error.code;ambiguous=error.ambiguous;}
+  function failure(error:haxeon.rpc.RpcError):Void {code=error.code();ambiguous=error.mayHaveRun();}
   var sync=new AgentNameSync(record,save,read,write,function() return 0.0);
   sync.inspect(success,failure);
   require(done && writes==0 && record.name=="Existing local label" && record.nameMetadata!=null && metadata().source=="workbench","migration pushed or discarded local name");

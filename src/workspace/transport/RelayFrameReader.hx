@@ -68,12 +68,14 @@ class RelayFrameReader {
 				consumed += count;
 				if (headerUsed < frameHeader.length)
 					break;
-				var size:Int;
-				try
-					size = MessagePackFrame.payloadLength(frameHeader, maxMessageBytes)
-				catch (error:Dynamic) {
-					failed = true;
-					throw error;
+				var size = switch MessagePackFrame.payloadLength(frameHeader, maxMessageBytes) {
+					case Ok(length): length;
+					case Err(error):
+						failed = true;
+						throw switch error {
+							case Malformed(reason), LimitExceeded(reason), IncompatibleSchema(reason): reason;
+							default: "Invalid MessagePack frame header";
+						};
 				}
 				if (size > maxQueuedBytes - queuedBytes) {
 					failed = true;

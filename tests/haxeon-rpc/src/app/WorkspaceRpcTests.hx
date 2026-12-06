@@ -45,7 +45,7 @@ class WorkspaceRpcTests {
 	/** What a QUERY on `link` answers, after pumping it. */
 	static function query(link:Link):WorkspaceSnapshot {
 		var result:Null<WorkspaceSnapshot> = null;
-		RpcCalls.call(link.client, WorkspaceProtocol.QUERY, {workspace: "workspace"}, 100, function(value) result = value, function(error) throw error.code);
+		RpcCalls.call(link.client, WorkspaceProtocol.QUERY, {workspace: "workspace"}, 100, function(value) result = value, function(error) throw error.code());
 		pump(link);
 		var answered = result;
 		if (answered == null)
@@ -80,8 +80,8 @@ class WorkspaceRpcTests {
 			}, 100, function(value) {
 				outcomes.push(value);
 			}, function(error) {
-				errors.push(error.code);
-				ambiguity.push(error.ambiguous);
+				errors.push(error.code());
+				ambiguity.push(error.mayHaveRun());
 			});
 		};
 		rename(writer, "rename-1", 1, "Coding");
@@ -151,7 +151,7 @@ class WorkspaceRpcTests {
 		}, 100, function(_) {
 			throw "old-epoch mutation executed";
 		}, function(error) {
-			staleError = error.code;
+			staleError = error.code();
 		});
 		pump(restarted);
 		require(staleError == "stale_epoch" && service.snapshot().cursor == 0, "restart accepted old mutation epoch");

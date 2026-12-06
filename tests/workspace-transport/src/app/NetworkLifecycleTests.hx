@@ -61,7 +61,7 @@ class NetworkLifecycleTests {
 					require(value.epoch == "e", "Policy reconnect changed workspace epoch");
 					snapshots++;
 				}, function(error) {
-					throw "Query failed after policy change: " + error.code;
+					throw "Query failed after policy change: " + error.code();
 				});
 			}, 5, 20, 1000);
 		var step = function() {
@@ -101,7 +101,7 @@ class NetworkLifecycleTests {
 			}, 1000, function(_) {
 				throw "Revoked group change succeeded";
 			}, function(error) {
-				denied = error.code == "unauthorized" && !error.ambiguous;
+				denied = error.code() == "unauthorized" && !error.mayHaveRun();
 			});
 			while (!denied) {
 				require(clock() < deadline, "Denied group change timed out");
@@ -176,7 +176,7 @@ class NetworkLifecycleTests {
 		RpcCalls.call(healthy.client, WorkspaceProtocol.QUERY, {workspace: "w"}, 1000, function(value) {
 			success = value.cursor == 0 && value.groups[0].cwd == "/workspace";
 		}, function(error) {
-			throw "Healthy peer failed: " + error.code;
+			throw "Healthy peer failed: " + error.code();
 		});
 		var payload = Bytes.alloc(65536);
 		// More than RPC, native send and native receive capacities combined, all bounded.

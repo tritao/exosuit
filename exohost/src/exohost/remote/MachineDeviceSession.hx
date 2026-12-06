@@ -208,7 +208,7 @@ class MachineDeviceSession {
 		current.register(MachineDirectoryProtocol.DIRECTORY, function(request, context) {
 			var wanted = request.machine;
 			if (wanted != null && wanted != host.machineId()) {
-				context.fail(new RpcError("machine_mismatch", "This is not that machine", false));
+				context.fail(Remote("machine_mismatch", "This is not that machine", false));
 				return;
 			}
 			shownRevision = host.revision();
@@ -217,30 +217,30 @@ class MachineDeviceSession {
 		current.register(MachineDirectoryProtocol.SESSIONS, function(request, context) {
 			var wanted = request.machine;
 			if (wanted != null && wanted != host.machineId()) {
-				context.fail(new RpcError("machine_mismatch", "This is not that machine", false));
+				context.fail(Remote("machine_mismatch", "This is not that machine", false));
 				return;
 			}
 			asked.push({reply: host.listSessions(deviceId), answer: function(value) context.respond(value)});
 		});
 		current.register(MachineDirectoryProtocol.OPEN, function(request, context) {
 			if (!MachineDirectoryProtocol.validOpen(request)) {
-				context.fail(new RpcError("invalid_request", "Invalid workspace reference", false));
+				context.fail(Remote("invalid_request", "Invalid workspace reference", false));
 				return;
 			}
 			var ref:WorkspaceRef = request.ref;
 			if (ref.machine != host.machineId()) {
-				context.fail(new RpcError("machine_mismatch", "This is not that machine", false));
+				context.fail(Remote("machine_mismatch", "This is not that machine", false));
 				return;
 			}
 			var grants = host.grantsFor(deviceId, ref.workspace);
 			if (grants == null) {
 				// The same answer as for a workspace that does not exist: a device cannot probe for ids.
-				context.fail(new RpcError("unknown_workspace", "No such workspace", false));
+				context.fail(Remote("unknown_workspace", "No such workspace", false));
 				return;
 			}
 			if (streamCount() + openingIn.length >= MachineDirectoryProtocol.STREAM_LIMIT - 1
 				|| streamsIn(ref.workspace) >= STREAMS_PER_WORKSPACE) {
-				context.fail(new RpcError("too_many_streams", "Too many open workspaces", false));
+				context.fail(Remote("too_many_streams", "Too many open workspaces", false));
 				return;
 			}
 			var id = nextStream++;
@@ -250,19 +250,19 @@ class MachineDeviceSession {
 				if (pipe == null || closed) {
 					if (pipe != null)
 						pipe.close();
-					context.fail(new RpcError(error == null ? "workspace_unavailable" : error, "Could not open the workspace", false));
+					context.fail(Remote(error == null ? "workspace_unavailable" : error, "Could not open the workspace", false));
 					return;
 				}
 				var now = host.grantsFor(deviceId, ref.workspace);
 				if (now == null || !MachineGrants.same(now, grants)) {
 					pipe.close();
-					context.fail(new RpcError("unknown_workspace", "No such workspace", false));
+					context.fail(Remote("unknown_workspace", "No such workspace", false));
 					return;
 				}
 				var device = mux.open(id);
 				if (device == null) {
 					pipe.close();
-					context.fail(new RpcError("too_many_streams", "Too many open workspaces", false));
+					context.fail(Remote("too_many_streams", "Too many open workspaces", false));
 					return;
 				}
 				streams.set(id, {device: device, workspace: ref.workspace, grants: grants, pipe: pipe, toService: null, toDevice: null});

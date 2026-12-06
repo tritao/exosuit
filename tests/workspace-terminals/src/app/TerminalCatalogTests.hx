@@ -55,7 +55,7 @@ class TerminalCatalogTests {
       }, 1000, function(_) {
         throw "Uncommitted terminal published";
       }, function(e) {
-        require(e.code == "storage_failed" && e.ambiguous, "Storage failure lost ambiguity");
+        require(e.code() == "storage_failed" && e.mayHaveRun(), "Storage failure lost ambiguity");
         failed = true;
       }
       );
@@ -66,7 +66,7 @@ class TerminalCatalogTests {
       var error = "";
       RpcCalls.call(client, WorkspaceTerminalProtocol.LIST, {workspace: "w", instance: "fault", after: null}, 1000, function(_) {
         throw "Failed metadata remained trusted";
-      }, function(e) error = e.code);
+      }, function(e) error = e.code());
       client.poll();
       server.poll();
       client.poll();
@@ -129,7 +129,7 @@ class TerminalCatalogTests {
       rows: 24
     };
     RpcCalls.call(client, WorkspaceTerminalProtocol.OPEN, open, 1000, function(_) done = true, function(e) {
-      throw e.code;
+      throw e.code();
     }
     );
     step();
@@ -150,7 +150,7 @@ class TerminalCatalogTests {
       record = r;
       done = true;
     }, function(e) {
-      throw e.code;
+      throw e.code();
     }
     );
     step();
@@ -160,14 +160,14 @@ class TerminalCatalogTests {
     RpcCalls.call(client, WorkspaceTerminalProtocol.OPEN, open, 1000, function(info) {
       require(info.name == record.name, "Reattachment returned a stale terminal name");
       done = true;
-    }, function(e) throw e.code);
+    }, function(e) throw e.code());
     step();
     step();
     require(done, "Renamed terminal did not reattach");
     var error = "";
     RpcCalls.call(client, WorkspaceTerminalProtocol.RENAME, rename, 1000, function(_) {
       throw "Stale rename accepted";
-    }, function(e) error = e.code);
+    }, function(e) error = e.code());
     step();
     step();
     require(error == "stale_revision", "Rename CAS ignored");
@@ -179,7 +179,7 @@ class TerminalCatalogTests {
       expectedRevision: record.revision
     }, 1000, function(_) {
       throw "Running record removed";
-    }, function(e) error = e.code);
+    }, function(e) error = e.code());
     step();
     step();
     require(error == "terminal_running", "Running session forgotten");
@@ -198,7 +198,7 @@ class TerminalCatalogTests {
       );
       done = true;
     }, function(e) {
-      throw e.code;
+      throw e.code();
     }
     );
     step();
@@ -206,7 +206,7 @@ class TerminalCatalogTests {
     require(done, "Read-only discovery missing");
     RpcCalls.call(client, WorkspaceTerminalProtocol.RENAME, rename, 1000, function(_) {
       throw "Read-only rename accepted";
-    }, function(e) error = e.code);
+    }, function(e) error = e.code());
     step();
     step();
     require(error == "unauthorized", "Metadata mutation grant ignored");
@@ -218,7 +218,7 @@ class TerminalCatalogTests {
       expectedRevision: record.revision
     }, 1000, function(_) {
       throw "Read-only forget accepted";
-    }, function(e) error = e.code);
+    }, function(e) error = e.code());
     step();
     step();
     require(error == "unauthorized", "Forget grant ignored");
@@ -258,7 +258,7 @@ class TerminalCatalogTests {
     RpcCalls.call(client, WorkspaceTerminalProtocol.OPEN, open, 1000, function(info) {
       require(info.state == "running", "The kept shell did not open as running");
       done = true;
-    }, function(e) throw e.code);
+    }, function(e) throw e.code());
     step();
     step();
     require(done, "The kept shell did not reattach");
@@ -271,7 +271,7 @@ class TerminalCatalogTests {
       expectedRevision: record.revision,
       terminate: true
     }, 1000, function(_) done = true, function(e) {
-      throw e.code;
+      throw e.code();
     }
     );
     step();
@@ -289,7 +289,7 @@ class TerminalCatalogTests {
       resourceInstance: record.instance,
       expectedRevision: record.revision
     }, 1000, function(_) done = true, function(e) {
-      throw e.code;
+      throw e.code();
     }
     );
     step();
@@ -329,7 +329,7 @@ class TerminalCatalogTests {
         after = page.next;
         done = true;
       }, function(e) {
-        throw e.code;
+        throw e.code();
       }
       );
       step();

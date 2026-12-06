@@ -153,11 +153,11 @@ class WorkspaceCatalogService {
 		};
 		connection.register(WorkspaceCatalogProtocol.CATALOG, function(query, context) {
 			if (!WorkspaceCatalogProtocol.validQuery(query)) {
-				context.fail(new RpcError("invalid_request", "Invalid catalog query", false));
+				context.fail(Remote("invalid_request", "Invalid catalog query", false));
 				return;
 			}
 			if (query.ref.workspace != workspace && query.ref.workspace != "workspace") {
-				context.fail(new RpcError("unknown_workspace", "This service does not serve that workspace", false));
+				context.fail(Remote("unknown_workspace", "This service does not serve that workspace", false));
 				return;
 			}
 			var ref:WorkspaceRef = {machine: query.ref.machine, workspace: workspace};
@@ -171,7 +171,7 @@ class WorkspaceCatalogService {
 		});
 		connection.register(WorkspaceCatalogProtocol.UNWATCH, function(ref, context) {
 			if (!WorkspaceCatalogProtocol.validRef(ref)) {
-				context.fail(new RpcError("invalid_request", "Invalid workspace", false));
+				context.fail(Remote("invalid_request", "Invalid workspace", false));
 				return;
 			}
 			unwatch(connection);

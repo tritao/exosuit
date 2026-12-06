@@ -12,6 +12,7 @@ import workspace.service.WorkspaceFileProtocol;
 import workspace.service.WorkspaceCatalogProtocol;
 import workspace.service.WorkspaceAgentProtocol;
 import workspace.transport.RpcCalls;
+import workspace.transport.RpcFailures;
 
 /**
 	The window's link to one machine workspace: one connection to its service, for everything the window does there
@@ -258,7 +259,7 @@ class WorkspaceLink implements WorkspaceAttachment implements WorkspaceRpcEndpoi
 			return;
 		}
 		RpcCalls.call(connection, workspace.service.WorkspaceFoldersProtocol.SET, {folders: folders}, 5000, function(_) done(null),
-			function(failure) done(failure.message));
+			function(failure) done(RpcFailures.message(failure)));
 	}
 
 	public function agentService():WorkspaceAgentClient return workbench.agentService();
@@ -474,7 +475,7 @@ class WorkspaceLink implements WorkspaceAttachment implements WorkspaceRpcEndpoi
 			deadline = clock() + (remote ? 20000 : 6000);
 		}, function(failure) {
 			if (selected != selection || !current.isCurrent(token)) return;
-			fail("Workspace identity validation failed: " + failure.code);
+			fail("Workspace identity validation failed: " + failure.code());
 		});
 		RpcCalls.call(connection, WorkspaceProtocol.QUERY, {workspace: "workspace"}, callMs, function(snapshot) {
 			if (selected != selection || !current.isCurrent(token) || error != null) return;
@@ -483,7 +484,7 @@ class WorkspaceLink implements WorkspaceAttachment implements WorkspaceRpcEndpoi
 			groupEpoch = snapshot.epoch;
 		}, function(failure) {
 			if (selected != selection || !current.isCurrent(token)) return;
-			fail("Workspace catalog unavailable: " + failure.code);
+			fail("Workspace catalog unavailable: " + failure.code());
 		});
 		// The service names its real id in the first page; the machine is only echoed back.
 		if (hasCapability(WorkspaceCatalogProtocol.CAPABILITY)) {

@@ -8,6 +8,7 @@ import workspace.service.WorkspaceAgentProtocol.AgentImageUploadResult;
 import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.transport.RpcCalls;
+import workspace.transport.RpcFailures;
 
 private typedef PendingModelList = {
   var cursor:Null<String>;
@@ -246,12 +247,12 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
         pending.done(page, null);
       }, function(error) {
         if (pendingModels != pending) return;
-        if (error.code == "provider_starting" && !error.ambiguous) {
+        if (error.code() == "provider_starting" && !error.mayHaveRun()) {
           pending.next = clock() + 500;
           return;
         }
         pendingModels = null;
-        pending.done(null, error.message);
+        pending.done(null, RpcFailures.message(error));
       });
   }
   public function discoveredAgents():Null < WorkspaceAgentProtocol.AgentDiscovery > return discovery;
@@ -369,7 +370,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     }, function(error) {
       if (rpc() == connection && requestToken == agentsRequestToken) {
         agentsPending = false;
-        agentsError = error.message;
+        agentsError = RpcFailures.message(error);
         agentsRevision++;
       }
     }
@@ -407,12 +408,12 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       agentsRevision++;
     }, function(error) {
       if (rpc() != connection || token != discoveryToken) return;
-      if (error.code == "provider_starting" && !error.ambiguous) {
+      if (error.code() == "provider_starting" && !error.mayHaveRun()) {
         discoveryNext = clock() + 500;
         return;
       }
       pendingDiscovery = null;
-      agentsError = error.message;
+      agentsError = RpcFailures.message(error);
       agentsRevision++;
     }
     );
@@ -496,10 +497,10 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     },function(error) {
       if(creation != operation || rpc() != connection) return;
       operation.inFlight=false;
-      if(error.code == "provider_starting" && !error.ambiguous) {
+      if(error.code() == "provider_starting" && !error.mayHaveRun()) {
         operation.phase="starting-provider";operation.next=clock()+500;agentsRevision++;return;
       }
-      failCreation(operation,error.message);agentsWanted=true;
+      failCreation(operation,RpcFailures.message(error));agentsWanted=true;
     });
   }
 
@@ -545,7 +546,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       if (deleted != null) deleted();
     }, function(error) {
       if (rpc() != connection || agentTokens.get(id) != selected) return;
-      if (error.code == "unknown_agent") {
+      if (error.code() == "unknown_agent") {
         agentMutation = false;
         agentMutationId = null;
         if (agentCatalog != null)
@@ -561,7 +562,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       }
       agentMutation = false;
       agentMutationId = null;
-      agentActionError = error.message;
+      agentActionError = RpcFailures.message(error);
       agentsWanted = true;
       agentsRevision++;
     });
@@ -649,7 +650,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       if (rpc()!=connection || instance()!=generation || agentTokens.get(id)!=selected) return;
       if (delivery != null && pendingDelivery == delivery) {
         pendingDelivery = null; pendingDeliveryAction = null;
-        if (!acknowledged && (error.ambiguous || error.code == "invalid_snapshot")) {
+        if (!acknowledged && (error.mayHaveRun() || error.code() == "invalid_snapshot")) {
           uncertainAgentDeliveries.set(delivery, action); deliveryReviewReady.remove(delivery);
         }
       }
@@ -662,10 +663,10 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
         var message=mutate ? "Action completed, but the session view is unavailable. Refresh the session." : "Session view is unavailable. Refresh the session.";
         if (mutate) agentActionError=message; else agentsError=message;
       } else if (mutate) {
-        if (error.code == "provider_starting") { agentActionError=null; agentsError=error.message; }
-        else agentActionError=action == "permissions" && error.code == "resolved"
-          ? "This workspace service does not support permission changes." : error.message;
-      } else agentsError=error.message;
+        if (error.code() == "provider_starting") { agentActionError=null; agentsError=RpcFailures.message(error); }
+        else agentActionError=action == "permissions" && error.code() == "resolved"
+          ? "This workspace service does not support permission changes." : RpcFailures.message(error);
+      } else agentsError=RpcFailures.message(error);
       if (mutate || errorsBefore != agentsError+"\n"+agentActionError) agentsRevision++;
     });
   }
@@ -688,7 +689,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
           if (finished) return;
           if (rpc() != connection || instance() != generation) { fail("Workspace connection changed; upload the image again."); return; }
           success(result);
-        }, function(error) fail(error == null ? "Image upload failed; select the image to retry" : error.message + "; select the image to retry"));
+        }, function(error) fail(error == null ? "Image upload failed; select the image to retry" : RpcFailures.message(error) + "; select the image to retry"));
     }
     var next:Int->Void = null;
     next = function(offset:Int) {
@@ -759,7 +760,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
             if (!workspace.TextFileContent.validUtf8(target)) { fail("Message content has invalid text encoding"); return; }
             finished=true; done(target.toString(),partial,null);
           } else next(end);
-        },function(error) fail(error == null ? "Message content is unavailable" : error.message));
+        },function(error) fail(error == null ? "Message content is unavailable" : RpcFailures.message(error)));
     };
     next(0);
   }
@@ -784,7 +785,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     var expectedRoot=root(), done=false, ack=false;
     function current():Bool return rpc()==connection && instance()==generation && root()==expectedRoot && agentTokens.get(id)==selected;
     function fail(message:String):Void {
-      if (!done && current()) { done=true; failure(new RpcError("invalid_snapshot", message, false),ack); }
+      if (!done && current()) { done=true; failure(Remote("invalid_snapshot", message, false),ack); }
     }
     if (expectedRoot == null) { fail("Workspace is unavailable"); return; }
     RpcCalls.call(connection, WorkspaceAgentProtocol.ACTION,query,query.action == "rename-native" ? 60000 : 20000,function(view) {
@@ -937,7 +938,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       finishAgentRead(id); publishAgentView(id,updated);
       var callback=state.pendingDone; state.pendingDone=null; agentsRevision++;
       if (callback != null) callback(null);
-    },function(error,_) fail(error.code == "invalid_cursor" ? "History changed. Reset to latest." : error.message,error.code == "invalid_cursor"));
+    },function(error,_) fail(error.code() == "invalid_cursor" ? "History changed. Reset to latest." : RpcFailures.message(error),error.code() == "invalid_cursor"));
   }
   public function resetAgentHistory(id:String):Void {
     var state=agentHistoryWindows.get(id); if (state == null) return;
@@ -1070,7 +1071,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     }, function(error) {
       if (rpc() == connection) {
         catalogPending = false;
-        catalogError = error.message;
+        catalogError = RpcFailures.message(error);
         catalogRevision++;
       }
     }
@@ -1100,8 +1101,8 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
   function catalogFailed(connection:RpcConnection, error:RpcError):Void {
     if (rpc() != connection) return;
     catalogMutation = false;
-    catalogActionError = error.ambiguous ? "Session change may have completed; refresh before retrying"
-      : error.code == "stale_revision" ? "This session changed. Reload its name/group before saving." : error.message;
+    catalogActionError = error.mayHaveRun() ? "Session change may have completed; refresh before retrying"
+      : error.code() == "stale_revision" ? "This session changed. Reload its name/group before saving." : RpcFailures.message(error);
     catalogRevision++;
     refreshTerminals(false);
   }
@@ -1166,7 +1167,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     },
       2000,
       function(result) { catalogCompleted(connection); if (done != null) done(result.group, null); },
-      function(error) { catalogFailed(connection, error); if (done != null) done(null, error.message); }
+      function(error) { catalogFailed(connection, error); if (done != null) done(null, RpcFailures.message(error)); }
     );
   }
 
@@ -1191,8 +1192,8 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     WorkspaceTerminalRestart.request(connection,owner,record.id,null,
       function() return rpc() == connection && instance() == owner && root() == record.workspaceRoot && canReadTerminals() && canControlTerminals(),
       function(_) catalogCompleted(connection),function(error) {
-        if (error.code == "terminal_running") {catalogCompleted(connection);return;}
-        catalogFailed(connection,new RpcError(error.code, WorkspaceTerminalRestart.message(error), false));
+        if (error.code() == "terminal_running") {catalogCompleted(connection);return;}
+        catalogFailed(connection,Remote(error.code(), WorkspaceTerminalRestart.message(error), false));
       });
   }
 
@@ -1225,17 +1226,17 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     },5000,function(result) {
       if(rpc()!=connection || instance()!=owner || root()!=scope) return;
       if(result.id!=record.id || result.instance!=owner || result.workspace!="workspace") {
-        catalogFailed(connection,new RpcError("invalid_response", "Terminal close could not be confirmed. Refresh before retrying.", false));return;
+        catalogFailed(connection,Remote("invalid_response", "Terminal close could not be confirmed. Refresh before retrying.", false));return;
       }
       if(catalog!=null) catalog.terminals=[for(current in catalog.terminals) if(current.id!=record.id) current];
       catalogCompleted(connection);
       if(closed!=null) closed();
     },function(error) {
-      var message=error.code=="terminal_running" || error.code=="unknown_method"
+      var message=error.code()=="terminal_running" || error.code()=="unknown_method"
         ? "This workspace service cannot close running terminals."
-        : error.ambiguous || error.code=="timeout" ? "Terminal close could not be confirmed. Refresh before retrying; its views have been kept open."
-        : error.message;
-      catalogFailed(connection,new RpcError(error.code, message, false));
+        : error.mayHaveRun() || error.code()=="timeout" ? "Terminal close could not be confirmed. Refresh before retrying; its views have been kept open."
+        : RpcFailures.message(error);
+      catalogFailed(connection,Remote(error.code(), message, false));
     });
   }
 

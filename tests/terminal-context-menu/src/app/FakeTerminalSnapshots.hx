@@ -33,7 +33,7 @@ class FakeTerminalSnapshots {
 				return;
 			}
 			var next = pages.next(server, q.id, token, q.offset == null ? 0 : q.offset, now);
-			if (next == null) ctx.fail(new RpcError("snapshot_expired", "The snapshot was dropped before it was read", false));
+			if (next == null) ctx.fail(Remote("snapshot_expired", "The snapshot was dropped before it was read", false));
 			else ctx.respond(next);
 		});
 		return pages;

@@ -17,6 +17,7 @@ import workspace.transport.NativeRpcHub;
 import workspace.client.WorkspaceIds;
 import workspace.transport.RpcCalls;
 import workspace.transport.ClockTimeSource;
+import workspace.transport.RpcFailures;
 
 /**
 	Desktop-side helper for the phone rigs: it talks to a workspace service's local socket (`--socket S`) to make the
@@ -129,7 +130,7 @@ class MobilePairingAdminMain {
 						resume = page.token;
 						if (!page.more) catalogReady = true;
 					}, function(error) {
-						failure = "catalog read failed: " + error.code;
+						failure = "catalog read failed: " + error.code();
 					});
 				}
 				continue;
@@ -154,7 +155,7 @@ class MobilePairingAdminMain {
 							emit(Json.stringify({created: true, id: record.id, name: record.name, group: record.group, cwd: record.cwd,
 								workspace: workspaceId}));
 							done = true;
-						}, function(error) failure = "session creation failed: " + error.code + " " + error.message);
+						}, function(error) failure = "session creation failed: " + error.code() + " " + RpcFailures.message(error));
 					}
 				case "terminal":
 					if (!started) {
@@ -166,10 +167,10 @@ class MobilePairingAdminMain {
 							emit(Json.stringify({created: true, id: info.id, state: info.state, agentProvider: info.agentProvider, workspace: workspaceId}));
 							done = true;
 						}, function(error) {
-							if (error.code == "terminal_unavailable") {
+							if (error.code() == "terminal_unavailable") {
 								emit(Json.stringify({created: false, id: id, workspace: workspaceId}));
 								done = true;
-							} else failure = "terminal creation failed: " + error.code + " " + error.message;
+							} else failure = "terminal creation failed: " + error.code() + " " + RpcFailures.message(error);
 						});
 					}
 				case "hold":
@@ -181,11 +182,11 @@ class MobilePairingAdminMain {
 						holdStep = 1;
 						RpcCalls.call(connection, WorkspaceTerminalProtocol.OPEN, {workspace: "workspace", instance: instance, id: terminalId, create: false,
 							columns: holdColumns, rows: holdRows, group: null, directory: null, watch: true, theme: null, agentProvider: null}, 20000,
-							function(_) holdStep = 2, function(error) failure = "attach failed: " + error.code + " " + error.message);
+							function(_) holdStep = 2, function(error) failure = "attach failed: " + error.code() + " " + RpcFailures.message(error));
 					} else if (holdStep == 2) {
 						holdStep = 3;
 						RpcCalls.call(connection, WorkspaceTerminalProtocol.SET_CONTROL, {workspace: "workspace", instance: instance, id: terminalId, claim: true,
-							takeover: true}, 5000, function(_) holdStep = 4, function(error) failure = "take control failed: " + error.code);
+							takeover: true}, 5000, function(_) holdStep = 4, function(error) failure = "take control failed: " + error.code());
 					} else if (holdStep == 4) {
 						holdStep = 5;
 						RpcCalls.call(connection, WorkspaceTerminalProtocol.RESIZE, {workspace: "workspace", instance: instance, id: terminalId, columns: holdColumns,
@@ -193,13 +194,13 @@ class MobilePairingAdminMain {
 							holdStep = 6;
 							holdUntil = clock() + holdSeconds * 1000;
 							emit(Json.stringify({holding: true, id: terminalId, columns: holdColumns, rows: holdRows}));
-						}, function(error) failure = "resize failed: " + error.code);
+						}, function(error) failure = "resize failed: " + error.code());
 					} else if (holdStep == 6 && clock() >= holdUntil) done = true;
 				case "prompt":
 					if (!sent) {
 						sent = true;
 						RpcCalls.call(connection, WorkspaceAgentProtocol.ACTION, {workspace: "workspace", instance: instance, id: sessionId, action: "prompt",
-							text: text, request: null}, 20000, function(_) {}, function(error) failure = "prompt failed: " + error.code + " " + error.message);
+							text: text, request: null}, 20000, function(_) {}, function(error) failure = "prompt failed: " + error.code() + " " + RpcFailures.message(error));
 					} else if (!reading && clock() >= nextRead) {
 						reading = true;
 						nextRead = clock() + 500;
@@ -213,7 +214,7 @@ class MobilePairingAdminMain {
 								if (item.text != null && item.text.indexOf("FAKE-REPLY") >= 0) done = true;
 						}, function(error) {
 							reading = false;
-							failure = "read failed: " + error.code;
+							failure = "read failed: " + error.code();
 						});
 					}
 				default:
@@ -248,7 +249,7 @@ class MobilePairingAdminMain {
 			if (id == null) throw "the seed names no group " + name;
 			return id;
 		}
-		function done(error:haxeon.rpc.RpcError):Void failure = error.code + " " + error.message;
+		function done(error:haxeon.rpc.RpcError):Void failure = error.code() + " " + RpcFailures.message(error);
 		var total = groups.length + sessions.length + terminals.length, deadline = clock() + SEED_DEADLINE_MS;
 		while (failure == null && step < total && clock() < deadline) {
 			pump(runtime, client);

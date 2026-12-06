@@ -10,6 +10,7 @@ import haxeon.rpc.RpcConnection;
 import process.ProcessManager;
 import workspace.transport.RpcCalls;
 import workspace.transport.ClockTimeSource;
+import workspace.transport.RpcFailures;
 
 class RealPiInputMain {
  static function require(ok:Bool,message:String):Void {if(!ok) throw message;}
@@ -29,14 +30,14 @@ class RealPiInputMain {
   function action(kind:String,text:String="",?id:String):Void {
    var done=false;code="";
    RpcCalls.call(client, WorkspaceAgentProtocol.ACTION,{workspace:"w",instance:"owner",id:"pi",action:kind,text:text,request:id},5000,
-    function(v) {value=v;done=true;},function(e) {code=e.code;done=true;});wait(function() return done);
+    function(v) {value=v;done=true;},function(e) {code=e.code();done=true;});wait(function() return done);
   }
   function until(state:String):Void {wait(function() {action("read");return view().record.state==state;});}
   function idleInputs():Void {wait(function() {action("read");return view().inputBusy != true;});}
   function drained():Void {wait(function() {action("read");return view().record.state=="completed" && (cast view().pendingInputs:Array<AgentInputMessage>).length==0;});}
   var created=false;
   RpcCalls.call(client, WorkspaceAgentProtocol.CREATE,{workspace:"w",instance:"owner",id:"pi",name:"Pi",group:"work",thread:null,provider:"pi",defaultModel:"fixture/test-model"},5000,
-   function(_) created=true,function(e) throw e.message);wait(function() return created);until("idle");
+   function(_) created=true,function(e) throw RpcFailures.message(e));wait(function() return created);until("idle");
   action("prompt","approval");until("needs-attention");var approval=view().requests[0].id;
   var token=view().inputToken;action("queue","real-follow-up",token);require(code=="","Follow-up admission failed");
   action("queue","real-follow-up",token);require(code=="","Duplicate follow-up failed");

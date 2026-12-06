@@ -10,6 +10,7 @@ import haxeon.rpc.RpcConnection;
 import process.ProcessManager;
 import workspace.transport.RpcCalls;
 import workspace.transport.ClockTimeSource;
+import workspace.transport.RpcFailures;
 
 /** Real Pi CLI against a loopback-only deterministic model server. No user accounts or paid API calls. */
 class RealPiSmokeMain {
@@ -32,13 +33,13 @@ class RealPiSmokeMain {
   function action(kind:String,text:String="",?request:String):Void {
    var done=false;code="";
    RpcCalls.call(client, WorkspaceAgentProtocol.ACTION,{workspace:"w",instance:"owner",id:"pi",action:kind,text:text,request:request},5000,
-    function(v) {value=v;done=true;},function(e) {code=e.code;done=true;});
+    function(v) {value=v;done=true;},function(e) {code=e.code();done=true;});
    wait(function() return done);require(code=="","Real Pi action failed: "+kind+" "+code);
   }
   function until(state:String):Void {wait(function() {action("read");return view().record.state==state;});}
   var created=false;
   RpcCalls.call(client, WorkspaceAgentProtocol.CREATE,{workspace:"w",instance:"owner",id:"pi",name:"Pi",group:"work",thread:null,provider:"pi",defaultModel:"fixture/test-model"},5000,
-   function(_) created=true,function(e) throw e.message);
+   function(_) created=true,function(e) throw RpcFailures.message(e));
   wait(function() return created);until("idle");
   require((cast view().models:Array<AgentModel>).length==1,"Real Pi model discovery failed");
   wait(function() {action("read");return view().commands != null && view().commandsLoading != true;});

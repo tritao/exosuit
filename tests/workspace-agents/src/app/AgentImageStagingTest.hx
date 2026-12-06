@@ -34,7 +34,7 @@ class AgentImageStagingTest {
   require(frame.length < workspace.transport.NoiseMessageTransport.MAX_PLAINTEXT_BYTES, "Maximum upload chunk exceeds the secure relay frame");
   var legacy:workspace.service.WorkspaceAgentProtocol.AgentView = {record:{id:"one",name:"One",group:"work",cwd:"/repo",thread:"thread",
    state:"idle",turn:null,workspaceRoot:"/repo"},activity:"",requests:[],error:null};
-  var legacyDecoded:workspace.service.WorkspaceAgentProtocol.AgentView = std.wire.MessagePack.decode(std.wire.MessagePack.encode(legacy));
+  var legacyDecoded = std.wire.MessagePack.decode<workspace.service.WorkspaceAgentProtocol.AgentView>(std.wire.MessagePack.encode(legacy)).unwrap();
   require(legacyDecoded.supportsImageUpload == null, "Legacy provider unexpectedly advertised image upload");
   var imageOnly = workspace.provider.CodexProvider.turnInput("", ["host-private-image.png"]);
   require(imageOnly.length == 1 && Reflect.field(imageOnly[0], "type") == "localImage"

@@ -30,7 +30,7 @@ class TerminalRootTest {
   function move(group:String):Void {
    var current=store.record;
    RpcCalls.call(client, WorkspaceTerminalProtocol.RENAME,{workspace:"w",instance:"owner",id:"term",name:current.name,group:group,
-    expectedRevision:current.revision},1000,function(record) {moved.push(record.group);},function(error) {code=error.code;});
+    expectedRevision:current.revision},1000,function(record) {moved.push(record.group);},function(error) {code=error.code();});
    server.poll();client.poll();
   }
   require(manager.snapshot().terminals.length==1,"a stored terminal in the workspace root was dropped on load");

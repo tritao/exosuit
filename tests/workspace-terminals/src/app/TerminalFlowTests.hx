@@ -107,7 +107,7 @@ private class Rig {
     var info:Null<TerminalInfo> = null, failure = "";
     RpcCalls.call(link.client, WorkspaceTerminalProtocol.OPEN, {workspace: "workspace", instance: instance, id: id, create: create,
       columns: columns, rows: rows, watch: watch ? true : null, paced: paced ? true : null}, 5000,
-      function(value) info = value, function(e) failure = e.code);
+      function(value) info = value, function(e) failure = e.code());
     until(function() return info != null || failure != "", "OPEN of " + id + " was not answered");
     if (failure != "") throw "OPEN of " + id + " failed: " + failure;
     var opened:TerminalInfo = info;
@@ -116,7 +116,7 @@ private class Rig {
   public function input(link:Link, id:String, sequence:Int, data:Bytes):Void {
     var done = false, failure = "";
     RpcCalls.call(link.client, WorkspaceTerminalProtocol.INPUT, {workspace: "workspace", instance: instance, id: id, sequence: sequence, data: data},
-      5000, function(_) done = true, function(e) failure = e.code);
+      5000, function(_) done = true, function(e) failure = e.code());
     until(function() return done || failure != "", "INPUT to " + id + " was not answered");
     if (failure != "") throw "INPUT to " + id + " failed: " + failure;
   }
@@ -138,7 +138,7 @@ private class Rig {
           data.blit(offset, page.data, 0, page.data.length);
           offset += page.data.length;
           waiting = false;
-        }, function(e) { failure = e.code; waiting = false; });
+        }, function(e) { failure = e.code(); waiting = false; });
       until(function() return !waiting, "SNAPSHOT of " + id + " was not answered");
       if (failure != "") throw "SNAPSHOT of " + id + " failed: " + failure;
     }

@@ -33,7 +33,7 @@ class TerminalCatalogClientTests {
         columns: 80,
         rows: 24
       }, 2000, function(_) done = true, function(e) {
-        throw e.code;
+        throw e.code();
       }
       );
       while (!done) step();
@@ -43,7 +43,7 @@ class TerminalCatalogClientTests {
         instance: client.instance,
         id: "probe-" + index
       }, 2000, function(_) done = true, function(e) {
-        throw e.code;
+        throw e.code();
       }
       );
       while (!done) step();

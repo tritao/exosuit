@@ -23,6 +23,7 @@ import workspace.transport.ForwardedStream.PushbackTransport;
 import workspace.transport.StreamMultiplexer;
 import workspace.transport.StreamMultiplexer.MuxStream;
 import workspace.transport.ClockTimeSource;
+import workspace.transport.RpcCalls;
 
 /**
 	The machine's remote access in exohost (ADR 0005 section 4): what an owner can grant, the device store, the intro
@@ -329,30 +330,30 @@ class MachineRemoteUnitTests {
 			return;
 		var directory:Null<MachineDirectory> = null;
 		var failure:Null<String> = null;
-		device.call(MachineDirectoryProtocol.DIRECTORY, {machine: null}, 2000, function(value) directory = value, function(error) failure = error.code);
+		RpcCalls.call(device, MachineDirectoryProtocol.DIRECTORY, {machine: null}, 2000, function(value) directory = value, function(error) failure = error.code());
 		pump(function() return directory != null || failure != null);
 		check(directory != null && directory.machine == "machine-1" && directory.workspaces.length == 1 && directory.workspaces[0].workspace == "w1"
 			&& directory.workspaces[0].status == "idle", "the directory lists only the granted workspace");
 		directory = null;
-		device.call(MachineDirectoryProtocol.DIRECTORY, {machine: "machine-other"}, 2000, function(value) directory = value, function(error) failure = error.code);
+		RpcCalls.call(device, MachineDirectoryProtocol.DIRECTORY, {machine: "machine-other"}, 2000, function(value) directory = value, function(error) failure = error.code());
 		pump(function() return failure != null);
 		check(failure == "machine_mismatch", "a directory for another machine is refused");
 		failure = null;
-		device.call(MachineDirectoryProtocol.OPEN, {ref: {machine: "machine-1", workspace: "w2"}}, 2000, function(_) {}, function(error) failure = error.code);
+		RpcCalls.call(device, MachineDirectoryProtocol.OPEN, {ref: {machine: "machine-1", workspace: "w2"}}, 2000, function(_) {}, function(error) failure = error.code());
 		pump(function() return failure != null);
 		check(failure == "unknown_workspace", "opening a workspace that is not granted is refused as if it did not exist");
 		failure = null;
-		device.call(MachineDirectoryProtocol.OPEN, {ref: {machine: "machine-1", workspace: "nope"}}, 2000, function(_) {}, function(error) failure = error.code);
+		RpcCalls.call(device, MachineDirectoryProtocol.OPEN, {ref: {machine: "machine-1", workspace: "nope"}}, 2000, function(_) {}, function(error) failure = error.code());
 		pump(function() return failure != null);
 		check(failure == "unknown_workspace", "opening a workspace that does not exist gives the same answer");
 		failure = null;
-		device.call(MachineDirectoryProtocol.OPEN, {ref: {machine: "machine-x", workspace: "w1"}}, 2000, function(_) {}, function(error) failure = error.code);
+		RpcCalls.call(device, MachineDirectoryProtocol.OPEN, {ref: {machine: "machine-x", workspace: "w1"}}, 2000, function(_) {}, function(error) failure = error.code());
 		pump(function() return failure != null);
 		check(failure == "machine_mismatch", "a ref to another machine is refused");
 		var opened:Null<Int> = null;
 		failure = null;
-		device.call(MachineDirectoryProtocol.OPEN, {ref: {machine: "machine-1", workspace: "w1"}}, 2000, function(value) opened = value.stream,
-			function(error) failure = error.code);
+		RpcCalls.call(device, MachineDirectoryProtocol.OPEN, {ref: {machine: "machine-1", workspace: "w1"}}, 2000, function(value) opened = value.stream,
+			function(error) failure = error.code());
 		pump(function() return opened != null || failure != null);
 		check(opened != null && opened > 0 && servicePipes.length == 1, "a granted workspace opens a stream to its service");
 		if (opened == null)
@@ -383,17 +384,17 @@ class MachineRemoteUnitTests {
 		failure = null;
 		for (_ in 1...MachineDeviceSession.STREAMS_PER_WORKSPACE) {
 			var answered = false;
-			device.call(MachineDirectoryProtocol.OPEN, {ref: {machine: "machine-1", workspace: "w1"}}, 2000, function(_) {
+			RpcCalls.call(device, MachineDirectoryProtocol.OPEN, {ref: {machine: "machine-1", workspace: "w1"}}, 2000, function(_) {
 				extra++;
 				answered = true;
 			}, function(error) {
-				failure = error.code;
+				failure = error.code();
 				answered = true;
 			});
 			pump(function() return answered);
 		}
 		check(extra == MachineDeviceSession.STREAMS_PER_WORKSPACE - 1 && failure == null, "a device may open several streams to one workspace");
-		device.call(MachineDirectoryProtocol.OPEN, {ref: {machine: "machine-1", workspace: "w1"}}, 2000, function(_) {}, function(error) failure = error.code);
+		RpcCalls.call(device, MachineDirectoryProtocol.OPEN, {ref: {machine: "machine-1", workspace: "w1"}}, 2000, function(_) {}, function(error) failure = error.code());
 		pump(function() return failure != null);
 		check(failure == "too_many_streams", "one more stream to that workspace is refused");
 		failure = null;
@@ -403,7 +404,7 @@ class MachineRemoteUnitTests {
 		pump(function() return !stream.isOpen());
 		check(!stream.isOpen() && !service.isOpen(), "removing a grant closes the device's stream and the service's");
 		directory = null;
-		device.call(MachineDirectoryProtocol.DIRECTORY, {machine: null}, 2000, function(value) directory = value, function(error) failure = error.code);
+		RpcCalls.call(device, MachineDirectoryProtocol.DIRECTORY, {machine: null}, 2000, function(value) directory = value, function(error) failure = error.code());
 		pump(function() return directory != null);
 		check(directory != null && directory.workspaces.length == 0, "the directory shrinks with the grants");
 		session.close();
