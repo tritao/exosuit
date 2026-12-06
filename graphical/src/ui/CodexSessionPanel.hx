@@ -83,6 +83,10 @@ class CodexSessionPanel implements View {
     requestAnchor = null; transcriptViewport = null; historyNodes = [];
   }
   var historyAnchor:Null<{key:String, y:Float}> = null;
+  /** The offset that puts `historyAnchor` back where it was, measured by its geometry callback and set by the next build. */
+  var historyAnchorOffset:Null<Float> = null;
+  /** Whether the transcript grew past the bottom it was following, so the next build scrolls to the new bottom. */
+  var transcriptFollowPending = false;
   var historyReturnToLatest = false;
   var prompt = "";
   var promptRevision = 0;
@@ -138,7 +142,7 @@ class CodexSessionPanel implements View {
     });
   }
   function rememberHistoryAnchor():Void {
-    historyAnchor = null;
+    historyAnchor = null; historyAnchorOffset = null;
     if (transcriptViewport == null || transcriptViewport.resolved == null) return;
     var viewport = transcriptViewport.globalBounds(), firstY = Math.POSITIVE_INFINITY;
     for (key => node in historyNodes) if (node.resolved != null) {
@@ -763,7 +767,7 @@ class CodexSessionPanel implements View {
         ? "This history window changed. Return to the latest messages to continue."
         : "Showing an older history window; newer messages are outside this view.")));
       activity.push(new KeyedView("history-reset", quietButton("Return to latest messages", function() {
-        historyAnchor = null; historyReturnToLatest = true; client.resetAgentHistory(id); frame();
+        historyAnchor = null; historyAnchorOffset = null; historyReturnToLatest = true; client.resetAgentHistory(id); frame();
       }, "agent-history-reset")));
     }
     if (history.error != null) activity.push(new KeyedView("history-error", paragraph(history.error)));
@@ -784,6 +788,10 @@ class CodexSessionPanel implements View {
       for (item in items) if (item.turn + ":" + item.id == historyAnchor.key) stillPresent = true;
       if (!stillPresent) historyAnchor = null;
     }
+    var anchorOffset = historyAnchorOffset;
+    historyAnchorOffset = null;
+    // Set while building, so this build's layout places the transcript there.
+    if (anchorOffset != null && historyAnchor != null) transcriptScroll.jumpTo(transcriptScroll.offsetX, anchorOffset);
     if (items == null) activity.push(new KeyedView(
       "legacy",
       paragraph(view.activity == "" ? "No activity yet" : view.activity)
@@ -967,9 +975,13 @@ class CodexSessionPanel implements View {
             var anchor = historyAnchor, node = built, transcript = transcriptViewport;
             if (anchor == null || node == null || transcript == null || transcript.resolved == null) return;
             var delta = node.globalBounds().y - transcript.globalBounds().y - anchor.y;
-            if (Math.abs(delta) <= 0.5) { historyAnchor = null; return; }
-            // The jump lays out again on its own (the scroll view's binding); this callback measures again then.
-            if (!transcriptScroll.jumpTo(transcriptScroll.offsetX, transcriptScroll.offsetY + delta)) historyAnchor = null;
+            var target = Math.max(0.0, Math.min(transcriptScroll.maxScrollY, transcriptScroll.offsetY + delta));
+            if (Math.abs(target - transcriptScroll.offsetY) <= 0.5) { historyAnchor = null; historyAnchorOffset = null; return; }
+            // A geometry callback changes no layout (haxeon 0a8e039a9), and a layout it asks for is not kept: the offset
+            // is set while the session scope builds again, which this rebuild does before the frame is published (as
+            // ListView keeps its anchor), and this callback measures the new layout then.
+            historyAnchorOffset = target;
+            invalidate();
           });
           anchored = restore;
         }
@@ -1024,9 +1036,12 @@ class CodexSessionPanel implements View {
         new KeyedView("review", review)
       ], notice)));
     }
+    var followPending = transcriptFollowPending;
+    transcriptFollowPending = false;
     rows.push(new KeyedView("activity", new AgentTranscript(new Column("codex-items", activity, activityStyle), style, transcriptScroll, invalidate,
-      function(node) transcriptViewport = node, historyAnchor != null, historyReturnToLatest,
-      function() historyReturnToLatest = false)));
+      function(node) transcriptViewport = node, historyAnchor != null, historyReturnToLatest || followPending,
+      function() historyReturnToLatest = false,
+      function() { transcriptFollowPending = true; invalidate(); })));
     if (transcriptScroll.maxScrollY - transcriptScroll.offsetY > 2) rows.push(new KeyedView("jump-latest",
       new Button("Jump to latest", null, function() {
         transcriptScroll.jumpTo(transcriptScroll.offsetX, transcriptScroll.maxScrollY);
@@ -1166,8 +1181,12 @@ class CodexSessionPanel implements View {
       focus.onResolved(function(_) {
         var root = built;
         var child = root == null ? null : ViewRoots.find(root, root.id);
-        if (child != null && child.focusable && !promptFocusRequested && child.enabled && autoFocusPrompt())
-          promptFocusRequested = context.requestFocus(child.id);
+        // A field built this frame is not focusable until the frame is published, so a requestFocus from here is
+        // refused; the request after layout is applied by the publish.
+        if (child != null && child.focusable && !promptFocusRequested && child.enabled && autoFocusPrompt()) {
+          promptFocusRequested = true;
+          context.requestFocusAfterLayout(child.id);
+        }
       });
       promptField = focus.modify(field);
     }
@@ -1433,19 +1452,23 @@ private class AgentTranscript implements View {
   final preserveAnchor:Bool;
   final forceFollow:Bool;
   final followed:Void->Void;
-  public function new(content:View, style:LayoutStyle, controller:ScrollController, invalidate:Void->Void, capture:ViewRoot->Void, preserveAnchor:Bool, forceFollow:Bool, followed:Void->Void) {this.content = content;this.style = style;this.controller = controller;this.invalidate = invalidate;this.capture = capture;this.preserveAnchor = preserveAnchor;this.forceFollow = forceFollow;this.followed = followed;}
+  /** Asks the next build to follow the bottom again, after the history grew past it. */
+  final followAgain:Void->Void;
+  public function new(content:View, style:LayoutStyle, controller:ScrollController, invalidate:Void->Void, capture:ViewRoot->Void, preserveAnchor:Bool, forceFollow:Bool, followed:Void->Void, followAgain:Void->Void) {this.content = content;this.style = style;this.controller = controller;this.invalidate = invalidate;this.capture = capture;this.preserveAnchor = preserveAnchor;this.forceFollow = forceFollow;this.followed = followed;this.followAgain = followAgain;}
   public function body(context:BuildContext):ViewRoot {
     // Follow new output only while the reader is already at the bottom.
     var follow = forceFollow || (!preserveAnchor && controller.maxScrollY - controller.offsetY <= 2);
+    // Set while building, so this build's layout places the content there (the bottom the last layout measured).
+    if (follow && controller.hasMetrics) controller.jumpTo(controller.offsetX, controller.maxScrollY);
     // The history's own root, read for its natural extent and followed once laid out.
     var history:Null<ViewRoot> = null;
     var measured = new RootModifier();
     measured.onRoot(function(root) history = root);
     measured.onResolved(function(_) {
-      // A geometry callback changes no layout (haxeon 0a8e039a9): the jump applies on the next frame, whose layout the
-      // scroll view asks for, and this callback follows again if the history grew meanwhile.
-      if (follow) controller.jumpTo(controller.offsetX, controller.maxScrollY);
-      if (forceFollow) followed();
+      // A geometry callback changes no layout (haxeon 0a8e039a9), and a layout it asks for is not kept: when the history
+      // grew past the bottom, the session scope builds again before the frame is published and follows it then.
+      if (follow && controller.maxScrollY - controller.offsetY > 0.5) followAgain();
+      else if (forceFollow) followed();
     });
     var scroll = new ScrollView("codex-activity",measured.modify(content),style, haxeon.ui.widgets.scroll.ScrollView.ScrollAxis.Vertical, controller,
       onScroll: function(_) invalidate(),
