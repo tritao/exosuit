@@ -20,6 +20,8 @@ class LanguageServiceClient {
 	public static inline final MAX_RESTARTS = 3;
 
 	public final diagnostics:Map<String, Array<LanguageDiagnostic>> = [];
+	/** Moves with every change to `diagnostics` made here (a publication, an edit moving them, a close, a stop). */
+	public var diagnosticsRevision(default, null):Int = 0;
 	public var ready(default, null):Bool = false;
 	public var semanticTokensSupported(default, null):Bool = false;
 	public var semanticTokensChanged:Void->Void = function() {};
@@ -64,6 +66,12 @@ class LanguageServiceClient {
 	var readySince:Float = -1;
 	var failureScheduled:Bool = false;
 	public var includesDocument:Document->Bool;
+	/** The open documents' count and ids at the last sweep for closed ones (see synchronizeDocuments). */
+	var syncedCount:Int = -1;
+	var syncedIdSum:Int = 0;
+	var syncedIdMix:Int = 0;
+	/** Whether a document may want semantic tokens; false once a pass found none waiting. */
+	var semanticPending:Bool = true;
 
 	public function new(processes:ProcessManager, documents:DocumentManager, executable:String, arguments:Array<String>, rootPath:String) {
 		this.processes = processes;
@@ -72,7 +80,8 @@ class LanguageServiceClient {
 		this.arguments = arguments.copy();
 		// Documents carry the file system's canonical path (on-disk casing, drive letter), so the root must too.
 		this.rootPath = canonicalRoot(documents, rootPath);
-		includesDocument = document -> document.path != null && StringTools.startsWith(document.path, StringTools.endsWith(this.rootPath, "/") ? this.rootPath : this.rootPath + "/");
+		var prefix = StringTools.endsWith(this.rootPath, "/") ? this.rootPath : this.rootPath + "/";
+		includesDocument = document -> document.path != null && StringTools.startsWith(document.path, prefix);
 	}
 
 	public function start(now:Float):Bool {
@@ -444,17 +453,29 @@ class LanguageServiceClient {
 		synchronizeDocuments();
 	}
 
+	/**
+		Opens the documents the server should see and closes the rest. It runs on every poll while the server is ready, so a
+		document whose path is unchanged costs no URI, and the states are swept for closed documents only when the open
+		documents changed (their count and ids) or one stopped being accepted.
+	**/
 	function synchronizeDocuments():Void {
-		var live:Map<Int, Bool> = [];
+		var count = 0, idSum = 0, idMix = 0, stale = false;
 		for (document in documents.documents) {
-			if (!accepts(document)) continue;
-			live.set(document.id, true);
-			var documentUri = uri(document.requirePath()), state = states.get(document.id);
+			count++; idSum += document.id; idMix = idMix * 31 + document.id;
+			var state = states.get(document.id);
+			if (!accepts(document)) { if (state != null) stale = true; continue; }
+			var path = document.requirePath();
+			if (state != null && state.path == path) continue;
+			var documentUri = uri(path);
 			if (state == null) openDocument(document, documentUri); else if (state.uri != documentUri) {
 				closeState(state);
 				openDocument(document, documentUri);
-			}
+			} else state.path = path;
 		}
+		if (!stale && count == syncedCount && idSum == syncedIdSum && idMix == syncedIdMix) return;
+		syncedCount = count; syncedIdSum = idSum; syncedIdMix = idMix;
+		var live:Map<Int, Bool> = [];
+		for (document in documents.documents) if (accepts(document)) live.set(document.id, true);
 		var removed:Array<Int> = [];
 		for (id in states.keys()) if (!live.exists(id)) removed.push(id);
 		for (id in removed) {
@@ -466,7 +487,9 @@ class LanguageServiceClient {
 
 	function openDocument(document:Document, documentUri:String):Void {
 		var state = new LanguageDocumentState(document, documentUri);
+		state.path = document.path;
 		states.set(document.id, state);
+		semanticPending = true;
 		state.semanticDue = clock + 0.15;
 		state.subscription = document.buffer.subscribe(change -> changed(state, change));
 		transport.notify("textDocument/didOpen", {textDocument: {uri: documentUri, languageId: "haxe", version: state.version, text: document.buffer.text}});
@@ -485,6 +508,7 @@ class LanguageServiceClient {
 				if (value != null) moved.push(value);
 			}
 			diagnostics.set(state.uri, moved);
+			diagnosticsRevision++;
 		}
 		transport.notify("textDocument/didChange", {
 			textDocument: {uri: state.uri, version: state.version},
@@ -496,12 +520,12 @@ class LanguageServiceClient {
 		invalidateSemanticTokens(state);
 		state.release();
 		if (ready && transport != null) transport.notify("textDocument/didClose", {textDocument: {uri: state.uri}});
-		diagnostics.remove(state.uri);
+		if (diagnostics.remove(state.uri)) diagnosticsRevision++;
 	}
 
 	public function semanticTokensFor(document:Document):Null<LanguageSemanticSnapshot> {
 		var state = states.get(document.id);
-		return !ready || !accepts(document) || state == null || state.uri != uri(document.requirePath()) ||
+		return !ready || !accepts(document) || state == null || state.path != document.path ||
 			state.semanticSnapshot == null || state.semanticSnapshot.revision != document.buffer.stateId ? null : state.semanticSnapshot;
 	}
 
@@ -510,6 +534,7 @@ class LanguageServiceClient {
 		var request = state.semanticRequest;
 		state.semanticRequest = -1;
 		state.semanticWanted = true;
+		semanticPending = true;
 		state.semanticDue = clock + 0.15;
 		if (state.semanticSnapshot != null && !keepSnapshot) { state.semanticSnapshot = null; semanticTokensChanged(); }
 		if (request >= 0 && transport != null) transport.cancel(request);
@@ -518,13 +543,14 @@ class LanguageServiceClient {
 	function updateSemanticTokens(now:Float):Void {
 		var session = transport;
 		// Background coloring yields to interactive requests, with one request in flight.
-		if (!semanticTokensSupported || session == null || session.pendingCount() > 0) return;
-		var ordered:Array<LanguageDocumentState> = [];
+		if (!semanticPending || !semanticTokensSupported || session == null || session.pendingCount() > 0) return;
+		var ordered:Array<LanguageDocumentState> = [], waiting = false;
 		var preferred = preferredDocument == null ? null : states.get(preferredDocument.id);
 		if (preferred != null) ordered.push(preferred);
 		for (state in states) if (state != preferred) ordered.push(state);
 		for (state in ordered) {
-			if (!state.semanticWanted || state.semanticDue > now || state.revision != state.document.buffer.stateId) continue;
+			if (!state.semanticWanted) continue;
+			if (state.semanticDue > now || state.revision != state.document.buffer.stateId) { waiting = true; continue; }
 			state.semanticWanted = false;
 			var revision = state.revision, epoch = state.semanticEpoch;
 			state.semanticRequest = session.request("textDocument/semanticTokens/full", {textDocument: {uri: state.uri}}, now, FEATURE_REQUEST_TIMEOUT, response -> {
@@ -542,6 +568,8 @@ class LanguageServiceClient {
 			});
 			return;
 		}
+		// No document wants tokens now: the next pass waits until one does (opened or edited), not every poll.
+		if (!waiting) semanticPending = false;
 	}
 
 	static function sameSemanticTokens(left:Array<LanguageSemanticToken>, right:Array<LanguageSemanticToken>):Bool {
@@ -603,6 +631,7 @@ class LanguageServiceClient {
 			values.push(new LanguageDiagnostic(from, to, message == null ? "Language service diagnostic" : Std.string(message), severity == null ? 1 : Std.parseInt(Std.string(severity)) ?? 0));
 		}
 		diagnostics.set(documentUri, values);
+		diagnosticsRevision++;
 	}
 
 	function locations(value:Dynamic):Array<LanguageLocation> {
@@ -647,6 +676,7 @@ class LanguageServiceClient {
 		for (state in states) state.release();
 		states.clear();
 		diagnostics.clear();
+		diagnosticsRevision++;
 		var owned = process;
 		process = null;
 		transport = null;
@@ -668,7 +698,15 @@ class LanguageServiceClient {
 		try return documents.fileSystem.normalize(rootPath) catch (_:Dynamic) return rootPath;
 	}
 	static function eligible(document:Document):Bool
-		return document.path != null && StringTools.endsWith(document.path.toLowerCase(), ".hx");
+		return document.path != null && haxeSource(document.path);
+
+	/** Whether `path` ends in `.hx`, in any case, without making a lower-case copy (asked per document on every poll). */
+	public static function haxeSource(path:String):Bool {
+		var length = path.length;
+		if (length < 3 || path.charCodeAt(length - 3) != ".".code) return false;
+		var h = path.charCodeAt(length - 2), x = path.charCodeAt(length - 1);
+		return (h == "h".code || h == "H".code) && (x == "x".code || x == "X".code);
+	}
 
 	static final windows:Bool = Sys.systemName() == "Windows";
 

@@ -6,6 +6,8 @@ import editor.Document;
 class LanguageDocumentState {
 	public final document:Document;
 	public var uri:String;
+	/** The document's path `uri` was made from, to tell a renamed document without making its URI again. */
+	public var path:Null<String>;
 	public var version:Int;
 	public var revision:Int;
 	public var subscription:Null<BufferSubscription>;

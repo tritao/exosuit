@@ -93,8 +93,15 @@ class LanguageController {
 
 	public function statusLabel():String {
 		var service = client;
-		return definitionProgress != "" ? definitionProgress : service == null ? "" : "Haxeon: " + service.status;
+		if (definitionProgress != "") return definitionProgress;
+		if (service == null) return "";
+		// The window compares the label on every poll: the text is made again only when the status changed.
+		if (service.status != labelledStatus) { labelledStatus = service.status; statusText = "Haxeon: " + service.status; }
+		return statusText;
 	}
+
+	var labelledStatus:Null<String>;
+	var statusText:String = "";
 
 	function configuration(project:workspace.Project):config.Settings {
 		var local = project.settings;
@@ -104,10 +111,29 @@ class LanguageController {
 	function commandFor(value:config.Settings):Array<String>
 		return settings == null && value.haxeonCommand.length == 0 ? [executable].concat(arguments) : config.LanguageServerCommand.current(value);
 
+	/**
+		What a session was started with, to restart it when that changes. `update` asks for every project on every poll, so
+		the text is made again only when the settings it reads differ from the last ones; the environment variables are the
+		process's own, which nothing in it sets.
+	**/
 	function configurationSignature(value:config.Settings):String {
-		return haxe.Json.stringify({command: value.haxeonCommand, verbose: value.haxeonVerbose,
+		var signed = signedCommand;
+		if (signed != null && value.haxeonVerbose == signedVerbose && sameStrings(value.haxeonCommand, signed)) return signature;
+		signedCommand = value.haxeonCommand.copy(); signedVerbose = value.haxeonVerbose;
+		signature = haxe.Json.stringify({command: value.haxeonCommand, verbose: value.haxeonVerbose,
 			environment: value.haxeonCommand.length == 0 ? Sys.getEnv("HAXEON_LSP") : "",
 			compilerRoot: value.haxeonCommand.length == 0 ? Sys.getEnv("HAXEON_ROOT") : ""});
+		return signature;
+	}
+
+	var signedCommand:Null<Array<String>>;
+	var signedVerbose:Bool = false;
+	var signature:String = "";
+
+	static function sameStrings(a:Array<String>, b:Array<String>):Bool {
+		if (a.length != b.length) return false;
+		for (index in 0...a.length) if (a[index] != b[index]) return false;
+		return true;
 	}
 
 	function launch(project:workspace.Project, value:config.Settings, command:Array<String>, now:Float):Bool {
@@ -166,16 +192,20 @@ class LanguageController {
 			if (previous.service.status == "stopped") retiring.splice(index, 1);
 		}
 		if (!available || shuttingDown) return;
-		var removed:Array<FolderLanguageSession> = [];
+		// This runs on every poll: the lists of what went away are made only when something did.
+		var removed:Null<Array<FolderLanguageSession>> = null;
 		for (entry in sessions) {
 			var present = false;
 			for (project in workspace.projects) if (project.root == entry.path) present = true;
-			if (!present) removed.push(entry);
+			if (!present) { if (removed == null) removed = []; removed.push(entry); }
 		}
-		for (entry in removed) { retire(entry, now); suppressed.remove(entry.path); failedRoots.remove(entry.path); }
-		var expired:Array<String> = [];
-		for (path in suppressed.keys()) { var present = false; for (project in workspace.projects) if (project.root == path) present = true; if (!present) expired.push(path); }
-		for (path in expired) suppressed.remove(path);
+		if (removed != null) for (entry in removed) { retire(entry, now); suppressed.remove(entry.path); failedRoots.remove(entry.path); }
+		var expired:Null<Array<String>> = null;
+		for (path in suppressed.keys()) {
+			var present = false; for (project in workspace.projects) if (project.root == path) present = true;
+			if (!present) { if (expired == null) expired = []; expired.push(path); }
+		}
+		if (expired != null) for (path in expired) suppressed.remove(path);
 		for (project in workspace.projects) {
 			var value = configuration(project), entry = sessions.get(project.root);
 			var fingerprint = configurationSignature(value);
@@ -185,7 +215,7 @@ class LanguageController {
 			if (entry == null && settings != null) {
 				var needed = reconfigure;
 				for (document in workspace.documents.documents)
-					if (document.path != null && StringTools.endsWith(document.path.toLowerCase(), ".hx") && projectFor(document) == project) needed = true;
+					if (document.path != null && LanguageServiceClient.haxeSource(document.path) && projectFor(document) == project) needed = true;
 				if (needed) { launch(project, value, commandFor(value), now); entry = sessions.get(project.root); }
 			}
 			if (entry != null) {
@@ -443,6 +473,12 @@ class LanguageController {
 
 	function refreshDiagnostics(entry:FolderLanguageSession):Void {
 		var service = entry.service, owner = entry.owner;
+		// Asked on every poll: the diagnostics are compared only when the service's changed or documents opened or closed.
+		var count = workspace.documents.documents.length, ids = 0;
+		for (document in workspace.documents.documents) ids += document.id;
+		if (service.diagnosticsRevision == entry.diagnosticsRevision && count == entry.diagnosticsDocuments && ids == entry.diagnosticsIds)
+			return;
+		entry.diagnosticsRevision = service.diagnosticsRevision; entry.diagnosticsDocuments = count; entry.diagnosticsIds = ids;
 		var parts:Array<String> = [];
 		for (document in workspace.documents.documents) {
 			for (value in service.diagnosticsFor(document))
@@ -507,6 +543,10 @@ private class FolderLanguageSession {
 	public final service:LanguageServiceClient;
 	public final configuration:String;
 	public var diagnostics:String = "";
+	/** What `diagnostics` was last compared at: the service's diagnostics revision and the open documents' count and ids. */
+	public var diagnosticsRevision:Int = -1;
+	public var diagnosticsDocuments:Int = -1;
+	public var diagnosticsIds:Int = 0;
 	public var failure:String = "";
 	public function new(path:String, service:LanguageServiceClient, configuration:String) {
 		this.path = path; this.service = service; this.configuration = configuration;
