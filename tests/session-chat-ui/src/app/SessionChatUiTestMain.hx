@@ -124,7 +124,7 @@ class SessionChatUiTestMain {
 		CodexMarkdownLayoutMain.main();
 		SessionProjectionTestMain.main();
 		var fonts = FontCollection.create();
-		fonts.add("../../haxeon/packages/ui/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+		fonts.add(testing.TestFonts.sans());
 		SessionQuestionFormTest.run(fonts);
 		startFailureTab(fonts);
 		for (dark in [true, false]) for (width in [320.0, 420.0, 1000.0]) {

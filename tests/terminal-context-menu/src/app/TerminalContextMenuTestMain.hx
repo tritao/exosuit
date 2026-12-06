@@ -109,7 +109,7 @@ class TerminalContextMenuTestMain {
 			"group removal did not require a complete empty projection");
 
 		var fonts = haxeon.ui.FontCollection.create();
-		fonts.add("../../haxeon/packages/ui/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+		fonts.add(testing.TestFonts.sans());
 		TerminalRestartTests.run(fonts);
 		try TerminalInputFailureTests.run(fonts) catch (e:Dynamic) { Sys.println("INPUT FAILURE TEST FAIL: " + Std.string(e) + haxe.CallStack.toString(haxe.CallStack.exceptionStack())); Sys.exit(1); }
 		try { TerminalControlNoticeTests.run(fonts); TerminalControlNoticeTests.runInApp(fonts); TerminalControlNoticeTests.runTwoViews(); } catch (e:Dynamic) { Sys.println("NOTICE TEST FAIL: " + Std.string(e) + haxe.CallStack.toString(haxe.CallStack.exceptionStack())); Sys.exit(1); }

@@ -25,7 +25,7 @@ class NarrowTabsTestMain {
 	}
 	static function main():Int {
 		var fonts = haxeon.ui.FontCollection.create();
-		fonts.add("../../haxeon/packages/ui/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+		fonts.add(testing.TestFonts.sans());
 		for (dark in [false, true]) {
 			var session = haxeon.ui.LayoutSession.create();
 			var context = new UiContext(session, fonts, ui.ExosuitPalette.theme(dark));

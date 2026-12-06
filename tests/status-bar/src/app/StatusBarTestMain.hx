@@ -36,7 +36,7 @@ class StatusBarTestMain {
 	static function require(value:Bool, message:String):Void { if (!value) throw message; }
 	static function main():Int {
 		var fonts = haxeon.ui.FontCollection.create();
-		fonts.add("../../haxeon/packages/ui/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+		fonts.add(testing.TestFonts.sans());
 		resourceDecorationRollup();
 		resourceDecorationRendering(fonts);
 		folderIconRendering(fonts);

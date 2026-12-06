@@ -57,7 +57,7 @@ class WorkbenchDragTestMain {
   var revision=0;
   var model=new WorkbenchTreeModel(); model.update({machine:{id:"m",name:"m",workspaces:[{id:"",name:"work",folders:[],scratch:null,revision:1}]},error:null,openWorkspace:"",revision:1,manages:true},[""=>{terminals:catalog,agents:agents,snapshot:null,revision:++revision}]);
   var fonts=haxeon.ui.FontCollection.create();
-  fonts.add("../../haxeon/packages/ui/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+  fonts.add(testing.TestFonts.sans());
   var context=new UiContext(null,fonts);
   var style=new LayoutStyle();style.width=LayoutAxis.grow();style.height=LayoutAxis.grow();
   // TreeView takes its settings at construction (haxeon cfb2b3eec): the drop policy the test swaps mid-gesture is read

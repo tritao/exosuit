@@ -47,7 +47,7 @@ class CodexMarkdownLayoutMain {
   static function main():Int {
     var initialFaceLeases = ui.MarkdownEmphasis.leases;
     var fonts = FontCollection.create();
-    fonts.add("../../haxeon/packages/ui/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+    fonts.add(testing.TestFonts.sans());
     var session = LayoutSession.create();
     var context = new UiContext(session, fonts);
     var syntaxes = new syntax.SyntaxRegistry();

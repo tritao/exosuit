@@ -41,7 +41,7 @@ class PhoneLastViewTestMain {
 		var folder = base + "/exosuit-phone-last-view-" + Std.int(Sys.time() * 1000) + "-" + Std.random(1000000);
 		FileSystem.createDirectory(folder);
 		var fonts = haxeon.ui.FontCollection.create();
-		fonts.add("../../haxeon/packages/ui/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+		fonts.add(testing.TestFonts.sans());
 		var number = 0;
 		try {
 			for (inEditor in [true, false]) {

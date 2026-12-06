@@ -4,7 +4,7 @@
   "entry": "app.SessionChatUiTestMain",
   "sourceRoots": ["src", "../button-theme/src", "../codex-markdown-layout/src", "../sidebar-layout/src", "../status-bar/src", "../session-projection/src", "../scm-fake/src", "../../agent/src"],
   "scopeSourceRoots": false,
-  "dependencies": {"exosuit-graphical": {"path": "../../graphical"}},
+  "dependencies": {"exosuit-graphical": {"path": "../../graphical"}, "exosuit-model-tests": {"path": "../support"}},
   "target": "host",
   "outputDir": "build"
 }

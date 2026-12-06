@@ -55,7 +55,7 @@ class ButtonThemeTestMain {
 		}
 		var live = ExosuitPalette.theme(false);
 		var liveFonts = haxeon.ui.FontCollection.create();
-		liveFonts.add("../../haxeon/packages/ui/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+		liveFonts.add(testing.TestFonts.sans());
 		var liveContext = new haxeon.ui.core.UiContext(null, liveFonts, live);
 		for (dark in [false, true, false]) {
 			ExosuitPalette.theme(dark, live);

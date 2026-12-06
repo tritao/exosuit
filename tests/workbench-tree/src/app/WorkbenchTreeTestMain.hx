@@ -431,7 +431,7 @@ class WorkbenchTreeTestMain {
 		// Through a real TreeView: the row says why, and that clicking it retries.
 		model.update(view(null, null, reasons[3]), []);
 		var fonts = haxeon.ui.FontCollection.create();
-		fonts.add("../../haxeon/packages/ui/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+		fonts.add(testing.TestFonts.sans());
 		var context = new UiContext(null, fonts);
 		var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.grow();
 		var tree = new TreeView("workbench-tree", model, style);
@@ -452,7 +452,7 @@ class WorkbenchTreeTestMain {
 		var resume = lists(catalog("C:/work/resume"), agents("C:/work/resume"));
 		model.update(view(machineWorkspaces, "resume"), ["resume" => resume]);
 		var fonts = haxeon.ui.FontCollection.create();
-		fonts.add("../../haxeon/packages/ui/native/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+		fonts.add(testing.TestFonts.sans());
 		var context = new UiContext(null, fonts);
 		var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.grow();
 		// The tree takes its callbacks at construction (haxeon cfb2b3eec); onActivate records the keyboard check below.

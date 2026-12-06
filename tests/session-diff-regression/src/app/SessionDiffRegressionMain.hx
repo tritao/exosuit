@@ -18,7 +18,7 @@ class SessionDiffRegressionMain {
   }
   static function main():Int {
     var fonts = FontCollection.create();
-    fonts.add("../../haxeon/packages/ui/vendor/skribidi/example/data/IBMPlexSans-Regular.ttf");
+    fonts.add(testing.TestFonts.sans());
     var session = LayoutSession.create(), context = new UiContext(session, fonts);
     var first = "--- a/first.txt\n+++ b/first.txt\n@@ -1 +1 @@\n-old first\n+new first\n";
     var second = "--- a/second.txt\n+++ b/second.txt\n@@ -1 +1 @@\n-old second\n+new second\n";
