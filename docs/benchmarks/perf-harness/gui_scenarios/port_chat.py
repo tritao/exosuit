@@ -29,6 +29,8 @@ def run(gui):
     if sid is None:
         return
     gui.check("the session is ready for a prompt", lambda s: gui.find(s, "Codex prompt"), 30)
+    gui.check("the prompt takes keyboard focus by itself", lambda s: s.get("focus") == "Codex prompt", 5,
+              detail=lambda s: s.get("focus"))
     field = gui.element("Codex prompt")
     gui.click(field)
     time.sleep(0.5)

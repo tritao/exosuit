@@ -644,25 +644,23 @@ class CodexSessionPanel implements View {
     var promptStyle = new LayoutStyle();
     promptStyle.width = LayoutAxis.grow();
     // Decorated where it is built, inside the session: a scope's body must build its own root before any other node.
-    // The prompt field (its root, labelled "<provider> prompt") takes focus once it is laid out.
-    var promptField:View = field;
-    var promptLabel = providerName(view.record.provider) + " prompt";
-    if (promptLabel == "Codex prompt" || promptLabel == "Claude prompt" || promptLabel == "Pi prompt" || promptLabel == "Exosuit prompt") {
-      var focus = new RootModifier();
-      var built:Null<ViewRoot> = null;
-      focus.onRoot(function(root) built = root);
-      focus.onResolved(function(_) {
-        var root = built;
-        var child = root == null ? null : ViewRoots.find(root, root.id);
-        // A field built this frame is not focusable until the frame is published, so a requestFocus from here is
-        // refused; the request after layout is applied by the publish.
-        if (child != null && child.focusable && !promptFocusRequested && child.enabled && autoFocusPrompt()) {
-          promptFocusRequested = true;
-          context.requestFocusAfterLayout(child.id);
-        }
-      });
-      promptField = focus.modify(field);
-    }
+    // The prompt field (the decorated root itself, labelled "<provider> prompt") takes focus once it is laid out. Its
+    // node is looked up only until that focus is asked for: the lookup walks the field's subtree.
+    var focus = new RootModifier();
+    var built:Null<ViewRoot> = null;
+    focus.onRoot(function(root) built = root);
+    focus.onResolved(function(_) {
+      var root = built;
+      if (root == null || promptFocusRequested || !autoFocusPrompt()) return;
+      var child = ViewRoots.find(root, root.id);
+      // A field built this frame is not focusable until the frame is published, so a requestFocus from here is
+      // refused; the request after layout is applied by the publish.
+      if (child != null && child.focusable && child.enabled) {
+        promptFocusRequested = true;
+        context.requestFocusAfterLayout(child.id);
+      }
+    });
+    var promptField:View = focus.modify(field);
     var promptKeys = new RootModifier();
     var promptView = new RequestAnchor(new Column("codex-prompt-keys", [new KeyedView("field", promptField)], promptStyle), null, promptKeys);
     {
