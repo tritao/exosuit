@@ -9,6 +9,7 @@ import haxeon.rpc.RpcError;
 import haxeon.rpc.RpcMethod;
 import std.time.ManualTime;
 import std.wire.MessagePack;
+import std.wire.WireError;
 import workspace.transport.ClockTimeSource;
 
 @:wire typedef Query = {@:id(1) var name:String;}
@@ -21,12 +22,12 @@ class RpcDispatchTests {
 	}
 
 	/** Observes a call as the callback pair did: a cancelled call fails with "cancelled", which may have executed. */
-	static function observe<T>(future:Future<T>, success:T->Void, failure:RpcError->Void):Future<T> {
+	static function observe<T>(future:Future<Result<T, RpcError>>, success:T->Void, failure:RpcError->Void):Future<Result<T, RpcError>> {
 		future.onComplete(function(outcome) {
 			switch outcome {
-				case Success(value): success(value);
-				case Failure(error): failure(Std.isOfType(error, RpcError) ? cast error : new RpcError("failed", error.message, true));
-				case Cancelled: failure(new RpcError("cancelled", "cancelled", true));
+				case Success(Ok(value)): success(value);
+				case Success(Err(error)): failure(error);
+				case Cancelled: failure(HandlerCancelled);
 				case Stopped:
 			}
 		});
@@ -47,8 +48,8 @@ class RpcDispatchTests {
 
 	public static function run():Void {
 		var method = new RpcMethod<Query, Answer>(100, function(value:Query) return MessagePack.encode(value),
-			function(bytes:Bytes):Query return MessagePack.decode(bytes), function(value:Answer) return MessagePack.encode(value),
-			function(bytes:Bytes):Answer return MessagePack.decode(bytes));
+			function(bytes:Bytes):Result<Query, WireError> return MessagePack.decode(bytes), function(value:Answer) return MessagePack.encode(value),
+			function(bytes:Bytes):Result<Answer, WireError> return MessagePack.decode(bytes));
 		var now = 0.0;
 		var pair = MemoryTransport.pair(4096, 16);
 		var client = new RpcConnection(pair.client, new ClockTimeSource(function() return now), 1024, 2, 4096);
@@ -66,8 +67,8 @@ class RpcDispatchTests {
 			results.push(value.text);
 		};
 		var failure = function(error:haxeon.rpc.RpcError) {
-			errors.push(error.code);
-			ambiguous.push(error.ambiguous);
+			errors.push(error.code());
+			ambiguous.push(error.mayHaveRun());
 		};
 		observe(client.call(method, {name: "one"}, 100), success, failure);
 		require(server.poll() == 1 && names[0] == "one" && results.length == 0, "handler did not defer");
@@ -120,7 +121,7 @@ class RpcDispatchTests {
 		server.poll();
 		require(errors[7] == "timeout" && ambiguous[7] && results.length == 1, "lost reply silently succeeded");
 		var notices:Array<String> = [];
-		client.onNotification(101, function(bytes:Bytes):Answer return MessagePack.decode(bytes), function(value):Void {
+		client.onNotification(101, function(bytes:Bytes):Result<Answer, WireError> return MessagePack.decode(bytes), function(value):Void {
 			notices.push(value.text);
 		});
 		require(server.notify(101, {text: "event"}, function(value:Answer) return MessagePack.encode(value)), "notification rejected");
@@ -210,7 +211,7 @@ class RpcDispatchTests {
 		pair = MemoryTransport.pair(4096, 16);
 		server = new RpcConnection(pair.server, new ClockTimeSource(function() return now), 1024, 4, 4096);
 		var received = 0;
-		server.onNotification(101, function(bytes:Bytes):Answer return MessagePack.decode(bytes), function(value) {
+		server.onNotification(101, function(bytes:Bytes):Result<Answer, WireError> return MessagePack.decode(bytes), function(value) {
 			received++;
 		});
 		var longText = "";

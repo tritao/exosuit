@@ -46,31 +46,22 @@ class RpcCompatibilityTests {
 	static function response(payload:Bytes):Int
 		return payload.length + RESPONSE_OVERHEAD;
 
-	static function rejects(action:Void->Void, label:String):Void {
-		var failed = false;
-		try
-			action()
-		catch (_:Dynamic)
-			failed = true;
-		require(failed, label);
-	}
-
 	public static function run():Void {
 
   var agentCreate:AgentCreate={workspace:"w",instance:"i",id:"a",group:"g",name:"Codex",thread:null};
   var legacyCreateBytes = bytes("8601a17702a16903a16104a16705a5436f64657806c0");
-  require(WorkspaceAgentProtocol.CREATE.decodeRequest(legacyCreateBytes).id == "a",
+  require(WorkspaceAgentProtocol.CREATE.decodeRequest(legacyCreateBytes).unwrap().id == "a",
     "Legacy Agent create vector no longer decodes");
   require(WorkspaceAgentProtocol.CREATE.encodeRequest(agentCreate).compare(bytes("8b01a17702a16903a16104a16705a5436f64657806c007c008c009c00ac00bc0")) == 0,
     "Agent create vector changed");
   var configuredCreate:AgentCreate={workspace:"w",instance:"i",id:"b",group:"g",name:"Codex",thread:null,
     defaultModel:"fixture-model",defaultEffort:"high",permissionProfile:"read-only",directory:"C:\\Users\\me"};
-  var restoredCreate=WorkspaceAgentProtocol.CREATE.decodeRequest(WorkspaceAgentProtocol.CREATE.encodeRequest(configuredCreate));
+  var restoredCreate=WorkspaceAgentProtocol.CREATE.decodeRequest(WorkspaceAgentProtocol.CREATE.encodeRequest(configuredCreate)).unwrap();
   require(restoredCreate.defaultModel=="fixture-model" && restoredCreate.defaultEffort=="high"
     && restoredCreate.permissionProfile=="read-only" && restoredCreate.directory=="C:\\Users\\me",
     "Agent creation defaults did not survive RPC encoding");
   var agentAction:AgentAction={workspace:"w",instance:"i",id:"a",action:"prompt",text:"hi",request:null};
-  require(WorkspaceAgentProtocol.ACTION.decodeRequest(bytes("8601a17702a16903a16104a670726f6d707405a2686906c0")).action == "prompt",
+  require(WorkspaceAgentProtocol.ACTION.decodeRequest(bytes("8601a17702a16903a16104a670726f6d707405a2686906c0")).unwrap().action == "prompt",
     "Legacy Agent prompt vector no longer decodes");
   require(WorkspaceAgentProtocol.ACTION.encodeRequest(agentAction).compare(bytes("8c01a17702a16903a16104a670726f6d707405a2686906c007c008c009c00ac00bc00cc0"))==0,"Agent prompt vector changed");
   var agentWideRoot="";for(_ in 0...1024) agentWideRoot+="😀";
@@ -80,28 +71,28 @@ class RpcCompatibilityTests {
   var page:AgentCatalog={instance:"i",root:agentWideRoot,records:agents,status:"connected",next:"a5"};
   var agentBytes=WorkspaceAgentProtocol.LIST.encodeResponse(page);
   require(response(agentBytes)<=262144,"Agent page exceeded message bound");
-  require(WorkspaceAgentProtocol.LIST.decodeResponse(agentBytes).records.length==6,"Agent page decode lost records");
+  require(WorkspaceAgentProtocol.LIST.decodeResponse(agentBytes).unwrap().records.length==6,"Agent page decode lost records");
   var activity="";for(_ in 0...16384) activity+="😀";
   var detail="";for(_ in 0...2048) detail+="😀";
   var requests:Array<AgentRequest> = [];
   for(i in 0...16) requests.push({id:"request"+i,method:"item/commandExecution/requestApproval",detail:detail,reviewable:true});
   var agentView:AgentView={record:agents[0],activity:activity,requests:requests,error:detail};
-  var legacyView=WorkspaceAgentProtocol.ACTION.decodeResponse(WorkspaceAgentProtocol.ACTION.encodeResponse(agentView));
+  var legacyView=WorkspaceAgentProtocol.ACTION.decodeResponse(WorkspaceAgentProtocol.ACTION.encodeResponse(agentView)).unwrap();
   require(legacyView.items==null,"Legacy view unexpectedly requires structured items");
   var itemText="";for(_ in 0...8192) itemText+="😀";
   agentView.items=[{id:"message",turn:"turn",kind:"agentMessage",title:"Codex",text:itemText,detail:"",state:"completed",truncated:true}];
   agentView.itemsOmitted=true;
-  var structuredView=WorkspaceAgentProtocol.ACTION.decodeResponse(WorkspaceAgentProtocol.ACTION.encodeResponse(agentView));
+  var structuredView=WorkspaceAgentProtocol.ACTION.decodeResponse(WorkspaceAgentProtocol.ACTION.encodeResponse(agentView)).unwrap();
   require(structuredView.items!=null&&structuredView.items[0].text==itemText&&structuredView.itemsOmitted==true,"Structured view round trip lost data");
   require(response(WorkspaceAgentProtocol.ACTION.encodeResponse(agentView))<=262144,"Agent activity view exceeded message bound");
 		var query = WorkspaceProtocol.QUERY.encodeRequest({workspace: "w"});
 		require(query.compare(bytes("8101a177")) == 0, "Workspace query vector changed");
-		require(WorkspaceProtocol.QUERY.decodeRequest(bytes("8101a177")).workspace == "w", "Workspace query decode changed");
+		require(WorkspaceProtocol.QUERY.decodeRequest(bytes("8101a177")).unwrap().workspace == "w", "Workspace query decode changed");
 		var identity:WorkspaceIdentity = {workspace: "w", root: "/w", instance: "i"};
 		var identityBytes = bytes("8301a17702a22f7703a169");
 		require(WorkspaceProtocol.IDENTITY.encodeRequest({workspace: "w"}).compare(query) == 0, "Identity request vector changed");
 		require(WorkspaceProtocol.IDENTITY.encodeResponse(identity).compare(identityBytes) == 0, "Identity response vector changed");
-		var identified = WorkspaceProtocol.IDENTITY.decodeResponse(identityBytes);
+		var identified = WorkspaceProtocol.IDENTITY.decodeResponse(identityBytes).unwrap();
 		require(identified.workspace == "w" && identified.root == "/w" && identified.instance == "i", "Identity decode changed");
 		var target:TerminalTarget = {workspace:"w",instance:"i",id:"t"};
 		require(WorkspaceTerminalProtocol.SNAPSHOT.id == 119,
@@ -112,17 +103,17 @@ class RpcCompatibilityTests {
 		// terminal target) still decodes, with no token, as a request for the whole snapshot.
 		require(snapshotRequest.compare(bytes("8701a17702a16903a17404c005c006c007c0")) == 0,
 			"Terminal screen snapshot request vector changed");
-		var olderQuery = WorkspaceTerminalProtocol.SNAPSHOT.decodeRequest(bytes("8301a17702a16903a174"));
+		var olderQuery = WorkspaceTerminalProtocol.SNAPSHOT.decodeRequest(bytes("8301a17702a16903a174")).unwrap();
 		require(olderQuery.id == "t" && olderQuery.token == null && olderQuery.offset == null, "An older snapshot request no longer decodes");
 		require(WorkspaceTerminalProtocol.TERMINATE.encodeRequest(target).compare(bytes("8301a17702a16903a174"))==0,"Terminal target vector changed");
 		var control:TerminalControl={workspace:"w",instance:"i",id:"t",claim:true,takeover:true};
 		var controlBytes=bytes("8601a17702a16903a17404c305c306c0");
 		require(WorkspaceTerminalProtocol.SET_CONTROL.encodeRequest(control).compare(controlBytes)==0,"Terminal controller lease vector changed");
-		require(WorkspaceTerminalProtocol.SET_CONTROL.decodeRequest(controlBytes).takeover,"Terminal controller takeover decode changed");
+		require(WorkspaceTerminalProtocol.SET_CONTROL.decodeRequest(controlBytes).unwrap().takeover,"Terminal controller takeover decode changed");
 		var terminalRead:TerminalReplayQuery = {workspace:"w",instance:"i",id:"t",cursor:haxe.Int64.make(1,2)};
 		var terminalReadBytes=bytes("8401a17702a16903a17404d30000000100000002");
 		require(WorkspaceTerminalProtocol.REPLAY.encodeRequest(terminalRead).compare(terminalReadBytes)==0,"Terminal replay cursor vector changed");
-		require(WorkspaceTerminalProtocol.REPLAY.decodeRequest(terminalReadBytes).cursor==haxe.Int64.make(1,2),"64-bit terminal cursor truncated");
+		require(WorkspaceTerminalProtocol.REPLAY.decodeRequest(terminalReadBytes).unwrap().cursor==haxe.Int64.make(1,2),"64-bit terminal cursor truncated");
 		var terminalInput:TerminalInput={workspace:"w",instance:"i",id:"t",sequence:1,data:bytes("0001")};
 		require(WorkspaceTerminalProtocol.INPUT.encodeRequest(terminalInput).compare(bytes("8501a17702a16903a174040105c4020001"))==0,"Terminal binary input vector changed");
 		require(WorkspaceFileProtocol.SEARCH_START.id == 149 && WorkspaceFileProtocol.SEARCH_PAGE.id == 150
@@ -144,20 +135,20 @@ class RpcCompatibilityTests {
 			complete: true, truncated: false, scannedFiles: 1, scannedBytes: 12, skippedEntries: 2, scannedEntries: 3};
 		var searchPageBytes = bytes("8a01a17702a17203a17304918701a5612e74787402a466696c6503a372657604020505060607a66e6565646c6505c306c20701080c09020a03");
 		// Pre-Phase 5 bytes (no match root) still decode; a match without a root now encodes it as nil (field 8).
-		require(WorkspaceFileProtocol.SEARCH_PAGE.decodeResponse(searchPageBytes).matches[0].column == 5
-			&& WorkspaceFileProtocol.SEARCH_PAGE.decodeResponse(searchPageBytes).matches[0].root == null,
+		require(WorkspaceFileProtocol.SEARCH_PAGE.decodeResponse(searchPageBytes).unwrap().matches[0].column == 5
+			&& WorkspaceFileProtocol.SEARCH_PAGE.decodeResponse(searchPageBytes).unwrap().matches[0].root == null,
 			"Workspace search result field ids or byte-column vector changed");
 		require(WorkspaceFileProtocol.SEARCH_PAGE.encodeResponse(searchPage).compare(bytes("8a01a17702a17203a17304918801a5612e74787402a466696c6503a372657604020505060607a66e6565646c6508c005c306c20701080c09020a03")) == 0,
 			"Workspace search result encoding changed");
 		// M19 Phase 5: a search match names its root (field 8) and a root descriptor its folder (field 4); older peers skip both.
 		var rootedMatch:FileSearchMatch = {path: "a.txt", kind: "file", revision: "rev", line: 2, column: 5, length: 6, preview: "needle", root: "r"};
 		var rootedMatchBytes = bytes("8801a5612e74787402a466696c6503a372657604020505060607a66e6565646c6508a172");
-		var decodedMatch:FileSearchMatch = std.wire.MessagePack.decode(rootedMatchBytes);
+		var decodedMatch = std.wire.MessagePack.decode<FileSearchMatch>(rootedMatchBytes).unwrap();
 		require(std.wire.MessagePack.encode(rootedMatch).compare(rootedMatchBytes) == 0 && decodedMatch.root == "r",
 			"Search match root field vector changed");
 		var rootDescriptor:FileRootDescriptor = {id: "r", name: "n", capabilities: ["stat"], path: "/p"};
 		var rootDescriptorBytes = bytes("8401a17202a16e0391a47374617404a22f70");
-		var decodedDescriptor:FileRootDescriptor = std.wire.MessagePack.decode(rootDescriptorBytes);
+		var decodedDescriptor = std.wire.MessagePack.decode<FileRootDescriptor>(rootDescriptorBytes).unwrap();
 		require(std.wire.MessagePack.encode(rootDescriptor).compare(rootDescriptorBytes) == 0 && decodedDescriptor.path == "/p",
 			"Root descriptor path field vector changed");
 		require(WorkspaceFoldersProtocol.SET.id == 153 && WorkspaceFoldersProtocol.CAPABILITY == "workspace.folders.manage",
@@ -189,7 +180,7 @@ class RpcCompatibilityTests {
         var renameTerminal:TerminalRename={workspace:"w",instance:"i",id:"t",name:"N",group:"w",expectedRevision:haxe.Int64.make(1,2)};
         var renameTerminalBytes=bytes("8701a17702a16903a17404a14e05a17706d3000000010000000207c0");
         require(WorkspaceTerminalProtocol.RENAME.encodeRequest(renameTerminal).compare(renameTerminalBytes)==0,"Terminal metadata vector changed");
-        require(WorkspaceTerminalProtocol.RENAME.decodeRequest(renameTerminalBytes).expectedRevision==haxe.Int64.make(1,2),"Terminal revision truncated");
+        require(WorkspaceTerminalProtocol.RENAME.decodeRequest(renameTerminalBytes).unwrap().expectedRevision==haxe.Int64.make(1,2),"Terminal revision truncated");
 
 		var snapshot:WorkspaceSnapshot = {
 			epoch: "e",
@@ -205,7 +196,7 @@ class RpcCompatibilityTests {
 		};
 		require(WorkspaceProtocol.QUERY.encodeResponse(snapshot).compare(bytes("8301a165020003918601a16702a4576f726b03c0040105c006c0")) == 0,
 			"Snapshot vector changed");
-		var decoded = WorkspaceProtocol.QUERY.decodeResponse(bytes("8301a165020003918401a16702a4576f726b03c00401"));
+		var decoded = WorkspaceProtocol.QUERY.decodeResponse(bytes("8301a165020003918401a16702a4576f726b03c00401")).unwrap();
 		require(decoded.epoch == "e" && decoded.groups.length == 1 && decoded.groups[0].cwd == null, "Snapshot decode changed");
 		var rename:RenameGroup = {
 			workspace: "w",
@@ -216,7 +207,7 @@ class RpcCompatibilityTests {
 			name: "New"
 		};
 		require(WorkspaceProtocol.GROUP.encodeRequest(rename).compare(bytes("8a01a17702a16503a26f7004a167050106a34e657707c008c009c00ac0")) == 0, "Group vector changed");
-		require(WorkspaceProtocol.GROUP.decodeRequest(bytes("8601a17702a16503a26f7004a167050106a34e6577")).expectedRevision == 1, "Group decode changed");
+		require(WorkspaceProtocol.GROUP.decodeRequest(bytes("8601a17702a16503a26f7004a167050106a34e6577")).unwrap().expectedRevision == 1, "Group decode changed");
 		// Conservative UTF-8 upper bounds: every bounded character can occupy four bytes.
 		var wideName="",wideRoot="";
 		for (_ in 0...126) wideName += "😀";
@@ -238,17 +229,17 @@ class RpcCompatibilityTests {
 
 		require(MessagePackFrame.pack(query).compare(bytes("484d504b0100000000048101a177")) == 0, "Frame vector changed");
 		// Unknown map fields are skipped even when they contain nested values; scalar/collection wire defaults remain domain-validated.
-		require(WorkspaceProtocol.QUERY.decodeRequest(bytes("8201a17763928101a17892c301")).workspace == "w", "Unknown field was not skipped");
-		require(WorkspaceProtocol.QUERY.decodeRequest(bytes("80")).workspace == "", "Missing string default changed");
-		rejects(function() WorkspaceProtocol.QUERY.decodeRequest(bytes("8101c0")), "Null workspace accepted");
-		rejects(function() WorkspaceProtocol.QUERY.decodeRequest(bytes("810101")), "Wrong workspace type accepted");
-		rejects(function() WorkspaceProtocol.QUERY.decodeRequest(bytes("8101a17700")), "Trailing data accepted");
-		require(WorkspaceProtocol.QUERY.decodeResponse(bytes("8201a1650200")).groups.length == 0, "Missing array default changed");
-		rejects(function() MessagePackFrame.unpack(bytes("484d504b0200000000048101a177")), "Unsupported frame version accepted");
-		rejects(function() MessagePackFrame.unpack(bytes("484d504b0101000000048101a177")), "Reserved flags accepted");
-		var legacy:WorkspaceGroup = MessagePack.decode(bytes("8301a16702a4576f726b0401"));
+		require(WorkspaceProtocol.QUERY.decodeRequest(bytes("8201a17763928101a17892c301")).unwrap().workspace == "w", "Unknown field was not skipped");
+		require(WorkspaceProtocol.QUERY.decodeRequest(bytes("80")).unwrap().workspace == "", "Missing string default changed");
+		require(WorkspaceProtocol.QUERY.decodeRequest(bytes("8101c0")).isErr(), "Null workspace accepted");
+		require(WorkspaceProtocol.QUERY.decodeRequest(bytes("810101")).isErr(), "Wrong workspace type accepted");
+		require(WorkspaceProtocol.QUERY.decodeRequest(bytes("8101a17700")).isErr(), "Trailing data accepted");
+		require(WorkspaceProtocol.QUERY.decodeResponse(bytes("8201a1650200")).unwrap().groups.length == 0, "Missing array default changed");
+		require(MessagePackFrame.unpack(bytes("484d504b0200000000048101a177")).isErr(), "Unsupported frame version accepted");
+		require(MessagePackFrame.unpack(bytes("484d504b0101000000048101a177")).isErr(), "Reserved flags accepted");
+		var legacy = MessagePack.decode<WorkspaceGroup>(bytes("8301a16702a4576f726b0401")).unwrap();
 		require(legacy.cwd == null && legacy.revision == 1, "Missing nullable cwd default changed");
-		require(WorkspaceProtocol.GROUP.decodeRequest(bytes("8606a34e6577050104a16703a26f7002a16501a177")).operation == "op",
+		require(WorkspaceProtocol.GROUP.decodeRequest(bytes("8606a34e6577050104a16703a26f7002a16501a177")).unwrap().operation == "op",
 			"Input map order became significant");
 		catalogVectors();
 		machineDirectoryVectors();
@@ -262,29 +253,29 @@ class RpcCompatibilityTests {
 		var rename:TerminalRename = {workspace: "w", instance: "i", id: "t", name: "n", group: "g", expectedRevision: haxe.Int64.ofInt(1), order: 3};
 		var renameBytes = bytes("8701a17702a16903a17404a16e05a16706010703");
 		require(WorkspaceTerminalProtocol.RENAME.encodeRequest(rename).compare(renameBytes) == 0, "Terminal rename order vector changed");
-		require(WorkspaceTerminalProtocol.RENAME.decodeRequest(renameBytes).order == 3, "Terminal rename order decode changed");
-		require(WorkspaceTerminalProtocol.RENAME.decodeRequest(bytes("8601a17702a16903a17404a16e05a1670601")).order == null,
+		require(WorkspaceTerminalProtocol.RENAME.decodeRequest(renameBytes).unwrap().order == 3, "Terminal rename order decode changed");
+		require(WorkspaceTerminalProtocol.RENAME.decodeRequest(bytes("8601a17702a16903a17404a16e05a1670601")).unwrap().order == null,
 			"A terminal rename without order gained one");
 		var action:AgentAction = {workspace: "w", instance: "i", id: "a", action: "move", text: "g", request: "h", order: 2};
 		var actionBytes = bytes("8c01a17702a16903a16104a46d6f766505a16706a16807c008c009c00ac00bc00c02");
 		require(WorkspaceAgentProtocol.ACTION.encodeRequest(action).compare(actionBytes) == 0, "Agent move order vector changed");
-		require(WorkspaceAgentProtocol.ACTION.decodeRequest(actionBytes).order == 2, "Agent move order decode changed");
-		require(WorkspaceAgentProtocol.ACTION.decodeRequest(bytes("8601a17702a16903a16104a670726f6d707405a2686906c0")).order == null,
+		require(WorkspaceAgentProtocol.ACTION.decodeRequest(actionBytes).unwrap().order == 2, "Agent move order decode changed");
+		require(WorkspaceAgentProtocol.ACTION.decodeRequest(bytes("8601a17702a16903a16104a670726f6d707405a2686906c0")).unwrap().order == null,
 			"An agent prompt gained an order");
 		// Records carry their position; a record from before the field has none, and so is not yet placed.
 		var terminal:TerminalRecord = {id: "t", name: "T", group: "g", cwd: "/d", instance: "i", state: "running", exitCode: 0, available: true,
 			revision: haxe.Int64.ofInt(1), order: 4};
 		var terminalBytes = WorkspaceTerminalProtocol.LIST.encodeResponse({instance: "i", groups: [], terminals: [terminal], next: null});
-		require(WorkspaceTerminalProtocol.LIST.decodeResponse(terminalBytes).terminals[0].order == 4, "Terminal record order round trip changed");
+		require(WorkspaceTerminalProtocol.LIST.decodeResponse(terminalBytes).unwrap().terminals[0].order == 4, "Terminal record order round trip changed");
 		terminal.order = null;
 		var unplaced = WorkspaceTerminalProtocol.LIST.encodeResponse({instance: "i", groups: [], terminals: [terminal], next: null});
-		require(WorkspaceTerminalProtocol.LIST.decodeResponse(unplaced).terminals[0].order == null, "An unplaced terminal gained an order");
+		require(WorkspaceTerminalProtocol.LIST.decodeResponse(unplaced).unwrap().terminals[0].order == null, "An unplaced terminal gained an order");
 		var record:AgentRecord = {id: "a", name: "A", group: "g", cwd: "/d", thread: "t", state: "idle", turn: null, workspaceRoot: "/w", order: 5};
 		var catalog = WorkspaceAgentProtocol.LIST.encodeResponse({instance: "i", root: "/w", records: [record], status: ""});
-		require(WorkspaceAgentProtocol.LIST.decodeResponse(catalog).records[0].order == 5, "Agent record order round trip changed");
+		require(WorkspaceAgentProtocol.LIST.decodeResponse(catalog).unwrap().records[0].order == 5, "Agent record order round trip changed");
 		record.order = null;
 		var legacy = WorkspaceAgentProtocol.LIST.encodeResponse({instance: "i", root: "/w", records: [record], status: ""});
-		require(WorkspaceAgentProtocol.LIST.decodeResponse(legacy).records[0].order == null, "An unplaced session gained an order");
+		require(WorkspaceAgentProtocol.LIST.decodeResponse(legacy).unwrap().records[0].order == null, "An unplaced session gained an order");
 		// Catalog entries carry the same position.
 		require(WorkspaceCatalogProtocol.terminal({id: "t", name: "T", group: "g", cwd: "/d", instance: "i", state: "running", exitCode: 0, available: true,
 			revision: haxe.Int64.ofInt(1), order: 6}, 0).order == 6, "Catalog terminal lost its order");
@@ -300,47 +291,45 @@ class RpcCompatibilityTests {
 			&& MachineDirectoryProtocol.CHANGED == 183, "Machine directory method ids changed");
 		var query = bytes("8101a16d");
 		require(MachineDirectoryProtocol.DIRECTORY.encodeRequest({machine: "m"}).compare(query) == 0, "Machine query vector changed");
-		require(MachineDirectoryProtocol.DIRECTORY.decodeRequest(query).machine == "m", "Machine query decode changed");
+		require(MachineDirectoryProtocol.DIRECTORY.decodeRequest(query).unwrap().machine == "m", "Machine query decode changed");
 		require(MachineDirectoryProtocol.DIRECTORY.encodeRequest({machine: null}).compare(bytes("8101c0")) == 0, "Machine query without a machine changed");
-		require(MachineDirectoryProtocol.DIRECTORY.decodeRequest(bytes("80")).machine == null, "An absent machine in a query became a value");
+		require(MachineDirectoryProtocol.DIRECTORY.decodeRequest(bytes("80")).unwrap().machine == null, "An absent machine in a query became a value");
 		var directory:MachineDirectory = {machine: "m", name: "N", revision: 1, workspaces: [{workspace: "w", name: "W", status: "running", grants: ["workspace.read"]}]};
 		var entryHex = "84" + "01a177" + "02a157" + "03a772756e6e696e67" + "0491ae776f726b73706163652e72656164";
 		var directoryBytes = bytes("85" + "01a16d" + "02a14e" + "0301" + "0491" + entryHex + "05c0");
 		require(MachineDirectoryProtocol.DIRECTORY.encodeResponse(directory).compare(directoryBytes) == 0, "Machine directory vector changed");
-		var decoded = MachineDirectoryProtocol.DIRECTORY.decodeResponse(directoryBytes);
+		var decoded = MachineDirectoryProtocol.DIRECTORY.decodeResponse(directoryBytes).unwrap();
 		require(decoded.machine == "m" && decoded.revision == 1 && decoded.workspaces.length == 1 && decoded.workspaces[0].status == "running"
 			&& decoded.workspaces[0].grants[0] == "workspace.read" && decoded.relay == null, "Machine directory decode changed");
 		// Field 5, the relay id the device paired under, was added later: a directory from before it has none.
-		var legacy = MachineDirectoryProtocol.DIRECTORY.decodeResponse(bytes("84" + "01a16d" + "02a14e" + "0301" + "0491" + entryHex));
+		var legacy = MachineDirectoryProtocol.DIRECTORY.decodeResponse(bytes("84" + "01a16d" + "02a14e" + "0301" + "0491" + entryHex)).unwrap();
 		require(legacy.machine == "m" && legacy.workspaces.length == 1 && legacy.relay == null, "A directory without a relay id gained one");
 		directory.relay = "r";
 		var withRelay = bytes("85" + "01a16d" + "02a14e" + "0301" + "0491" + entryHex + "05a172");
 		require(MachineDirectoryProtocol.DIRECTORY.encodeResponse(directory).compare(withRelay) == 0, "Machine directory relay vector changed");
-		require(MachineDirectoryProtocol.DIRECTORY.decodeResponse(withRelay).relay == "r", "Machine directory relay decode changed");
+		require(MachineDirectoryProtocol.DIRECTORY.decodeResponse(withRelay).unwrap().relay == "r", "Machine directory relay decode changed");
 		var open = bytes("82018201a16d02a17702c0");
 		require(MachineDirectoryProtocol.OPEN.encodeRequest({ref: {machine: "m", workspace: "w"}}).compare(open) == 0, "Open workspace vector changed");
-		require(MachineDirectoryProtocol.validOpen(MachineDirectoryProtocol.OPEN.decodeRequest(open)), "Open workspace decode changed");
-		require(MachineDirectoryProtocol.OPEN.decodeRequest(bytes("81018201a16d02a177")).start == null, "An open without `start` gained one");
+		require(MachineDirectoryProtocol.validOpen(MachineDirectoryProtocol.OPEN.decodeRequest(open).unwrap()), "Open workspace decode changed");
+		require(MachineDirectoryProtocol.OPEN.decodeRequest(bytes("81018201a16d02a177")).unwrap().start == null, "An open without `start` gained one");
 		var noStart = bytes("82018201a16d02a17702c2");
 		require(MachineDirectoryProtocol.OPEN.encodeRequest({ref: {machine: "m", workspace: "w"}, start: false}).compare(noStart) == 0,
 			"Open workspace without starting vector changed");
-		require(MachineDirectoryProtocol.OPEN.decodeRequest(noStart).start == false, "Open workspace without starting decode changed");
-		rejects(function() {
-			MachineDirectoryProtocol.OPEN.decodeRequest(bytes("80"));
-		}, "Open without a workspace ref accepted");
+		require(MachineDirectoryProtocol.OPEN.decodeRequest(noStart).unwrap().start == false, "Open workspace without starting decode changed");
+		require(MachineDirectoryProtocol.OPEN.decodeRequest(bytes("80")).isErr(), "Open without a workspace ref accepted");
 		// Fields 4 and 5, the service's generation and root, were added with Step 8 (the device opens a WorkspaceLink on the stream).
 		var stream = bytes("85018201a16d02a17702050391ae776f726b73706163652e7265616404c005c0");
 		require(MachineDirectoryProtocol.OPEN.encodeResponse({ref: {machine: "m", workspace: "w"}, stream: 5, grants: ["workspace.read"]}).compare(stream) == 0,
 			"Workspace stream vector changed");
-		require(MachineDirectoryProtocol.OPEN.decodeResponse(stream).stream == 5, "Workspace stream decode changed");
+		require(MachineDirectoryProtocol.OPEN.decodeResponse(stream).unwrap().stream == 5, "Workspace stream decode changed");
 		var located = bytes("85018201a16d02a17702050391ae776f726b73706163652e7265616404a16705a172");
 		require(MachineDirectoryProtocol.OPEN.encodeResponse({ref: {machine: "m", workspace: "w"}, stream: 5, grants: ["workspace.read"], generation: "g", root: "r"})
 			.compare(located) == 0, "Workspace stream generation and root vector changed");
-		var decodedStream = MachineDirectoryProtocol.OPEN.decodeResponse(located);
+		var decodedStream = MachineDirectoryProtocol.OPEN.decodeResponse(located).unwrap();
 		require(decodedStream.generation == "g" && decodedStream.root == "r", "Workspace stream generation and root decode changed");
 		require(MachineDirectoryProtocol.CLOSE.encodeRequest({stream: 3}).compare(bytes("810103")) == 0, "Close workspace vector changed");
 		require(MachineDirectoryProtocol.encodeChange({revision: 7}).compare(bytes("810107")) == 0
-			&& MachineDirectoryProtocol.decodeChange(bytes("810107")).revision == 7, "Directory change vector changed");
+			&& MachineDirectoryProtocol.decodeChange(bytes("810107")).unwrap().revision == 7, "Directory change vector changed");
 		var data = bytes("0000000000ab");
 		require(MachineStreamFrame.encode(MachineStreamFrame.DATA, 0, bytes("ab")).compare(data) == 0, "Stream data frame vector changed");
 		require(MachineStreamFrame.kind(data) == MachineStreamFrame.DATA && MachineStreamFrame.stream(data) == 0
@@ -362,24 +351,22 @@ class RpcCompatibilityTests {
 		var refBytes = bytes("8201a16d02a177");
 		require(WorkspaceCatalogProtocol.encodeRef(ref).compare(refBytes) == 0, "Workspace ref vector changed");
 		require(WorkspaceCatalogProtocol.UNWATCH.encodeRequest(ref).compare(refBytes) == 0, "Catalog unwatch vector changed");
-		var decodedRef = WorkspaceCatalogProtocol.decodeRef(refBytes);
+		var decodedRef = WorkspaceCatalogProtocol.decodeRef(refBytes).unwrap();
 		require(decodedRef.machine == "m" && decodedRef.workspace == "w", "Workspace ref decode changed");
-		require(WorkspaceCatalogProtocol.validRef(ref) && !WorkspaceCatalogProtocol.validRef(WorkspaceCatalogProtocol.decodeRef(bytes("8101a16d")))
+		require(WorkspaceCatalogProtocol.validRef(ref) && !WorkspaceCatalogProtocol.validRef(WorkspaceCatalogProtocol.decodeRef(bytes("8101a16d")).unwrap())
 			&& !WorkspaceCatalogProtocol.validRef(null), "Workspace ref validation changed");
 		require(WorkspaceCatalogProtocol.CATALOG.id == 170 && WorkspaceCatalogProtocol.UNWATCH.id == 171 && WorkspaceCatalogProtocol.CHANGED == 172,
 			"Catalog method ids changed");
 		var query:CatalogQuery = {ref: ref, resume: null, watch: true};
 		var queryBytes = bytes("83018201a16d02a17702c003c3");
 		require(WorkspaceCatalogProtocol.CATALOG.encodeRequest(query).compare(queryBytes) == 0, "Catalog query vector changed");
-		var decodedQuery = WorkspaceCatalogProtocol.CATALOG.decodeRequest(queryBytes);
+		var decodedQuery = WorkspaceCatalogProtocol.CATALOG.decodeRequest(queryBytes).unwrap();
 		require(decodedQuery.resume == null && decodedQuery.watch && decodedQuery.ref.workspace == "w", "Catalog query decode changed");
-		rejects(function() {
-			WorkspaceCatalogProtocol.CATALOG.decodeRequest(bytes("8202c003c3"));
-		}, "Catalog query without a workspace ref accepted");
+		require(WorkspaceCatalogProtocol.CATALOG.decodeRequest(bytes("8202c003c3")).isErr(), "Catalog query without a workspace ref accepted");
 		var change:CatalogChange = {ref: ref, token: "t"};
 		var changeBytes = bytes("82018201a16d02a17702a174");
 		require(WorkspaceCatalogProtocol.encodeChange(change).compare(changeBytes) == 0
-			&& WorkspaceCatalogProtocol.decodeChange(changeBytes).token == "t", "Catalog change notification vector changed");
+			&& WorkspaceCatalogProtocol.decodeChange(changeBytes).unwrap().token == "t", "Catalog change notification vector changed");
 		var session:CatalogSession = {id: "a", name: "A", group: "g", directory: "/d", provider: "codex", state: "idle", attention: 0};
 		var catalog:WorkspaceCatalog = {ref: ref, instance: "i", token: "t", reset: true, more: false, name: "N", folders: [],
 			scratch: "/s", status: "running", attention: 1, groups: [], sessions: [session], terminals: [], removedGroups: [],
@@ -387,7 +374,7 @@ class RpcCompatibilityTests {
 		var catalogBytes = bytes("de0011018201a16d02a17702a16903a17404c305c206a14e079008a22f7309a772756e6e696e670a010b900c91"
 			+ "8801a16102a14103a16704a22f6405a5636f64657806a469646c65070008c00d900e900f901090" + "11c3");
 		require(WorkspaceCatalogProtocol.CATALOG.encodeResponse(catalog).compare(catalogBytes) == 0, "Catalog page vector changed");
-		var page = WorkspaceCatalogProtocol.CATALOG.decodeResponse(catalogBytes);
+		var page = WorkspaceCatalogProtocol.CATALOG.decodeResponse(catalogBytes).unwrap();
 		require(page.reset && !page.more && page.folders.length == 0 && page.scratch == "/s" && page.sessions[0].directory == "/d"
 			&& page.watching, "Catalog page decode changed");
 		// Agent create field 11 is the session's directory.
@@ -402,7 +389,7 @@ class RpcCompatibilityTests {
 			available: true, revision: haxe.Int64.make(1, 2)};
 		var terminal = WorkspaceCatalogProtocol.terminal(terminalRecord, 0);
 		catalog.terminals = [terminal];
-		var restored = WorkspaceCatalogProtocol.CATALOG.decodeResponse(WorkspaceCatalogProtocol.CATALOG.encodeResponse(catalog));
+		var restored = WorkspaceCatalogProtocol.CATALOG.decodeResponse(WorkspaceCatalogProtocol.CATALOG.encodeResponse(catalog)).unwrap();
 		require(restored.terminals[0].directory == "/d" && restored.terminals[0].revision == haxe.Int64.make(1, 2),
 			"Catalog terminal round trip changed");
 		catalogPageBounds();
@@ -505,8 +492,8 @@ class RpcCompatibilityTests {
 			WorkspaceProtocol.QUERY.encodeResponse, WorkspaceProtocol.QUERY.decodeResponse);
 		var errors:Array<String> = [];
 		var failure = function(error:RpcError) {
-			require(!error.ambiguous, "Validation error became ambiguous");
-			errors.push(error.code);
+			require(!error.mayHaveRun(), "Validation error became ambiguous");
+			errors.push(error.code());
 		};
 		RpcCalls.call(client, unknown, {workspace: "w"}, 1000, function(_) {
 			throw "Unknown method succeeded";
@@ -559,7 +546,7 @@ class RpcCompatibilityTests {
 		service.bind(server, [WorkspaceProtocol.READ, WorkspaceProtocol.WRITE, WorkspaceProtocol.TREE]);
 		var failures = 0;
 		var failure = function(error:RpcError) {
-			require(error.code == "invalid_request" && !error.ambiguous, "Incomplete identity was not rejected before dispatch");
+			require(error.code() == "invalid_request" && !error.mayHaveRun(), "Incomplete identity was not rejected before dispatch");
 			failures++;
 		};
 		for (hex in ["8501a17703a26f7004a167050106a34e6577", "8501a17702a16503a26f7004a16706a34e6577"]) {
