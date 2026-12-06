@@ -21,7 +21,8 @@ class SettingsTabView implements View {
 		measure.onResolved(function(geometry) {
 			var bounds = geometry.viewportBounds();
 			var compact = bounds.width < 760;
-			if (tab.panel.compact != compact) { tab.panel.compact = compact; refresh(); }
+			// The panel's layout is fixed when it is made: the next frame's SettingsTab.syncStore replaces it.
+			if (tab.panel.wantedCompact != compact) { tab.panel.wantedCompact = compact; refresh(); }
 			if (target != null) resolved(bounds, target);
 		});
 		var node = context.build(new Column("settings-tab-content", [new KeyedView("settings", tab.panel)], style), measure);
