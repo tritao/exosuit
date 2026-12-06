@@ -459,6 +459,7 @@
     "../graphical/src/ui/LayoutMode.hx",
     "../graphical/src/ui/LocalScmSourceCache.hx",
     "../graphical/src/ui/MarkdownEmphasis.hx",
+    "../graphical/src/ui/MinimapViewportFade.hx",
     "../graphical/src/ui/NotificationPanel.hx",
     "../graphical/src/ui/PointerClickSequence.hx",
     "../graphical/src/ui/ProblemsPanel.hx",

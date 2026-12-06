@@ -15,8 +15,6 @@ import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.scroll.ScrollController;
-import haxeon.ui.widgets.scroll.ScrollbarVisibilityController;
-import haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.widgets.text.TextEditorLayout;
 import editor.Document;
@@ -93,11 +91,10 @@ class EditorMinimap implements View {
 			latest.invalidatePaint();
 		};
 		var visibility = context.resourceState(context.id("minimap-viewport-visibility:" + document.id),
-			function() return new ScrollbarVisibilityController(), function(value) value.dispose()).value;
+			function() return new MinimapViewportFade(), function(value) value.dispose()).value;
 		// While building, the node is not submitted yet and paints the current opacity: only later changes repaint it.
 		visibility.attach(context.animations, function() {});
-		visibility.configure(ScrollbarVisibility.Auto, context.environment.reducedMotion);
-		visibility.setAvailable(true);
+		visibility.configure(context.environment.reducedMotion);
 		visibility.attach(context.animations, repaint);
 		built.on(UiEventKind.HoverEnter, function(_) visibility.setHovered(true));
 		built.on(UiEventKind.HoverLeave, function(_) visibility.setHovered(false));
