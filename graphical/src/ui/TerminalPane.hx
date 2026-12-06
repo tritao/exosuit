@@ -183,14 +183,17 @@ class TerminalPane implements AgentTerminalPanel {
 
 	public function workspaceName():Null<String> return remoteBackend == null ? null : remoteBackend.name;
 
-	/** Bounded renderer state for lifecycle and browser acceptance diagnostics. */
+	/**
+		Renderer state for lifecycle and acceptance diagnostics: `lines` holds every row of the screen (not the
+		scrollback), so a check of the latest output finds it at the bottom of a tall terminal too.
+	**/
 	public function diagnosticState():Dynamic return {
 		width: resolvedWidth, height: resolvedHeight,
 		cellWidth: cellWidth, rowHeight: rowHeight,
 		cursorColumn: cursorColumn, cursorRow: cursorRow,
 		loading: remoteBackend != null && !remoteBackend.isSynchronized(),
 		win32Input: !closed && session.emulator.win32InputMode(),
-		lines: [for (index in 0...Std.int(Math.min(renderedRows.length, 32))) StringTools.rtrim(renderedRows[index].text)]
+		lines: [for (row in renderedRows) StringTools.rtrim(row.text)]
 	};
 
 	public function columns():Int
