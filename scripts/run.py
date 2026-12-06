@@ -8,10 +8,8 @@ import os
 import shutil
 import subprocess
 import sys
-import time
 from pathlib import Path
 
-import compiler_workers
 from exohost import library_path, library_variable
 from haxeon_cli import cli_command, run_cli
 from prepare_agent_naming import prepare
@@ -59,7 +57,6 @@ def main() -> int:
     agent_arguments = ["build", "--project", str(root_dir / "agent" / "haxeon.json")]
     if self_hosted:
         agent_arguments.append("--self-hosted")
-    started_at = time.time()
     try:
         # A missing or half-deleted haxeon/.tools (no ccache.exe the native caches launch through) is repaired with the
         # bootstrap scripts/build-windows.ps1 runs, instead of failing deep inside the Haxeon CLI. The pinned Haxe is not
@@ -68,8 +65,6 @@ def main() -> int:
             toolchain_repair.ensure(Path(os.environ.get("HAXEON_ROOT") or root_dir / "haxeon").expanduser().resolve())
         prepare(root_dir)
         status = run_cli(root_dir, agent_arguments)
-        # The agent's compiler worker would stay resident for its idle timeout; a live session starts the app's own.
-        compiler_workers.report(started_at)
         if status != 0:
             return status
     except OSError as error:
@@ -135,8 +130,6 @@ def main() -> int:
         launch_plan.unlink(missing_ok=True)
         command, environment = cli_command(root_dir, arguments, environment)
         status = subprocess.run(command, env=environment, check=False).returncode
-        # The app's compiler worker would stay resident for its idle timeout.
-        compiler_workers.report(started_at)
         if status != 0:
             return status
         return _launch(json.loads(launch_plan.read_text(encoding="utf-8")), environment)
