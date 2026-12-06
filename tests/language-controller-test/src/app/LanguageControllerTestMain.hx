@@ -99,6 +99,78 @@ class LanguageControllerTestMain {
 		Sys.println("PASS: lazy per-folder servers, nested routing, retained sessions, explicit Stop, external crash and configuration recovery");
 	}
 
+	/**
+		The server keeps what it typed until it exits, so it is given only the documents shown since it started, and edited
+		ones: a restored session's background tabs reach it once they are looked at or changed.
+	**/
+	static function shownDocumentsOnly(fake:String, base:String):Void {
+		var directory = base + "/shown";
+		if (!sys.FileSystem.exists(directory)) sys.FileSystem.createDirectory(directory);
+		for (name in ["A", "B", "C"]) File.saveContent('$directory/$name.hx', 'class $name {}
+');
+		var log = directory + "/events.jsonl";
+		File.saveContent(log, "");
+		var syntaxes = new SyntaxRegistry();
+		BuiltinSyntax.install(syntaxes);
+		var workspace = new Workspace(syntaxes);
+		workspace.addProject(directory);
+		var focus = new FocusManager(), root = HeadlessWorkbench.create(new Theme(), focus, workspace, new config.Settings()),
+			context = new CommandContext(root, focus, workspace.documents), processes = new ProcessManager(),
+			value = new config.Settings();
+		value.haxeonCommand = ["python3", fake, "--events", log];
+		var controller = new LanguageController(workspace, root, context, new CommandRegistry(), processes, "python3", (source, message) -> {},
+			[fake], true, () -> value);
+		var a = workspace.documents.open(directory + "/A.hx"), b = workspace.documents.open(directory + "/B.hx"),
+			c = workspace.documents.open(directory + "/C.hx");
+		// Restored tabs: B and C were opened, A is the one shown.
+		root.openDocument(b); root.openDocument(c); root.openDocument(a);
+		pump(controller, () -> { var service = controller.sessionFor(directory); return service != null && service.ready; }, 5);
+		for (_ in 0...20) controller.update(Sys.time());
+		require(openedNames(log).join(",") == "A.hx", "background tabs reached the server before being shown: " + openedNames(log));
+		b.buffer.replaceAllText("class B { var edited:Int; }
+");
+		pump(controller, () -> openedNames(log).indexOf("B.hx") >= 0, 3);
+		root.openDocument(c);
+		pump(controller, () -> openedNames(log).indexOf("C.hx") >= 0, 3);
+		require(openedNames(log).join(",") == "A.hx,B.hx,C.hx", "edited or shown documents were not given once: " + openedNames(log));
+		// Ten minutes with Haxe files open but none active stop the server; coming back to one starts a working one,
+		// given that file and the edited B, not C, which was shown to the server that stopped.
+		File.saveContent(directory + "/notes.txt", "notes\n");
+		var notes = workspace.documents.open(directory + "/notes.txt");
+		root.openDocument(notes);
+		var first = controller.sessionFor(directory);
+		controller.update(Sys.time() + 300);
+		require(controller.sessionFor(directory) == first && processes.activeCount() == 1, "server stopped before the background idle time");
+		controller.update(Sys.time() + 601);
+		require(controller.sessionFor(directory) == null, "server kept after ten minutes in the background");
+		pump(controller, () -> processes.activeCount() == 0, 3);
+		for (_ in 0...20) controller.update(Sys.time());
+		require(processes.activeCount() == 0, "server restarted with no Haxe file active");
+		var before = openedNames(log).length;
+		root.openDocument(a);
+		pump(controller, () -> { var service = controller.sessionFor(directory); return service != null && service != first && service.ready; }, 5);
+		pump(controller, () -> openedNames(log).slice(before).indexOf("A.hx") >= 0, 3);
+		for (_ in 0...20) controller.update(Sys.time());
+		var reopened = openedNames(log).slice(before);
+		require(reopened.indexOf("C.hx") < 0 && processes.activeCount() == 1,
+			"returning to a Haxe file did not give a fresh server only shown and edited files: " + reopened);
+		controller.shutdown();
+		require(processes.activeCount() == 0, "shutdown retained a process");
+		Sys.println("PASS: the server is given shown and edited documents only");
+	}
+
+	static function openedNames(path:String):Array<String> {
+		var names = [];
+		for (line in File.getContent(path).split("
+")) if (line.length > 0) {
+			var event:Dynamic = haxe.Json.parse(line);
+			if (Reflect.field(event, "method") != "textDocument/didOpen") continue;
+			var uri:String = Reflect.field(Reflect.field(Reflect.field(event, "params"), "textDocument"), "uri");
+			names.push(uri.substr(uri.lastIndexOf("/") + 1));
+		}
+		return names;
+	}
+
 	/** The root URI the client sends: a drive-letter path takes a third slash (file:///C:/...). */
 	static function fileUri(root:String):String
 		return ~/^[A-Za-z]:/.match(root) ? "file:///" + root : "file://" + root;
@@ -273,6 +345,7 @@ class LanguageControllerTestMain {
 		require(root.getPluginDecorations().forDocument(document).length == 0,
 			"stopped language service left diagnostic decorations behind");
 		folderLifecycle(workspace, root, context, processes, arguments[0], arguments[1]);
+		shownDocumentsOnly(arguments[0], arguments[1]);
 		processes.shutdown();
 
 		require(failures.length == 0, "language controller reported unexpected errors");

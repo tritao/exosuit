@@ -5,6 +5,7 @@ import command.CommandRegistry;
 import core.WorkbenchHost;
 import editor.BufferPosition;
 import editor.Document;
+import language.LanguageServerLauncher;
 import language.LanguageServiceClient;
 import language.LanguageLocation;
 import commandview.CommandViewProvider;
@@ -15,13 +16,21 @@ import workspace.Workspace;
 /**
 	User-facing ownership and commands for the optional Haxeon language server.
 
-	A folder's server (`haxeon lsp` and the LspMain it runs: about 200 MB) starts when a Haxe file of the folder is the
-	active document, not for every one open in the background, and stops once no Haxe file of the folder has been open
-	for IDLE_SECONDS. One started with the Start command stays until Stop.
+	A folder's server (Haxeon's LspMain, started directly by LanguageServerLauncher in a checkout) starts when a Haxe file of
+	the folder is the active document, not for every one open in the background. The server types every document it is
+	given and keeps what it typed until it exits (about 100 MB for one Exosuit file, 600-800 MB for six; closing a document
+	frees nothing), so it is given only the documents shown in an editor since it started, and edited ones: a restored
+	session's background tabs cost nothing until they are looked at.
+
+	It stops once no Haxe file of the folder has been open for IDLE_SECONDS, or none has been the active document for
+	BACKGROUND_IDLE_SECONDS; the next Haxe file made active starts a fresh one, which types only what is shown from then on.
+	One started with the Start command stays until Stop.
 **/
 class LanguageController {
 	/** How long a folder's server is kept with no Haxe file of the folder open. */
 	static inline final IDLE_SECONDS = 60.0;
+	/** How long a folder's server is kept while its Haxe files are open but none of them is the active document. */
+	static inline final BACKGROUND_IDLE_SECONDS = 600.0;
 
 	public final available:Bool;
 	public var onPresentationChanged:Void->Void = function() {};
@@ -152,9 +161,15 @@ class LanguageController {
 			if (old.path == project.root) { old.service.shutdown(); retiring.splice(index, 1); }
 		}
 		var service = new LanguageServiceClient(processes, workspace.documents, command[0], command.slice(1), project.root);
-		service.includesDocument = document -> { var owner = projectFor(document); return owner != null && owner.root == project.root; };
+		service.launcher = LanguageServerLauncher.forCommand(command, Sys.systemName() == "Windows");
 		service.verbose = value.haxeonVerbose;
 		var entry = new FolderLanguageSession(project.root, service, configurationSignature(value));
+		entry.activeAt = now;
+		// The server keeps every document it typed until it exits: it gets those shown since it started, and edited ones.
+		service.includesDocument = document -> {
+			var owner = projectFor(document);
+			return owner != null && owner.root == project.root && (entry.shown.exists(document.id) || document.dirty);
+		};
 		service.semanticTokensChanged = function() { if (sessions.get(project.root) == entry) onPresentationChanged(); };
 		service.editsApplied = function() { if (sessions.get(project.root) == entry) onPresentationChanged(); };
 		service.report = message -> {
@@ -232,6 +247,7 @@ class LanguageController {
 					launch(project, value, commandFor(value), now); entry = sessions.get(project.root);
 				}
 			}
+			if (entry != null) noteActive(entry, project, now);
 			if (entry != null && settings != null && !entry.explicit && unused(entry, project, now)) { retire(entry, now); continue; }
 			if (entry != null) {
 				entry.service.preferredDocument = activeDocument();
@@ -243,10 +259,22 @@ class LanguageController {
 		}
 	}
 
-	/** True once no Haxe file of `project` has been open for IDLE_SECONDS; looked at once a second. */
+	/** Records the active document when it is a Haxe file of `project`: the server is given it, and it is in use. */
+	function noteActive(entry:FolderLanguageSession, project:workspace.Project, now:Float):Void {
+		var active = activeDocument();
+		if (active == null || !isHaxe(active.path) || projectFor(active) != project) return;
+		entry.activeAt = now;
+		if (!entry.shown.exists(active.id)) entry.shown.set(active.id, true);
+	}
+
+	/**
+		True once no Haxe file of `project` has been open for IDLE_SECONDS, or none has been the active document for
+		BACKGROUND_IDLE_SECONDS; looked at once a second.
+	**/
 	function unused(entry:FolderLanguageSession, project:workspace.Project, now:Float):Bool {
 		if (now < entry.idleCheckAt) return false;
 		entry.idleCheckAt = now + 1;
+		if (now - entry.activeAt >= BACKGROUND_IDLE_SECONDS) return true;
 		for (document in workspace.documents.documents)
 			if (isHaxe(document.path) && projectFor(document) == project) { entry.unusedSince = -1; return false; }
 		if (entry.unusedSince < 0) entry.unusedSince = now;
@@ -582,6 +610,10 @@ private class FolderLanguageSession {
 	/** Since when no Haxe file of the folder is open (-1 while one is), and when to look again. */
 	public var unusedSince:Float = -1;
 	public var idleCheckAt:Float = 0;
+	/** When a Haxe file of the folder was last the active document. */
+	public var activeAt:Float = 0;
+	/** The documents (by id) shown as the active document since the server started: the ones it is given. */
+	public final shown:Map<Int, Bool> = [];
 	public function new(path:String, service:LanguageServiceClient, configuration:String) {
 		this.path = path; this.service = service; this.configuration = configuration;
 		owner = "language:haxeon:" + path;

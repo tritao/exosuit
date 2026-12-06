@@ -49,8 +49,15 @@ class LanguageServiceClient {
 
 	final processes:ProcessManager;
 	final documents:DocumentManager;
-	final executable:String;
-	final arguments:Array<String>;
+	var executable:String;
+	var arguments:Array<String>;
+	var environment:Null<Map<String, String>>;
+	/**
+		Finds the command to start before the first start (a checkout's `haxeon lsp` started without the CLI in between), or
+		null to start `executable` as given. Set before `start`.
+	**/
+	public var launcher:Null<LanguageServerLauncher>;
+	var launchAdopted:Bool = false;
 	final rootPath:String;
 	final states:Map<Int, LanguageDocumentState> = [];
 	var process:Null<OwnedProcess>;
@@ -88,8 +95,16 @@ class LanguageServiceClient {
 		clock = now;
 		if (transport != null) return true;
 		stopping = false; failureScheduled = false; readySince = -1;
+		var finding = launcher;
+		if (finding != null && !finding.done) {
+			// The command is known once the launcher's question exits; update() starts the server then.
+			status = "starting";
+			finding.begin(processes, rootPath, now);
+			if (!finding.poll(now)) return true;
+		}
+		if (finding != null) adoptLaunch(finding);
 		try {
-			process = processes.start(executable, arguments, rootPath);
+			process = processes.start(executable, arguments, rootPath, environment);
 		} catch (error:Dynamic) {
 			scheduleRestart(now, "could not start language server: " + Std.string(error));
 			return false;
@@ -123,6 +138,11 @@ class LanguageServiceClient {
 	public function update(now:Float):Void {
 		clock = now;
 		if (ready && readySince >= 0 && now - readySince >= 30) restartCount = 0;
+		var finding = launcher;
+		if (finding != null && !finding.done && !stopping && status == "starting") {
+			if (finding.poll(now)) start(now);
+			return;
+		}
 		var session = transport;
 		if (session != null) {
 			session.update(now);
@@ -140,6 +160,7 @@ class LanguageServiceClient {
 		restartAt = -1;
 		var session = transport;
 		if (session == null) {
+			if (launcher != null && !launcher.done) launcher.cancel();
 			retireSession();
 			return;
 		}
@@ -154,6 +175,7 @@ class LanguageServiceClient {
 	/** Releases process and subscriptions immediately when the owning application exits. */
 	public function shutdown():Void {
 		stopping = true; ready = false; restartAt = -1;
+		if (launcher != null && !launcher.done) launcher.cancel();
 		var session = transport;
 		transport = null;
 		if (session != null) session.close();
@@ -646,6 +668,16 @@ class LanguageServiceClient {
 			if (from != null && to != null && from.line >= 0 && from.column >= 0 && to.line >= 0 && to.column >= 0 && !to.before(from)) result.push(new LanguageLocation(path, from, to));
 		}
 		return result;
+	}
+
+	/** Takes the launcher's command once it is final; the first time, logs a fallback to the command as given. */
+	function adoptLaunch(finding:LanguageServerLauncher):Void {
+		if (launchAdopted) return;
+		launchAdopted = true;
+		executable = finding.command[0];
+		arguments = finding.command.slice(1);
+		environment = finding.environment;
+		if (finding.fallback.length > 0) log("Haxeon LSP: starting `" + [executable].concat(arguments).join(" ") + "` (" + finding.fallback + ")");
 	}
 
 	function scheduleRestart(now:Float, message:String):Void {
