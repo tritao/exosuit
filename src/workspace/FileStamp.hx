@@ -16,6 +16,9 @@ class FileStamp {
 		this.changed = changed;
 	}
 
+	public function byteSize():Int
+		return size;
+
 	public function equals(other:Null<FileStamp>):Bool
 		return other != null && size == other.size && modified == other.modified && changed == other.changed;
 

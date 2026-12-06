@@ -19,6 +19,7 @@ class WorkspaceSearchJob implements JobTask {
 	var cursor:Int = 0;
 	var retained:Int = 0;
 	var cancelled:Bool = false;
+	var buffer:Null<haxe.io.Bytes>;
 
 	public function new(owner:WorkspaceSearch, generation:Int, workspace:Workspace, query:String, options:SearchOptions, maximum:Int,
 			?scoped:Array<ProjectNode>) {
@@ -52,17 +53,27 @@ class WorkspaceSearchJob implements JobTask {
 			}
 		if (text == null) {
 			try {
-				var bytes = workspace.fileSystem.readBytes(file.path);
-				if (bytes.length > MAX_FILE_UNITS) {
+				// An oversized file is skipped before it is read: reading it costs its size for nothing.
+				var stamp = workspace.fileSystem.stamp(file.path);
+				if (stamp != null && stamp.byteSize() > MAX_FILE_UNITS) {
 					owner.publish(generation, [], 'Skipped oversized file: "' + file.path + '"');
 					return finishIfDone();
 				}
-				for (index in 0...bytes.length)
+				// One buffer for every file of the search, one byte longer than the largest file it takes.
+				if (buffer == null) buffer = haxe.io.Bytes.alloc(MAX_FILE_UNITS + 1);
+				var bytes = buffer, length = workspace.fileSystem.readInto(file.path, bytes);
+				if (length < 0 || length > MAX_FILE_UNITS) {
+					owner.publish(generation, [], 'Skipped oversized file: "' + file.path + '"');
+					return finishIfDone();
+				}
+				for (index in 0...length)
 					if (bytes.get(index) == 0) {
 						owner.publish(generation, [], 'Skipped binary file: "' + file.path + '"');
 						return finishIfDone();
 					}
-				text = bytes.toString();
+				// Most files hold no match: those are not decoded.
+				if (!pattern.mayMatch(bytes, length)) return finishIfDone();
+				text = bytes.getString(0, length);
 			} catch (error:Dynamic) {
 				owner.publish(generation, [], 'Unreadable file: "' + file.path + '"');
 				return finishIfDone();

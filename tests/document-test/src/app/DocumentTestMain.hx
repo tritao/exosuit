@@ -535,6 +535,29 @@ class DocumentTestMain {
 		options.caseSensitive = false;
 		options.wholeWord = true;
 		require(DocumentSearch.find(searched, "alpha", options).length == 3, "whole-word search failed");
+		// Matches on later lines, several on one line, CRLF line ends, and a text with none.
+		var lined = DocumentSearch.findText("lines.txt", "none here\r\nx Alpha y alpha\r\n\r\nalpha", "alpha", options);
+		require(lined.length == 3 && lined[0].line == 1 && lined[0].column == 2 && lined[1].line == 1 && lined[1].column == 10
+			&& lined[1].preview == "x Alpha y alpha" && lined[2].line == 3 && lined[2].column == 0 && lined[0].matchedText == "Alpha",
+			"whole-text literal search positions failed");
+		require(DocumentSearch.findText("none.txt", "beta\ngamma", "alpha", options).length == 0, "a text without the query matched");
+		// The workspace search's byte prefilter: it may let a file through, never drop one with a match.
+		var bytes = haxe.io.Bytes.ofString("x ALPHA y\n😀 Kelvin K");
+		require(new search.SearchPattern("alpha", options).mayMatch(bytes, bytes.length), "prefilter dropped a case-folded match");
+		var plain = haxe.io.Bytes.ofString("x ALPHA y
+😀 alphabet");
+		require(!new search.SearchPattern("beta", options).mayMatch(plain, plain.length), "prefilter passed a file without the query");
+		require(new search.SearchPattern("beta", options).mayMatch(bytes, bytes.length), "prefilter dropped a file with the Kelvin sign");
+		require(new search.SearchPattern("kelvin k", options).mayMatch(bytes, bytes.length), "prefilter dropped a Kelvin-sign match");
+		require(DocumentSearch.findText("k.txt", "Kelvin K", "kelvin k", options).length == 1, "Kelvin sign did not fold to k");
+		var fileBytes = sys.io.File.getBytes(Sys.programPath().split("\\").join("/").split("/tests/")[0] + "/src/search/SearchPattern.hx");
+		require(new search.SearchPattern("textoffsetmap", options).mayMatch(fileBytes, fileBytes.length) == false
+			&& new search.SearchPattern("searchpattern", options).mayMatch(fileBytes, fileBytes.length), "prefilter on a file read from disk failed");
+		options.caseSensitive = true;
+		require(new search.SearchPattern("😀 Kel", options).mayMatch(bytes, bytes.length), "prefilter dropped a non-ASCII match");
+		require(!new search.SearchPattern("alpha", options).mayMatch(bytes, bytes.length), "case-sensitive prefilter folded case");
+		require(!new search.SearchPattern("y\n😀 Kelvin K!", options).mayMatch(bytes, bytes.length), "prefilter passed a longer query");
+		options.caseSensitive = false;
 		require(DocumentSearch.replaceAll(searched, searchedSelection, "alpha", "beta", options) == 3, "replace-all count failed");
 		require(searched.buffer.text == "beta beta alphabet\n😀 beta", "replace-all content failed");
 		require(searched.buffer.undo(searchedSelection) && searched.buffer.text == "Alpha alpha alphabet\n😀 alpha", "replace-all was not one undo transaction");

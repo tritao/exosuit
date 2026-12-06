@@ -7,6 +7,8 @@ class SearchPattern {
 	final query:String;
 	final options:SearchOptions;
 	final expression:Null<EReg>;
+	/** The literal query as UTF-8, lower-case when case is ignored; null when mayMatch cannot tell (see there). */
+	final literalBytes:Null<haxe.io.Bytes>;
 
 	/**
 		Throws a message for the search to show, after "Invalid search pattern: ", when `query` is a regular expression
@@ -16,6 +18,42 @@ class SearchPattern {
 		this.query = query;
 		this.options = options.copy();
 		expression = options.regularExpression ? compile(query, options.caseSensitive) : null;
+		var ascii = true;
+		for (index in 0...query.length) if (StringTools.fastCodeAt(query, index) >= 128) ascii = false;
+		literalBytes = expression != null || query.length == 0 || !options.caseSensitive && !ascii ? null
+			: haxe.io.Bytes.ofString(options.caseSensitive ? query : query.toLowerCase());
+	}
+
+	/**
+		False only when the first `length` bytes of a UTF-8 file cannot hold a match, so a workspace search skips decoding
+		a file without one (most files). Looks for a literal query's bytes, folding ASCII case when case is ignored; a
+		regular expression or a case-ignoring non-ASCII query is always looked for in the text. Case-ignoring, a file with
+		the Kelvin sign or a capital I with a dot, the two characters whose lower case is ASCII, is also looked through.
+	**/
+	public function mayMatch(bytes:haxe.io.Bytes, length:Int):Bool {
+		var needle = literalBytes;
+		if (needle == null) return true;
+		var count = needle.length, first = needle.get(0), fold = !options.caseSensitive, last = length - count, index = 0;
+		while (index <= last) {
+			var code = bytes.get(index);
+			if (fold && code >= 65 && code <= 90) code += 32;
+			if (code == first) {
+				var offset = 1;
+				while (offset < count) {
+					var next = bytes.get(index + offset);
+					if (fold && next >= 65 && next <= 90) next += 32;
+					if (next != needle.get(offset)) break;
+					offset++;
+				}
+				if (offset == count) return true;
+			}
+			index++;
+		}
+		if (fold) for (index in 0...length - 1) {
+			var code = bytes.get(index), next = bytes.get(index + 1);
+			if (code == 0xC4 && next == 0xB0 || code == 0xE2 && next == 0x84 && index + 2 < length && bytes.get(index + 2) == 0xAA) return true;
+		}
+		return false;
 	}
 
 	static function compile(query:String, caseSensitive:Bool):EReg {
@@ -35,6 +73,13 @@ class SearchPattern {
 	public function findText(path:String, text:String, ?document:Document, revision:Int = -1):Array<SearchMatch> {
 		var result:Array<SearchMatch> = [];
 		if (query.length == 0) return result;
+		if (expression == null && query.indexOf("\n") < 0 && (options.caseSensitive || query.toLowerCase().length == query.length)) {
+			var haystack = options.caseSensitive ? text : text.toLowerCase();
+			if (haystack.length == text.length) {
+				findLiteralText(path, text, haystack, document, revision, result);
+				return result;
+			}
+		}
 		var lines = text.split("\n");
 		for (lineIndex in 0...lines.length)
 			if (expression == null)
@@ -42,6 +87,35 @@ class SearchPattern {
 			else
 				findRegularExpression(path, lines[lineIndex], lineIndex, expression, document, revision, result);
 		return result;
+	}
+
+	/**
+		findLiteral over a whole text at once, with the same matches: `haystack` is `text` lower-cased when the search
+		ignores case (the same length). A workspace search reads every file of the folder and most hold no match: one
+		search of the text replaces splitting it into lines and lower-casing each one, and only a line with a match is cut
+		out. The per-line way was ~80% of what the window allocated while a workspace search ran.
+	**/
+	function findLiteralText(path:String, text:String, haystack:String, document:Null<Document>, revision:Int, result:Array<SearchMatch>):Void {
+		var needle = options.caseSensitive ? query : query.toLowerCase();
+		var column = haystack.indexOf(needle, 0);
+		var lineIndex = 0, lineStart = 0, line:Null<String> = null;
+		while (column >= 0) {
+			// Count the line breaks before the match since the start of the line of the last one.
+			var nextBreak = text.indexOf("\n", lineStart);
+			while (nextBreak >= 0 && nextBreak < column) {
+				lineIndex++;
+				lineStart = nextBreak + 1;
+				line = null;
+				nextBreak = text.indexOf("\n", lineStart);
+			}
+			if (line == null) line = text.substring(lineStart, nextBreak < 0 ? text.length : nextBreak);
+			var at = column - lineStart;
+			if (!options.wholeWord || isBoundary(line, at - 1) && isBoundary(line, at + query.length)) {
+				var matched = line.substring(at, at + query.length);
+				result.push(new SearchMatch(path, lineIndex, at, query.length, StringTools.trim(line), matched, document, revision, [matched]));
+			}
+			column = haystack.indexOf(needle, column + needle.length);
+		}
 	}
 
 	function findLiteral(path:String, line:String, lineIndex:Int, document:Null<Document>, revision:Int, result:Array<SearchMatch>):Void {

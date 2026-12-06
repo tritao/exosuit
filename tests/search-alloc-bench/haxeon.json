@@ -1,0 +1,11 @@
+{
+	"version": 1,
+	"package": { "name": "exosuit-search-alloc-bench" },
+	"entry": "app.SearchAllocBench",
+	"sourceRoots": ["src"],
+	"dependencies": {
+		"pragtical_hx": { "path": "../.." }
+	},
+	"target": "host",
+	"outputDir": "build"
+}

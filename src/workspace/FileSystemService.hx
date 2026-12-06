@@ -66,6 +66,28 @@ class FileSystemService implements EditorFileSystem {
 	public function readBytes(path:String):Bytes
 		return File.getBytes(path);
 
+	/**
+		Reads `path` into the start of `into` without allocating its content: the byte count, or -1 when the file does not
+		fit (`into` is full). Throws when it cannot be read. A workspace search reads every file of a folder with one buffer.
+	**/
+	public function readInto(path:String, into:Bytes):Int {
+		var file = switch std.fs.FileHandle.open(path, std.fs.OpenMode.Read) {
+			case Ok(opened): opened;
+			case Err(error): throw 'Could not read "$path": ${error.describe()}';
+		};
+		var total = 0, failure:Null<String> = null;
+		while (total < into.length) {
+			switch file.read(into, total, into.length - total) {
+				case Ok(0): break;
+				case Ok(count): total += count;
+				case Err(error): failure = 'Could not read "$path": ${Std.string(error)}'; break;
+			}
+		}
+		file.dispose();
+		if (failure != null) throw failure;
+		return total == into.length ? -1 : total;
+	}
+
 	public function writeAtomic(path:String, content:String):Bool {
 		try {
 			core.LocalFiles.writeAtomic(path, content);
