@@ -74,7 +74,7 @@ class EditorMinimap implements View {
 
 	public function body(context:BuildContext):ViewRoot return makeNode(context);
 
-	/** The minimap's node itself, for the editor pane, which places it over the text after layout. */
+	/** The minimap's node itself, for the editor pane, which places it over the text. */
 	public function makeNode(context:BuildContext):RenderNode {
 		if (resolvedLayout == null) model.update(document);
 		var layoutStyle = new LayoutStyle();
@@ -88,12 +88,9 @@ class EditorMinimap implements View {
 		node = built;
 		built.focusable = true;
 		// The overlay and the preview tile are painted from the scroll offset and the overlay's opacity, read when the node
-		// paints. A scroll or fade repaints this node in place (as ScrollView's scrollbars do), so it rebuilds nothing.
-		var repaint = function() {
-			var latest = RenderNode.latest(built);
-			context.willEditRetained(latest);
-			latest.invalidatePaint();
-		};
+		// paints. A scroll or fade invalidates this node's paint, as haxeon's PlotView does for its data, so it rebuilds
+		// nothing and changes no layout.
+		var repaint = function() RenderNode.latest(built).invalidatePaint();
 		var visibility = context.resourceState(context.id("minimap-viewport-visibility:" + document.id),
 			function() return new MinimapViewportFade(), function(value) value.dispose()).value;
 		// While building, the node is not submitted yet and paints the current opacity: only later changes repaint it.
@@ -156,8 +153,9 @@ class EditorMinimap implements View {
 			canvas.fillRectIfPositive(new Rect(0, top, 2, Math.max(2, visible)), color(theme.scrollbar, 0.8 * visibility.opacity));
 		});
 		var navigate = function(event:UiEvent) {
-			if (built.resolved == null) return;
-			var mapping = mapGeometry(built.resolved.height);
+			var geometry = built.resolved;
+			if (geometry == null) return;
+			var mapping = mapGeometry(geometry.height);
 			var target = mapping.scrollAt(event.localY - dragOffset);
 			scroll.jumpTo(scroll.offsetX, target);
 			repaint();
@@ -165,8 +163,9 @@ class EditorMinimap implements View {
 			event.stopPropagation();
 		};
 		built.on(UiEventKind.PointerDown, function(event) {
-			if (event.button != 0 || built.resolved == null) return;
-			var mapping = mapGeometry(built.resolved.height);
+			var geometry = built.resolved;
+			if (event.button != 0 || geometry == null) return;
+			var mapping = mapGeometry(geometry.height);
 			var top = mapping.thumbTop(scroll.offsetY);
 			if (event.localY >= top && event.localY <= top + mapping.thumbHeightAt(scroll.offsetY))
 				dragOffset = event.localY - top;
