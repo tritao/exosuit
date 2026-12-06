@@ -34,6 +34,11 @@ private class StatusFixture implements haxeon.ui.core.View {
 @:access(haxeon.ui.core.RenderNode)
 class StatusBarTestMain {
 	static function require(value:Bool, message:String):Void { if (!value) throw message; }
+	static function drawn(node:RenderNode):Bool {
+		var at:Null<RenderNode> = node;
+		while (at != null) { if (!at.layout.style.visible) return false; at = at.parent; }
+		return true;
+	}
 	static function main():Int {
 		var fonts = haxeon.ui.FontCollection.create();
 		fonts.add(testing.TestFonts.sans());
@@ -50,7 +55,10 @@ class StatusBarTestMain {
 			var ellipsis = new haxeon.ui.widgets.text.MiddleEllipsisText("single-line-regression", status, false,
 				haxeon.ui.core.TextStyleOverride.text(12));
 			var ellipsisRoot = context.submit(ellipsis, new LayoutFrame(70, 26));
-			require(ellipsisRoot.layout.paragraphStyle.wrap == TextWrap.None && ellipsisRoot.layout.text != status,
+			// Layout cuts the text (haxeon ac7fd5c05): the node keeps the whole text, and what is drawn is the resolved shownText.
+			var resolved = ellipsisRoot.resolved;
+			var shown = resolved == null ? null : resolved.shownText;
+			require(ellipsisRoot.layout.paragraphStyle.wrap == TextWrap.None && shown != null && shown != status,
 				"font-only override or first-frame ellipsis allowed an overflowing message");
 			for (remote in [false, true]) for (toast in [false, true]) for (unread in [0, 100]) {
 				var center = new feedback.NotificationCenter();
@@ -81,7 +89,8 @@ class StatusBarTestMain {
 						previousRight = bounds.x + bounds.width;
 					}
 					var cursorShown = false;
-					root.walk(function(node) { if (node.layout.style.visible && node.layout.text != null && node.layout.text.indexOf("Ln 12345") == 0) cursorShown = true; });
+					// Shown means drawn: the slot hides the cursor's tooltip root, and the label inside it keeps its own style.
+					root.walk(function(node) { if (drawn(node) && node.layout.text != null && node.layout.text.indexOf("Ln 12345") == 0) cursorShown = true; });
 					if (width == 1000) require(cursorShown, "cursor position missing from a wide status bar");
 					if (width < 400) require(!cursorShown, "cursor position crowded a narrow status bar at " + width);
 					var bell:RenderNode = null, message:RenderNode = null, dismiss:RenderNode = null, connection:RenderNode = null, indentation:RenderNode = null;
@@ -95,10 +104,12 @@ class StatusBarTestMain {
 						if (semantics != null && semantics.label == (toast ? "Show notification details: " + notice.message : status)) message = node;
 						if (node.layout.text != null && node.layout.text.length > 0) {
 							require(node.layout.paragraphStyle.wrap == TextWrap.None, "status text may wrap: " + node.layout.text);
-							var layout = TextLayout.create(fonts, node.layout.text, 100000, node.layout.textStyle, node.layout.paragraphStyle);
+							// What is drawn: layout's cut when the text did not fit (haxeon ac7fd5c05), else the text.
+							var geometry:haxeon.ui.ResolvedLayoutItem = cast node.resolved;
+							var drawnText = geometry.shownText != null ? geometry.shownText : node.layout.text;
+							var layout = TextLayout.create(fonts, drawnText, 100000, node.layout.textStyle, node.layout.paragraphStyle);
 							var measured = layout.measure(); layout.dispose();
 							require(measured.height <= 22.1, "status text broke onto another line");
-							var geometry:haxeon.ui.ResolvedLayoutItem = cast node.resolved;
 							require(measured.width <= geometry.width + 0.1, "status label paints beyond allocated width at " + width);
 						}
 						for (child in node.children) visit(child);
