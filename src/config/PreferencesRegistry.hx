@@ -23,7 +23,7 @@ class PreferencesRegistry {
 			var options = new SettingOptions();
 			options.advanced = true; options.tooltip = "JSON array; changes apply when the value is valid.";
 			options.restartRequired = true;
-			if (!projectOnly) registry.add(new ArraySettingDefinition("editor/fonts/font_fallback_paths", PropertyType.Text, PropertyValue.Text(haxe.Json.stringify(defaults.fontFallbackPaths)), options));
+			if (!projectOnly) registry.define("editor/fonts/font_fallback_paths", PropertyType.Text, PropertyValue.Text(haxe.Json.stringify(defaults.fontFallbackPaths)), options);
 		}
 		{
 			var options = new SettingOptions();
@@ -147,7 +147,7 @@ class PreferencesRegistry {
 		{
 			var options = new SettingOptions();
 			options.advanced = true; options.tooltip = "JSON array; changes apply when the value is valid.";
-			registry.add(new ArraySettingDefinition("languages/haxeon/command", PropertyType.Text, PropertyValue.Text(haxe.Json.stringify(defaults.haxeonCommand)), options));
+			registry.define("languages/haxeon/command", PropertyType.Text, PropertyValue.Text(haxe.Json.stringify(defaults.haxeonCommand)), options);
 		}
 		{
 			var options = new SettingOptions();
@@ -156,7 +156,7 @@ class PreferencesRegistry {
 		{
 			var options = new SettingOptions();
 			options.advanced = true; options.tooltip = "JSON array; changes apply when the value is valid.";
-			registry.add(new ArraySettingDefinition("files/explorer/excluded_names", PropertyType.Text, PropertyValue.Text(haxe.Json.stringify(defaults.excludedNames)), options));
+			registry.define("files/explorer/excluded_names", PropertyType.Text, PropertyValue.Text(haxe.Json.stringify(defaults.excludedNames)), options);
 		}
 		{
 			var options = new SettingOptions();
@@ -336,13 +336,13 @@ class PreferencesRegistry {
 		{
 			var options = new SettingOptions();
 			options.advanced = true; options.tooltip = "JSON array; changes apply when the value is valid.";
-			if (!projectOnly) registry.add(new ArraySettingDefinition("editor/keyboard/keybindings", PropertyType.Text, PropertyValue.Text("[]"), options));
+			if (!projectOnly) registry.define("editor/keyboard/keybindings", PropertyType.Text, PropertyValue.Text("[]"), options);
 		}
 		if (!projectOnly) {
 			var options = new SettingOptions();
 			options.tooltip = "Command IDs whose shortcuts run in the application while a terminal is focused. Add IDs to the defaults, or prefix an ID with '-' to send its keys to the terminal. Domain IDs may omit 'exosuit.'.";
-			registry.add(new ArraySettingDefinition("terminal/keyboard/commands_to_skip_shell", PropertyType.Text,
-				PropertyValue.Text(haxe.Json.stringify(defaults.terminalCommandsToSkipShell)), options));
+			registry.define("terminal/keyboard/commands_to_skip_shell", PropertyType.Text,
+				PropertyValue.Text(haxe.Json.stringify(defaults.terminalCommandsToSkipShell)), options);
 		}
 		if (!projectOnly) {
 			var options = new SettingOptions();
@@ -368,9 +368,47 @@ class PreferencesRegistry {
 			var options = new SettingOptions();
 			options.label = "Relay URL";
 			options.tooltip = "HTTPS address of the relay Worker that carries remote access (phone, browser). Empty uses the default. Changing it applies to the next \"Enable remote access\"; a machine already set up must be disconnected first (Remote Access panel, \"Use a different relay\").";
-			registry.add(new RelayUrlSettingDefinition(RelayUrl.SETTING, PropertyType.Text, PropertyValue.Text(""), options));
+			registry.define(RelayUrl.SETTING, PropertyType.Text, PropertyValue.Text(""), options);
 		}
 		return registry;
+	}
+
+	/**
+		Why `value` cannot be stored in `definition`, or null: the definition's own checks, then Exosuit's rules for the
+		settings that hold a JSON array of strings (keybindings and the language server command more strictly) and for the
+		relay URL. UIKit registers settings only through `define`, so these rules live here and `PreferencesStore` applies
+		them on every write and load, as a custom definition's `validate` did.
+	**/
+	public static function validate(definition:SettingDefinition, value:PropertyValue):Null<String> {
+		var error = definition.validate(value);
+		return error != null ? error : exosuitRule(definition.path, value);
+	}
+
+	/** Whether `path` has a rule of Exosuit's beyond its definition's own checks. */
+	public static function hasExosuitRule(path:String):Bool
+		return ARRAY_SETTINGS.indexOf(path) >= 0 || path == RelayUrl.SETTING;
+
+	static final ARRAY_SETTINGS = ["editor/fonts/font_fallback_paths", "languages/haxeon/command", "files/explorer/excluded_names",
+		"editor/keyboard/keybindings", "terminal/keyboard/commands_to_skip_shell"];
+
+	static function exosuitRule(path:String, value:PropertyValue):Null<String> {
+		if (path == RelayUrl.SETTING)
+			return switch (value) {
+				case Text(text): RelayUrl.validate(text);
+				default: "Expected text";
+			};
+		if (ARRAY_SETTINGS.indexOf(path) < 0) return null;
+		switch (value) {
+			case Text(text):
+				try {
+					var items = strings(text);
+					if (path == "editor/keyboard/keybindings") bindings(text);
+					if (path == "languages/haxeon/command" && items.length > 0 && StringTools.trim(items[0]).length == 0)
+						throw "Language server executable cannot be empty";
+					return null;
+				} catch (error:Dynamic) { return Std.string(error); }
+			default: return "Expected a JSON array of strings";
+		}
 	}
 
 	public static function snapshot(store:SettingsStore, ?base:Settings):Settings {
@@ -505,33 +543,4 @@ class PreferencesRegistry {
 			case "pagedown": Platform.KEY_PAGE_DOWN; case "slash": Platform.KEY_SLASH; default: 0;
 		};
 
-}
-
-private class ArraySettingDefinition extends SettingDefinition {
-	override public function validate(value:PropertyValue):Null<String> {
-		var error = super.validate(value);
-		if (error != null) return error;
-		switch (value) {
-			case Text(text):
-				try {
-					var items = PreferencesRegistry.strings(text);
-					if (path == "editor/keyboard/keybindings") PreferencesRegistry.bindings(text);
-					if (path == "languages/haxeon/command" && items.length > 0 && StringTools.trim(items[0]).length == 0)
-						throw "Language server executable cannot be empty";
-					return null;
-				} catch (error:Dynamic) { return Std.string(error); }
-			default: return "Expected a JSON array of strings";
-		}
-	}
-}
-
-private class RelayUrlSettingDefinition extends SettingDefinition {
-	override public function validate(value:PropertyValue):Null<String> {
-		var error = super.validate(value);
-		if (error != null) return error;
-		return switch (value) {
-			case Text(text): RelayUrl.validate(text);
-			default: "Expected text";
-		};
-	}
 }
