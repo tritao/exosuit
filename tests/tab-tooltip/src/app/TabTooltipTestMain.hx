@@ -335,7 +335,7 @@ class TabTooltipTestMain {
 		for (fontSize in [11.0, 13.0, 13.5, 17.25]) {
 			var style = new haxeon.ui.TextStyle(fontSize);
 			var paragraph = new haxeon.ui.TextStyle.ParagraphStyle(haxeon.ui.TextStyle.TextWrap.None);
-			var layout = haxeon.ui.TextLayout.createStyled(fonts, "Open", 10000, style, paragraph);
+			var layout = haxeon.ui.TextLayout.create(fonts, "Open", 10000, style, paragraph);
 			var fullWidth = layout.measure().width;
 			for (middle in [false, true]) {
 				for (available in [fullWidth + 0.5, fullWidth, fullWidth - 0.5, 1.0, 0.0]) {

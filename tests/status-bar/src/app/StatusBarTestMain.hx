@@ -94,7 +94,7 @@ class StatusBarTestMain {
 						if (semantics != null && semantics.label == (toast ? "Show notification details: " + notice.message : status)) message = node;
 						if (node.layout.text != null && node.layout.text.length > 0) {
 							require(node.layout.paragraphStyle.wrap == TextWrap.None, "status text may wrap: " + node.layout.text);
-							var layout = TextLayout.createStyled(fonts, node.layout.text, 100000, node.layout.textStyle, node.layout.paragraphStyle);
+							var layout = TextLayout.create(fonts, node.layout.text, 100000, node.layout.textStyle, node.layout.paragraphStyle);
 							var measured = layout.measure(); layout.dispose();
 							require(measured.height <= 22.1, "status text broke onto another line");
 							var geometry:haxeon.ui.ResolvedLayoutItem = cast node.resolved;

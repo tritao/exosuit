@@ -257,7 +257,7 @@ class CodexMarkdownView implements View {
               spaceWidth = size / 3;
               if (context.fonts != null) {
                 var typography = context.resolveTextRole(TextRole.Body, TextStyleOverride.text(size));
-                var probe = TextLayout.createStyled(context.fonts, "x x", 1000, typography.textStyle, typography.paragraphStyle);
+                var probe = TextLayout.create(context.fonts, "x x", 1000, typography.textStyle, typography.paragraphStyle);
                 spaceWidth = probe.caret(new TextPosition(2, 0)).x - probe.caret(new TextPosition(1, 0)).x;
                 probe.dispose();
               }
