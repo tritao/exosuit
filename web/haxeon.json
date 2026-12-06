@@ -468,6 +468,7 @@
     "../graphical/src/ui/ResourceDecorationBadge.hx",
     "../graphical/src/ui/ResourceViewIdentity.hx",
     "../graphical/src/ui/ResponsiveLayout.hx",
+    "../graphical/src/ui/RevisionScope.hx",
     "../graphical/src/ui/RootChangeDetector.hx",
     "../graphical/src/ui/ScmBranchController.hx",
     "../graphical/src/ui/ScmDirectoryWatch.hx",
