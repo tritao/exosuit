@@ -40,6 +40,15 @@ private typedef Pending = {var attempt:NativeAttempt; var done:NativeKitByteStre
 
 /** Observes the shared NativeKit event pump; never steals another subsystem's events. */
 class NativeRpcHub {
+	/** The connect failure logged last, so a link retrying against a missing endpoint logs it once, not on every retry. */
+	static var loggedConnectFailure:Null<String> = null;
+
+	static function logConnectFailure(reason:String):Void {
+		if (reason == loggedConnectFailure) return;
+		loggedConnectFailure = reason;
+		Sys.println('exosuit-transport: connect failed: $reason');
+	}
+
 	/**
 		NK_TRANSPORT_ERROR_RECEIVE_OVERFLOW: more arrived than the stream's receive buffer holds while it was not read. A
 		NativeKit stream reads its peer as fast as the peer writes and ends instead of making it wait.
@@ -82,8 +91,8 @@ class NativeRpcHub {
 			throw "RPC transport hub unavailable";
 		var opened = NativeKit.nk_transport_connect(options);
 		if (opened.status != NativeResult.Ok) {
-			// The callers show their own message for connect_failed; the native reason goes to the log.
-			Sys.println('exosuit-transport: connect failed (${(cast opened.status : Int)}): ${NativeKit.nk_last_error()}');
+			// The callers show their own message for connect_failed; the native reason goes to the log, once until it changes.
+			logConnectFailure('(${(cast opened.status : Int)}): ${NativeKit.nk_last_error()}');
 			done(null, "connect_failed");
 			return new CompletedAttempt();
 		}
@@ -183,6 +192,7 @@ class NativeRpcHub {
 					if (connecting != null && !connecting.attempt.complete) {
 						pending.remove(key);
 						connecting.attempt.complete = true;
+						loggedConnectFailure = null;
 						connecting.done(byteStream, null);
 					}
 				} else if (kind == EventKind.TransportFailed || kind == EventKind.TransportClosed) {
@@ -195,7 +205,7 @@ class NativeRpcHub {
 						pending.remove(key);
 						connecting.attempt.complete = true;
 						byteStream.close();
-						Sys.println('exosuit-transport: connect failed: ${byteStream.failure ?? "closed"}');
+						logConnectFailure(byteStream.failure ?? "closed");
 						connecting.done(null, "connect_failed");
 					} else
 						byteStream.close();
