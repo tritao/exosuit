@@ -9,6 +9,18 @@ and the status.
 
 ## Open
 
+### The language server writes text-mode standard output on Windows (found 2026-12-06, goal-1206 t3-mem)
+
+- **Symptom:** every LSP frame from `out/tools/LspMain-*.hl` starts `Content-Length: N\r\r\n\r\r\n`; a client that
+  looks for `\r\n\r\n` never finds a header. Exosuit's language client ended the server after 8 KiB and restarted it
+  every ~30 s, so on main (haxeon fbfdda405) the Haxe language features never became ready on Windows.
+- **Repro:** start `hl.exe out/tools/LspMain-<key>.hl --stdlib=<haxeon>/stdlib`, send `initialize`, read the raw bytes.
+- **Cause:** `LspMain.binaryStdio` is `@:hlNative("haxeon_runtime", "__sys_binary_stdio")` only under
+  `#if (hl && !haxeon)`; the tool is built by Haxeon, so the switch is an empty function and the C runtime keeps
+  stdout in text mode (each `\n` becomes `\r\n`).
+- **Workaround:** Exosuit's JsonRpcTransport accepts any number of `\r` before a header line's `\n`.
+- **Status:** open in haxeon: binary stdio should also be set when Haxeon builds LspMain.
+
 Found during the port to haxeon upstream `ff7e29aac` + our commits (`exosuit-upstream` 5d2c7ab19), 2026-11-17. Each
 entry has the minimal source.
 
