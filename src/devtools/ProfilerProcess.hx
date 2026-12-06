@@ -1,7 +1,9 @@
 package devtools;
 
 import haxe.io.Bytes;
-import sys.io.ChildProcess;
+import process.ChildProcesses;
+import std.process.Child;
+import std.process.Command;
 
 /** Nonblocking adapter for the shared HLDI implementation. Heavy decoding stays outside the viewer UI thread. */
 class ProfilerProcess {
@@ -10,7 +12,7 @@ class ProfilerProcess {
 	public var revision(default, null) = 0;
 	public var recording(default, null) = false;
 	public var report(default, null) = "";
-	final process:ChildProcess;
+	final process:Child;
 	final buffer = Bytes.alloc(16384);
 	var input = "";
 	var outgoing = "";
@@ -24,7 +26,8 @@ class ProfilerProcess {
 		#if wasm
 		throw "A Wasm module cannot start the profiler bridge";
 		#else
-		process = sys.io.ChildProcess.spawn(runtime, [bridge, exohost.ExohostKind.ExohostKinds.HELPER_MARKER + "profiler-bridge"]);
+		process = ChildProcesses.start(new Command(runtime).args([bridge, exohost.ExohostKind.ExohostKinds.HELPER_MARKER + "profiler-bridge"])
+			.stdin(Pipe).stdout(Pipe).stderr(Discard).group());
 		#end
 		if (port > 0) command("connect", {port:port, host:"127.0.0.1", maxEntries:20, leafCapacity:128, eventCapacity:128});
 	}
@@ -40,11 +43,11 @@ class ProfilerProcess {
 		if (disposed) return;
 		if (outgoing.length > 0) {
 			var bytes = Bytes.ofString(outgoing);
-			var sent = process.writeStdin(bytes, 0, bytes.length);
+			var sent = ChildProcesses.write(process.stdin, bytes, 0, bytes.length);
 			if (sent > 0) outgoing = bytes.getString(sent, bytes.length - sent);
 		}
 		for (_ in 0...4) {
-			var count = process.readStdout(buffer, 0, buffer.length);
+			var count = ChildProcesses.read(process.stdout, buffer, 0, buffer.length);
 			if (count <= 0) break;
 			input += buffer.getString(0, count);
 			if (input.length > 262144) { status = "Profiler response exceeded limit"; dispose(); return; }
@@ -65,18 +68,16 @@ class ProfilerProcess {
 			} catch (error:Dynamic) { status = Std.string(error); revision++; }
 			input = input.substr(newline + 1); newline = input.indexOf("\n");
 		}
-		process.readStderr(buffer, 0, buffer.length);
-		if (process.pollExit() != -1) { status = "Profiler adapter exited"; revision++; dispose(); }
+		if (ChildProcesses.exitCode(process) != -1) { status = "Profiler adapter exited"; revision++; dispose(); }
 	}
 
 	public function dispose():Void {
 		if (disposed) return;
 		disposed = true;
-		process.closeStdin();
+		ChildProcesses.closeInput(process);
 		var deadline = Sys.time() + 1;
-		while (process.pollExit() == -1 && Sys.time() < deadline) {
-			process.readStdout(buffer, 0, buffer.length);
-			process.readStderr(buffer, 0, buffer.length);
+		while (ChildProcesses.exitCode(process) == -1 && Sys.time() < deadline) {
+			ChildProcesses.read(process.stdout, buffer, 0, buffer.length);
 			Sys.sleep(0.01);
 		}
 		process.close();

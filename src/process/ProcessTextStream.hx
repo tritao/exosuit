@@ -2,7 +2,7 @@ package process;
 
 #if !wasm
 import haxe.io.Bytes;
-import sys.io.ChildProcess;
+import std.process.Child;
 
 /** Keeps an incomplete UTF-8 suffix between nonblocking byte reads. */
 class ProcessTextStream {
@@ -11,8 +11,8 @@ class ProcessTextStream {
 
 	public function new() {}
 
-	public function read(child:ChildProcess, standardError:Bool):String {
-		var count = standardError ? child.readStderr(buffer, carry, 4096) : child.readStdout(buffer, carry, 4096);
+	public function read(child:Child, standardError:Bool):String {
+		var count = ChildProcesses.read(standardError ? child.stderr : child.stdout, buffer, carry, 4096);
 		if (count == -2) return "";
 		var total = carry + (count > 0 ? count : 0), complete = 0;
 		while (complete < total) {

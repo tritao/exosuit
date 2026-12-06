@@ -3,7 +3,7 @@ package process;
 import haxe.io.Bytes;
 
 #if !wasm
-import sys.io.ChildProcess;
+import std.process.Child;
 
 /** Reads one bounded, byte-exact chunk from a nonblocking child pipe. */
 class ProcessByteStream {
@@ -11,8 +11,8 @@ class ProcessByteStream {
 
 	public function new() {}
 
-	public function read(child:ChildProcess, standardError:Bool = false):Bytes {
-		var count = standardError ? child.readStderr(buffer, 0, buffer.length) : child.readStdout(buffer, 0, buffer.length);
+	public function read(child:Child, standardError:Bool = false):Bytes {
+		var count = ChildProcesses.read(standardError ? child.stderr : child.stdout, buffer, 0, buffer.length);
 		return count > 0 ? buffer.sub(0, count) : Bytes.alloc(0);
 	}
 }
