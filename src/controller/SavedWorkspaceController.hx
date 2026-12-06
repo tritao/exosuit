@@ -62,7 +62,7 @@ class SavedWorkspaceController {
 	}
 
 	public function addFolder(folder:String):Bool {
-		if (!available(folder)) { app.reportError("workspace", 'Folder is unavailable: "' + folder + '"'); return false; }
+		if (!(FileSystem.exists(folder) && FileSystem.isDirectory(folder))) { app.reportError("workspace", 'Folder is unavailable: "' + folder + '"'); return false; }
 		app.attachFolder(folder); return true;
 	}
 	public function removeFolder(folder:String):Void {
@@ -76,7 +76,22 @@ class SavedWorkspaceController {
 		current = null;
 		changed();
 	}
-	public static function available(root:String):Bool return FileSystem.exists(root) && FileSystem.isDirectory(root);
+	/**
+		Whether `root` is a folder on disk, looked up at most once a second per root. The source control panel asks for every
+		root on each background poll (20 times a second while the window is active) and on each build of its view; two file
+		attribute calls each time were about 1 ms of every poll.
+	**/
+	public static function available(root:String):Bool {
+		var now = Sys.time();
+		var known = availableAt.get(root);
+		if (known != null && now - known.at < AVAILABLE_SECONDS) return known.value;
+		var value = FileSystem.exists(root) && FileSystem.isDirectory(root);
+		if (Lambda.count(availableAt) > 256) availableAt.clear();
+		availableAt.set(root, {at: now, value: value});
+		return value;
+	}
+	static inline final AVAILABLE_SECONDS = 1.0;
+	static final availableAt:Map<String, {at:Float, value:Bool}> = [];
 	function prompt(label:String, action:String->Bool):Void {
 		app.root.openCommandView(new CommandViewProvider(label, [], _ -> {}, function(_, value, _) {
 			if (action(value)) app.root.closeCommandView();
