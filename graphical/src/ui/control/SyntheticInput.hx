@@ -287,6 +287,7 @@ class SyntheticInput {
 
 	/** Dispatches one step's events as the window's own input, keeping `pressed` up to date. */
 	function deliver(step:Array<PlatformEvent>):Void {
+		devtools.SwitchTrace.mark("D", "input");
 		injecting = true;
 		try {
 			for (value in step) {

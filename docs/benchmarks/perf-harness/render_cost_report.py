@@ -71,6 +71,18 @@ def analyze(run_dir):
     stages, _ = port_frames.stages_of(result_dir)
     spans = {name: (start, stop) for name, start, stop, _ in stages}
     by_label = {s["label"]: s for s in samples}
+    delivered, rendered = [], []
+    switch = os.path.join(result_dir, "switch.txt")
+    if os.path.isfile(switch):
+        for line in open(switch, encoding="utf-8", errors="replace"):
+            parts = line.split()
+            if len(parts) >= 2 and parts[1].isdigit():
+                if parts[0] == "D":
+                    delivered.append(int(parts[1]))
+                elif parts[0] == "R":
+                    rendered.append(int(parts[1]))
+    presents = sorted(presents) if presents is not None else None
+    stage_stop = lambda n: spans[n][1] if n in spans else None
     out = {}
     for stage in frames["stages"]:
         name = stage["stage"]
@@ -80,6 +92,23 @@ def analyze(run_dir):
                "input_p50": (stage["input_ms"] or {}).get("p50"), "input_p90": (stage["input_ms"] or {}).get("p90"),
                "interval_p50": (stage["interval_ms"] or {}).get("p50"), "interval_p90": (stage["interval_ms"] or {}).get("p90"),
                "inputs_without_frame": stage["inputs_without_frame"]}
+        # Where the input -> frame time goes: driver send -> the app dispatches it (switch.txt D) -> next rendered frame (R). Each input counts once, with the first D after it (D marks exist from 12-06).
+        inputs = next((i for n, _, _, i in stages if n == name), [])
+        if inputs and delivered:
+            to_app, to_frame = [], []
+            for tick in inputs:
+                d = next((t for t in delivered if t >= tick), None)
+                if d is None or (stage_stop(name) is not None and d >= stage_stop(name)):
+                    continue
+                to_app.append((d - tick) * 1000.0 / frequency)
+                r = next((t for t in rendered if t >= d), None)
+                if r is not None:
+                    to_frame.append((r - d) * 1000.0 / frequency)
+            # Frame -> present is left out: the DXGI stamps (FILETIME) map onto QPC only through the samples' clock pair,
+            # which is not exact enough for a few milliseconds.
+            for key, values in (("input_to_app", to_app), ("app_to_frame", to_frame)):
+                if values:
+                    row[key + "_p50"] = round(statistics.median(values), 2)
         if presents is not None and name in spans and stage["seconds"] > 0 and samples:
             # Stage marks are QPC ticks; the samples carry both clocks.
             start, stop = (samples[0]["wall"] + (t - samples[0]["qpc"]) / frequency for t in spans[name])

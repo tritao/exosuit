@@ -12,6 +12,7 @@ package devtools;
 	  T warm pinned evicted   after the switch: contexts kept attached, how many cannot be evicted, whether one was
 	                        (only the host's trim writes it)
 	  R key        a frame was rendered (drawn into the surface) while the host showed `key`
+	  D input      a control call's synthetic input step was dispatched to the window (SyntheticInput)
 **/
 class SwitchTrace {
 	static var path:Null<String> = null;
