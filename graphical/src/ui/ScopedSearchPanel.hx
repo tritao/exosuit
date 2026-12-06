@@ -44,7 +44,7 @@ class ScopedSearchPanel implements View {
 	/** The query ran over a folder index that was still filling, so it runs again once the index is complete. */
 	var searchedPartial:Bool = false;
 	/** The query's text input from the last build, so a focus request goes straight to it. */
-	var queryInput:Null<RenderNode>;
+	var queryInput:Null<haxeon.ui.core.WidgetId>;
 	/** True while restart starts the search, so the search's change callback requests no frame (see restart). */
 	var restarting:Bool = false;
 
@@ -166,7 +166,7 @@ class ScopedSearchPanel implements View {
 		}, fill(), null, scroll)));
 		var node = new Column("scoped-search-panel", rows, style).build(context);
 		var input = queryInput;
-		if (focusQuery && input != null) { context.requestFocusAfterLayout(input.id); focusQuery = false; }
+		if (focusQuery && input != null) { context.requestFocusAfterLayout(input); focusQuery = false; }
 		return node;
 	}
 
@@ -189,20 +189,15 @@ class ScopedSearchPanel implements View {
 	}
 }
 
-/** Builds the search field and hands back its text input node. */
+/** Builds the search field and hands back its text input's ID. */
 private class QueryField implements View {
 	final field:SearchField;
-	final built:RenderNode->Void;
-	public function new(field:SearchField, built:RenderNode->Void) { this.field = field; this.built = built; }
+	final built:haxeon.ui.core.WidgetId->Void;
+	public function new(field:SearchField, built:haxeon.ui.core.WidgetId->Void) { this.field = field; this.built = built; }
 	public function body(context:BuildContext):ViewRoot {
 		var node = field.build(context);
-		var input = textInput(node);
+		var input = ViewRoots.firstWithRole(node, haxeon.ui.semantics.Semantics.AccessibilityRole.TextField);
 		if (input != null) built(input);
 		return node;
-	}
-	static function textInput(node:RenderNode):Null<RenderNode> {
-		if (node.semantics != null && node.semantics.role == haxeon.ui.semantics.Semantics.AccessibilityRole.TextField) return node;
-		for (child in node.children) { var found = textInput(child); if (found != null) return found; }
-		return null;
 	}
 }

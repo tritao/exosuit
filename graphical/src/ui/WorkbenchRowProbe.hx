@@ -8,9 +8,9 @@ import haxeon.ui.core.View;
 /** A row's label unchanged, reporting the node it builds so the panel can find the row under the pointer. */
 class WorkbenchRowProbe implements View {
 	final label:View;
-	final built:RenderNode->Void;
+	final built:ViewRoot->Void;
 
-	public function new(label:View, built:RenderNode->Void) {
+	public function new(label:View, built:ViewRoot->Void) {
 		this.label = label; this.built = built;
 	}
 

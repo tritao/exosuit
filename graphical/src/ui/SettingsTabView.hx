@@ -16,17 +16,16 @@ class SettingsTabView implements View {
 	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow(); style.height = LayoutAxis.grow(); style.padding = new Insets(16, 16, 16, 16);
-		var node = new Column("settings-tab-content", [new KeyedView("settings", tab.panel)], style).build(context);
 		var target:Null<WidgetId> = null;
-		node.walk(function(child) {
-			if (target == null && child.focusable && child.enabled) target = child.id;
-		});
-		node.onResolved(function(geometry) {
+		var measure = new RootModifier();
+		measure.onResolved(function(geometry) {
 			var bounds = geometry.viewportBounds();
 			var compact = bounds.width < 760;
 			if (tab.panel.compact != compact) { tab.panel.compact = compact; refresh(); }
 			if (target != null) resolved(bounds, target);
 		});
+		var node = context.build(new Column("settings-tab-content", [new KeyedView("settings", tab.panel)], style), measure);
+		target = ViewRoots.firstFocusable(node);
 		return node;
 	}
 }

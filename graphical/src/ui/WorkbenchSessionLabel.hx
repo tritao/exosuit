@@ -61,8 +61,8 @@ class WorkbenchSessionLabel implements View {
 		var tooltip = new TabTooltip("session-details", row, new Text(description),
 			function() return new Rect(0, 0, context.viewportWidth, context.viewportHeight));
 		tooltip.fillAnchor = true; tooltip.requirePointerMovement = true;
-		var node = tooltip.build(context);
-		node.semantics = new Semantics(AccessibilityRole.Text, description);
-		return node;
+		var label = new haxeon.ui.core.RootModifier();
+		label.semantics = new Semantics(AccessibilityRole.Text, description);
+		return context.build(tooltip, label);
 	}
 }

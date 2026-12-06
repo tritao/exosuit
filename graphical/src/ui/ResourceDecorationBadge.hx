@@ -32,9 +32,9 @@ class ResourceDecorationBadge implements View {
 				TextStyleOverride.paragraph(TextWrap.WordCharacter)),
 			function() return new Rect(0, 0, context.viewportWidth, context.viewportHeight), 0.5, Above);
 		tooltip.fillAnchor = true;
-		var node = tooltip.build(context);
-		node.layout.style.width = LayoutAxis.fixed(24.0);
-		return node;
+		var badge = new haxeon.ui.core.RootModifier();
+		badge.width = LayoutAxis.fixed(24.0);
+		return context.build(tooltip, badge);
 	}
 
 	public static function colorFor(decoration:PluginResourceDecoration, theme:haxeon.ui.theme.Theme):haxeon.ui.Color

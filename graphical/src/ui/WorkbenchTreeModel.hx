@@ -1,5 +1,6 @@
 package ui;
 
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.collections.TreeView.TreeViewModel;
@@ -62,7 +63,7 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 	@:unobservable var layout:Int = 0;
 	@:unobservable var indexed:Int = -1;
 	/** The tree the rows are laid out in, as last reported; a row that was in it and no longer is has been replaced. */
-	@:unobservable var tree:Null<RenderNode>;
+	@:unobservable var tree:Null<ViewRoot>;
 	@:unobservable var index:Array<RowSpot> = [];
 	var version:Int = 0;
 	/** The row an insertion line is drawn at, and whether on its lower edge; null when no drop would land between rows. */
@@ -203,7 +204,7 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 	}
 
 	/** The rows were laid out again, so where they sit must be measured again. */
-	public function layoutChanged(root:RenderNode):Void {
+	public function layoutChanged(root:ViewRoot):Void {
 		tree = root;
 		layout++;
 	}
@@ -430,20 +431,25 @@ private class RowSpot {
 	}
 }
 
-/** A row's label node and when it was built. */
+/**
+	A row's label node and when it was built. It reads the label's ancestors (the tree's row, the panel), which a ViewRoot
+	does not offer, so it takes the nodes from the roots it is given; it never changes them.
+**/
+@:access(haxeon.ui.core.ViewRoot)
 private class ProbedRow {
 	final key:String;
 	final node:RenderNode;
 	public final serial:Int;
 	var inTree = false;
 
-	public function new(key:String, node:RenderNode, serial:Int) {
-		this.key = key; this.node = node; this.serial = serial;
+	public function new(key:String, root:ViewRoot, serial:Int) {
+		this.key = key; this.node = root.node(); this.serial = serial;
 	}
 
 	/** Whether the node was once under `root` and no longer is. */
-	public function detachedFrom(root:Null<RenderNode>):Bool {
-		if (root == null) return false;
+	public function detachedFrom(panel:Null<ViewRoot>):Bool {
+		if (panel == null) return false;
+		var root = panel.node();
 		var up:Null<RenderNode> = node;
 		while (up != null && up != root) up = up.parent;
 		if (up != null) { inTree = true; return false; }

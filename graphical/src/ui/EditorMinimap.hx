@@ -72,7 +72,10 @@ class EditorMinimap implements View {
 			viewportGeometry.minimapGeometry(height, applicationZoom, lineMap);
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot return makeNode(context);
+
+	/** The minimap's node itself, for the editor pane, which places it over the text after layout. */
+	public function makeNode(context:BuildContext):RenderNode {
 		if (resolvedLayout == null) model.update(document);
 		var layoutStyle = new LayoutStyle();
 		layoutStyle.width = LayoutAxis.fixed(88);

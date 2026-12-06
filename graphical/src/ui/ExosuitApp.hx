@@ -3025,18 +3025,23 @@ private class SidebarHoverRebuild implements View {
 	}
 
 	public function body(context:haxeon.ui.core.BuildContext):ViewRoot {
-		var node = host.build(context);
 		var visible = host.headerActionsVisible;
-		if (visible == null) return node;
-		var shown = visible(node);
+		if (visible == null) return host.build(context);
+		var node:Null<ViewRoot> = null;
+		var shown = false;
 		var changed = function(_:UiEvent) {
-			if (visible(node) != shown) { shown = !shown; rebuild(); }
+			var root = node;
+			if (root != null && visible(root) != shown) { shown = !shown; rebuild(); }
 		};
-		node.on(UiEventKind.HoverEnter, changed, haxeon.ui.core.UiEvent.UiEventPhase.Target);
-		node.on(UiEventKind.HoverLeave, changed, haxeon.ui.core.UiEvent.UiEventPhase.Target);
-		node.on(UiEventKind.Focus, changed, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
-		node.on(UiEventKind.Blur, changed, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
-		return node;
+		var hover = new haxeon.ui.core.RootModifier();
+		hover.on(UiEventKind.HoverEnter, changed, haxeon.ui.core.UiEvent.UiEventPhase.Target);
+		hover.on(UiEventKind.HoverLeave, changed, haxeon.ui.core.UiEvent.UiEventPhase.Target);
+		hover.on(UiEventKind.Focus, changed, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
+		hover.on(UiEventKind.Blur, changed, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
+		var root = context.build(host, hover);
+		node = root;
+		shown = visible(root);
+		return root;
 	}
 }
 

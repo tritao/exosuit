@@ -28,18 +28,25 @@ class TerminalTabView implements View {
 	}
 
 	public function body(context:BuildContext):ViewRoot {
-		var node = terminal.panel.build(context);
-		if (commandFilter != null) node.commandShortcutFilter = commandFilter;
-		node.on(UiEventKind.Focus, function(_) activate(), UiEventPhase.Capture);
-		node.on(UiEventKind.PointerDown, function(event) {
+		// The filter belongs on the pane's focused root, which the pane builds and sets it on.
+		var pane = Std.downcast(terminal.panel, TerminalPane);
+		if (commandFilter != null && pane != null) pane.commandFilter = commandFilter;
+		var tab = new haxeon.ui.core.RootModifier();
+		tab.on(UiEventKind.Focus, function(_) activate(), UiEventPhase.Capture);
+		tab.on(UiEventKind.PointerDown, function(event) {
 			activate();
 		}, UiEventPhase.Capture);
-		node.on(UiEventKind.PointerDown, function(event) {
+		tab.on(UiEventKind.PointerDown, function(event) {
 			if (event.defaultPrevented) return;
 			var menu = contextMenu;
 			if (event.button == 1 && menu != null) { menu(event); event.preventDefault(); event.stopPropagation(); }
 		});
-		node.onResolved(function(_) resolved(node.globalBounds(), node.id));
-		return node;
+		var built:Null<ViewRoot> = null;
+		tab.onRoot(function(root) built = root);
+		tab.onResolved(function(geometry) {
+			var root = built;
+			if (root != null) resolved(geometry.viewportBounds(), root.id);
+		});
+		return context.build(terminal.panel, tab);
 	}
 }

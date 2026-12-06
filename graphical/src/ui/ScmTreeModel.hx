@@ -393,12 +393,24 @@ private class ScmSyncCount implements View {
     style.childAlignY = LayoutAlignmentY.Center;
     style.childGap = 3.0;
     style.padding = new Insets(3.0, 0.0, 3.0, 0.0);
-    var node = new Row("scm-sync-count", [
+    // The row reads as one text, the description; the arrow has no label and the count drops its own.
+    var countText = new Text(Std.string(count), null, color, TextStyleOverride.text(12.0));
+    var summary = new haxeon.ui.core.RootModifier();
+    summary.semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Text, description);
+    return context.build(new Row("scm-sync-count", [
       new KeyedView("direction", new Icon("arrow", direction == "ahead" ? IconName.ArrowUp : IconName.ArrowDown, 14.0, color)),
-      new KeyedView("count", new Text(Std.string(count), null, color, TextStyleOverride.text(12.0)))
-    ], style).build(context);
-    for (child in node.children) child.semantics = null;
-    node.semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Text, description);
+      new KeyedView("count", new UnlabeledText(countText))
+    ], style), summary);
+  }
+}
+
+/** A text whose node carries no semantics of its own, inside a parent that describes it. */
+private class UnlabeledText implements haxeon.ui.core.View {
+  final text:Text;
+  public function new(text:Text) this.text = text;
+  public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
+    var node = text.makeNode(context);
+    node.semantics = null;
     return node;
   }
 }

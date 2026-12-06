@@ -42,12 +42,13 @@ class WorkbenchGroupLabel implements View {
 			new Text((directory == null ? name : name + "\n" + directory) + (anotherWindow ? "\n" + WorkbenchMachineLabel.OTHER_WINDOW_TIP : "")), 0, 28);
 		tooltip.requirePointerMovement = true;
 		tooltip.fillAnchor = true;
-		var node = tooltip.build(context);
-		node.semantics = new Semantics(AccessibilityRole.Text);
-		node.semantics.label = "Group " + name + (workspaceName == null ? "" : " in workspace " + workspaceName)
+		var semantics = new Semantics(AccessibilityRole.Text);
+		semantics.label = "Group " + name + (workspaceName == null ? "" : " in workspace " + workspaceName)
 			+ (directory == null ? "" : " · " + directory);
-		if (anotherWindow) node.semantics.label += ", " + WorkbenchMachineLabel.OTHER_WINDOW_TIP.toLowerCase();
-		return node;
+		if (anotherWindow) semantics.label += ", " + WorkbenchMachineLabel.OTHER_WINDOW_TIP.toLowerCase();
+		var label = new haxeon.ui.core.RootModifier();
+		label.semantics = semantics;
+		return context.build(tooltip, label);
 	}
 
 	/**
@@ -71,7 +72,7 @@ private class MutedDirectory implements View {
 	public function new(value:String) this.value = value;
 	public function body(context:BuildContext):ViewRoot {
 		var node = new MiddleEllipsisText("group-directory", value, true,
-			new haxeon.ui.core.TextStyleOverride(null, 12)).build(context);
+			new haxeon.ui.core.TextStyleOverride(null, 12)).makeNode(context);
 		node.layout.textColor = context.theme.tokens.textSecondary;
 		return node;
 	}

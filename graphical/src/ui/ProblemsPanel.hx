@@ -160,8 +160,10 @@ class ProblemsPanel implements View {
 		style.width = LayoutAxis.grow(); style.height = LayoutAxis.grow();
 		style.background = context.theme.tokens.surfaceSunken;
 		var listStyle = new LayoutStyle(); listStyle.width = LayoutAxis.grow();
-		var node = new ScrollView("problems-scroll", new Column("problems-list", rows, listStyle), style).build(context);
-		if (!selectedExists && selected.value != "") node.onResolved(function(_) selected.update(""));
-		return node;
+		var scroll = new ScrollView("problems-scroll", new Column("problems-list", rows, listStyle), style);
+		if (selectedExists || selected.value == "") return scroll.build(context);
+		var clear = new haxeon.ui.core.RootModifier();
+		clear.onResolved(function(_) selected.update(""));
+		return context.build(scroll, clear);
 	}
 }

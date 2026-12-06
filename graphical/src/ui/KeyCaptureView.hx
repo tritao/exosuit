@@ -2,6 +2,7 @@ package ui;
 
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiEvent.UiEventKind;
@@ -35,22 +36,23 @@ class KeyCaptureView implements View {
 	}
 
 	public function body(context:BuildContext):ViewRoot {
-		var node = child.build(context);
-		node.focusable = true;
+		var capture = new RootModifier();
+		capture.focusable = true;
 		var handleKey = function(event:UiEvent) {
 			if (onKey(translateKey(event.key), translateModifiers(event.modifiers)))
 				event.preventDefault();
 		};
-		node.on(UiEventKind.KeyDown, handleKey);
-		node.on(UiEventKind.KeyRepeat, handleKey);
-		node.on(UiEventKind.TextInput, function(event:UiEvent) {
+		capture.on(UiEventKind.KeyDown, handleKey);
+		capture.on(UiEventKind.KeyRepeat, handleKey);
+		capture.on(UiEventKind.TextInput, function(event:UiEvent) {
 			if (event.text != null && event.text.length > 0) onText(event.text);
 			event.preventDefault();
 		});
-		if (onPreedit != null) node.on(UiEventKind.TextEdit, function(event:UiEvent) {
+		if (onPreedit != null) capture.on(UiEventKind.TextEdit, function(event:UiEvent) {
 			if (onPreedit != null) onPreedit(event);
 			event.preventDefault();
 		});
+		var node = context.build(child, capture);
 		if (!requestedFocus) {
 			context.requestFocusAfterLayout(node.id);
 			requestedFocus = true;

@@ -7,6 +7,7 @@ import haxeon.ui.Insets;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.core.UiEvent.UiEventKind;
@@ -106,12 +107,13 @@ private class CompletionRow implements View {
 		this.selected = selected; this.select = select; this.accept = accept;
 	}
 	public function body(context:BuildContext):ViewRoot {
-		var node = child.build(context);
-		node.semantics = new Semantics(AccessibilityRole.ListItem, item.label + " " + item.kindLabel() + " " + item.displayDetail());
-		node.semantics.positionInSet = index + 1; node.semantics.setSize = count;
-		if (selected) node.semantics.states |= AccessibilityState.Selected;
-		node.on(UiEventKind.HoverEnter, function(_) select(index));
-		node.on(UiEventKind.Click, function(event) { accept(index); event.preventDefault(); });
-		return node;
+		var row = new RootModifier();
+		var semantics = new Semantics(AccessibilityRole.ListItem, item.label + " " + item.kindLabel() + " " + item.displayDetail());
+		semantics.positionInSet = index + 1; semantics.setSize = count;
+		if (selected) semantics.states |= AccessibilityState.Selected;
+		row.semantics = semantics;
+		row.on(UiEventKind.HoverEnter, function(_) select(index));
+		row.on(UiEventKind.Click, function(event) { accept(index); event.preventDefault(); });
+		return context.build(child, row);
 	}
 }

@@ -9,6 +9,7 @@ import haxeon.ui.core.UiEvent.UiModifier;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.component.TrackedScope;
@@ -72,9 +73,9 @@ class CodexSessionPanel implements View {
   final workspaceActions:Null<SessionWorkspaceActions>;
   final transcriptScroll = new ScrollController();
   final sessionScroll:SessionScroll;
-  var requestAnchor:Null<RenderNode> = null;
-  var transcriptViewport:Null<RenderNode> = null;
-  var historyNodes:Map<String, RenderNode> = [];
+  var requestAnchor:Null<ViewRoot> = null;
+  var transcriptViewport:Null<ViewRoot> = null;
+  var historyNodes:Map<String, ViewRoot> = [];
 
   /** Drop the render nodes kept for scrolling. They link the whole old tree and its handlers (GraphicalMain.liveRelease). */
   public function releaseRetained():Void {
@@ -343,7 +344,7 @@ class CodexSessionPanel implements View {
 
   public function body(context:BuildContext):ViewRoot return session.build(context);
 
-  function buildStartFailure(context:BuildContext, failure:{message:String, retry:Void->Void}):RenderNode {
+  function buildStartFailure(context:BuildContext, failure:{message:String, retry:Void->Void}):ViewRoot {
     var style = new LayoutStyle();
     style.width = LayoutAxis.grow();
     style.height = LayoutAxis.grow();
@@ -355,7 +356,7 @@ class CodexSessionPanel implements View {
     ], style).build(context);
   }
 
-  function buildSession(context:BuildContext):RenderNode {
+  function buildSession(context:BuildContext):ViewRoot {
     var failure = startFailure;
     if (failure != null) return buildStartFailure(context, failure);
     if (StringTools.startsWith(resource, START_FAILED_PREFIX))
@@ -942,17 +943,23 @@ class CodexSessionPanel implements View {
         messageStyle.childGap = tool ? 4 : 8;
         messageStyle.background = item.kind == "userMessage" ? tokens.surfaceRaised : tokens.surface;
         messageStyle.radiusTopLeft = messageStyle.radiusTopRight = messageStyle.radiusBottomLeft = messageStyle.radiusBottomRight = 6;
-        activity.push(new KeyedView("message-" + key, new RequestAnchor(new Column("codex-message-" + key, message, messageStyle), function(node) {
-          historyNodes.set(key, node);
-          if (historyAnchor != null && historyAnchor.key == key) node.onResolved(function(_) {
-            var anchor = historyAnchor;
-            if (anchor == null || transcriptViewport == null || transcriptViewport.resolved == null) return;
-            var delta = node.globalBounds().y - transcriptViewport.globalBounds().y - anchor.y;
+        var anchored:Null<RootModifier> = null;
+        if (historyAnchor != null && historyAnchor.key == key) {
+          var restore = new RootModifier();
+          var built:Null<ViewRoot> = null;
+          restore.onRoot(function(root) built = root);
+          restore.onResolved(function(_) {
+            var anchor = historyAnchor, node = built, transcript = transcriptViewport;
+            if (anchor == null || node == null || transcript == null || transcript.resolved == null) return;
+            var delta = node.globalBounds().y - transcript.globalBounds().y - anchor.y;
             if (Math.abs(delta) <= 0.5) { historyAnchor = null; return; }
             if (transcriptScroll.jumpTo(transcriptScroll.offsetX, transcriptScroll.offsetY + delta)) context.requestLayoutFeedback();
             else historyAnchor = null;
           });
-        })));
+          anchored = restore;
+        }
+        activity.push(new KeyedView("message-" + key, new RequestAnchor(new Column("codex-message-" + key, message, messageStyle),
+          function(node) historyNodes.set(key, node), anchored)));
       }
     }
     for (requestCard in requestCards) activity.push(requestCard);
@@ -981,8 +988,9 @@ class CodexSessionPanel implements View {
       rows.push(new KeyedView("request-notice", new Row("agent-request-notice", [
         new KeyedView("label", new Text("Input needed · " + requestCount + (requestCount == 1 ? " request" : " requests"), noticeLabel, tokens.textSecondary)),
         new KeyedView("review", quietButton("Review request", function() {
-          if (requestAnchor == null || transcriptViewport == null || requestAnchor.resolved == null || transcriptViewport.resolved == null) return;
-          var target = requestAnchor.globalBounds(), viewport = transcriptViewport.globalBounds();
+          var anchor = requestAnchor, transcript = transcriptViewport;
+          if (anchor == null || transcript == null || anchor.resolved == null || transcript.resolved == null) return;
+          var target = anchor.globalBounds(), viewport = transcript.globalBounds();
           transcriptScroll.jumpTo(transcriptScroll.offsetX, transcriptScroll.offsetY + target.y - viewport.y - 4);
           invalidate();
         }, "agent-review-request"))
@@ -1136,15 +1144,25 @@ class CodexSessionPanel implements View {
     var promptStyle = new LayoutStyle();
     promptStyle.width = LayoutAxis.grow();
     // Decorated where it is built, inside the session: a scope's body must build its own root before any other node.
-    var promptView = new RequestAnchor(new Column("codex-prompt-keys", [new KeyedView("field", field)], promptStyle), function(promptNode) {
-      promptNode.walk(function(child) {
-        if (child.focusable && child.semantics != null && (child.semantics.label == "Codex prompt" || child.semantics.label == "Claude prompt" || child.semantics.label == "Pi prompt" || child.semantics.label == "Exosuit prompt")) {
-          child.onResolved(function(_) {
-            if (!promptFocusRequested && child.enabled && autoFocusPrompt()) promptFocusRequested = context.requestFocus(child.id);
-          });
-        }
+    // The prompt field (its root, labelled "<provider> prompt") takes focus once it is laid out.
+    var promptField:View = field;
+    var promptLabel = providerName(view.record.provider) + " prompt";
+    if (promptLabel == "Codex prompt" || promptLabel == "Claude prompt" || promptLabel == "Pi prompt" || promptLabel == "Exosuit prompt") {
+      var focus = new RootModifier();
+      var built:Null<ViewRoot> = null;
+      focus.onRoot(function(root) built = root);
+      focus.onResolved(function(_) {
+        var root = built;
+        var child = root == null ? null : ViewRoots.find(root, root.id);
+        if (child != null && child.focusable && !promptFocusRequested && child.enabled && autoFocusPrompt())
+          promptFocusRequested = context.requestFocus(child.id);
       });
-      promptNode.on(UiEventKind.KeyDown, function(event) {
+      promptField = focus.modify(field);
+    }
+    var promptKeys = new RootModifier();
+    var promptView = new RequestAnchor(new Column("codex-prompt-keys", [new KeyedView("field", promptField)], promptStyle), null, promptKeys);
+    {
+      promptKeys.on(UiEventKind.KeyDown, function(event) {
         if (event.key == UiKey.V && !(event.modifiers & (UiModifier.Control | UiModifier.Super)).isEmpty()
             && !event.modifiers.contains(UiModifier.Alt) && workspaceActions != null && workspaceActions.pasteImage != null
             && view.supportsImageUpload == true && control && connectionReady) {
@@ -1182,7 +1200,7 @@ class CodexSessionPanel implements View {
           submit();
         }
       }, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
-    });
+    }
     var composerFrame = new LayoutStyle();
     composerFrame.width = LayoutAxis.grow(0, 880);
     composerFrame.padding = new Insets(1, 1, 1, 1);
@@ -1356,9 +1374,9 @@ private class SessionDirectoryTooltip implements View {
       function() return new haxeon.ui.Rect(0, 0, context.viewportWidth, context.viewportHeight),
       config.Settings.DEFAULT_TOOLTIP_DELAY, haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement.Above);
     tip.fillAnchor = true;
-    var node = tip.build(context);
-    node.layout.style.width = LayoutAxis.grow(124, 220);
-    return node;
+    var width = new RootModifier();
+    width.width = LayoutAxis.grow(124, 220);
+    return context.build(tip, width);
   }
 }
 
@@ -1368,21 +1386,33 @@ private class SettingMenuButton implements View {
   final value:String;
   public function new(button:Button, value:String) { this.button = button; this.value = value; }
   public function body(context:BuildContext):ViewRoot {
-    var node = button.build(context);
-    var semantics = node.semantics;
-    if (semantics != null) {
-      semantics.value = value;
-      semantics.states |= haxeon.ui.semantics.Semantics.AccessibilityState.HasPopup;
-    }
-    return node;
+    // The button's own description (Button: its accessible label, Activate, Selected when selected), with the value and
+    // the popup it opens.
+    var semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Button,
+      button.accessibilityLabel == null ? button.label : button.accessibilityLabel);
+    semantics.actions = haxeon.ui.semantics.Semantics.AccessibilityAction.Activate;
+    if (button.selected) semantics.states |= haxeon.ui.semantics.Semantics.AccessibilityState.Selected;
+    semantics.value = value;
+    semantics.states |= haxeon.ui.semantics.Semantics.AccessibilityState.HasPopup;
+    var menu = new RootModifier();
+    menu.semantics = semantics;
+    return context.build(button, menu);
   }
 }
 
+/** Builds `child` with `modifier`, and hands its root to `capture` to read later (scroll targets). */
 private class RequestAnchor implements View {
   final child:View;
-  final capture:RenderNode->Void;
-  public function new(child:View, capture:RenderNode->Void) { this.child = child; this.capture = capture; }
-  public function body(context:BuildContext):ViewRoot { var node = child.build(context); capture(node); return node; }
+  final capture:Null<ViewRoot->Void>;
+  final modifier:Null<RootModifier>;
+  public function new(child:View, capture:Null<ViewRoot->Void>, ?modifier:RootModifier) {
+    this.child = child; this.capture = capture; this.modifier = modifier;
+  }
+  public function body(context:BuildContext):ViewRoot {
+    var node = context.build(child, modifier);
+    if (capture != null) capture(node);
+    return node;
+  }
 }
 
 /** History has its own scroll extent; its natural height must not push the composer out of the viewport. */
@@ -1392,29 +1422,33 @@ private class AgentTranscript implements View {
   final controller:ScrollController;
   /** Re-runs the session scope: the jump button and following depend on the scroll position. */
   final invalidate:Void->Void;
-  final capture:RenderNode->Void;
+  final capture:ViewRoot->Void;
   final preserveAnchor:Bool;
   final forceFollow:Bool;
   final followed:Void->Void;
-  public function new(content:View, style:LayoutStyle, controller:ScrollController, invalidate:Void->Void, capture:RenderNode->Void, preserveAnchor:Bool, forceFollow:Bool, followed:Void->Void) {this.content = content;this.style = style;this.controller = controller;this.invalidate = invalidate;this.capture = capture;this.preserveAnchor = preserveAnchor;this.forceFollow = forceFollow;this.followed = followed;}
+  public function new(content:View, style:LayoutStyle, controller:ScrollController, invalidate:Void->Void, capture:ViewRoot->Void, preserveAnchor:Bool, forceFollow:Bool, followed:Void->Void) {this.content = content;this.style = style;this.controller = controller;this.invalidate = invalidate;this.capture = capture;this.preserveAnchor = preserveAnchor;this.forceFollow = forceFollow;this.followed = followed;}
   public function body(context:BuildContext):ViewRoot {
-    var node:Null<RenderNode> = null;
     // Follow new output only while the reader is already at the bottom.
     var follow = forceFollow || (!preserveAnchor && controller.maxScrollY - controller.offsetY <= 2);
-    var scroll = new ScrollView("codex-activity",content,style, haxeon.ui.widgets.scroll.ScrollView.ScrollAxis.Vertical, controller);
-    scroll.onScroll = function(_) invalidate();
-    scroll.contentExtentProvider = function(width,height) {
-      var geometry = node == null || node.children.length == 0 ? null : node.children[0].resolved;
-      return {width:width,height:geometry == null ? height : Math.max(geometry.height,geometry.contentBounds.y+geometry.contentBounds.height)};
-    };
-    node = scroll.build(context);
-    capture(node);
-    node.on(UiEventKind.KeyDown, function(_) invalidate());
-    node.on(UiEventKind.PointerUp, function(_) invalidate());
-    if (node.children.length > 0) node.children[0].onResolved(function(_) {
+    // The history's own root, read for its natural extent and followed once laid out.
+    var history:Null<ViewRoot> = null;
+    var measured = new RootModifier();
+    measured.onRoot(function(root) history = root);
+    measured.onResolved(function(_) {
       if (follow && controller.jumpTo(controller.offsetX, controller.maxScrollY)) context.requestLayoutFeedback();
       if (forceFollow) followed();
     });
+    var scroll = new ScrollView("codex-activity",measured.modify(content),style, haxeon.ui.widgets.scroll.ScrollView.ScrollAxis.Vertical, controller);
+    scroll.onScroll = function(_) invalidate();
+    scroll.contentExtentProvider = function(width,height) {
+      var geometry = history == null ? null : history.resolved;
+      return {width:width,height:geometry == null ? height : Math.max(geometry.height,geometry.contentBounds.y+geometry.contentBounds.height)};
+    };
+    var transcript = new RootModifier();
+    transcript.on(UiEventKind.KeyDown, function(_) invalidate());
+    transcript.on(UiEventKind.PointerUp, function(_) invalidate());
+    var node = context.build(scroll, transcript);
+    capture(node);
     return node;
   }
 }

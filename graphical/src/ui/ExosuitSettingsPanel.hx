@@ -54,19 +54,25 @@ class ExosuitSettingsPanel extends SettingsPanel {
 	}
 
 	override public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
-		var node = super.body(context);
-		if (selectedCategory == "editor/fonts") {
-			var style = new haxeon.ui.LayoutStyle();
-			style.width = haxeon.ui.LayoutAxis.grow(); style.height = haxeon.ui.LayoutAxis.fit();
-			var path = pathEditor.previewPath.value;
-			node.add(new haxeon.ui.widgets.layout.Column("settings-preview", [
-				new haxeon.ui.widgets.KeyedView("label", new haxeon.ui.widgets.text.Text("Font preview · " + catalog.store.getInt("editor/fonts/font_size") + " px")),
-				new haxeon.ui.widgets.KeyedView("sample", new SettingsFontPreview(path == null ? catalog.store.getString("editor/fonts/font_path") : path,
-					catalog.store.getInt("editor/fonts/font_size")))
-			], style).build(context));
-		}
-		return node;
+		if (selectedCategory != "editor/fonts") return super.body(context);
+		var style = new haxeon.ui.LayoutStyle();
+		style.width = haxeon.ui.LayoutAxis.grow(); style.height = haxeon.ui.LayoutAxis.fit();
+		var path = pathEditor.previewPath.value;
+		// The preview goes after the panel's own children: a modifier adds it to the root the panel's body builds, in a
+		// slot of the preview's size (a modifier adds nodes, and the column builds a root of its own).
+		var slot = context.createNode(context.id("settings-preview-slot"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, style);
+		slot.add(new haxeon.ui.widgets.layout.Column("settings-preview", [
+			new haxeon.ui.widgets.KeyedView("label", new haxeon.ui.widgets.text.Text("Font preview · " + catalog.store.getInt("editor/fonts/font_size") + " px")),
+			new haxeon.ui.widgets.KeyedView("sample", new SettingsFontPreview(path == null ? catalog.store.getString("editor/fonts/font_path") : path,
+				catalog.store.getInt("editor/fonts/font_size")))
+		], style).build(context));
+		var preview = new haxeon.ui.core.RootModifier();
+		preview.add(slot);
+		return context.build(new SettingsPanelBody(this), preview);
 	}
+
+	/** The settings panel's own body, which the font preview is added to. */
+	function panelBody(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot return super.body(context);
 
 	function trackDrafts(editor:haxeon.ui.properties.StructuredPropertyEditor):Void {
 		editor.retainDrafts = true;
@@ -162,4 +168,12 @@ class ExosuitSettingsPanel extends SettingsPanel {
 		invalidateInspector();
 		return super.currentInspector();
 	}
+}
+
+/** The panel's own body as a view, so its root takes the font preview through a modifier. */
+@:access(ui.ExosuitSettingsPanel)
+private class SettingsPanelBody implements haxeon.ui.core.View {
+	final panel:ExosuitSettingsPanel;
+	public function new(panel:ExosuitSettingsPanel) this.panel = panel;
+	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot return panel.panelBody(context);
 }
