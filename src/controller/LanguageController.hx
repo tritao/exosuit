@@ -36,7 +36,9 @@ class LanguageController {
 	public var onPresentationChanged:Void->Void = function() {};
 	public var client(get, never):Null<LanguageServiceClient>;
 	final sessions:Map<String, FolderLanguageSession> = [];
+	var sessionCount:Int = 0;
 	final suppressed:Map<String, Bool> = [];
+	var suppressedCount:Int = 0;
 	final failedRoots:Map<String, Bool> = [];
 	var shuttingDown:Bool = false;
 	final navigationBack:Array<LanguageLocation> = [];
@@ -104,6 +106,7 @@ class LanguageController {
 
 	public function hasPendingWork():Bool {
 		if (retiring.length > 0) return true;
+		if (sessionCount == 0) return false;
 		for (entry in sessions) if (entry.service.status != "disabled after repeated failures") return true;
 		return false;
 	}
@@ -130,22 +133,39 @@ class LanguageController {
 
 	/**
 		What a session was started with, to restart it when that changes. `update` asks for every project on every poll, so
-		the text is made again only when the settings it reads differ from the last ones; the environment variables are the
-		process's own, which nothing in it sets.
+		the text is cached per project root and rebuilt only when that root's settings differ from the last ones; the
+		environment variables are the process's own, which nothing in it sets.
 	**/
-	function configurationSignature(value:config.Settings):String {
-		var signed = signedCommand;
-		if (signed != null && value.haxeonVerbose == signedVerbose && sameStrings(value.haxeonCommand, signed)) return signature;
-		signedCommand = value.haxeonCommand.copy(); signedVerbose = value.haxeonVerbose;
-		signature = haxe.Json.stringify({command: value.haxeonCommand, verbose: value.haxeonVerbose,
+	function configurationSignature(rootPath:String, value:config.Settings):String {
+		var cached = signedConfigurations.get(rootPath);
+		if (cached != null && value.haxeonVerbose == cached.verbose && sameStrings(value.haxeonCommand, cached.command))
+			return cached.signature;
+		var text = haxe.Json.stringify({command: value.haxeonCommand, verbose: value.haxeonVerbose,
 			environment: value.haxeonCommand.length == 0 ? Sys.getEnv("HAXEON_LSP") : "",
 			compilerRoot: value.haxeonCommand.length == 0 ? Sys.getEnv("HAXEON_ROOT") : ""});
-		return signature;
+		signedConfigurations.set(rootPath, new SignedConfiguration(value.haxeonCommand.copy(), value.haxeonVerbose, text));
+		return text;
 	}
 
-	var signedCommand:Null<Array<String>>;
-	var signedVerbose:Bool = false;
-	var signature:String = "";
+	final signedConfigurations:Map<String, SignedConfiguration> = [];
+
+	function putSession(path:String, entry:FolderLanguageSession):Void {
+		if (!sessions.exists(path)) sessionCount++;
+		sessions.set(path, entry);
+	}
+
+	function removeSession(path:String):Void {
+		if (sessions.remove(path)) sessionCount--;
+	}
+
+	function suppressRoot(path:String):Void {
+		if (!suppressed.exists(path)) suppressedCount++;
+		suppressed.set(path, true);
+	}
+
+	function unsuppressRoot(path:String):Void {
+		if (suppressed.remove(path)) suppressedCount--;
+	}
 
 	static function sameStrings(a:Array<String>, b:Array<String>):Bool {
 		if (a.length != b.length) return false;
@@ -163,7 +183,7 @@ class LanguageController {
 		var service = new LanguageServiceClient(processes, workspace.documents, command[0], command.slice(1), project.root);
 		service.launcher = LanguageServerLauncher.forCommand(command, Sys.systemName() == "Windows");
 		service.verbose = value.haxeonVerbose;
-		var entry = new FolderLanguageSession(project.root, service, configurationSignature(value));
+		var entry = new FolderLanguageSession(project.root, service, configurationSignature(project.root, value));
 		entry.activeAt = now;
 		// The server keeps every document it typed until it exits: it gets those shown since it started, and edited ones.
 		service.includesDocument = document -> {
@@ -180,7 +200,7 @@ class LanguageController {
 				feedback.ProblemScope.Project(project.root), message, 1, "Language server")]);
 			reportError("language", project.name + ": " + message);
 		};
-		sessions.set(project.root, entry);
+		putSession(project.root, entry);
 		return service.start(now);
 	}
 
@@ -191,7 +211,7 @@ class LanguageController {
 		if (project == null) { reportError("language", "Open a workspace folder before starting Haxeon"); return false; }
 		var value = configuration(project);
 		if (!value.haxeonEnabled) { reportError("language", "Haxeon language services are disabled in settings"); return false; }
-		suppressed.remove(project.root);
+		unsuppressRoot(project.root);
 		var existing = sessions.get(project.root);
 		if (existing != null && (existing.service.ready || existing.service.status == "initializing" || existing.service.status == "starting")) {
 			if (explicit) existing.explicit = true;
@@ -204,7 +224,7 @@ class LanguageController {
 	}
 
 	function retire(entry:FolderLanguageSession, now:Float):Void {
-		sessions.remove(entry.path);
+		removeSession(entry.path);
 		entry.service.stop(now);
 		onPresentationChanged();
 		if (entry.service.status != "stopped") retiring.push(entry);
@@ -213,9 +233,12 @@ class LanguageController {
 		root.getProblems().removeOwner(entry.owner + ":status");
 	}
 
-	/** Whether any language server has a request in flight or input not yet written (LanguageServiceClient.busy). */
-	public function busy():Bool {
-		for (session in sessions) if (session.service.busy()) return true;
+	/** Whether any language server has a request in flight, is launching/retiring, or has input not yet written. */
+	public function busy(?now:Float):Bool {
+		var time = now == null ? Sys.time() : now;
+		for (entry in retiring) if (entry.service.busy(time)) return true;
+		if (sessionCount == 0) return false;
+		for (session in sessions) if (session.service.busy(time)) return true;
 		return false;
 	}
 
@@ -227,23 +250,29 @@ class LanguageController {
 			if (previous.service.status == "stopped") retiring.splice(index, 1);
 		}
 		if (!available || shuttingDown) return;
-		// This runs on every poll: the lists of what went away are made only when something did.
-		var removed:Null<Array<FolderLanguageSession>> = null;
-		for (entry in sessions) {
-			var present = false;
-			for (project in workspace.projects) if (project.root == entry.path) present = true;
-			if (!present) { if (removed == null) removed = []; removed.push(entry); }
+		// This runs on every poll: skip empty maps and allocate lists only when something actually went away.
+		if (sessionCount > 0) {
+			var removed:Null<Array<FolderLanguageSession>> = null;
+			for (entry in sessions) {
+				var present = false;
+				for (project in workspace.projects) if (project.root == entry.path) present = true;
+				if (!present) { if (removed == null) removed = []; removed.push(entry); }
+			}
+			if (removed != null) for (entry in removed) {
+				retire(entry, now); unsuppressRoot(entry.path); failedRoots.remove(entry.path); signedConfigurations.remove(entry.path);
+			}
 		}
-		if (removed != null) for (entry in removed) { retire(entry, now); suppressed.remove(entry.path); failedRoots.remove(entry.path); }
-		var expired:Null<Array<String>> = null;
-		for (path in suppressed.keys()) {
-			var present = false; for (project in workspace.projects) if (project.root == path) present = true;
-			if (!present) { if (expired == null) expired = []; expired.push(path); }
+		if (suppressedCount > 0) {
+			var expired:Null<Array<String>> = null;
+			for (path in suppressed.keys()) {
+				var present = false; for (project in workspace.projects) if (project.root == path) present = true;
+				if (!present) { if (expired == null) expired = []; expired.push(path); }
+			}
+			if (expired != null) for (path in expired) { unsuppressRoot(path); signedConfigurations.remove(path); }
 		}
-		if (expired != null) for (path in expired) suppressed.remove(path);
 		for (project in workspace.projects) {
 			var value = configuration(project), entry = sessions.get(project.root);
-			var fingerprint = configurationSignature(value);
+			var fingerprint = configurationSignature(project.root, value);
 			var reconfigure = entry != null && entry.configuration != fingerprint;
 			if (entry != null && (!value.haxeonEnabled || entry.configuration != fingerprint)) { retire(entry, now); entry = null; }
 			if (!value.haxeonEnabled || suppressed.exists(project.root)) continue;
@@ -266,15 +295,18 @@ class LanguageController {
 	}
 
 	/**
-		Records the Haxe files of `project` shown in an editor, in any pane (looked at once a second): the server is given them.
-		The active one, when it is such a file, is recorded at once and keeps the server in use.
+		Records the Haxe files of `project` shown in an editor, in any pane (looked at once a second): the server is given
+		them and stays active while any of them remains visible (e.g. alongside a focused split terminal). The active one,
+		when it is such a file, is recorded at once and keeps the server in use.
 	**/
 	function noteActive(entry:FolderLanguageSession, project:workspace.Project, now:Float):Void {
 		if (now >= entry.visibleCheckAt) {
 			entry.visibleCheckAt = now + 1;
 			for (document in root.visibleDocuments())
-				if (isHaxe(document.path) && !entry.shown.exists(document.id) && projectFor(document) == project)
-					entry.shown.set(document.id, true);
+				if (isHaxe(document.path) && projectFor(document) == project) {
+					entry.activeAt = now;
+					if (!entry.shown.exists(document.id)) entry.shown.set(document.id, true);
+				}
 		}
 		var active = activeDocument();
 		if (active == null || !isHaxe(active.path) || projectFor(active) != project) return;
@@ -303,7 +335,7 @@ class LanguageController {
 	public function stop():Void {
 		var project = selectedProject();
 		if (project == null) return;
-		suppressed.set(project.root, true);
+		suppressRoot(project.root);
 		var entry = sessions.get(project.root);
 		if (entry != null) retire(entry, Sys.time());
 		if (pendingDefinition != null) pendingDefinition(Sys.time());
@@ -315,7 +347,7 @@ class LanguageController {
 		var entries:Array<FolderLanguageSession> = [for (entry in sessions) entry];
 		for (entry in entries) retire(entry, Sys.time());
 		for (entry in retiring) entry.service.shutdown();
-		retiring.resize(0); suppressed.clear(); failedRoots.clear();
+		retiring.resize(0); suppressed.clear(); suppressedCount = 0; failedRoots.clear(); signedConfigurations.clear();
 	}
 
 	function installCommands():Void {
@@ -633,5 +665,14 @@ private class FolderLanguageSession {
 	public function new(path:String, service:LanguageServiceClient, configuration:String) {
 		this.path = path; this.service = service; this.configuration = configuration;
 		owner = "language:haxeon:" + path;
+	}
+}
+
+private class SignedConfiguration {
+	public final command:Array<String>;
+	public final verbose:Bool;
+	public final signature:String;
+	public function new(command:Array<String>, verbose:Bool, signature:String) {
+		this.command = command; this.verbose = verbose; this.signature = signature;
 	}
 }

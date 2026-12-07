@@ -98,6 +98,7 @@ import ui.shell.phone.PhoneShell;
  * via `overlayView()`), and `CommandBridge` for how `application.commands`
  * reaches this shell's command picker through `ui.commands`.
  */
+@:access(controller.SavedWorkspaceController)
 @:allow(ui.WorkbenchActions, ui.ExohostWorkbenchMachine, ui.ScmPanelController, ui.AgentTabs, ui.TerminalTabs, ui.RemoteFileTabs, ui.ExosuitDiagnostics, ui.ExplorerPanelController, ui.ServedFolders, ui.SettingsTab, ui.ResponsiveLayout, ui.ContextSwitching, ui.DeviceWorkbenchMachine, ui.shell.DesktopShell, ui.shell.phone.PhoneShell)
 class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	public final ui:UiContext;
@@ -266,6 +267,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	/** The title bar's frames-per-second reading, written once a second by pollBackground and read by the toolbar. */
 	final frameRateLabel = new std.reactive.Signal<String>("");
 	var nextBackgroundPoll:Float = 0.0;
+	/** True when a background-cadence RPC transport hit its read budget and needs another poll without waiting for nextBackgroundPoll. */
+	var backgroundTransportMore:Bool = false;
 	/** A shell's timed change (a snackbar running out) redraws at this time; 0 is none. */
 	public var shellRedrawAt:Float = 0.0;
 	/**
@@ -621,7 +624,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			var roots = filesUseWorkspaceRoots ? application.savedWorkspaces.roots() : application.activeContext.roots;
 			explorerRoot = roots.length == 0 ? null : roots[0];
 			clearExplorerModel(); sourceControl.clearLocalScmSource();
-			for (root in roots) if (controller.SavedWorkspaceController.available(root)) application.scm.discover(root, _ -> requestFrame());
+			for (root in roots) if (controller.SavedWorkspaceController.availableNow(root)) application.scm.discover(root, _ -> requestFrame());
 			requestFrame();
 			for (id in pendingForgetWorkspaces.copy()) contexts.forgetDeletedWorkspace(id);
 		});
@@ -1300,6 +1303,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		layoutModes.setServiceAvailable(false);
 		host.onActiveTabChanged = null;
 		workbenchPanel = null;
+		contextRootsModel = null;
 		if (agentScopes != null) agentScopes.reset();
 		agentAttach = null;
 		agentRevision = -1;
@@ -1656,32 +1660,32 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		first 2 s, scheduled jobs, an incomplete workspace search), which no event wakes. Idle, the window polls IDLE_POLL_SECONDS apart instead of 60 times a second;
 		the timers polled here (SCM 0.5 s, explorer 0.5 s, the frame-rate reading 1 s) keep their cadence within that.
 	**/
-	function pollInterval(now:Float):Void {
+	function pollInterval(now:Float, transportMore:Bool = false):Void {
 		var context = hostContext;
 		if (context == null) return;
-		context.pollIntervalSeconds = now - lastEventAt < ACTIVE_POLL_SECONDS || now < eagerPollUntil || hasPolledWork() ? 0.0 : IDLE_POLL_SECONDS;
+		context.pollIntervalSeconds = transportMore || now - lastEventAt < ACTIVE_POLL_SECONDS || now < eagerPollUntil || hasPolledWork(now)
+			? 0.0 : IDLE_POLL_SECONDS;
 	}
 
 	/**
 		Work that moves only when polled, with no event to wake the window: a build's output and exit, a language server's
-		answers and queued input, scheduled jobs (Git, a local workspace search). While any runs the window keeps its
-		active cadence, so none of it waits for the idle poll.
+		answers and queued input, background file opens, scheduled jobs (Git, a local workspace search), and pending syntax
+		validation. While any runs the window keeps its active cadence, so none of it waits for the idle poll.
 	**/
-	function hasPolledWork():Bool {
+	function hasPolledWork(now:Float):Bool {
 		var app = application;
-		// A transport read stopped on its budget inside a frame (a terminal's 64 KiB replay page): no event brings the rest.
-		if (workspace.transport.NativeRpcTransport.takeMore()) return true;
-		return app.build.active != null || app.workspace.jobs.activeCount() > 0 || !app.workspaceSearch.complete || app.language.busy()
-			|| syntax.Highlighter.hasPendingValidation();
+		return app.build.active != null || app.workspace.jobs.activeCount() > 0 || !app.workspaceSearch.complete || app.language.busy(now)
+			|| app.documents.loadingInBackground() || syntax.Highlighter.hasPendingValidation();
 	}
 
 	/** Drain services without requesting a render merely because they are running. */
 	function pollBackground():Void {
+		// Preserve any buffered transport read flagged outside pollBackground (e.g. connectNow() or a UI handler).
+		if (workspace.transport.NativeRpcTransport.takeMore()) backgroundTransportMore = true;
 		// Terminal IO follows the host event pump. Filesystem/catalog maintenance
 		// keeps its slower cadence without delaying asynchronous shell echo.
 		terminalTabs.pollTerminals();
 		var now = Sys.time();
-		pollInterval(now);
 		// The window size, the right panel and the workspace decide what the rail hides.
 		layoutModes.syncRail((phoneLayoutActive ? 1 : 0) | (responsiveRightHidden ? 2 : 0) | (remoteAgentsLayout() ? 4 : 0));
 		var meter = frameRateMeter();
@@ -1695,75 +1699,83 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		// like the terminals, not at the background cadence, which held each call up to 50 ms (and its answer as long).
 		var exohostLink = exohost.ExohostLink.instance;
 		if (exohostLink != null) exohostLink.poll();
+		// A fast-path transport (terminal or exohost) stopped on its read budget: keep the active cadence without forcing
+		// the full background poll on every frame.
+		var fastTransportMore = workspace.transport.NativeRpcTransport.takeMore();
 		// Syntax lines answered before their validated state reached them (a large paste's end) are validated here, a few
 		// milliseconds per turn, and their views redrawn once done; with nothing pending this is one length check.
 		if (syntax.Highlighter.hasPendingValidation()) {
 			var recolored = syntax.Highlighter.validateInBackground(0.004);
 			if (recolored.length > 0) {
 				UiDocumentView.recolor(recolored);
-				requestFrame();
+				WorkspaceFileTextModel.recolor(recolored);
+				scheduleFrame();
 			}
 		}
-		if (now < nextBackgroundPoll) {
+		if (now < nextBackgroundPoll && !backgroundTransportMore) {
 			// While a workspace connects, its attachment (and exohost's link, which answers the open) is polled on every turn;
 			// everything else keeps its cadence.
 			if (now < eagerPollUntil) {
 				var machine = machineClient;
 				if (machine != null) machine.poll();
 				pollWorkspaceAttachment();
+				if (workspace.transport.NativeRpcTransport.takeMore()) backgroundTransportMore = true;
 			}
-			return;
-		}
-		nextBackgroundPoll = now + 0.05;
-		syncLayoutService();
-		if (zoomOverlayUntil > 0 && now >= zoomOverlayUntil) {
-			zoomOverlayUntil = 0;
-			requestFrame();
-		}
-		if (shellRedrawAt > 0 && now >= shellRedrawAt) {
-			shellRedrawAt = 0;
-			requestFrame();
-		}
-		if (host.syncSideBySidePanes()) requestFrame();
-		if (contextFiles != null && dock.isOpen("context-panel")) contextFiles.poll(now);
-		if (scopedSearch != null) scopedSearch.update(now);
-		pumpApplication();
-		sourceControl.syncScmDocumentMarkers(now);
-		if (now >= sourceControl.nextScmPoll) {
-			sourceControl.nextScmPoll = now + 0.5;
-			var source = sourceControl.sourceControlSource();
-			if (source != null) { source.poll(); sourceControl.syncScmPresentation(source); sourceControl.maybeAutoFetchScm(source, now); }
-		}
-		// Rendering hover/selection changes must not perform filesystem polling.
-		// Watches make refresh a no-op until a change; unsupported backends poll
-		// on a bounded cadence instead of once for every pointer movement.
-		var model = explorerModel;
-		if (model != null) {
-			var localModel:Null<DirectoryTreeModel> = Std.isOfType(model, DirectoryTreeModel) ? cast model : null;
-			if (localModel != null) {
-				var applyStartedAt = Sys.time();
-				var previousRevision = model.revision();
-				var changedPaths = localModel.pollLoads();
-				if (changedPaths.length > 0) {
-					// The tree flattens its rows again in the next build: what its model read there changed.
-					var tracePath = Sys.getEnv("EXOSUIT_TREE_TRACE");
-					var applyMs = Std.int((Sys.time() - applyStartedAt) * 1000);
-					if (tracePath != null && tracePath.length > 0 && applyMs >= 50) {
-						try File.appendContent(tracePath,
-							'ui-apply=${applyMs}ms paths=${changedPaths.join(",")}\n') catch (_:Dynamic) {}
+		} else {
+			backgroundTransportMore = false;
+			nextBackgroundPoll = now + 0.05;
+			syncLayoutService();
+			if (zoomOverlayUntil > 0 && now >= zoomOverlayUntil) {
+				zoomOverlayUntil = 0;
+				requestFrame();
+			}
+			if (shellRedrawAt > 0 && now >= shellRedrawAt) {
+				shellRedrawAt = 0;
+				requestFrame();
+			}
+			if (host.syncSideBySidePanes()) requestFrame();
+			if (contextFiles != null && dock.isOpen("context-panel")) contextFiles.poll(now);
+			if (scopedSearch != null) scopedSearch.update(now);
+			pumpApplication();
+			sourceControl.syncScmDocumentMarkers(now);
+			if (now >= sourceControl.nextScmPoll) {
+				sourceControl.nextScmPoll = now + 0.5;
+				var source = sourceControl.sourceControlSource();
+				if (source != null) { source.poll(); sourceControl.syncScmPresentation(source); sourceControl.maybeAutoFetchScm(source, now); }
+			}
+			// Rendering hover/selection changes must not perform filesystem polling.
+			// Watches make refresh a no-op until a change; unsupported backends poll
+			// on a bounded cadence instead of once for every pointer movement.
+			var model = explorerModel;
+			if (model != null) {
+				var localModel:Null<DirectoryTreeModel> = Std.isOfType(model, DirectoryTreeModel) ? cast model : null;
+				if (localModel != null) {
+					var applyStartedAt = Sys.time();
+					var previousRevision = model.revision();
+					var changedPaths = localModel.pollLoads();
+					if (changedPaths.length > 0) {
+						// The tree flattens its rows again in the next build: what its model read there changed.
+						var tracePath = Sys.getEnv("EXOSUIT_TREE_TRACE");
+						var applyMs = Std.int((Sys.time() - applyStartedAt) * 1000);
+						if (tracePath != null && tracePath.length > 0 && applyMs >= 50) {
+							try File.appendContent(tracePath,
+								'ui-apply=${applyMs}ms paths=${changedPaths.join(",")}\n') catch (_:Dynamic) {}
+						}
+						requestFrame();
 					}
-					requestFrame();
+					var ready = localModel.readyExpansions(now);
+					if (explorerTree != null) for (path in ready) explorerTree.setExpanded(path, true);
+					if (ready.length > 0 || previousRevision != model.revision()) requestFrame();
 				}
-				var ready = localModel.readyExpansions(now);
-				if (explorerTree != null) for (path in ready) explorerTree.setExpanded(path, true);
-				if (ready.length > 0 || previousRevision != model.revision()) requestFrame();
+				if ((Std.isOfType(model, WorkspaceFileTreeModel) || (sidebar.visible && sidebar.activeId == "files")) &&
+					(model.watchesChanges() || now >= nextExplorerPoll)) {
+					model.refresh();
+					nextExplorerPoll = now + 0.5;
+				}
 			}
-			if ((Std.isOfType(model, WorkspaceFileTreeModel) || (sidebar.visible && sidebar.activeId == "files")) &&
-				(model.watchesChanges() || now >= nextExplorerPoll)) {
-				model.refresh();
-				nextExplorerPoll = now + 0.5;
-			}
+			if (workspace.transport.NativeRpcTransport.takeMore()) backgroundTransportMore = true;
 		}
+		pollInterval(now, fastTransportMore || backgroundTransportMore);
 	}
 
 	/**
@@ -2117,19 +2129,19 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var own = scope.directory;
 		if (!scope.isWorkspace()) {
 			if (contextRootsWorkspace || own != contextRootsDirectory) {
-				contextRootsWorkspace = false; contextRootsDirectory = own; contextRootsValue = [own];
+				contextRootsWorkspace = false; contextRootsDirectory = own; contextRootsModel = null; contextRootsValue = [own];
 			}
 			return contextRootsValue;
 		}
 		var attached = application.activeContext.roots, revision = panel.model.revision();
-		if (contextRootsWorkspace && revision == contextRootsRevision && own == contextRootsDirectory
+		if (contextRootsWorkspace && contextRootsModel == panel.model && revision == contextRootsRevision && own == contextRootsDirectory
 			&& sameFolders(attached, contextRootsAttached))
 			return contextRootsValue;
 		// The workspace itself works in every attached folder and in each group folder outside them.
 		var folders = attached.copy();
 		if (!Lambda.exists(folders, function(root) return PathKey.within(root, own))) folders.push(own);
 		contextRootsValue = AgentScope.workspaceFolders(panel.model, folders, normalizedContextFolder);
-		contextRootsWorkspace = true; contextRootsRevision = revision; contextRootsDirectory = own;
+		contextRootsWorkspace = true; contextRootsModel = panel.model; contextRootsRevision = revision; contextRootsDirectory = own;
 		contextRootsAttached = attached.copy();
 		return contextRootsValue;
 	}
@@ -2143,6 +2155,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	/** What `contextRootsValue` was worked out from: a workspace or a group scope, its folder, and a workspace's inputs. */
 	var contextRootsWorkspace:Bool = false;
 	var contextRootsDirectory:Null<String>;
+	var contextRootsModel:Null<WorkbenchTreeModel>;
 	var contextRootsRevision:Int = -1;
 	var contextRootsAttached:Array<String> = [];
 	var contextRootsValue:Array<String> = [];
@@ -2267,8 +2280,15 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 
 	function topBar():View {
 		// The dock's open regions and the frame rate are tracked reads of buildTopBar; the string holds the plain inputs.
+		var displayName = application.savedWorkspaces.displayName();
+		var shortcuts = phoneLayoutActive ? ""
+			: layoutShortcut("exosuit.workbench:toggle-sidebar") + "|" + layoutShortcut("view.layout-bottom")
+				+ "|" + layoutShortcut("view.layout-right") + "|" + layoutShortcut("view.layout-menu");
 		return new RevisionScope("toolbar", function() return buildTopBar(),
-			phoneLayoutActive + ":" + viewportWidth + ":" + application.activeContext.revision + ":" + explorerRoot + ":" + workspaceStatus + ":" + terminalTabs.canShowTerminal() + ":" + terminalTabs.terminalCreationFailure() + ":" + (hostContext == null || hostContext.windowControls == null ? 0 : hostContext.windowControls.revision));
+			phoneLayoutActive + ":" + viewportWidth + ":" + application.activeContext.revision + ":" + explorerRoot
+			+ ":" + (displayName == null ? "" : displayName) + ":" + workspaceStatus + ":" + terminalTabs.canShowTerminal()
+			+ ":" + terminalTabs.terminalCreationFailure() + ":" + application.settings.current.tabTooltipDelay
+			+ ":" + shortcuts + ":" + (hostContext == null || hostContext.windowControls == null ? 0 : hostContext.windowControls.revision));
 	}
 
 	function buildTopBar():View {
@@ -2428,7 +2448,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			showNotification: function(entry) showNotifications(entry),
 			dismissNotification: function() { center.dismissToast(); requestFrame(); },
 			toggleNotifications: function() { if (notificationsVisible) hideNotifications(); else showNotifications(); }
-		}), cursor + ":" + indentationDetails + ":" + remoteDetails + ":" + label + ":" + trailing + ":" +
+		}), (active == null ? "" : Std.string(active.id)) + ":" + cursor + ":" + indentationDetails + ":" + remoteDetails + ":" + label + ":" + trailing + ":" +
 			host.getPluginStatusItems().revision + ":" + (notification == null ? 0 : notification.id) + ":" + center.revision + ":" + notificationsVisible + ":" + application.settings.current.tabTooltipDelay);
 	}
 
@@ -2538,10 +2558,20 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			var workspaceFile = UiEditorTabs.workspaceFile(item);
 			if (workspaceFile != null) {
 				var fileKey = UiEditorTabs.key(item);
+				var fileContent = new TrackedScope("workspace-file-scope:" + workspaceFile.id, function() {
+					workspaceFile.textModel.presentation.value;
+					var contentStyle = new LayoutStyle();
+					// Stretch, as Tabs sets on the panel content it builds: when this scope runs alone, its new root keeps it.
+					contentStyle.width = LayoutAxis.stretch();
+					contentStyle.height = LayoutAxis.grow();
+					return new Column("workspace-file-content:" + workspaceFile.id, [
+						new KeyedView("preview", new WorkspaceFilePreviewView(workspaceFile, theme, editorPalette,
+							function() remoteFileTabs.refreshWorkspaceFile(workspaceFile), application.settings.current.fontSize))
+					], contentStyle);
+				});
 				var fileTab = new TabItem(fileKey,
 					workspaceFile.title + (workspaceFile.preview ? " (preview)" : ""),
-					new WorkspaceFilePreviewView(workspaceFile, theme, editorPalette,
-						function() remoteFileTabs.refreshWorkspaceFile(workspaceFile), application.settings.current.fontSize), true,
+					fileContent, true,
 					onClose: function() host.closeTab(item, paneId, true));
 				filenames.set(fileKey, workspaceFile.rootName + "/" + workspaceFile.path);
 				items.push(fileTab);
@@ -3096,7 +3126,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		thread and never inside a build (a tracked write there throws); a caller that runs in a build fixes its call site.
 	**/
 	public function requestFrame():Void {
-		if (traceRebuildCauses) rebuildCause = callerOf();
+		if (devtools.SwitchTrace.enabled()) rebuildCause = traceRebuildCauses ? callerOf() : "requestFrame";
 		frameTick.value = frameTick.value + 1;
 		// A full frame refreshes the command overlay too: its scope keeps its body on root builds otherwise (keys that move
 		// the query's caret, a provider that changed its items and asked for a frame).

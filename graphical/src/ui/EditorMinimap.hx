@@ -161,7 +161,7 @@ class EditorMinimap implements View {
 			}
 			if (!deferred) {
 				painting.documentState = document.buffer.stateId;
-				painting.refreshDue = false;
+				painting.cancelRefresh();
 			}
 			var previewImage = painting.image;
 			if (previewImage != null) canvas.drawImage(previewImage, new Rect(4, tileTop - offset, geometry.width - 8, tileHeight));
@@ -241,10 +241,20 @@ private class MinimapPainting implements DelayedAnimation {
 		refreshIn -= deltaSeconds;
 		if (refreshIn > 0) return true;
 		refreshIn = -1;
+		scheduler = null;
 		refreshDue = true;
 		var repaint = refresh;
 		if (repaint != null) repaint();
 		return false;
+	}
+
+	/** Stops any pending deferred edit refresh (e.g. when a non-edit rebuild already refreshed the bitmap). */
+	public function cancelRefresh():Void {
+		if (scheduler != null) scheduler.remove(this);
+		scheduler = null;
+		refresh = null;
+		refreshIn = -1;
+		refreshDue = false;
 	}
 
 	public function dispose():Void {
@@ -258,9 +268,6 @@ private class MinimapPainting implements DelayedAnimation {
 	/** Disposes the bitmap and stops a pending refresh. */
 	public function release():Void {
 		dispose();
-		if (scheduler != null) scheduler.remove(this);
-		scheduler = null;
-		refresh = null;
-		refreshIn = -1;
+		cancelRefresh();
 	}
 }

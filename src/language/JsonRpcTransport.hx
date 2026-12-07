@@ -243,11 +243,16 @@ class JsonRpcTransport {
 
 	static function contentLength(headers:String):Int {
 		var result = -1;
-		for (header in headers.split("\r\n")) {
+		for (raw in headers.split("\n")) {
+			var end = raw.length;
+			while (end > 0 && StringTools.fastCodeAt(raw, end - 1) == "\r".code) end--;
+			var header = end == raw.length ? raw : raw.substring(0, end);
 			var separator = header.indexOf(":");
 			if (separator < 0) continue;
-			if (header.substring(0, separator).toLowerCase() == "content-length")
-				result = Std.parseInt(StringTools.trim(header.substring(separator + 1))) ?? 0;
+			if (StringTools.trim(header.substring(0, separator)).toLowerCase() == "content-length") {
+				var parsed = Std.parseInt(StringTools.trim(header.substring(separator + 1)));
+				result = parsed == null ? -1 : parsed;
+			}
 		}
 		return result;
 	}

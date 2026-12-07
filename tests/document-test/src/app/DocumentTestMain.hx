@@ -721,6 +721,52 @@ class DocumentTestMain {
 			edit.setCursor(source.buffer, new BufferPosition(5, 0));
 			source.insert(edit, "/* open\n");
 			require(hasToken(source.highlighter.line(6).tokens, HighlightToken.COMMENT), "edit did not retokenize the lines after it");
+			// Single-line invalidation (removedLines == 0 && insertedLines == 0): O(1) slot clear preserves converged tail cache,
+			// while state changes still propagate downstream; out-of-bounds line queries are guarded safely.
+			var singleDoc = new Document("Single.hx", "class Single {\nvar a = 1;\nvar b = 2;\nvar c = 3;\n}", syntaxes);
+			var beforeB = singleDoc.highlighter.line(2), beforeC = singleDoc.highlighter.line(3);
+			var singleSel = new BufferSelection(new BufferPosition(1, 9));
+			singleDoc.insert(singleSel, "0");
+			require(singleDoc.highlighter.line(2) == beforeB && singleDoc.highlighter.line(3) == beforeC,
+				"single-line edit that preserved lexical state discarded downstream highlight cache");
+			singleSel.setCursor(singleDoc.buffer, new BufferPosition(1, 0));
+			singleDoc.insert(singleSel, "/* ");
+			require(hasToken(singleDoc.highlighter.line(2).tokens, HighlightToken.COMMENT)
+				&& hasToken(singleDoc.highlighter.line(3).tokens, HighlightToken.COMMENT),
+				"single-line edit that opened a block comment did not propagate downstream");
+			require(singleDoc.highlighter.line(-1).text == "" && singleDoc.highlighter.line(singleDoc.buffer.lineCount()).text == "",
+				"out-of-bounds Highlighter.line query was not guarded");
+			// Synchronous catch-up via line() clears approximate entries, bumps colorRevision, and still notifies validateInBackground.
+			var syncDoc = new Document("SyncCatchup.hx", "class S {\n/* unclosed\n"
+				+ [for (index in 0...1998) "var v" + index + " = 1;"].join("\n"), syntaxes);
+			var syncRev0 = syncDoc.highlighter.colorRevision;
+			require(!hasToken(syncDoc.highlighter.line(1999).tokens, HighlightToken.COMMENT), "far line was not approximated first");
+			syncDoc.highlighter.line(1000);
+			var syncedLine = syncDoc.highlighter.line(1999);
+			require(hasToken(syncedLine.tokens, HighlightToken.COMMENT) && syncDoc.highlighter.colorRevision > syncRev0,
+				"synchronous line() catch-up did not bump colorRevision or replace approximate tokens");
+			var syncRecolored = syntax.Highlighter.validateInBackground(0.004);
+			require(syncRecolored.indexOf(syncDoc.highlighter) >= 0 && !syntax.Highlighter.hasPendingValidation(),
+				"synchronous line() catch-up was not reported to views or leaked pending validation");
+			// Mid-catchup: scrolling closer while a far catch-up target is pending recolors once validated lines pass the closer line.
+			var midDoc = new Document("MidCatchup.hx", "class M {\n/* unclosed\n"
+				+ [for (index in 0...5998) "var v" + index + " = 1;"].join("\n"), syntaxes);
+			var midRev0 = midDoc.highlighter.colorRevision;
+			require(!hasToken(midDoc.highlighter.line(5999).tokens, HighlightToken.COMMENT), "far target was not approximated");
+			require(!hasToken(midDoc.highlighter.line(2000).tokens, HighlightToken.COMMENT), "closer scrolled line was not approximated");
+			var midNotified = false, midTurns = 0;
+			while (syntax.Highlighter.hasPendingValidation() && midTurns++ < 10000) {
+				if (syntax.Highlighter.validateInBackground(0.004).indexOf(midDoc.highlighter) >= 0) midNotified = true;
+			}
+			require(midNotified && midDoc.highlighter.colorRevision > midRev0 && !syntax.Highlighter.hasPendingValidation()
+				&& hasToken(midDoc.highlighter.line(2000).tokens, HighlightToken.COMMENT)
+				&& hasToken(midDoc.highlighter.line(5999).tokens, HighlightToken.COMMENT),
+				"mid-catchup background validation did not recolor approximated lines");
+			// Reversed endpoints in applyDocumentEdit (end < start) are normalized cleanly.
+			var reversed = new TextBuffer("abcdef"), reversedSel = new BufferSelection();
+			reversed.document.replace(2, 5, "Z");
+			require(reversed.applyDocumentEdit(reversedSel, 5, 2, "Z") && reversed.text == "abZf" && reversed.document.text == "abZf",
+				"applyDocumentEdit with end < start did not normalize range");
 		}
 		Sys.println("PASS: Haxeon text buffer editing, selections, and history");
 		return 0;

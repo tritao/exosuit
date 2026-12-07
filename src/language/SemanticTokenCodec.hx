@@ -1,7 +1,6 @@
 package language;
 
 import editor.Document;
-import editor.EditorCoordinates;
 import editor.Utf16LineCursor;
 
 /** Decodes LSP relative UTF-16 tokens, rejecting malformed or overlapping data. */

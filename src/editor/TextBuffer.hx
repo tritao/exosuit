@@ -379,6 +379,11 @@ class TextBuffer {
 	 * `applyEditTransaction` is this for a widget's transaction, which only the widget can make.
 	 */
 	public function applyDocumentEdit(selection:BufferSelection, start:Int, end:Int, text:Null<String>):Bool {
+		if (end < start) {
+			var swap = start;
+			start = end;
+			end = swap;
+		}
 		// `document` already holds the edit: the text before `start` is unchanged, so its paragraph index finds `start`; the
 		// end is `end - start` code points further in this buffer's old lines. Counting from the first line instead walked
 		// the whole text on every keystroke typed near the end of a large document (about 200 ms at 10 MB).

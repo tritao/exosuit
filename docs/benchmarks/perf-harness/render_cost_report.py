@@ -145,13 +145,16 @@ def analyze(run_dir):
         before, after = by_label.get("before " + name), by_label.get("after " + name)
         if before and after:
             wall = after["wall"] - before["wall"]
-            # Processes present at both ends of the stage only (a language server may start or end inside one).
+            # Include processes that started during the stage (baseline 0) as well as those present at both ends.
             pb, pa = before.get("procs", {}), after.get("procs", {})
-            for group in ("editor", "others"):
-                both = [pid for pid in pa if pid in pb and pa[pid]["group"] == group]
-                if both:
-                    row["cpu_%s_pct" % group] = round(100.0 * sum(pa[p]["cpu"] - pb[p]["cpu"] for p in both) / wall, 1)
-                    row["wakeups_%s_per_s" % group] = round(sum(pa[p]["switches"] - pb[p]["switches"] for p in both) / wall, 1)
+            if wall > 0:
+                for group in ("editor", "others"):
+                    pids = [p for p in pa if pa[p]["group"] == group]
+                    if pids:
+                        cpu_delta = sum(max(0.0, pa[p]["cpu"] - (pb[p]["cpu"] if p in pb else 0.0)) for p in pids)
+                        sw_delta = sum(max(0, pa[p]["switches"] - (pb[p]["switches"] if p in pb else 0)) for p in pids)
+                        row["cpu_%s_pct" % group] = round(100.0 * cpu_delta / wall, 1)
+                        row["wakeups_%s_per_s" % group] = round(sw_delta / wall, 1)
             rb, ra = before.get("renderer") or {}, after.get("renderer") or {}
             gpu_frames = (ra.get("gpuFrames") or 0) - (rb.get("gpuFrames") or 0)
             row["gpu_frames"] = gpu_frames

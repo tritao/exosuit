@@ -27,9 +27,8 @@ class AgentScopeTracker {
 	public function resolve(model:WorkbenchTreeModel, selectedKey:Null<String>):Null<AgentScope> {
 		var revision = model.revision();
 		if (model == resolvedModel && revision == resolvedRevision && selectedKey == resolvedKey && current == resolvedFrom) return current;
-		var from = current;
 		current = resolveAgain(model, selectedKey);
-		resolvedModel = model; resolvedRevision = revision; resolvedKey = selectedKey; resolvedFrom = from;
+		resolvedModel = model; resolvedRevision = revision; resolvedKey = selectedKey; resolvedFrom = current;
 		return current;
 	}
 
@@ -53,6 +52,6 @@ class AgentScopeTracker {
 	/** Forget the last scope, e.g. when the Workbench service detaches. */
 	public function reset():Void {
 		current = null; serviceDirectory = ""; normalizedDirectory = "";
-		resolvedModel = null; resolvedKey = null; resolvedFrom = null;
+		resolvedModel = null; resolvedRevision = -1; resolvedKey = null; resolvedFrom = null;
 	}
 }

@@ -18,8 +18,12 @@ class Highlighter {
 	var validatedThrough:Int = -1;
 	/** Lines tokenized alone from the start state because no validated state reaches them yet (see `line`). */
 	var approximate:Map<Int, HighlightedLine> = [];
+	var approximateCount:Int = 0;
+	var minApproximateLine:Int = -1;
 	/** The farthest line `line` answered from `approximate`: background validation runs up to it. -1: none. */
 	var catchUpTarget:Int = -1;
+	/** True when validated lines overtook entries in `approximate` and views have not been notified yet. */
+	var needsRecolor:Bool = false;
 	var disposed:Bool = false;
 	/** Changes when lines answered from `approximate` get their validated tokens: a view showing them recolours. */
 	public var colorRevision(default, null):Int = 0;
@@ -44,18 +48,39 @@ class Highlighter {
 		var deadline = haxe.Timer.stamp() + seconds;
 		while (pending.length > 0 && haxe.Timer.stamp() < deadline) {
 			var highlighter = pending[0];
-			if (highlighter.disposed || highlighter.catchUpTarget <= highlighter.validatedThrough) {
+			if (highlighter.disposed) {
 				pending.shift();
 				highlighter.catchUpTarget = -1;
+				highlighter.needsRecolor = false;
 				continue;
 			}
-			if (highlighter.validateUntil(highlighter.catchUpTarget, deadline)) {
+			if (highlighter.catchUpTarget <= highlighter.validatedThrough) {
 				pending.shift();
 				highlighter.catchUpTarget = -1;
-				highlighter.approximate = [];
-				highlighter.colorRevision++;
-				recolored.push(highlighter);
+				highlighter.sweepApproximate();
+				if (highlighter.needsRecolor) {
+					highlighter.needsRecolor = false;
+					if (recolored.indexOf(highlighter) < 0) recolored.push(highlighter);
+				}
+				continue;
 			}
+			var finished = highlighter.validateUntil(highlighter.catchUpTarget, deadline);
+			if (finished) {
+				pending.shift();
+				highlighter.catchUpTarget = -1;
+				if (highlighter.approximateCount > 0) {
+					highlighter.approximate = [];
+					highlighter.approximateCount = 0;
+					highlighter.minApproximateLine = -1;
+					highlighter.colorRevision++;
+					highlighter.needsRecolor = true;
+				}
+			}
+			if (highlighter.needsRecolor) {
+				highlighter.needsRecolor = false;
+				if (recolored.indexOf(highlighter) < 0) recolored.push(highlighter);
+			}
+			if (!finished) break;
 		}
 		return recolored;
 	}
@@ -68,17 +93,44 @@ class Highlighter {
 	}
 
 	public function invalidate(line:Int, removedLines:Int, insertedLines:Int):Void {
+		if (line < 0) line = 0;
 		// Lines line..line+removedLines are dropped; the ones after them move by insertedLines - removedLines.
 		if (line < cache.length) {
-			var tail = cache.splice(line + removedLines + 1 < cache.length ? line + removedLines + 1 : cache.length, cache.length);
-			cache.resize(line);
-			if (tail.length > 0) {
-				cache.resize(line + insertedLines + 1);
-				for (highlighted in tail) cache.push(highlighted);
+			if (removedLines == insertedLines) {
+				// Single-line edits (and same-line-count replacements) leave every following line at its index: O(1) for typing.
+				var stop = line + removedLines + 1;
+				if (stop > cache.length) stop = cache.length;
+				for (index in line...stop) cache[index] = null;
+			} else {
+				var after = line + removedLines + 1;
+				if (after >= cache.length) {
+					cache.resize(line);
+				} else {
+					var delta = insertedLines - removedLines;
+					var oldLength = cache.length;
+					if (delta > 0) {
+						cache.resize(oldLength + delta);
+						var index = oldLength - 1;
+						while (index >= after) {
+							cache[index + delta] = cache[index];
+							index--;
+						}
+					} else {
+						for (index in after...oldLength) cache[index + delta] = cache[index];
+						cache.resize(oldLength + delta);
+					}
+					var clearEnd = line + insertedLines + 1;
+					if (clearEnd > cache.length) clearEnd = cache.length;
+					for (index in line...clearEnd) cache[index] = null;
+				}
 			}
 		}
 		if (validatedThrough >= line) validatedThrough = line - 1;
-		if (approximate.iterator().hasNext()) approximate = [];
+		if (approximateCount > 0) {
+			approximate = [];
+			approximateCount = 0;
+			minApproximateLine = -1;
+		}
 		if (catchUpTarget >= 0) {
 			var delta = insertedLines - removedLines;
 			if (catchUpTarget > line + removedLines) catchUpTarget += delta;
@@ -98,7 +150,11 @@ class Highlighter {
 		invalidate(change.start.line, change.removedLines, change.insertedLines);
 
 	public function line(index:Int):HighlightedLine {
-		if (index <= validatedThrough) return cache[index];
+		if (index < 0 || index >= buffer.lineCount()) return tokenize("", textMate == null ? NORMAL_STATE : null);
+		if (index <= validatedThrough) {
+			var hit = cached(index);
+			if (hit != null) return hit;
+		}
 		if (index - validatedThrough > CATCH_UP_LINES) {
 			// A line far past the validated ones (the end of a 10 MB paste): tokenizing every line before it took seconds on
 			// the UI thread. It is tokenized alone from the start state now, and the background validation brings the
@@ -106,23 +162,48 @@ class Highlighter {
 			var text = buffer.line(index), guess = approximate.get(index);
 			if (guess == null || guess.text != text) {
 				guess = tokenize(text, textMate == null ? NORMAL_STATE : null);
+				if (!approximate.exists(index)) approximateCount++;
 				approximate.set(index, guess);
+				if (minApproximateLine < 0 || index < minApproximateLine) minApproximateLine = index;
 			}
-			if (index > catchUpTarget) {
-				if (catchUpTarget < 0 && pending.indexOf(this) < 0) pending.push(this);
-				catchUpTarget = index;
-			}
+			if (index > catchUpTarget) catchUpTarget = index;
+			if (!disposed && pending.indexOf(this) < 0) pending.push(this);
 			return guess;
 		}
 		validateUntil(index, Math.POSITIVE_INFINITY);
 		return cache[index];
 	}
 
+	/** Removes approximate entries overtaken by `validatedThrough`, bumping `colorRevision` so views recolor them. */
+	function sweepApproximate():Bool {
+		if (approximateCount == 0 || validatedThrough < minApproximateLine) return false;
+		var toRemove:Array<Int> = [];
+		var nextMin = -1;
+		for (lineIndex in approximate.keys()) {
+			if (lineIndex <= validatedThrough) toRemove.push(lineIndex);
+			else if (nextMin < 0 || lineIndex < nextMin) nextMin = lineIndex;
+		}
+		if (toRemove.length == 0) {
+			minApproximateLine = nextMin;
+			return false;
+		}
+		for (lineIndex in toRemove) approximate.remove(lineIndex);
+		approximateCount -= toRemove.length;
+		minApproximateLine = nextMin;
+		colorRevision++;
+		needsRecolor = true;
+		if (!disposed && pending.indexOf(this) < 0) pending.push(this);
+		return true;
+	}
+
 	/** Tokenizes forward from the validated lines through `index`, or until `deadline` (haxe.Timer.stamp). Returns whether it
 		reached `index`. */
 	function validateUntil(index:Int, deadline:Float):Bool {
 		if (index >= buffer.lineCount()) index = buffer.lineCount() - 1;
-		if (index <= validatedThrough) return true;
+		if (index <= validatedThrough) {
+			sweepApproximate();
+			return true;
+		}
 		var start = validatedThrough + 1, state:Dynamic = textMate == null ? NORMAL_STATE : null;
 		if (start > 0) {
 			var previous = cached(start - 1);
@@ -140,8 +221,12 @@ class Highlighter {
 			}
 			state = known.tokenizerStateAfter;
 			validatedThrough = lineIndex;
-			if (bounded && (lineIndex & 15) == 15 && lineIndex < index && haxe.Timer.stamp() >= deadline) return false;
+			if (bounded && (text.length > 256 || (lineIndex & 15) == 15) && lineIndex < index && haxe.Timer.stamp() >= deadline) {
+				sweepApproximate();
+				return false;
+			}
 		}
+		sweepApproximate();
 		return true;
 	}
 
@@ -232,6 +317,10 @@ class Highlighter {
 		if (textMate != null) textMate.dispose();
 		cache = [];
 		approximate = [];
+		approximateCount = 0;
+		minApproximateLine = -1;
+		catchUpTarget = -1;
+		needsRecolor = false;
 		disposed = true;
 		pending.remove(this);
 		validatedThrough = -1;

@@ -80,13 +80,15 @@ def run(gui):
             r = next((t for t in rendered if t >= tick), None)
             if r:
                 lat.append(round((r - tick) * 1000.0 / qpc_frequency(), 1))
+    end_recolored = bool(late) and len(late) <= 2 and (len(late) < len(early) or late <= top)
     summary = {"top_colors": len(top), "end_early_colors": len(early), "end_late_colors": len(late),
-               "end_late_is_comment_only": len(late) <= 2, "catchup_key_ms": lat,
+               "end_late_is_comment_only": len(late) <= 2, "end_late_subset_of_top": bool(late) and late <= top,
+               "end_recolored": end_recolored, "catchup_key_ms": lat,
                "catchup_key_max_ms": max(lat) if lat else None, "catchup_key_p50_ms": sorted(lat)[len(lat) // 2] if lat else None}
-    # The colour count samples line numbers and the minimap too, so it is a hint only: the screenshots (end-early,
-    # end-late against top) are the check. Responsiveness while validating is checked here.
     gui.results.append({"check": "caret moves while validating draw within 50 ms",
                         "ok": bool(lat) and max(lat) < 50, "summary": summary})
+    gui.results.append({"check": "end of file recolored to comment-only after catch-up",
+                        "ok": end_recolored, "summary": summary})
     with open(os.path.join(gui.out, "catchup_summary.json"), "w") as fh:
         json.dump(summary, fh, indent=1)
     print(json.dumps(summary), flush=True)

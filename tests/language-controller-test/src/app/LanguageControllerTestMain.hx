@@ -189,6 +189,14 @@ class LanguageControllerTestMain {
 		require(left != null && left.document == a, "the left pane does not show A");
 		pump(controller, () -> openedNames(log).indexOf("E.hx") >= 0, 3);
 		require(openedNames(log).join(",") == "A.hx,E.hx", "the unfocused pane's document was not given: " + openedNames(log));
+		// While E.hx remains visible in the unfocused pane, focusing a non-Haxe tab must not idle-stop the server.
+		File.saveContent(directory + "/notes.txt", "notes\n");
+		var notes = workspace.documents.open(directory + "/notes.txt");
+		root.openDocument(notes);
+		var session = controller.sessionFor(directory);
+		controller.update(Sys.time() + 601);
+		require(controller.sessionFor(directory) == session && processes.activeCount() == 1,
+			"server stopped while a Haxe document was still visible in an unfocused pane");
 		controller.shutdown();
 		require(processes.activeCount() == 0, "shutdown retained a process");
 		Sys.println("PASS: a document shown in an unfocused pane is given to the server");

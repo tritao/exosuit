@@ -25,6 +25,8 @@ import sys.FileSystem;
 class LanguageServerLauncher {
 	/** How long the CLI may take to name (or first build) the server before the launch falls back to `haxeon lsp`. */
 	public static inline final RESOLVE_TIMEOUT = 300.0;
+	static inline final MAX_STDERR_BYTES = 16 * 1024;
+	static inline final IO_STEPS = 16;
 
 	/** The command to start, once `done`: the direct one, or the one given when finding it failed. */
 	public var command(default, null):Array<String>;
@@ -39,6 +41,7 @@ class LanguageServerLauncher {
 	var child:Null<OwnedProcess>;
 	var processes:Null<ProcessManager>;
 	var output:String = "";
+	var errors:String = "";
 	var deadline:Float = 0;
 
 	function new(given:Array<String>, haxeon:String, sdk:String) {
@@ -78,12 +81,12 @@ class LanguageServerLauncher {
 		if (done) return true;
 		var running = child;
 		if (running == null) return done;
-		output += running.readStdout();
+		drain(running, IO_STEPS);
 		if (running.exited()) {
-			output += running.readStdout();
-			var status = running.exitStatus(), errors = running.readStderr();
+			drain(running, -1);
+			var status = running.exitStatus(), stderr = errors;
 			release();
-			if (status != 0) { giveUp('`haxeon dev tool-path LspMain` exited $status' + (errors.length > 0 ? ": " + StringTools.trim(errors) : "")); return true; }
+			if (status != 0) { giveUp('`haxeon dev tool-path LspMain` exited $status' + (stderr.length > 0 ? ": " + StringTools.trim(stderr) : "")); return true; }
 			var bytecode = lastLine(output);
 			if (bytecode == null || !StringTools.endsWith(bytecode, ".hl") || !FileSystem.exists(bytecode)) {
 				giveUp("`haxeon dev tool-path LspMain` named no server bytecode");
@@ -94,6 +97,29 @@ class LanguageServerLauncher {
 		}
 		if (now >= deadline) giveUp('`haxeon dev tool-path LspMain` took longer than ${Std.int(RESOLVE_TIMEOUT)} s');
 		return done;
+	}
+
+	/** Drains stdout and stderr so a verbose first build of LspMain never fills and deadlocks its Windows pipe. */
+	function drain(running:OwnedProcess, maxSteps:Int):Void {
+		var step = 0;
+		while (maxSteps < 0 || step < maxSteps) {
+			var chunk = running.readStdout();
+			if (chunk.length == 0) break;
+			output += chunk;
+			step++;
+		}
+		step = 0;
+		while (maxSteps < 0 || step < maxSteps) {
+			var chunk = running.readStderr();
+			if (chunk.length == 0) break;
+			errors += chunk;
+			if (errors.length > MAX_STDERR_BYTES) {
+				var cut = errors.length - MAX_STDERR_BYTES;
+				if (cut > 0 && errors.charCodeAt(cut) >= 0xdc00 && errors.charCodeAt(cut) <= 0xdfff) cut++;
+				errors = errors.substring(cut);
+			}
+			step++;
+		}
 	}
 
 	/** Stops the question (the client stopped first). */
