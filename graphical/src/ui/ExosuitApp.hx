@@ -244,6 +244,11 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		state is mostly plain fields that a build cannot track, so a change to it asks for a full build through this signal.
 	**/
 	final frameTick = new std.reactive.Signal<Int>(0);
+	/** EXOSUIT_SWITCH_TRACE only: what bumped frameTick last, and the tick the last traced root build saw. */
+	var rebuildCause:String = "requestFrame";
+	var tracedTick:Int = -1;
+	/** EXOSUIT_REBUILD_CAUSES=1 (with EXOSUIT_SWITCH_TRACE): name requestFrame's caller in each `B` line; it walks the stack. */
+	static final traceRebuildCauses = Sys.getEnv("EXOSUIT_REBUILD_CAUSES") == "1";
 	/** The plain values the root build shows, compared before each frame (see submit). */
 	final rootChanges = new RootChangeDetector();
 	/**
@@ -1019,7 +1024,11 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 
 	public function view():View {
 		// Read first, so every root build depends on it: a bump makes the next frame a full build.
-		frameTick.value;
+		var tick = frameTick.value;
+		if (devtools.SwitchTrace.enabled()) {
+			devtools.SwitchTrace.mark("B", tick != tracedTick ? rebuildCause : "tracked");
+			tracedTick = tick;
+		}
 		pruneStaleEditorPanes(host.allViews());
 		// The dock, activity rail, tab strip and status bar are the shell's (DesktopShell holds them, unchanged).
 		var shellRoot:View = currentShell().build();
@@ -1219,8 +1228,10 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		// caret), the command view and a context menu do.
 		var overlayOpen = host.isLanguagePopupVisible() || host.isCommandViewActive() || contextMenu != null;
 		if (rootChanges.changed(host, hostContext, application.settings.current.minimapEnabled, application.settings.store.revision,
-			responsiveRightHidden, overlayOpen))
+			responsiveRightHidden, overlayOpen)) {
+			if (devtools.SwitchTrace.enabled()) rebuildCause = "rootChanges";
 			frameTick.value = frameTick.value + 1;
+		}
 		rootSubmitted = true;
 		var root = ui.submit(rootView, frame);
 		if (explorerReturnPath != null && explorerRename == null && trashConfirmationHandler == null) {
@@ -3073,8 +3084,17 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		thread and never inside a build (a tracked write there throws); a caller that runs in a build fixes its call site.
 	**/
 	public function requestFrame():Void {
+		if (traceRebuildCauses) rebuildCause = callerOf();
 		frameTick.value = frameTick.value + 1;
 		scheduleFrame();
+	}
+
+	/** Where requestFrame was called from, for the `B` lines of EXOSUIT_SWITCH_TRACE (diagnostics only). */
+	static function callerOf():String {
+		var text = haxe.CallStack.toString(haxe.CallStack.callStack());
+		var at = text.lastIndexOf("requestFrame");
+		var rest = at < 0 ? text : text.substr(at + 12);
+		return ~/\s+/g.replace(rest, " ").substr(0, 260);
 	}
 
 	/**

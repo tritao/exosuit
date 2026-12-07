@@ -15,6 +15,8 @@ package devtools;
 	  D input      a control call's synthetic input step was dispatched to the window (SyntheticInput)
 	  F start end revision   after each R: the ticks the frame's build and layout (ExosuitApp.submit) started and ended,
 	                        and the active document's revision (-1 without one)
+	  B cause      the root (ExosuitApp.view) was built: `cause` is requestFrame (its caller with EXOSUIT_REBUILD_CAUSES=1),
+	               rootChanges, or tracked (a signal its build read)
 **/
 class SwitchTrace {
 	static var path:Null<String> = null;
