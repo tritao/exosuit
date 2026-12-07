@@ -704,7 +704,7 @@ class DocumentTestMain {
 			require(big.line(3002) == "é\u{1F600}Xend" && big.text == big.document.text, "document edit replay landed wrong: " + big.line(3002));
 			require(big.undo(at) && big.undo(at) && big.text == before && big.document.text == before, "undo of a large paste failed");
 			var source = new Document("Big.hx", [for (index in 0...4000) "var v" + index + " = 1; /* c */"].join("\n"), syntaxes);
-			require(hasToken(source.highlighter.line(3999).tokens, HighlightToken.KEYWORD), "far line was not tokenized");
+			require(hasToken(source.highlighter.line(3999).tokens, HighlightToken.KEYWORD) && source.highlighter.line(3999).stateBefore == 0, "far line was not tokenized");
 			require(hasToken(source.highlighter.line(10).tokens, HighlightToken.KEYWORD), "near line was not tokenized");
 			var edit = new BufferSelection();
 			edit.setCursor(source.buffer, new BufferPosition(5, 0));
