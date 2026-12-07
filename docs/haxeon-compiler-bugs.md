@@ -35,6 +35,32 @@ and the status.
 - **Status:** the remaining size is the typed closure's semantic models and the GC keeping its pages mapped after the
   peak (536 MB live in 1409 MB mapped at the end before the fix).
 
+### The language server keeps a typed compiler per project and recovers modules nobody analysed (found 2026-12-06, goal-1206b M)
+
+- **Symptom:** on haxeon c2b9d067f LspMain is 2152-2379 MB private after six of Exosuit's files (graphical, src, agent;
+  `evidence/m-lsp/ab-base-*.log`, `tools/lsp-files.py`). A live-heap census at the end (`HL_GC_CENSUS_AT=0`,
+  `evidence/m-lsp/census-6files.err`, gc70) has 1041 MB live in 1547 MB mapped: 420 MB in the configuration compilers
+  the service is not using (`LanguageService.configurationCompilers`), 245 MB of `ModuleState.recoveredSemanticModel` and
+  60 MB of `recoveredTokens`, against 76 MB of semantic models of the active typed closure.
+- **Cause:** (1) `LanguageService.configure` kept up to three compilers, one per project configuration (scope and FFI),
+  each typing its own copy of the closure; `ProjectWorkspace.configurationFor` picked the project by class-path depth and
+  id, so a file of `src`, which every Exosuit app's build owns, could move the server to another configuration. The
+  first `configure` at `initialize` makes one more for `configurations[0]`. (2) After any failed analysis (any
+  diagnostic error in the closure), `recoverCurrentSyntax` parsed with recovery and indexed every module of the
+  workspace without a syntax tree: the server loads every source of every source root (about 2,000 modules here), so
+  modules no analysis had read got syntax models too.
+- **Fix (haxeon branch goal-1206b-m, c2e8b8ad4 + 761cec1e9, not upstream):** `configurationFor(path, current)` keeps the
+  configuration last given to the service when its project owns the file; the service keeps one configuration compiler
+  (`configurationCompilerLimit`); recovery after a failed analysis covers the modules an analysis reached and those the
+  entry reaches through dependencies and imports. Six files: 2152-2379 -> 1064-1090 MB (4 vs 2 runs), the same
+  diagnostics; graphical -> agent -> graphical: 1840-1861 -> 1241-1551 MB, and going back to the graphical project
+  answers about 2 s later (its closure is typed again). With one compiler, workspace/diagnostic and a workspace folder
+  change analyse their modules grouped by configuration (one compiler change per configuration, not per module) and
+  read each module's diagnostics from its configuration's compiler; Exosuit's client sends neither request.
+- **Status:** the rest is one typed closure (~0.7-1.3 GB private for the graphical app) and every workspace source held
+  as a module. tritao's `feature/partial-source-recovery` (Sep 2026, not merged) improves recovery and edit latency but
+  still preloads every source and recovers every module.
+
 Found while timing live edits (goal 12-06, track T2, haxeon branch `goal-1206-t2-live`).
 
 ### A resumed live session cannot compile: "Ordinary C pointer result ... requires @borrowed or @owned metadata"
