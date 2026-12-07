@@ -173,7 +173,7 @@ def slope(points: list[tuple[float, float]]) -> float | None:
 
 def idle_rate(env: dict, seconds: float, census: Path | None = None) -> dict:
     """The window's GC allocation rate over `seconds` nobody drives it; `census` records its allocation sites there
-    (read it with haxeon/scripts/alloc-sites.py)."""
+    (read it with `haxeon heap allocations FILE`)."""
     before = MS.call(env, "exosuit.memory", {"census": "start"} if census else None)
     time.sleep(seconds)
     after = MS.call(env, "exosuit.memory", {"census": "dump", "path": str(census)} if census else None, timeout=120)

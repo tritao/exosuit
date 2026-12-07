@@ -22,7 +22,7 @@ moved off-screen (without activating it) as soon as it appears. `processes` in e
 from this checkout's builds (exohost, services, compiler workers, the window) with the same numbers.
 The summary is the median of the runs. Everything goes to DIR (default build/memory-scenario/<time>): summary.json,
 run-N/result.json (with the window at each step), and each run's logs. --census records the window's allocation census
-over the idle interval to run-N/census-idle.json (read it with haxeon/scripts/alloc-sites.py); --census-scenario records
+over the idle interval to run-N/census-idle.json (read it with `haxeon heap allocations FILE`); --census-scenario records
 it from the window's start until the terminals finished to run-N/census-scenario.json. --regions (Windows) records
 scripts/memory-regions.py breakdowns of the window, after a full collection, with 0 files open, after the counts
 --regions-at names (1,5,10) and at the end, under `snapshots` in run-N/result.json; `startup` traces the window's

@@ -23,7 +23,7 @@ class MemoryStats {
 
 	/**
 		The allocation census over an interval: `start` begins it (one stack sample per 16 KiB allocated), `dump` stops
-		it and writes it to `path` (read with haxeon/scripts/alloc-sites.py). Answers why it refused, or null: the path
+		it and writes it to `path` (read with `haxeon heap allocations FILE`). Answers why it refused, or null: the path
 		must be absolute and name no existing file, so a control call never writes relative to the window's folder or
 		over a file.
 	**/
