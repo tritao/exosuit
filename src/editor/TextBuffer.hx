@@ -14,6 +14,9 @@ class TextBuffer {
 	final transactionEdits:Array<BufferEdit> = [];
 	var inTransaction:Bool = false;
 	public var text(get, never):String;
+	/** `lines` joined, kept until the next change: readers (save, search, SCM markers, language server, recovery) ask for
+		the whole text per change, and joining a 10 MB buffer each time cost tens of milliseconds per keystroke. */
+	var cachedText:Null<String> = null;
 	/**
 	 * The single EditorKit document backing this buffer, shared with
 	 * a `TextField` given this `document:` so the UIKit editor renders and edits the exact
@@ -32,8 +35,10 @@ class TextBuffer {
 		document = new TextDocument(initial);
 	}
 
-	function get_text():String
-		return lines.join("\n");
+	function get_text():String {
+		if (cachedText == null) cachedText = lines.join("\n");
+		return cachedText;
+	}
 
 	public function lineCount():Int
 		return lines.length;
@@ -349,8 +354,8 @@ class TextBuffer {
 		var replacement = splitLines(value), prefix = lines[from.line].substring(0, from.column), suffix = lines[to.line].substring(to.column);
 		replacement[0] = prefix + replacement[0];
 		replacement[replacement.length - 1] += suffix;
-		lines.splice(from.line, to.line - from.line + 1);
-		for (index in 0...replacement.length) lines.insert(from.line + index, replacement[index]);
+		cachedText = null;
+		spliceLines(from.line, to.line - from.line + 1, replacement);
 		if (mirrorDocument) document.replace(startCodepoint, endCodepoint, value);
 		var change = new BufferChange(from, removed, value, to.line - from.line, replacement.length - 1, stateBefore, stateAfter);
 		var listeners = [for (listener in changeListeners) listener];
@@ -382,8 +387,30 @@ class TextBuffer {
 		return replace(selection, from, to, value, "typing", false);
 	}
 
-	/** Converts a line/column position to a codepoint offset into `document`. */
+	/** Replaces `count` lines at `at` with `replacement` with one move of the lines after them, not one shift per inserted
+		line (a paste of 120k lines into a document's middle shifted its tail 120k times). */
+	function spliceLines(at:Int, count:Int, replacement:Array<String>):Void {
+		var oldLength = lines.length, delta = replacement.length - count;
+		if (delta > 0) {
+			lines.resize(oldLength + delta);
+			var index = oldLength - 1;
+			while (index >= at + count) {
+				lines[index + delta] = lines[index];
+				index--;
+			}
+		} else if (delta < 0) {
+			for (index in at + count...oldLength) lines[index + delta] = lines[index];
+			lines.resize(oldLength + delta);
+		}
+		for (index in 0...replacement.length) lines[at + index] = replacement[index];
+	}
+
+	/** Converts a line/column position to a codepoint offset into `document`. Its paragraphs are this buffer's lines (both
+		split at line feeds only), so the paragraph index gives the line's start without counting every code point before it,
+		which walked the whole text on each keystroke near the end of a large document. */
 	function codepointOffset(position:BufferPosition):Int {
+		if (document.paragraphCount() == lines.length)
+			return document.paragraphRangeAtIndex(position.line).start + codepointCountOf(lines[position.line].substring(0, position.column));
 		var offset = 0;
 		for (index in 0...position.line) offset += codepointCountOf(lines[index]) + 1;
 		return offset + codepointCountOf(lines[position.line].substring(0, position.column));
@@ -420,9 +447,15 @@ class TextBuffer {
 	}
 
 	function advance(start:BufferPosition, value:String):BufferPosition {
-		var inserted = splitLines(value);
-		return inserted.length == 1 ? new BufferPosition(start.line, start.column + inserted[0].length) :
-			new BufferPosition(start.line + inserted.length - 1, inserted[inserted.length - 1].length);
+		// Counts the line feeds instead of splitting `value` (a 10 MB paste was split again just to count its lines).
+		var breaks = 0, last = -1, index = value.indexOf("\n");
+		while (index >= 0) {
+			breaks++;
+			last = index;
+			index = value.indexOf("\n", index + 1);
+		}
+		return breaks == 0 ? new BufferPosition(start.line, start.column + value.length) :
+			new BufferPosition(start.line + breaks, value.length - last - 1);
 	}
 
 	function sanitize(position:BufferPosition):BufferPosition {

@@ -11,7 +11,11 @@ class Highlighter {
 	static inline final CUSTOM_STRING_STATE = 4;
 	public final buffer:TextBuffer;
 	public final syntax:SyntaxDefinition;
-	final cache:Map<Int, HighlightedLine> = [];
+	/** Tokenized lines by line index (null: not tokenized). An array, not a map: an edit moves the lines after it with one
+		splice, where the map was rebuilt entry by entry on every keystroke (120k entries after a 10 MB paste). */
+	var cache:Array<Null<HighlightedLine>> = [];
+	/** Lines tokenized from the start state because no validated state reaches them yet (see `line`). */
+	var approximate:Map<Int, HighlightedLine> = [];
 	final textMate:Null<TextMateTokenizer>;
 	var validatedThrough:Int = -1;
 
@@ -22,40 +26,65 @@ class Highlighter {
 			syntaxes == null ? new SyntaxRegistry() : syntaxes);
 	}
 
+	/** How far past the validated lines `line` tokenizes to reach the line asked for; farther lines are tokenized alone. */
+	static inline final CATCH_UP_LINES = 1500;
+
 	public function invalidate(line:Int, removedLines:Int, insertedLines:Int):Void {
-		var retained:Map<Int, HighlightedLine> = [], delta = insertedLines - removedLines;
-		for (index => highlighted in cache)
-			if (index < line) retained.set(index, highlighted);
-			else if (index > line + removedLines) retained.set(index + delta, highlighted);
-		var stale = [for (index in cache.keys()) index];
-		for (index in stale) cache.remove(index);
-		for (index => highlighted in retained) cache.set(index, highlighted);
+		// Lines line..line+removedLines are dropped; the ones after them move by insertedLines - removedLines.
+		if (line < cache.length) {
+			var tail = cache.splice(line + removedLines + 1 < cache.length ? line + removedLines + 1 : cache.length, cache.length);
+			cache.resize(line);
+			if (tail.length > 0) {
+				cache.resize(line + insertedLines + 1);
+				for (highlighted in tail) cache.push(highlighted);
+			}
+		}
+		if (approximate.iterator().hasNext()) approximate = [];
 		if (validatedThrough >= line) validatedThrough = line - 1;
+	}
+
+	inline function cached(index:Int):Null<HighlightedLine>
+		return index >= 0 && index < cache.length ? cache[index] : null;
+
+	function store(index:Int, highlighted:HighlightedLine):Void {
+		if (index >= cache.length) cache.resize(index + 1);
+		cache[index] = highlighted;
 	}
 
 	public function bufferChanged(change:BufferChange):Void
 		invalidate(change.start.line, change.removedLines, change.insertedLines);
 
 	public function line(index:Int):HighlightedLine {
-		if (index <= validatedThrough) return cache.get(index);
+		if (index <= validatedThrough) return cache[index];
 		var start = validatedThrough + 1, state:Dynamic = textMate == null ? NORMAL_STATE : null;
+		if (index - start > CATCH_UP_LINES) {
+			// A line far past the validated ones (the end of a 10 MB paste): tokenizing every line before it took seconds on
+			// the UI thread. It is tokenized from the start state instead, until the validated lines reach it; a construct
+			// open across that gap (a block comment) colors it wrongly until then.
+			var text = buffer.line(index), guess = approximate.get(index);
+			if (guess == null || guess.text != text) {
+				guess = tokenize(text, state);
+				approximate.set(index, guess);
+			}
+			return guess;
+		}
 		if (start > 0) {
-			var previous = cache.get(start - 1);
+			var previous = cached(start - 1);
 			if (previous == null) {
 				start = 0;
 				validatedThrough = -1;
 			} else state = previous.tokenizerStateAfter;
 		}
 		for (lineIndex in start...index + 1) {
-			var text = buffer.line(lineIndex), cached = cache.get(lineIndex);
-			if (cached == null || cached.text != text || cached.tokenizerStateBefore != state) {
-				cached = tokenize(text, state);
-				cache.set(lineIndex, cached);
+			var text = buffer.line(lineIndex), known = cached(lineIndex);
+			if (known == null || known.text != text || known.tokenizerStateBefore != state) {
+				known = tokenize(text, state);
+				store(lineIndex, known);
 			}
-			state = cached.tokenizerStateAfter;
+			state = known.tokenizerStateAfter;
 		}
 		validatedThrough = index;
-		return cache.get(index);
+		return cache[index];
 	}
 
 	function tokenize(text:String, initialState:Dynamic):HighlightedLine {
@@ -143,7 +172,8 @@ class Highlighter {
 
 	public function dispose():Void {
 		if (textMate != null) textMate.dispose();
-		cache.clear();
+		cache = [];
+		approximate = [];
 		validatedThrough = -1;
 	}
 

@@ -224,7 +224,9 @@ class UiDocumentView extends View {
 			if (text.length == 0) return;
 			var linewise = text == lineClipboardText;
 			for (range in current) if (!range.isCollapsed()) linewise = false;
-			var value = StringTools.replace(StringTools.replace(text, "\r\n", "\n"), "\r", "\n"), lines = value.split("\n");
+			var value = text.indexOf("\r") < 0 ? text : StringTools.replace(StringTools.replace(text, "\r\n", "\n"), "\r", "\n");
+			// The paste is split only to give each caret its own line; one caret never needs the 10 MB split.
+			var lines = !linewise && selection.rangeCount() > 1 ? value.split("\n") : [value];
 			var targetRanges = linewise ? [for (range in current) {
 				var position = new BufferPosition(range.cursor.line, 0);
 				new editor.BufferRange(position, position);
