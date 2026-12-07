@@ -9,6 +9,53 @@ and the status.
 
 ## Open
 
+### The language server answered nothing for a file outside every project (found 2026-12-06, goal-1206b track R)
+
+Big.hx is Exosuit's graphical/src/ui/ExosuitApp.hx copied alone into a folder with no project
+(`evidence/b-bighx/loose`). Fixed on haxeon branch `goal-1206b-r2` (b240dd6ca, 6112c73ad, 0348213a8, on M's goal-1206b-lspfix d4073c6b2);
+evidence and probe: `exosuit-wt/goal-1206b/evidence/r-lsp-robust/`.
+
+- **No configuration, so no SDK packages.** A workspace root no project configures was an unconfigured source root
+  (`ProjectWorkspace.discover`) and `configurationFor` returned null for its files: the SDK's bundled packages were
+  invisible, so `import haxeon.ui.Color` was `E2001: Missing module "haxeon.ui.Color"`. Fixed: such roots get an
+  implicit configuration of the root plus every package in `packages/` beside the stdlib, with their package scopes.
+- **The first missing module failed the whole file.** `ModuleReachability.finish` threw E2001 at 1:1 before any
+  typing, so nothing was indexed: definition and hover of the file's own methods were null ("No definition found").
+  Fixed for analysis-only sessions (the language server; a build still fails the same way, E2001 exit 1): a missing
+  module gets a placeholder module whose types are `Dynamic` and E2001 on the import's line; an unknown type in a
+  declaration and an unknown bare variable in a body are typed `Dynamic` with their diagnostic.
+- **A failed body did not bind bare member names** (`dock = makeDock()`): only locals and `this.member`. Fixed in
+  `SemanticIndex.indexRecoveredFunction`.
+- **Only the first request said why.** After a failed analysis the first definition answered "analysis failed: ...",
+  later ones a silent null (`foregroundAnalysisFailure` was reset and the deferred path returned early). The cause now
+  stays until the file changes.
+- **Import lines needed typing.** Definition and hover on `import a.b.C` now resolve the module path on the class paths
+  without typing; a missing module answers null (its import has the diagnostic).
+- **Rename** is refused while the file has an unresolved name (its Dynamic uses are not known), with that diagnostic.
+- **Found by review and fixed before landing:** tolerated diagnostics outlived their text (`myV`, `myVa` stayed reported
+  after `myVariable` was typed) and kept old sources alive; they lost the "Import X" quick fix; a placeholder shadowed a
+  module created later (Missing until restart) and placeholders piled up; placeholders showed in workspace symbols and
+  the completion index; import-line navigation read another configuration's compiler, missed lazily loaded stdlib
+  modules (`import haxe.Json`) and replaced typed hover; the SDK's packages reached configured projects' compilers.
+  A second review: pruning tolerated entries by byte offset hid a body's real error after an edit above it, and kept a
+  same-length overtype's; they are now kept per function (`DeclarationIndex.toleratedIn`), dropped when that body is
+  typed again and moved by line text otherwise. Placeholders were removed without `remove`'s bookkeeping (now released
+  and recorded as removed), were analysis targets and showed in references and hierarchies; opening a project's file
+  turned the loose root's SDK configuration off. A third: after a declaration change the new index started empty while
+  only the selected bodies were typed again (an untouched body's error vanished and rename was allowed): the bodies
+  that had an entry are now typed again with the selected ones (carrying entries over instead kept errors the user had
+  fixed by declaring the name, found by the fourth review); a kept diagnostic gathered its import suggestions again each analysis; identical lines all moved
+  to one; the function being typed was not restored when a body failed.
+- **Known, not fixed:** a static call on a placeholder (`Missing.make()`) and an unknown class in `new X()` or an
+  unknown function call still fail their body (navigation in
+  it falls back to the syntax index); hover of `total` in `trace(total)` said `String` for an Int local; a release SDK
+  (no `packages/` beside its stdlib) gets no implicit packages; LspProtocolMain also fails, on base too, "removing an
+  overlapping child folder ..." and, past it, "Unknown source path ...stdlib/haxe/CallStack.hx" in
+  callHierarchy/outgoingCalls; placeholder types are fixed at creation; a failed body's syntax binding can bind
+  object-literal keys; the TEMP manifest is not written atomically; a missing module's span search can land in a
+  comment; a workspace with both a project folder and a loose folder gives the loose one no SDK packages. In a file with any import, `Foo.make()` for a type in another package is E1007 without an import suggestion
+  (a build says the same).
+
 ### The language server writes text-mode standard output on Windows (found 2026-12-06, goal-1206 t3-mem)
 
 - **Symptom:** every LSP frame from `out/tools/LspMain-*.hl` starts `Content-Length: N\r\r\n\r\r\n`; a client that
