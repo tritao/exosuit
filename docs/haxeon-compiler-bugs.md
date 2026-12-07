@@ -521,6 +521,23 @@ entry has the minimal source.
 - **Status:** fixed upstream in haxeon `6320ca672` ("Parse integers as Haxe does: Null<Int>, decimal unless 0x"),
   which the port pin includes; `graphical/src/app/LaunchForwarding.hx` no longer works around it.
 
+### `haxeon lint --only integer-text` overflows the stack on WorkspaceSearchPanel.hx (found 2026-12-06, goal-1206b H)
+
+- **Symptom:** `haxeon lint --only integer-text --manifest graphical/haxeon.json graphical/src/ui/WorkspaceSearchPanel.hx`
+  ends in `Uncaught exception: Stack overflow` after ~10 s, at `AnalysisTransaction.run` (AnalysisTransaction.hx:131)
+  from `LanguageService.analyze` / `TypedLint.analyzeTogether`. The same with no manifest. The untyped rules
+  (`--only unused-imports`) pass on the file, and the app builds it, so only the typed analysis that lint runs fails.
+- **Repro:** in an Exosuit checkout built on haxeon c2b9d067f (also on ca0b0bd80), run the command above through
+  `scripts/haxeon_cli.py`. Bisected from the 604 files of graphical/src and src
+  (goal-1206b/evidence/h-haxeon/lint-*.log). It is not the only one: a 200-file set of graphical/src without it overflows
+  too.
+- **Cause:** unknown; the overflow's own stack is lost because the transaction rethrows it.
+- **Workaround:** none needed for builds. It blocks running haxeon's integer-text rule over Exosuit's sources (the rule
+  upstream cd4a0cae2 now runs before a push for haxeon's std, ui and editor packages). Linting graphical/src with
+  `--manifest graphical/haxeon.json` also stops at `Missing module "noisekit.NoiseSession"` (DevicePairing.hx): the
+  manifest's native package bindings do not reach lint.
+- **Status:** open.
+
 ## Found during the port to haxeon main (2026-12-05)
 
 The mainline port (Exosuit branch `ml-1205-*`, haxeon main `9181559ea`) hit the following. The first group are changes
