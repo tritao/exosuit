@@ -244,6 +244,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		state is mostly plain fields that a build cannot track, so a change to it asks for a full build through this signal.
 	**/
 	final frameTick = new std.reactive.Signal<Int>(0);
+	/** Bumped when the command view's query, results or selection change: runs only the overlay's scope again. */
+	final overlayTick = new std.reactive.Signal<Int>(0);
 	/** EXOSUIT_SWITCH_TRACE only: what bumped frameTick last, and the tick the last traced root build saw. */
 	var rebuildCause:String = "requestFrame";
 	var tracedTick:Int = -1;
@@ -431,6 +433,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			return view;
 		};
 		application.opensDirectly = UiImageTab.supports;
+		host.overlayChanged = function() { overlayTick.value = overlayTick.value + 1; scheduleFrame(); };
 		application.onBackgroundOpen = requestFrame;
 		host.configureKeybinding = function(command) {
 			settingsTab.openSettings();
@@ -1145,7 +1148,16 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			layers.push(new StackChild("save-as", dialog, 0, 0, 70, LayoutAxis.grow(), LayoutAxis.grow()));
 		}
 		var overlay = host.overlayView();
-		if (overlay != null) layers.push(new StackChild("host-overlay", overlay, 0.0, 0.0, 30));
+		if (overlay != null) {
+			// The command view runs again alone when its query, results or selection change (overlayTick); the language
+			// popup still goes through the root build.
+			var shown:View = !host.isCommandViewActive() ? overlay : new RevisionScope("command-overlay", function() {
+				overlayTick.value;
+				var current = host.overlayView();
+				return current == null ? new Column("command-overlay-closed", []) : current;
+			}, "command:" + host.commandViewOpens);
+			layers.push(new StackChild("host-overlay", shown, 0.0, 0.0, 30));
+		}
 		if (zoomOverlayUntil > Sys.time()) {
 			var style = new LayoutStyle();
 			style.padding = new Insets(16, 10, 16, 10);
@@ -3086,6 +3098,9 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	public function requestFrame():Void {
 		if (traceRebuildCauses) rebuildCause = callerOf();
 		frameTick.value = frameTick.value + 1;
+		// A full frame refreshes the command overlay too: its scope keeps its body on root builds otherwise (keys that move
+		// the query's caret, a provider that changed its items and asked for a frame).
+		if (host != null && host.isCommandViewActive()) overlayTick.value = overlayTick.value + 1;
 		scheduleFrame();
 	}
 

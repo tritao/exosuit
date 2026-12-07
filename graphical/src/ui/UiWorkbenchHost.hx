@@ -65,6 +65,14 @@ class UiWorkbenchHost implements WorkbenchHost {
 	final focus:FocusManager;
 	final workspace:Workspace;
 	final requestFrame:Void->Void;
+	/**
+		What the command view's query, results and selection changing ask for: the window draws the overlay again. ExosuitApp
+		builds the overlay in a scope of its own and runs only that scope (a keystroke or a Down in the palette was a full root
+		build); opening and closing it still ask for a full frame.
+	**/
+	public var overlayChanged:Void->Void;
+	/** How many times a command view was opened: a picker that replaces an open one builds the overlay's scope anew. */
+	public var commandViewOpens(default, null):Int = 0;
 	final dockActions:DockActions;
 	final defaultDockLayout:DockNode;
 	var contextKey:String = ContextKey.make(ContextKey.DEFAULT_MACHINE, "workspace", "");
@@ -245,7 +253,8 @@ class UiWorkbenchHost implements WorkbenchHost {
 		this.focus = focus;
 		this.workspace = workspace;
 		this.requestFrame = requestFrame;
-		commandView.onChanged = requestFrame;
+		overlayChanged = requestFrame;
+		commandView.onChanged = function() overlayChanged();
 		this.dockActions = dockActions;
 		defaultDockLayout = dockActions.model.defaultRoot.clone();
 		activePane = new UiEditorPane("editor");
@@ -602,11 +611,12 @@ class UiWorkbenchHost implements WorkbenchHost {
 	// -- core.WorkbenchHost: command-view / confirmations --
 
 	public function openCommandView(provider:CommandViewProvider):Void {
+		commandViewOpens++;
 		commandView.open(provider);
 		commandPicker = new QuickPickView(commandView, provider, function() {
 			commandView.close(true);
 			closeCommandView();
-		}, requestFrame, configureKeybinding);
+		}, function() overlayChanged(), configureKeybinding);
 		requestFrame();
 	}
 
