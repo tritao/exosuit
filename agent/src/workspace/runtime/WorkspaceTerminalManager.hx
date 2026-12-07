@@ -372,6 +372,8 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       historyBytes = part.length;
     }
     var current = info(t, request.connection);
+    // The view goes on by replay from endCursor: output after this screen must start a new record, not grow the last one.
+    t.replay.seal();
     // Older clients ask for the whole snapshot in one reply, which a large grid's does not fit.
     try request.context.respond(request.token < 0 ? {terminal: current, data: data, cursor: t.replay.endCursor}
       : snapshotPages.start(request.connection, t.id, data, current, t.replay.endCursor, Sys.time(), historyBytes,
@@ -929,7 +931,8 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
   // Replay remains authoritative. Invalidation is coalesced once per terminal per daemon tick.
   function changeStamp(t:RuntimeTerminal, connection:RpcConnection):String {
     var record = catalog.get(t.id);
-    return Std.string(t.replay.endCursor) + ":" + Std.string(t.replay.startCursor) + ":" + t.state + ":" + t.exitCode + ":"
+    // endOffset too: output can grow the newest journal record without a new cursor (TerminalReplayLog.output).
+    return Std.string(t.replay.endCursor) + ":" + Std.string(t.replay.endOffset) + ":" + Std.string(t.replay.startCursor) + ":" + t.state + ":" + t.exitCode + ":"
       + (controller(t.id) == connection) + ":" + (controller(t.id) != null) + ":"
       + (record == null ? "" : Std.string(record.revision));
   }
