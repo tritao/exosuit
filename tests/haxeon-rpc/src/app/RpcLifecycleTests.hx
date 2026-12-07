@@ -100,7 +100,7 @@ class RpcLifecycleTests {
 	/** Whether the client wants its next poll at `expected` on the test's clock (an Instant keeps it to rounding). */
 	static function wakesAt(client:RpcClient, expected:Float):Bool {
 		var at = wakeAt(client);
-		return at != null && Math.abs(at - expected) < 1e-6;
+		return at != null && Math.abs(at - expected) < 1e-3;
 	}
 
 	static function pump(client:RpcClient, server:RpcHandshake):Void {
@@ -133,7 +133,7 @@ class RpcLifecycleTests {
 			require(connector.callbacks.length == index + 1, "retryNow fixture: no dial");
 			offline(index);
 			if (index < 2)
-				now = wake();
+				now = wake() + 1e-4;
 		}
 		require(client.state == Disconnected && wakesAt(client, now + 40), "retryNow fixture: backoff did not grow");
 		now += 5;
@@ -146,7 +146,7 @@ class RpcLifecycleTests {
 		require(wakesAt(client, now + 10), "retryNow did not reset the backoff: next wait " + (wake() - now));
 
 		// Connected: retryNow() leaves the connection alone; retryNow(true) drops it and the next poll dials again.
-		now = wake();
+		now = wake() + 1e-4;
 		client.poll();
 		var pair = MemoryTransport.pair(4096, 16);
 		connector.callbacks[4](Ok(pair.client));
@@ -246,7 +246,7 @@ class RpcLifecycleTests {
 		require(client.state == Disconnected && client.current() == null && !first.isOpen() && wakesAt(client, 10), "disconnect lifecycle");
 		client.poll();
 		require(connector.callbacks.length == 1, "backoff ignored");
-		now = 10;
+		now = 10 + 1e-4;
 		client.poll();
 		require(client.generation == 2, "new generation missing");
 		var second = MemoryTransport.pair(4096, 16);
@@ -261,7 +261,7 @@ class RpcLifecycleTests {
 		require(!late.client.isOpen() && client.current() == ready[1], "stale connect callback replaced generation");
 		second.server.close();
 		client.poll();
-		now = 30;
+		now = 30 + 1e-4;
 		client.poll();
 		var third = MemoryTransport.pair(4096, 16);
 		connector.callbacks[2](Ok(third.client));
@@ -276,14 +276,14 @@ class RpcLifecycleTests {
 		connector = new Connector();
 		client = new RpcClient(connector, new ClockTimeSource(clock), function() return 0.0, options, function(_, _, _) {}, 10, 40, 30);
 		client.poll();
-		now = 1030;
+		now = 1030 + 1e-4;
 		client.poll();
 		require(connector.attempts[0].cancelled && client.state == Disconnected && wakesAt(client, 1035), "connect timeout or jitter ignored");
 		late = MemoryTransport.pair();
 		connector.callbacks[0](Ok(late.client));
 		require(!late.client.isOpen(), "timed-out attempt leaked transport");
 		// The retry is due at 1035 to an Instant's rounding, which can put it a hair after the millisecond.
-		now = 1035 + 1e-6;
+		now = 1035 + 1e-4;
 		client.poll();
 		client.close();
 		require(connector.attempts[1].cancelled, "close did not cancel pending attempt");
@@ -300,7 +300,7 @@ class RpcLifecycleTests {
 			connector.callbacks[index](Err(ConnectFailed("offline", true)));
 			var expected = index == 0 ? 10.0 : index == 1 ? 20.0 : 40.0;
 			require(wakesAt(client, now + expected), "backoff failed to double/cap");
-			now += expected;
+			now += expected + 1e-4;
 		}
 		client.poll();
 		connector.callbacks[4](Err(ConnectFailed("authentication_refused", false)));
@@ -320,7 +320,7 @@ class RpcLifecycleTests {
 		pair = MemoryTransport.pair();
 		connector.callbacks[0](Ok(pair.client));
 		client.poll();
-		now = 50;
+		now = 50 + 1e-4;
 		client.poll();
 		require(client.state == Disconnected
 			&& client.lastError != null

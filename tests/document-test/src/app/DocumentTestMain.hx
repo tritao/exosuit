@@ -738,11 +738,12 @@ class DocumentTestMain {
 				"out-of-bounds Highlighter.line query was not guarded");
 			// Synchronous catch-up via line() clears approximate entries, bumps colorRevision, and still notifies validateInBackground.
 			var syncDoc = new Document("SyncCatchup.hx", "class S {\n/* unclosed\n"
-				+ [for (index in 0...1998) "var v" + index + " = 1;"].join("\n"), syntaxes);
+				+ [for (index in 0...3998) "var v" + index + " = 1;"].join("\n"), syntaxes);
 			var syncRev0 = syncDoc.highlighter.colorRevision;
-			require(!hasToken(syncDoc.highlighter.line(1999).tokens, HighlightToken.COMMENT), "far line was not approximated first");
-			syncDoc.highlighter.line(1000);
-			var syncedLine = syncDoc.highlighter.line(1999);
+			require(!hasToken(syncDoc.highlighter.line(3999).tokens, HighlightToken.COMMENT), "far line was not approximated first");
+			syncDoc.highlighter.line(1500);
+			syncDoc.highlighter.line(2800);
+			var syncedLine = syncDoc.highlighter.line(3999);
 			require(hasToken(syncedLine.tokens, HighlightToken.COMMENT) && syncDoc.highlighter.colorRevision > syncRev0,
 				"synchronous line() catch-up did not bump colorRevision or replace approximate tokens");
 			var syncRecolored = syntax.Highlighter.validateInBackground(0.004);
@@ -753,13 +754,13 @@ class DocumentTestMain {
 				+ [for (index in 0...5998) "var v" + index + " = 1;"].join("\n"), syntaxes);
 			var midRev0 = midDoc.highlighter.colorRevision;
 			require(!hasToken(midDoc.highlighter.line(5999).tokens, HighlightToken.COMMENT), "far target was not approximated");
-			require(!hasToken(midDoc.highlighter.line(2000).tokens, HighlightToken.COMMENT), "closer scrolled line was not approximated");
+			require(!hasToken(midDoc.highlighter.line(3000).tokens, HighlightToken.COMMENT), "closer scrolled line was not approximated");
 			var midNotified = false, midTurns = 0;
 			while (syntax.Highlighter.hasPendingValidation() && midTurns++ < 10000) {
 				if (syntax.Highlighter.validateInBackground(0.004).indexOf(midDoc.highlighter) >= 0) midNotified = true;
 			}
 			require(midNotified && midDoc.highlighter.colorRevision > midRev0 && !syntax.Highlighter.hasPendingValidation()
-				&& hasToken(midDoc.highlighter.line(2000).tokens, HighlightToken.COMMENT)
+				&& hasToken(midDoc.highlighter.line(3000).tokens, HighlightToken.COMMENT)
 				&& hasToken(midDoc.highlighter.line(5999).tokens, HighlightToken.COMMENT),
 				"mid-catchup background validation did not recolor approximated lines");
 			// Reversed endpoints in applyDocumentEdit (end < start) are normalized cleanly.
