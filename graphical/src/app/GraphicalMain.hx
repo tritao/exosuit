@@ -301,8 +301,10 @@ class GraphicalMain {
 			if (openTerminal) instance.terminalTabs.openTerminal();
 			if (openTerminalBrowser) instance.terminalTabs.openWorkspaceTerminals();
 			if (openWorkbench) instance.showSidebarMode("workbench");
-			if (pluginManifest != null && !instance.application.loadPluginManifest(pluginManifest))
-				Sys.println('exosuit: could not load plugin manifest "$pluginManifest"');
+			if (pluginManifest != null && !instance.application.loadPluginManifest(pluginManifest)) {
+				var errors = instance.application.errors.entries, last = errors.length == 0 ? null : errors[errors.length - 1];
+				Sys.println('exosuit: could not load plugin manifest "$pluginManifest"' + (last == null ? "" : ": " + last.message));
+			}
 			var applicationPoll = context.onPoll;
 			var terminalRootsAt = -1.0;
 			instance.context().commands.register(new haxeon.ui.core.Command("devtools.open", "Developer: Open DevTools", function() {
