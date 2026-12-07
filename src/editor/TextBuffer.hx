@@ -379,8 +379,12 @@ class TextBuffer {
 	 * `applyEditTransaction` is this for a widget's transaction, which only the widget can make.
 	 */
 	public function applyDocumentEdit(selection:BufferSelection, start:Int, end:Int, text:Null<String>):Bool {
-		var from = positionFromCodepointOffset(start);
-		var to = positionFromCodepointOffset(end);
+		// `document` already holds the edit: the text before `start` is unchanged, so its paragraph index finds `start`; the
+		// end is `end - start` code points further in this buffer's old lines. Counting from the first line instead walked
+		// the whole text on every keystroke typed near the end of a large document (about 200 ms at 10 MB).
+		var from = documentPosition(start);
+		var to = from == null ? positionFromCodepointOffset(end) : advanceCodepoints(from, end - start);
+		if (from == null) from = positionFromCodepointOffset(start);
 		var value = text == null ? "" : text;
 		// Suppress only this replay's mirror: subscriber edits are new operations
 		// and must still update the shared document, even when they are nested.
@@ -414,6 +418,38 @@ class TextBuffer {
 		var offset = 0;
 		for (index in 0...position.line) offset += codepointCountOf(lines[index]) + 1;
 		return offset + codepointCountOf(lines[position.line].substring(0, position.column));
+	}
+
+	/** The line/column of code point `offset` of `document`, from its paragraph index; null when the document has no such
+		offset or its paragraph does not match a line here. Valid only for text the document and this buffer share. */
+	function documentPosition(offset:Int):Null<BufferPosition> {
+		if (offset < 0 || offset > document.codepointCount) return null;
+		var line = document.paragraphIndexAtOffset(offset);
+		if (line < 0 || line >= lines.length) return null;
+		var local = offset - document.paragraphRangeAtIndex(line).start, value = lines[line], column = 0;
+		while (local > 0 && column < value.length) {
+			var code = value.charCodeAt(column);
+			column += isHighSurrogate(code) && column + 1 < value.length && isLowSurrogate(value.charCodeAt(column + 1)) ? 2 : 1;
+			local--;
+		}
+		return local == 0 ? sanitize(new BufferPosition(line, column)) : null;
+	}
+
+	/** The position `count` code points after `position` in this buffer's lines (a line break counts one). */
+	function advanceCodepoints(position:BufferPosition, count:Int):BufferPosition {
+		var line = position.line, column = position.column, remaining = count;
+		while (remaining > 0) {
+			var value = lines[line];
+			if (column < value.length) {
+				var code = value.charCodeAt(column);
+				column += isHighSurrogate(code) && column + 1 < value.length && isLowSurrogate(value.charCodeAt(column + 1)) ? 2 : 1;
+			} else if (line + 1 < lines.length) {
+				line++;
+				column = 0;
+			} else break;
+			remaining--;
+		}
+		return sanitize(new BufferPosition(line, column));
 	}
 
 	/** Converts a codepoint offset into `document` back to a line/column position. */

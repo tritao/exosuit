@@ -221,10 +221,11 @@ def run(gui):
         stage(gui, "undo")
         t0 = time.monotonic()
         summary["undo_s"] = summary["redo_s"] = None
-        for _ in range(8):  # the typed characters (one or more undo steps), then the paste
+        for _ in range(12):  # the typed characters (one or more undo steps), then the paste: timed from its own Ctrl+Z
+            t0 = time.monotonic()
             key(gui, "ctrl+z")
             try:
-                gui.wait("undo", lambda s: (caret(s) or (99, 0))[0] < 5, 8)
+                gui.wait("undo", lambda s: (caret(s) or (99, 0))[0] < 5, 3)
                 summary["undo_s"] = round(time.monotonic() - t0, 3)
                 break
             except Failure:
