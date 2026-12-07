@@ -74,7 +74,7 @@ class EditorControl {
 		this.input = input;
 		this.dialogs = dialogs;
 		ui = app.context();
-		input.requestFrame = app.requestFrame;
+		input.requestFrame = app.scheduleFrame;
 		// Driven input reaches the window as if it were the active one, as a person's click or key would make it: an
 		// inactive window cleared its keyboard focus (UiContext.windowFocusLost), and gets it back here.
 		input.activate = ui.windowFocusGained;

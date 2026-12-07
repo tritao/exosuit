@@ -43,7 +43,11 @@ class SyntheticInput {
 	var lastDriven = -1.0;
 	/** The pointer buttons a delivered step pressed and none released yet, with where. */
 	final pressed:Array<{button:Int, x:Float, y:Float}> = [];
-	/** Called after a step was delivered, so the window draws what it changed. */
+	/**
+		Called after a step was delivered, so the window draws what it changed. It only schedules a render: the delivered
+		events invalidate what they change as a person's input does, and a full root build per step (as the app's
+		requestFrame makes) made every driven hover, key and wheel notch cost a ~10 ms rebuild that real input never pays.
+	**/
 	public var requestFrame:Void->Void = function() {};
 	/**
 		Called before a key, text or pointer press is delivered: makes the UI treat the window as the active one. A person's
