@@ -1018,6 +1018,33 @@ cleared without focusing (`haxeon/packages/ui/haxe/haxeon/ui/widgets/collections
 callback). Fix in haxeon: treat the request as met only when `focus.focusedId` is the row's id. No workaround in
 exosuit; the scenario clicks the root's row once more before using the keyboard.
 
+## UI package: per-keystroke frame costs (goal-1206b track K, 2026-12-06)
+
+Not compiler bugs: haxeon UI package changes made for Exosuit's typing latency, recorded here as the goal asks for every
+haxeon change. Haxeon commits on c2b9d067f: dc489b1d7, 21c65a869, 1486997ac. Profile: `measure.ps1 -Drive type_burst -DriveProfile sampling` and render_cost's frame phases (F marks).
+
+- **Wavy underlines tessellated every frame** (`widgets/text/TextDecoration.hx`): each underline was a new transient path,
+  and the renderer's path cache is keyed by the path handle, so every visible diagnostic underline was tessellated and
+  uploaded again on every frame (render_cost type-editor on Exosuit main: 41 path preparations and 3.8 MB uploaded per
+  frame). Fixed on haxeon `goal-1206b-k`: one path per width, kept with a paint per color, stroked moved into place, with
+  butt caps and miter joins (the segments meet tangent; round joins only added vertices). Underlines the viewport clips,
+  and any past 512 widths, are stroked transiently: kept paths are never evicted, so zooming through many widths fills
+  the cache and later widths are tessellated per frame as before.
+- **A delayed animation requested a frame** (`animation/AnimationScheduler.hx`, `host/UiHost.hx`): `track` asked for a
+  frame even for an animation that starts by waiting, so a refresh scheduled from a paint drew one more frame at once.
+  The desktop UiHost reads the wait after each frame, so it now skips the request for such animations tracked while it
+  renders; a frame that ends without rendering asks for the frame it skipped.
+- **Underline rectangles per grapheme** (`widgets/text/TextDecoration.hx`, `TextEditorLayout.hx`): an underline's
+  rectangles came from `selectionRangeRects`, two native caret queries per grapheme, and an edit drops the grapheme
+  geometry of its paragraph group, so every underline in it was measured grapheme by grapheme again on the keystroke's
+  frame (53% of the frame's paint in the profile). `TextEditorLayout.underlineRects` takes one rectangle per visual row
+  from the carets at the row part's ends (a part reaching the row's end ends at the line break's leading edge); wrapped or
+  right-to-left text keeps the grapheme path. Render phase 5.5 ms (one run, cached wavy paths only) -> 1.17 ms (3 runs,
+  measured together with Exosuit's minimap deferral).
+- **Open**: cached path geometry is still copied into the frame's vertex buffer and uploaded every frame (about 0.9 MB per
+  frame with 41 underlines); the accessibility bridge sends the whole document text after each edit
+  (`TextEditorState.semanticsValue`, about 0.3 ms per key on a 6000-line file).
+
 ## Self-hosting check: the self-hosted compile server cannot start on Windows
 
 Seen 2026-11-18 on upstream main `ff7e29aac` (+ our series, `5d2c7ab19`): `haxeon scripts/check-self-hosting.hx` passes
