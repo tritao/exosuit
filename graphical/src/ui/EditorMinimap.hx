@@ -5,6 +5,8 @@ import haxeon.ui.Image.ImageFilter;
 import haxeon.ui.Image.ImageFormat;
 
 import haxeon.ui.Color;
+import haxeon.ui.animation.Animation.DelayedAnimation;
+import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.Rect;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
@@ -26,6 +28,8 @@ import editor.MinimapLineMap;
 
 /** Fixed right-hand preview sharing the editor's resolved paragraph positions. */
 class EditorMinimap implements View {
+	/** How long the preview may show the text from before an edit (see onPaint). */
+	static inline final EDIT_REFRESH_SECONDS = 0.15;
 	final document:Document;
 	final scroll:ScrollController;
 	final theme:style.Theme;
@@ -116,7 +120,7 @@ class EditorMinimap implements View {
 			repaint();
 			event.preventDefault(); event.stopPropagation();
 		});
-		var painting = context.resourceState(built.id, function() return new MinimapPainting(), function(value) value.dispose()).value;
+		var painting = context.resourceState(built.id, function() return new MinimapPainting(), function(value) value.release()).value;
 		built.onPaint(function(canvas, geometry) {
 			if (geometry.width <= 0 || geometry.height <= 0) return;
 			var height = geometry.height;
@@ -129,21 +133,35 @@ class EditorMinimap implements View {
 			var tileTop = Math.floor(offset / tileStep) * tileStep;
 			var tileHeight = Math.ceil((height + tileStep) * previewDensity.rasterScale) / previewDensity.rasterScale;
 			var map = lineMap;
-			if (map != null && map.rows.length > 0) {
+			// An edit that leaves the tile in place keeps the last bitmap for up to EDIT_REFRESH_SECONDS: rebuilding and
+			// uploading the preview for every typed key cost about a millisecond of each keystroke's frame. The refresh
+			// fires after the interval, on a frame of its own, so the preview catches up while the person types.
+			var colors = [for (kind in 0...8) theme.tokenColor(kind)];
+			var markHeight = previewDensity.markHeight;
+			// Everything the bitmap depends on but the document and its rows (an edit moves rows: positionRevision): a
+			// change to any of it (tile, scale, density, theme) rebuilds at once.
+			var styleKey = tileTop + ":" + tileHeight + ":" + scale + ":" + markHeight + ":" + previewDensity.rasterScale + ":" + colors.join(",");
+			var deferred = painting.image != null && painting.styleKey == styleKey
+				&& painting.documentState != document.buffer.stateId && !painting.refreshDue;
+			if (deferred) painting.refreshAfter(context.animations, EDIT_REFRESH_SECONDS, repaint);
+			else if (map != null && map.rows.length > 0) {
 				model.update(document, Std.int(Math.floor(tileTop / scale)),
 					Std.int(Math.ceil((tileTop + tileHeight) / scale)), map.rows, positionRevision, theme);
 			}
 
-			var colors = [for (kind in 0...8) theme.tokenColor(kind)];
-			var markHeight = previewDensity.markHeight;
-			var key = model.generation + ":" + positionRevision + ":" + tileTop + ":" + tileHeight + ":" + scale + ":" + markHeight + ":" + previewDensity.rasterScale + ":" + colors.join(",");
-			if (painting.key != key) {
+			var key = model.generation + ":" + positionRevision + ":" + styleKey;
+			if (!deferred && painting.key != key) {
 				painting.dispose();
 				var positions = [for (row in model.rows) row.line * scale - tileTop];
 				var bitmap = model.rasterize(colors, positions, tileHeight, tileHeight, markHeight, previewDensity.rasterScale);
 				painting.image = Image.create(bitmap.width, bitmap.height, ImageFormat.Rgba8,
 					bitmap.pixels, ImageFilter.Nearest);
 				painting.key = key;
+				painting.styleKey = styleKey;
+			}
+			if (!deferred) {
+				painting.documentState = document.buffer.stateId;
+				painting.refreshDue = false;
 			}
 			var previewImage = painting.image;
 			if (previewImage != null) canvas.drawImage(previewImage, new Rect(4, tileTop - offset, geometry.width - 8, tileHeight));
@@ -193,14 +211,56 @@ class EditorMinimap implements View {
 }
 
 /** One bounded bitmap; scrolling only repaints the viewport overlay. */
-private class MinimapPainting {
+private class MinimapPainting implements DelayedAnimation {
 	public var key:String = "";
 	public var image:Null<Image>;
+	/** What the bitmap was drawn with besides the text (tile, scale, density, colors), and the text (`TextBuffer.stateId`). */
+	public var styleKey:String = "";
+	public var documentState:Int = -1;
+	/** Set when a deferred refresh fires: the next paint rebuilds the bitmap. */
+	public var refreshDue = false;
+	var refreshIn:Float = -1;
+	var refresh:Null<Void->Void>;
+	var scheduler:Null<AnimationScheduler>;
 	public function new() {}
+
+	/** Calls `repaint` once, `seconds` from now (an earlier request stands). */
+	public function refreshAfter(clock:AnimationScheduler, seconds:Float, repaint:Void->Void):Void {
+		refresh = repaint;
+		if (scheduler == clock && refreshIn >= 0) return;
+		if (scheduler != null && scheduler != clock) scheduler.remove(this);
+		scheduler = clock;
+		refreshIn = Math.max(0.0, seconds);
+		clock.track(this);
+	}
+
+	public function delaySeconds():Float return refreshIn;
+
+	public function advance(deltaSeconds:Float):Bool {
+		if (refreshIn < 0) return false;
+		refreshIn -= deltaSeconds;
+		if (refreshIn > 0) return true;
+		refreshIn = -1;
+		refreshDue = true;
+		var repaint = refresh;
+		if (repaint != null) repaint();
+		return false;
+	}
+
 	public function dispose():Void {
 		var retainedImage = image;
 		if (retainedImage != null) retainedImage.dispose();
 		image = null;
 		key = "";
+		styleKey = "";
+	}
+
+	/** Disposes the bitmap and stops a pending refresh. */
+	public function release():Void {
+		dispose();
+		if (scheduler != null) scheduler.remove(this);
+		scheduler = null;
+		refresh = null;
+		refreshIn = -1;
 	}
 }
