@@ -14,7 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from port_common import *  # noqa: F401,F403
 from sweep_common import terminal_ids, fresh_terminal, terminal_shown
 
-MIB = int(os.environ.get("PASTE_MIB", "1"))  # PASTE_MIB: the paste's size in MiB (default 1; budget 3 s per MiB)
+MIB = int(os.environ.get("PASTE_MIB", os.environ.get("TERM_PASTE_MIB", "1")))  # PASTE_MIB (or TERM_PASTE_MIB): the paste's size in MiB (default 1; budget 3 s per MiB)
 LINES = 1024 * MIB
 READER = r'''
 import hashlib, sys, time

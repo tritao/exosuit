@@ -684,6 +684,33 @@ class DocumentTestMain {
 				"atomic byte publication did not preserve embedded NUL data");
 			FileSystem.deleteFile(binaryPath);
 		}
+		{
+			// Large pastes (track L, goal-1206b): a multi-line paste into the middle keeps the lines after it, the cached
+			// text, the shared document and the widget-edit replay consistent; undo restores the original.
+			var big = new TextBuffer("head\nmiddle\ntail\né\u{1F600} end"), at = new BufferSelection();
+			var before = big.text;
+			at.setCursor(big, new BufferPosition(1, 3));
+			var pasted = [for (index in 0...3000) "line " + index].join("\n");
+			require(big.insert(at, pasted), "large paste did not apply");
+			var expected = "head\nmid" + pasted + "dle\ntail\né\u{1F600} end";
+			require(big.text == expected && big.document.text == expected, "large paste lost or reordered lines");
+			require(big.lineCount() == 3003 && big.line(3000) == "line 2999dle" && big.line(3002) == "é\u{1F600} end",
+				"line index after a large paste is wrong");
+			require(at.cursor.line == 3000 && at.cursor.column == 9, "caret after a large paste: " + at.cursor.line + ":" + at.cursor.column);
+			// A widget edit near the end, in code points (the emoji is one): replayed onto the lines.
+			var last = big.document.codepointCount;
+			big.document.replace(last - 4, last - 3, "X");
+			require(big.applyDocumentEdit(at, last - 4, last - 3, "X"), "document edit replay failed");
+			require(big.line(3002) == "é\u{1F600}Xend" && big.text == big.document.text, "document edit replay landed wrong: " + big.line(3002));
+			require(big.undo(at) && big.undo(at) && big.text == before && big.document.text == before, "undo of a large paste failed");
+			var source = new Document("Big.hx", [for (index in 0...4000) "var v" + index + " = 1; /* c */"].join("\n"), syntaxes);
+			require(hasToken(source.highlighter.line(3999).tokens, HighlightToken.KEYWORD), "far line was not tokenized");
+			require(hasToken(source.highlighter.line(10).tokens, HighlightToken.KEYWORD), "near line was not tokenized");
+			var edit = new BufferSelection();
+			edit.setCursor(source.buffer, new BufferPosition(5, 0));
+			source.insert(edit, "/* open\n");
+			require(hasToken(source.highlighter.line(6).tokens, HighlightToken.COMMENT), "edit did not retokenize the lines after it");
+		}
 		Sys.println("PASS: Haxeon text buffer editing, selections, and history");
 		return 0;
 	}
