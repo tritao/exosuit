@@ -309,13 +309,41 @@ static int packed_scrollback_contract(void) {
     terminalkit_resize(small, 16, 3);
     terminalkit_resize(small, 24, 12);
     REQUIRE(same_history(small, tall, 1));
-    /* Columns a widening adds are drawn in a style of their own (before packing too): compare their text. */
+    /* Widening preserves original packed tail style and leaves newly added columns in default style. */
     terminalkit_resize(small, 30, 3);
     terminalkit_resize(tall, 30, 40);
-    REQUIRE(same_history(small, tall, 0));
+    REQUIRE(same_history(small, tall, 1));
     terminalkit_resize(small, 24, 20);
     terminalkit_resize(tall, 24, 40);
     REQUIRE(same_history(small, tall, 1));
+    /* Non-underlined trailing spaces and blank-tail double-click selection match unpacked lines. */
+    {
+        terminalkit_handle *sp = NULL, *tp = NULL;
+        REQUIRE(terminalkit_open(24, 2, 16, "xterm-256color", &sp));
+        REQUIRE(terminalkit_open(24, 10, 0, "xterm-256color", &tp));
+        static const char *const trail[] = {"hello   ", "     ", "a", "b"};
+        for (size_t i = 0; i < 4; ++i) {
+            REQUIRE(feed(sp, trail[i]) >= 0 && feed(sp, "\r\n") >= 0);
+            REQUIRE(feed(tp, trail[i]) >= 0 && feed(tp, "\r\n") >= 0);
+        }
+        int sc = 0, st = 0;
+        terminalkit_scrollback(sp, -1, &sc, &st);
+        REQUIRE(st == 3);
+        terminalkit_scrollback(sp, st, &sc, NULL);
+        REQUIRE(terminalkit_selection(sp, 0, 0, 1) == 0 && terminalkit_selection(sp, 23, 1, 2) == 0);
+        size = sizeof(copied);
+        REQUIRE(terminalkit_selection_copy(sp, copied, &size) == 0);
+        REQUIRE(terminalkit_selection(tp, 0, 0, 1) == 0 && terminalkit_selection(tp, 23, 1, 2) == 0);
+        expected_size = sizeof(expected);
+        REQUIRE(terminalkit_selection_copy(tp, expected, &expected_size) == 0);
+        REQUIRE(size == expected_size && !memcmp(copied, expected, size));
+        REQUIRE(terminalkit_selection(sp, 18, 0, 3) == 0 && terminalkit_selection(tp, 18, 0, 3) == 0);
+        size = sizeof(copied); expected_size = sizeof(expected);
+        REQUIRE(terminalkit_selection_copy(sp, copied, &size) == 0);
+        REQUIRE(terminalkit_selection_copy(tp, expected, &expected_size) == 0);
+        REQUIRE(size == expected_size && !memcmp(copied, expected, size));
+        terminalkit_close(sp); terminalkit_close(tp);
+    }
     /* The history export of packed lines replays to the same rows. */
     uint32_t length = 0;
     REQUIRE(terminalkit_history_copy(small, NULL, &length) == 1);
