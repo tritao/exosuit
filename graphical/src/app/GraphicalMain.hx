@@ -43,8 +43,6 @@ class GraphicalMain {
 	static var placementReader:Null<Void->Null<haxeon.ui.host.UiHostOptions.WindowPlacement>> = null;
 
 	static function main():Int {
-		// Source plugins compile with the Haxeon compiler, which only this entry links in (see plugin.SourcePluginLoaders).
-		plugin.NativeSourcePluginLoader.install();
 		var launch = LaunchForwarding.forward(Sys.args());
 		if (launch == null) return 0;
 		open(launch.arguments, launch.positions);
@@ -129,6 +127,9 @@ class GraphicalMain {
 
 	/** Opens the window; `positions` puts the cursor on the line the command line gave for a path (LaunchForwarding). */
 	static function open(arguments:Array<String>, ?positions:Array<LaunchForwarding.LaunchPath>):Void {
+		// Source plugins compile with the Haxeon compiler, which only this entry links in (see plugin.SourcePluginLoaders).
+		// Here, not in main: a live run (`haxeon run --watch --live`) calls start, never main. Installing again is harmless.
+		plugin.NativeSourcePluginLoader.install();
 		// Startup in the connect timeline (seconds since the process began), by phase: startup-main, window-open,
 		// app-constructed, workspace-clients, context-started, app-built, first-frame.
 		workspace.client.ConnectTimeline.mark("startup-main");

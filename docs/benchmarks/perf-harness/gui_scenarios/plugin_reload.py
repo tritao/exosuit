@@ -6,7 +6,8 @@ plugin without a restart.
   reload     the copy's documentChanged also sets that item to "Example Reloaded"; typing in notes.txt (the document active
              when the plugin activated, which its onDocumentChanged follows) shows it once the background compile is
              published (a body patch of the loaded module)
-The copy lives under build/plugin-reload in the checkout the editor runs from; gui_fixture.py makes it new each run."""
+The copy lives under build/plugin-reload[-<instance>] in the checkout the editor runs from; gui_fixture.py makes it new each run."""
+import hashlib
 import os
 import shutil
 import subprocess
@@ -17,7 +18,10 @@ from sweep_common import *  # noqa: F401,F403
 from gui_driver import Failure  # noqa: E402
 
 ROOT = os.environ.get("PAR_ROOT") or os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", ".."))
-PLUGIN = os.path.join(ROOT, "build", "plugin-reload")
+# One copy per instance: instances.py runs several instances of one checkout at once, each with its own exohost home
+# (the fixture and the scenario both see it); a run without instances.py has one copy.
+_HOME = os.environ.get("EXOSUIT_EXOHOST_HOME") if os.environ.get("PAR_ROOT") else None
+PLUGIN = os.path.join(ROOT, "build", "plugin-reload" + ("-" + hashlib.sha1(_HOME.encode("utf-8")).hexdigest()[:10] if _HOME else ""))
 # The example's activate decorates the active document, so a document is open before --plugin loads it: notes.txt beside
 # the copy (an argument before the workspace's, which the fixture appends). The manifest path takes forward slashes:
 # PluginManifest finds the plugin's folder by the last "/".
@@ -27,7 +31,7 @@ FIXTURE = {"workspaces": ["alpha"], "open": "alpha", "appArgs": ["--open-workben
 
 def fresh_copy():
     shutil.rmtree(PLUGIN, ignore_errors=True)
-    os.makedirs(PLUGIN)
+    os.makedirs(PLUGIN, exist_ok=True)
     for name in ("plugin.conf", "Main.hx"):
         shutil.copy(os.path.join(ROOT, "plugins", "example", name), os.path.join(PLUGIN, name))
     with open(os.path.join(PLUGIN, "notes.txt"), "w") as f:
