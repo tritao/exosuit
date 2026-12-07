@@ -71,7 +71,7 @@ def analyze(run_dir):
     stages, _ = port_frames.stages_of(result_dir)
     spans = {name: (start, stop) for name, start, stop, _ in stages}
     by_label = {s["label"]: s for s in samples}
-    delivered, rendered = [], []
+    delivered, rendered, phases, revisions = [], [], {}, {}
     switch = os.path.join(result_dir, "switch.txt")
     if os.path.isfile(switch):
         for line in open(switch, encoding="utf-8", errors="replace"):
@@ -81,6 +81,11 @@ def analyze(run_dir):
                     delivered.append(int(parts[1]))
                 elif parts[0] == "R":
                     rendered.append(int(parts[1]))
+                elif parts[0] == "F" and len(parts) >= 4 and rendered and parts[2].isdigit() and parts[3].isdigit():
+                    # After each R (from 12-06b): the ticks its build and layout started and ended.
+                    phases[rendered[-1]] = (int(parts[2]), int(parts[3]))
+                    if len(parts) >= 5 and parts[4].lstrip("-").isdigit():
+                        revisions[rendered[-1]] = int(parts[4])
     presents = sorted(presents) if presents is not None else None
     stage_stop = lambda n: spans[n][1] if n in spans else None
     out = {}
@@ -94,8 +99,23 @@ def analyze(run_dir):
                "inputs_without_frame": stage["inputs_without_frame"]}
         # Where the input -> frame time goes: driver send -> the app dispatches it (switch.txt D) -> next rendered frame (R). Each input counts once, with the first D after it (D marks exist from 12-06).
         inputs = next((i for n, _, _, i in stages if n == name), [])
+        # Input -> the first frame that shows the edit (the active document's revision moved past the one shown when
+        # the input was sent): typing only, where a key's first frame may come before its character is inserted.
+        to_edit = []
+        if revisions:
+            shown = sorted(revisions.items())
+            for tick in inputs:
+                before = [rev for t, rev in shown if t < tick]
+                if not before:
+                    continue
+                edit = next((t for t, rev in shown if t >= tick and rev > before[-1]), None)
+                if edit is not None and (stage_stop(name) is None or edit < stage_stop(name) + frequency):
+                    to_edit.append((edit - tick) * 1000.0 / frequency)
+        if to_edit and len(to_edit) >= len(inputs) // 2:
+            row["input_to_edit_p50"] = round(statistics.median(to_edit), 2)
+            row["input_to_edit_p90"] = round(sorted(to_edit)[int(0.9 * (len(to_edit) - 1))], 2)
         if inputs and delivered:
-            to_app, to_frame = [], []
+            to_app, to_frame, to_build, build, render = [], [], [], [], []
             for tick in inputs:
                 d = next((t for t in delivered if t >= tick), None)
                 if d is None or (stage_stop(name) is not None and d >= stage_stop(name)):
@@ -104,11 +124,20 @@ def analyze(run_dir):
                 r = next((t for t in rendered if t >= d), None)
                 if r is not None:
                     to_frame.append((r - d) * 1000.0 / frequency)
+                    # app_to_frame split by the F mark: waiting for the frame (and its prepare), build+layout, render.
+                    if r in phases and d <= phases[r][0] <= phases[r][1] <= r:
+                        start, stop = phases[r]
+                        to_build.append((start - d) * 1000.0 / frequency)
+                        build.append((stop - start) * 1000.0 / frequency)
+                        render.append((r - stop) * 1000.0 / frequency)
             # Frame -> present is left out: the DXGI stamps (FILETIME) map onto QPC only through the samples' clock pair,
             # which is not exact enough for a few milliseconds.
-            for key, values in (("input_to_app", to_app), ("app_to_frame", to_frame)):
+            for key, values in (("input_to_app", to_app), ("app_to_frame", to_frame), ("app_to_build", to_build),
+                                ("frame_build", build), ("frame_render", render)):
                 if values:
                     row[key + "_p50"] = round(statistics.median(values), 2)
+            if build:
+                row["phase_split_n"] = len(build)  # inputs whose frame carried an F mark: what the phase medians are of
         if presents is not None and name in spans and stage["seconds"] > 0 and samples:
             # Stage marks are QPC ticks; the samples carry both clocks.
             start, stop = (samples[0]["wall"] + (t - samples[0]["qpc"]) / frequency for t in spans[name])

@@ -245,6 +245,13 @@ class GraphicalMain {
 			host.onFrameRendered = function() {
 				var current = app;
 				devtools.SwitchTrace.mark("R", current == null ? "-" : current.host.layoutContextKey);
+				// The frame's phases: its build and layout (ExosuitApp.submit) began and ended at these ticks; R minus the end is
+				// its paint, render plan and GPU submission.
+				// The active document's revision tells which frame first shows an edit.
+				var document = current == null ? null : current.host.activeDocument();
+				devtools.SwitchTrace.mark("F", haxe.Int64.toStr(haxe.Int64.fromFloat(ui.ExosuitApp.submitStartTicks)) + " "
+					+ haxe.Int64.toStr(haxe.Int64.fromFloat(ui.ExosuitApp.submitEndTicks)) + " "
+					+ (document == null ? -1 : document.buffer.document.revision));
 			};
 		session = UiHost.open(function(hosted) {
 			// The desktop host's context, with the window SyntheticInput and the native dialogs use.

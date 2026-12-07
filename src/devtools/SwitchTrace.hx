@@ -13,6 +13,8 @@ package devtools;
 	                        (only the host's trim writes it)
 	  R key        a frame was rendered (drawn into the surface) while the host showed `key`
 	  D input      a control call's synthetic input step was dispatched to the window (SyntheticInput)
+	  F start end revision   after each R: the ticks the frame's build and layout (ExosuitApp.submit) started and ended,
+	                        and the active document's revision (-1 without one)
 **/
 class SwitchTrace {
 	static var path:Null<String> = null;

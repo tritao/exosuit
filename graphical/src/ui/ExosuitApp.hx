@@ -1162,7 +1162,19 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			? new haxeon.ui.widgets.WindowFrame("exosuit-window", result, hostContext.windowControls) : result;
 	}
 
+	/** Performance-counter ticks at the start and end of the last `submit` (build and layout), read by the switch trace's F mark. */
+	public static var submitStartTicks:Float = 0;
+	public static var submitEndTicks:Float = 0;
+
 	public function submit(frame:LayoutFrame):RenderNode {
+		var tracing = devtools.SwitchTrace.enabled();
+		if (tracing) submitStartTicks = haxeon.ProfileNativeTrace.ticks();
+		var root = submitRoot(frame);
+		if (tracing) submitEndTicks = haxeon.ProfileNativeTrace.ticks();
+		return root;
+	}
+
+	function submitRoot(frame:LayoutFrame):RenderNode {
 		if (host.commandView.input.readClipboard == null) {
 			// A read that fails or is cancelled pastes nothing, as before haxeon answered reads with a Result (c2de68891).
 			host.commandView.input.readClipboard = function(handler) {
