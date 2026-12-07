@@ -195,7 +195,8 @@ class ExohostDaemon {
 	function loop():Void {
 		while (stopAt < 0 || Sys.time() < stopAt) {
 			// A service start turns the loop every 10 ms: its report is answered to the editor that waits on it at once.
-			runtime.events.wait(services.busy() ? 0.01 : jobs.length > 0 || clients.length > 0 || remote.busy() || sessions.busy() ? 0.1 : 1.0);
+			// A transport left data unread (a control call over 32 KiB, such as a pasted 64 KiB part): no event brings the rest.
+			runtime.events.wait(NativeRpcTransport.takeMore() ? 0.0 : services.busy() ? 0.01 : jobs.length > 0 || clients.length > 0 || remote.busy() || sessions.busy() ? 0.1 : 1.0);
 			for (_ in 0...128)
 				if (!runtime.events.poll())
 					break;
