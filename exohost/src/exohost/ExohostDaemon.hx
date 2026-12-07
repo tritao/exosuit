@@ -470,40 +470,49 @@ class ExohostDaemon {
 			}
 			if (Lambda.exists(waiting, function(item) return item.client == client))
 				continue;
-			var message:Null<Bytes> = null;
-			try message = client.receive() catch (_:Dynamic) {
-				client.close();
-				continue;
+			var count = 0;
+			while (count < 32 && client.isOpen()) {
+				var message:Null<Bytes> = null;
+				try message = client.receive() catch (_:Dynamic) {
+					client.close();
+					break;
+				}
+				if (message == null)
+					break;
+				count++;
+				var request:Dynamic = null;
+				try request = Json.parse(message.toString()) catch (_:Dynamic) {}
+				var op = ExohostRecords.stringField(request, "op");
+				if (op == "editor-attach" || op == "service-attach" || op == "service-spare") {
+					// From here on the connection belongs to the editor's link, the service's report or the spare's link.
+					clients.splice(index, 1);
+					var accepted = op == "editor-attach" ? directory.attach(client, request)
+						: op == "service-spare" ? services.linkSpare(client, request) : services.attach(client, request);
+					if (!accepted)
+						refusedAttaches.push({transport: client, until: Sys.time() + 2}); // closed later, so the reply is read first
+					else if (op == "editor-attach" && quitting != null && !quitAsked(ExohostRecords.intField(request, "pid")))
+						cancelQuit(); // A window the quit did not ask to close: the user started Exosuit again.
+					count = 0;
+					break;
+				}
+				if (ControlRouter.isSubscription(request)) {
+					// From here on the connection carries the events it asked for (TDD Q18: events are opt-in).
+					clients.splice(index, 1);
+					router.subscribe(client, request);
+					count = 0;
+					break;
+				}
+				var reply:Dynamic;
+				try reply = handle(request, client.peerProcess()) catch (error:Dynamic) reply = {ok: false, error: Std.string(error)};
+				if (Std.isOfType(reply, DeferredReply)) {
+					waiting.push({client: client, reply: cast reply});
+					count = 0;
+					break;
+				}
+				client.send(Bytes.ofString(Json.stringify(reply)));
 			}
-			if (message == null)
-				continue;
-			var request:Dynamic = null;
-			try request = Json.parse(message.toString()) catch (_:Dynamic) {}
-			var op = ExohostRecords.stringField(request, "op");
-			if (op == "editor-attach" || op == "service-attach" || op == "service-spare") {
-				// From here on the connection belongs to the editor's link, the service's report or the spare's link.
-				clients.splice(index, 1);
-				var accepted = op == "editor-attach" ? directory.attach(client, request)
-					: op == "service-spare" ? services.linkSpare(client, request) : services.attach(client, request);
-				if (!accepted)
-					refusedAttaches.push({transport: client, until: Sys.time() + 2}); // closed later, so the reply is read first
-				else if (op == "editor-attach" && quitting != null && !quitAsked(ExohostRecords.intField(request, "pid")))
-					cancelQuit(); // A window the quit did not ask to close: the user started Exosuit again.
-				continue;
-			}
-			if (ControlRouter.isSubscription(request)) {
-				// From here on the connection carries the events it asked for (TDD Q18: events are opt-in).
-				clients.splice(index, 1);
-				router.subscribe(client, request);
-				continue;
-			}
-			var reply:Dynamic;
-			try reply = handle(request, client.peerProcess()) catch (error:Dynamic) reply = {ok: false, error: Std.string(error)};
-			if (Std.isOfType(reply, DeferredReply)) {
-				waiting.push({client: client, reply: cast reply});
-				continue;
-			}
-			client.send(Bytes.ofString(Json.stringify(reply)));
+			if (count == 32 && client.isOpen())
+				NativeRpcTransport.noteMore();
 		}
 	}
 

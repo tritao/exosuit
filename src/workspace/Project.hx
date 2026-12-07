@@ -35,9 +35,9 @@ class Project {
 	var watchUnavailable:Bool = false;
 	/** A change was reported (or a watch armed after the scan began) since the current scan started. */
 	var changeReported:Bool = false;
-	/** The links and the ignored directories the watch was told about, by path. */
-	final watchedLinks:Map<String, Bool> = [];
-	final excludedDirectories:Map<String, Bool> = [];
+	/** The links and the ignored directories the watch was told about, keyed by PathKey with the scan generation that last saw them. */
+	final watchedLinks:Map<String, {path:String, generation:Int}> = [];
+	final excludedDirectories:Map<String, Int> = [];
 
 	public function new(path:String, fileSystem:FileSystemService, scheduler:JobScheduler, ?ignoredNames:Array<String>,
 			?watches:ProjectWatches) {
@@ -91,6 +91,7 @@ class Project {
 		// to callers. Copying the entire index after every step is quadratic.
 		indexedFiles = source.files;
 		if (finished) {
+			pruneWatchPaths(source.generation);
 			applyExpanded(tree);
 			changedSincePoll = source.snapshot != snapshot;
 			snapshot = source.snapshot;
@@ -155,28 +156,64 @@ class Project {
 	}
 
 	function watchChanged(path:Null<String>):Void {
-		if (watch == null || path != null && underIgnored(path)) return;
+		var current = watch;
+		if (current == null) return;
+		if (path != null && handleIgnoredChange(current, path)) return;
 		changeReported = true;
 	}
 
-	/** Whether `path` (under the root or a watched link) is in a directory the scan ignores, or is one. */
-	function underIgnored(path:String):Bool {
+	/**
+		Whether `path` (under the root or a watched link) is in a directory the scan ignores, or is one. When it is a
+		newly created ignored directory not yet excluded from `current`, excludes it so it stops waking the watch.
+	**/
+	function handleIgnoredChange(current:ProjectWatch, path:String):Bool {
 		// Relative to the innermost base the path is under: a link's own names count from the link.
+		var base = root;
 		var inside:Null<String> = PathKey.relative(root, path);
-		for (link in watchedLinks.keys()) {
-			var relative = PathKey.relative(link, path);
-			if (relative != null && (inside == null || relative.length < inside.length)) inside = relative;
+		for (link in watchedLinks) {
+			var relative = PathKey.relative(link.path, path);
+			if (relative != null && (inside == null || relative.length < inside.length)) {
+				base = link.path;
+				inside = relative;
+			}
 		}
 		if (inside == null || inside == "") return false;
-		for (name in inside.split("/")) if (ignored.exists(name)) return true;
+		var parts = inside.split("/");
+		for (i in 0...parts.length) {
+			if (!ignored.exists(parts[i])) continue;
+			var suffix = parts.slice(0, i + 1).join("/");
+			var dir = StringTools.endsWith(base, "/") ? base + suffix : fileSystem.join(base, suffix);
+			var key = PathKey.of(dir);
+			if (!excludedDirectories.exists(key) && (i < parts.length - 1 || fileSystem.exists(dir) && fileSystem.isDirectory(dir))) {
+				excludedDirectories.set(key, scanGeneration);
+				current.exclude(dir);
+			}
+			return true;
+		}
 		return false;
+	}
+
+	/** Drops links and ignored directories the completed scan no longer found. */
+	function pruneWatchPaths(generation:Int):Void {
+		for (key in [for (key in watchedLinks.keys()) key]) {
+			var link = watchedLinks.get(key);
+			if (link == null || link.generation != generation) watchedLinks.remove(key);
+		}
+		for (key in [for (key in excludedDirectories.keys()) key])
+			if (excludedDirectories.get(key) != generation) excludedDirectories.remove(key);
 	}
 
 	/** The scan of `generation` follows the link `path`: watch what is under it too. */
 	public function scanFoundLink(generation:Int, path:String):Void {
 		var current = watch;
-		if (current == null || generation != scanGeneration || watchedLinks.exists(path)) return;
-		watchedLinks.set(path, true);
+		if (current == null || generation != scanGeneration) return;
+		var key = PathKey.of(path);
+		var existing = watchedLinks.get(key);
+		if (existing != null) {
+			existing.generation = generation;
+			return;
+		}
+		watchedLinks.set(key, {path: path, generation: generation});
 		if (!current.add(path)) {
 			closeWatch();
 			watchUnavailable = true;
@@ -186,8 +223,11 @@ class Project {
 	/** The scan of `generation` skipped the ignored directory `path`: its changes need not wake the project. */
 	public function scanFoundIgnored(generation:Int, path:String):Void {
 		var current = watch;
-		if (current == null || generation != scanGeneration || excludedDirectories.exists(path)) return;
-		excludedDirectories.set(path, true);
+		if (current == null || generation != scanGeneration) return;
+		var key = PathKey.of(path);
+		var known = excludedDirectories.exists(key);
+		excludedDirectories.set(key, generation);
+		if (known) return;
 		current.exclude(path);
 	}
 

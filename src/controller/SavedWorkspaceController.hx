@@ -62,7 +62,7 @@ class SavedWorkspaceController {
 	}
 
 	public function addFolder(folder:String):Bool {
-		if (!(FileSystem.exists(folder) && FileSystem.isDirectory(folder))) { app.reportError("workspace", 'Folder is unavailable: "' + folder + '"'); return false; }
+		if (!availableNow(folder)) { app.reportError("workspace", 'Folder is unavailable: "' + folder + '"'); return false; }
 		app.attachFolder(folder); return true;
 	}
 	public function removeFolder(folder:String):Void {
@@ -83,16 +83,18 @@ class SavedWorkspaceController {
 	**/
 	public static function available(root:String):Bool {
 		var now = Sys.time();
-		var known = availableAt.get(root);
-		if (known != null && now - known.at < AVAILABLE_SECONDS) return known.value;
-		var value = availableNow(root);
+		var key = workspace.PathKey.of(root);
+		var known = availableAt.get(key);
+		if (known != null && now >= known.at && now - known.at < AVAILABLE_SECONDS) return known.value;
+		return availableNow(root, now);
+	}
+	/** Asks the disk and refreshes the cache, for a decision taken once (restoring or adding a folder). */
+	static function availableNow(root:String, ?now:Float):Bool {
+		var value = FileSystem.exists(root) && FileSystem.isDirectory(root);
 		if (Lambda.count(availableAt) > 256) availableAt.clear();
-		availableAt.set(root, {at: now, value: value});
+		availableAt.set(workspace.PathKey.of(root), {at: now == null ? Sys.time() : now, value: value});
 		return value;
 	}
-	/** Asks the disk, for a decision taken once (restoring a workspace's folders): a cached answer may be a second old. */
-	static function availableNow(root:String):Bool
-		return FileSystem.exists(root) && FileSystem.isDirectory(root);
 	static inline final AVAILABLE_SECONDS = 1.0;
 	static final availableAt:Map<String, {at:Float, value:Bool}> = [];
 	function prompt(label:String, action:String->Bool):Void {

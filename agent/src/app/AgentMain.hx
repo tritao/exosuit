@@ -304,10 +304,15 @@ class AgentMain {
 		var memoryStats = new devtools.MemoryStats();
 		while (true) {
 			// Provider processes are read by polling; everything else wakes the event wait.
-			var polled = processes.activeCount() > 0 || terminals.changesPending();
+			var polled = processes.activeCount() > 0;
 			// A transport left data unread (a frame past its read budget, a reader at its message cap): no event follows.
 			var more = workspace.transport.NativeRpcTransport.takeMore();
-			runtime.events.wait(more ? 0.0 : clock() < hotUntil ? 0.01 : polled ? 0.05 : 1.0);
+			var waitSeconds = more ? 0.0 : clock() < hotUntil ? 0.01 : polled ? 0.05 : 1.0;
+			if (waitSeconds > 0.0) {
+				var renotify = terminals.nextRenotifyIn(Sys.time());
+				if (renotify >= 0.0 && renotify < waitSeconds) waitSeconds = renotify;
+			}
+			runtime.events.wait(waitSeconds);
 			for (_ in 0...128) {
 				if (!runtime.events.poll())
 					break;

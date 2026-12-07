@@ -15,6 +15,7 @@ import workspace.service.MachineDirectoryProtocol.MachineSessionEntry;
 import workspace.service.MachineGrants;
 import workspace.service.WorkspaceCatalogProtocol.WorkspaceRef;
 import workspace.transport.ClockTimeSource;
+import workspace.transport.NativeRpcTransport;
 import workspace.transport.StreamMultiplexer;
 import workspace.transport.StreamMultiplexer.MuxStream;
 import workspace.service.WorkspaceErrorCodes;
@@ -135,7 +136,9 @@ class MachineDeviceSession {
 		}
 		var current = connection;
 		if (current != null) {
-			current.poll(32, MachineStreamFrame.MAX_PAYLOAD * 4);
+			var processed = current.poll(32, MachineStreamFrame.MAX_PAYLOAD * 4);
+			if (current.isOpen() && (processed >= 32 || (processed > 0 && current.bufferedBytes() > 0)))
+				NativeRpcTransport.noteMore();
 			if (!current.isOpen()) {
 				close();
 				return;
@@ -157,15 +160,20 @@ class MachineDeviceSession {
 			var stream = streams.get(id);
 			if (stream == null)
 				continue;
-			for (_ in 0...MESSAGES_PER_POLL) {
+			var toServiceCount = 0;
+			while (toServiceCount < MESSAGES_PER_POLL) {
 				var message = stream.toService != null ? stream.toService : stream.device.receive();
 				if (message == null)
 					break;
 				stream.toService = stream.pipe.send(message) ? null : message;
 				if (stream.toService != null)
 					break;
+				toServiceCount++;
 			}
-			for (_ in 0...MESSAGES_PER_POLL) {
+			if (toServiceCount == MESSAGES_PER_POLL && stream.device.isOpen() && stream.pipe.isOpen())
+				NativeRpcTransport.noteMore();
+			var toDeviceCount = 0;
+			while (toDeviceCount < MESSAGES_PER_POLL) {
 				var message = stream.toDevice != null ? stream.toDevice : stream.pipe.receive();
 				if (message == null)
 					break;
@@ -176,7 +184,10 @@ class MachineDeviceSession {
 				stream.toDevice = stream.device.send(message) ? null : message;
 				if (stream.toDevice != null)
 					break;
+				toDeviceCount++;
 			}
+			if (toDeviceCount == MESSAGES_PER_POLL && streams.exists(id) && stream.pipe.isOpen() && stream.device.isOpen())
+				NativeRpcTransport.noteMore();
 			if (streams.exists(id) && (!stream.pipe.isOpen() || !stream.device.isOpen()))
 				closeStream(id, true);
 		}

@@ -66,15 +66,17 @@ class MemoryStats {
 		if (censusPeriod <= 0) return;
 		if (censusEnd < 0) {
 			census("start", null);
-			try sys.io.File.saveContent(folder + "/service-" + Sys.getPid() + "-census.started", Std.string(censusPeriod)) catch (_:Dynamic) {}
 			censusEnd = now + censusPeriod;
 			return;
 		}
 		if (now < censusEnd) return;
 		// With EXOSUIT_MEMORY_HEAP_CENSUS too, what is alive then (by type, owner and root path) goes to stderr.
 		if ((Sys.getEnv("EXOSUIT_MEMORY_HEAP_CENSUS") ?? "") != "") hl.Gc.census("service-" + censusIndex);
-		var refused = census("dump", folder + "/service-" + Sys.getPid() + "-census-" + censusIndex++ + ".json");
-		if (refused != null) try sys.io.File.saveContent(folder + "/service-" + Sys.getPid() + "-census.refused", refused) catch (_:Dynamic) {}
+		var target = folder;
+		if (!haxe.io.Path.isAbsolute(target)) {
+			try target = sys.FileSystem.fullPath(target) catch (_:Dynamic) {}
+		}
+		try census("dump", haxe.io.Path.join([target, "service-" + Sys.getPid() + "-census-" + censusIndex++ + ".json"])) catch (_:Dynamic) {}
 		census("start", null);
 		censusEnd = now + censusPeriod;
 	}
@@ -83,11 +85,15 @@ class MemoryStats {
 	public function poll(now:Float, force:Bool = false, period:Float = 2.0):Void {
 		var folder = directory;
 		if (folder == null) return;
+		try {
+			if (!sys.FileSystem.exists(folder)) sys.FileSystem.createDirectory(folder);
+		} catch (_:Dynamic) {
+			return;
+		}
 		pollCensus(folder, now);
 		if (!force && now < next) return;
 		next = now + period;
 		try {
-			if (!sys.FileSystem.exists(folder)) sys.FileSystem.createDirectory(folder);
 			var path = folder + "/service-" + Sys.getPid() + ".json";
 			sys.io.File.saveContent(path + ".tmp", haxe.Json.stringify(sample()));
 			sys.FileSystem.rename(path + ".tmp", path);

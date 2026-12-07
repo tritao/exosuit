@@ -41,7 +41,12 @@ class SessionPersistence {
 		var session = WorkspaceSession.capture(application);
 		observed = session.encode();
 		saved = observed;
+		lastChecked = -1.0;
 		changedAt = -1.0;
+		quietChecks = 0;
+		lastCaptured = -1.0;
+		seenContextRevision = -1;
+		seenDocuments = -1;
 		activeKey = session.activeKey;
 		lastContextSync = now == null ? Sys.time() : now;
 		// Writes what the files lack (contexts migrated from an old session.conf) and nothing else, off this turn.

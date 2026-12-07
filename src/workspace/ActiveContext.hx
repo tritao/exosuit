@@ -158,11 +158,15 @@ class ActiveContext {
 	**/
 	public function projects():Array<Project> {
 		var result:Array<Project> = [];
-		for (root in [for (key in groupProjects.keys()) key])
-			if (roots.indexOf(root) < 0) {
-				groupProjects.get(root).cancelIndex();
+		for (root in [for (key in groupProjects.keys()) key]) {
+			var inWorkspace = false;
+			for (project in workspace.projects) if (PathKey.same(project.root, root)) { inWorkspace = true; break; }
+			if (inWorkspace || roots.indexOf(root) < 0) {
+				var orphan = groupProjects.get(root);
+				if (orphan != null) orphan.cancelIndex();
 				groupProjects.remove(root);
 			}
+		}
 		for (root in roots) {
 			var match:Null<Project> = null;
 			for (project in workspace.projects) if (PathKey.same(project.root, root)) match = project;

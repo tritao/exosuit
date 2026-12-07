@@ -225,7 +225,14 @@ class EditorControl {
 				// GC counters for memory measurements (docs/benchmarks/memory); collect: true runs a full collection first.
 				// `renderer` adds the GPU resources the window's renderer holds, as of its last frame.
 				var census = text(params, "census", null);
-				var refused = census == null ? null : devtools.MemoryStats.census(census, text(params, "path", null));
+				var refused:Null<String> = null;
+				if (census != null) {
+					try refused = devtools.MemoryStats.census(census, text(params, "path", null))
+					catch (error:Dynamic) {
+						answer(null, ControlError.internal("census failed: " + Std.string(error)));
+						return;
+					}
+				}
 				if (refused != null)
 					answer(null, new ControlError("invalid_argument", refused));
 				else {

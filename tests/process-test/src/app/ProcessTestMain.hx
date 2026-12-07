@@ -111,10 +111,16 @@ class ProcessTestMain {
 		manager.release(unicode);
 
 		var copied = manager.start(fixture, ["copy"]), input = "framed stdin Olá 😀\n";
+		var boundsFailed = false;
+		try { copied.writeBytes(Bytes.alloc(4), 3, 5); } catch (_:Dynamic) { boundsFailed = true; }
+		require(boundsFailed, "out-of-bounds stdin slice did not throw");
 		var written = 0, deadline = Sys.time() + 5.0;
 		while (written == 0 && Sys.time() < deadline) written = copied.writeStdin(input);
 		require(written == haxe.io.Bytes.ofString(input).length, "process stdin write was partial or used character length");
 		require(copied.closeStdin(), "process stdin did not close");
+		var closedWriteFailed = false;
+		try { copied.writeStdin("after close"); } catch (_:Dynamic) { closedWriteFailed = true; }
+		require(closedWriteFailed, "stdin write after closeStdin did not throw");
 		var copyStreams = collect(copied, 5.0);
 		require(copied.exitStatus() == 0 && copyStreams[0] == input && copyStreams[1] == "", "process stdin was not copied byte-exactly");
 		manager.release(copied);

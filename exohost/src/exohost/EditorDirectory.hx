@@ -90,16 +90,20 @@ class EditorDirectory {
 		var index = entries.length;
 		while (index-- > 0) {
 			var entry = entries[index];
-			for (_ in 0...64) {
+			var readCount = 0;
+			while (readCount < 64) {
 				var message:Null<Bytes> = null;
 				try message = entry.transport.receive() catch (_:Dynamic) entry.transport.close();
 				if (message == null)
 					break;
+				readCount++;
 				var envelope:Dynamic = null;
 				try envelope = Json.parse(message.toString()) catch (_:Dynamic) {}
 				if (envelope != null)
 					read(entry, envelope, handle);
 			}
+			if (readCount == 64 && entry.transport.isOpen())
+				NativeRpcTransport.noteMore();
 			if (!entry.transport.isOpen()) {
 				entries.splice(index, 1);
 				revision++;

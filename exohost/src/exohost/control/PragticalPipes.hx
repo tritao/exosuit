@@ -9,6 +9,7 @@ import exohost.remote.DeferredReply;
 import sys.FileSystem;
 import workspace.transport.NativeKitByteStream;
 import workspace.transport.NativeRpcHub;
+import workspace.transport.NativeRpcTransport;
 
 private class Client {
 	public final stream:NativeKitByteStream;
@@ -194,19 +195,23 @@ class PragticalPipes {
 
 	function read(pipe:Pipe, client:Client, now:Float):Void {
 		var chunk = Bytes.alloc(16384);
-		for (_ in 0...32) {
+		var reads = 0;
+		while (reads < 32) {
 			var count = client.stream.receive(chunk);
 			if (count <= 0) {
 				if (count < 0)
 					client.stream.close();
 				break;
 			}
+			reads++;
 			var joined = Bytes.alloc(client.buffer.length + count);
 			joined.blit(0, client.buffer, 0, client.buffer.length);
 			joined.blit(client.buffer.length, chunk, 0, count);
 			client.buffer = joined;
 			client.lastActive = now;
 		}
+		if (reads == 32 && client.stream.isOpen())
+			NativeRpcTransport.noteMore();
 		while (client.stream.isOpen() && client.buffer.length >= 4) {
 			var length:Int;
 			try length = PragticalCodec.frameLength(client.buffer, 0) catch (_:Dynamic) {

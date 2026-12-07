@@ -74,6 +74,7 @@ class ExohostLink {
 	var sequence = 0;
 	final queue:Array<Outgoing> = [];
 	final sent:Map<String, Outgoing> = [];
+	var sentCount = 0;
 	var context:Null<String>;
 	var focusedAt = 0.0;
 	/** The events only a subscriber wants (`exosuit.ui.changed`, ...) that exohost asked this window to send. */
@@ -157,16 +158,20 @@ class ExohostLink {
 		if (stream != null && stream.isOpen()) {
 			if (!attachSent)
 				attachSent = stream.send(Bytes.ofString(Json.stringify(attachRequest())));
-			for (_ in 0...64) {
+			var readCount = 0;
+			while (readCount < 64) {
 				var received:Null<Bytes> = null;
 				try received = stream.receive() catch (_:Dynamic) {}
 				if (received == null)
 					break;
+				readCount++;
 				var message:Dynamic = null;
 				try message = Json.parse(received.toString()) catch (_:Dynamic) {}
 				if (message != null)
 					handle(message);
 			}
+			if (readCount == 64 && stream.isOpen())
+				NativeRpcTransport.noteMore();
 			if (attached) {
 				if (stateChanged) {
 					stateChanged = false;
@@ -174,6 +179,8 @@ class ExohostLink {
 				}
 				while (queue.length > 0) {
 					var request = queue.shift() ?? throw "Request queue is empty";
+					if (!sent.exists(request.id))
+						sentCount++;
 					sent.set(request.id, request);
 					send({version: VERSION, kind: "request", id: request.id, method: request.method, params: request.params});
 				}
@@ -251,7 +258,8 @@ class ExohostLink {
 				var request = sent.get(id);
 				if (request == null)
 					return;
-				sent.remove(id);
+				if (sent.remove(id))
+					sentCount--;
 				var error:Dynamic = Reflect.field(message, "error");
 				answer(request, error == null ? Reflect.field(message, "result") : null,
 					error == null ? null : Std.string(Reflect.field(error, "message")));
@@ -301,11 +309,13 @@ class ExohostLink {
 			revision++;
 		}
 		stateChanged = true;
-		var lost = [for (request in sent) request];
-		for (request in lost)
-			sent.remove(request.id);
-		for (request in lost)
-			answer(request, null, reason);
+		if (sentCount > 0) {
+			var lost = [for (request in sent) request];
+			sent.clear();
+			sentCount = 0;
+			for (request in lost)
+				answer(request, null, reason);
+		}
 		failed(Sys.time());
 	}
 
@@ -317,6 +327,8 @@ class ExohostLink {
 				queue.splice(index, 1);
 				answer(request, null, "exohost did not answer");
 			}
+		if (sentCount == 0)
+			return;
 		// Called every frame: the list of expired requests is made only when there is one.
 		var expired:Null<Array<Outgoing>> = null;
 		for (request in sent) if (now >= request.until) {
@@ -324,7 +336,8 @@ class ExohostLink {
 			expired.push(request);
 		}
 		if (expired != null) for (request in expired) {
-			sent.remove(request.id);
+			if (sent.remove(request.id))
+				sentCount--;
 			answer(request, null, "exohost did not answer");
 		}
 	}

@@ -942,6 +942,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       if (watch.connection == connection && watch.id == id) watch.notified = false;
   }
   function notifyChanges():Void {
+    var now = Sys.time();
     for (watch in watchers.copy()) {
       var connection = watch.connection;
       if (!connection.isOpen()) { watchers.remove(watch); continue; }
@@ -952,10 +953,10 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       if (stamp == watch.stamp) continue;
       // One unanswered CHANGED per view. The change stays pending (the stamp is not taken) and goes out once the
       // view pulls, or after the safety net if it never does.
-      if (watch.paced && watch.notified && Sys.time() - watch.notifiedAt < PACED_RENOTIFY_SECONDS) continue;
+      if (watch.paced && watch.notified && now >= watch.notifiedAt && now - watch.notifiedAt < PACED_RENOTIFY_SECONDS) continue;
       watch.stamp = stamp;
       watch.notified = true;
-      watch.notifiedAt = Sys.time();
+      watch.notifiedAt = now;
       connection.notify(WorkspaceTerminalProtocol.CHANGED,
         {workspace:workspace, instance:instance, id:watch.id}, WorkspaceTerminalProtocol.encodeChange);
       if (t == null) watchers.remove(watch);
@@ -1027,16 +1028,23 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
   }
   /** Running terminals. Their hosts keep them when this service stops, so they do not keep it running. */
   /**
-    Whether a paced view has a change it was not told of yet (its last CHANGED is unanswered). The change goes out from
-    poll once the view pulls; nothing else raises an event for it, so the service loop must keep turning meanwhile.
+    Seconds until a paced view with a held change is due for its safety-net renotify, or -1 when none is pending.
+    A view that pulls normally (REPLAY or SNAPSHOT) wakes the event loop itself and runs before `poll`, so the loop
+    only needs to wake at `notifiedAt + PACED_RENOTIFY_SECONDS` rather than spinning at 20 Hz meanwhile.
   **/
-  public function changesPending():Bool {
+  public function nextRenotifyIn(now:Float):Float {
+    var earliest:Float = -1.0;
     for (watch in watchers) {
       if (!watch.paced || !watch.notified || !watch.connection.isOpen()) continue;
       var t = terminals.get(watch.id);
-      if (t != null && changeStamp(t, watch.connection) != watch.stamp) return true;
+      if (t == null && unloaded.exists(watch.id)) continue;
+      var stamp = t == null ? "missing" : changeStamp(t, watch.connection);
+      if (stamp == watch.stamp) continue;
+      var remaining = now < watch.notifiedAt ? 0.0 : watch.notifiedAt + PACED_RENOTIFY_SECONDS - now;
+      if (remaining < 0.0) remaining = 0.0;
+      if (earliest < 0.0 || remaining < earliest) earliest = remaining;
     }
-    return false;
+    return earliest;
   }
   public function activeCount():Int {
     var active = 0;

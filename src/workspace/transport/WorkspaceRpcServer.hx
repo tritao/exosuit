@@ -267,8 +267,11 @@ class WorkspaceRpcServer {
 					if (catalog != null) peer.cleanup.push(catalog(peer.connection, grants));
 				}
 			}
-			if (peer.connection != null)
-				peer.connection.poll(32, 262144);
+			if (peer.connection != null) {
+				var processed = peer.connection.poll(32, 262144);
+				if (peer.connection.isOpen() && (processed >= 32 || (processed > 0 && peer.connection.bufferedBytes() > 0)))
+					NativeRpcTransport.noteMore();
+			}
 		}
 		prune();
 	}

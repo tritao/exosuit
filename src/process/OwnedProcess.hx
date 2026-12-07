@@ -98,10 +98,11 @@ class OwnedProcess {
 		if (disposed) return;
 		disposed = true;
 		// The input's writer may be inside a write the child is not reading: end the child so it fails, and close the child
-		// only once the writer has left its input. A writer still stuck after that keeps the child's handles alive.
+		// only once the writer has left its input. If a grandchild still holds stdin open past a brief wait, hand closing
+		// the child off to the writer's cleanup instead of stalling the UI thread or leaking its handles.
 		if (input != null && !input.stop(0)) {
-			child.kill();
-			if (!input.stop(2.0)) return;
+			try child.kill() catch (_:Dynamic) {}
+			if (!input.stop(0.05, function() { try child.close() catch (_:Dynamic) {} })) return;
 		}
 		child.close();
 	}
