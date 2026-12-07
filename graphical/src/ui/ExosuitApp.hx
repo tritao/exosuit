@@ -1648,7 +1648,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var app = application;
 		// A transport read stopped on its budget inside a frame (a terminal's 64 KiB replay page): no event brings the rest.
 		if (workspace.transport.NativeRpcTransport.takeMore()) return true;
-		return app.build.active != null || app.workspace.jobs.activeCount() > 0 || !app.workspaceSearch.complete || app.language.busy();
+		return app.build.active != null || app.workspace.jobs.activeCount() > 0 || !app.workspaceSearch.complete || app.language.busy()
+			|| syntax.Highlighter.hasPendingValidation();
 	}
 
 	/** Drain services without requesting a render merely because they are running. */
@@ -1671,6 +1672,15 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		// like the terminals, not at the background cadence, which held each call up to 50 ms (and its answer as long).
 		var exohostLink = exohost.ExohostLink.instance;
 		if (exohostLink != null) exohostLink.poll();
+		// Syntax lines answered before their validated state reached them (a large paste's end) are validated here, a few
+		// milliseconds per turn, and their views redrawn once done; with nothing pending this is one length check.
+		if (syntax.Highlighter.hasPendingValidation()) {
+			var recolored = syntax.Highlighter.validateInBackground(0.004);
+			if (recolored.length > 0) {
+				UiDocumentView.recolor(recolored);
+				requestFrame();
+			}
+		}
 		if (now < nextBackgroundPoll) {
 			// While a workspace connects, its attachment (and exohost's link, which answers the open) is polled on every turn;
 			// everything else keeps its cadence.

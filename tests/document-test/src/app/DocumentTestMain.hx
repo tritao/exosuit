@@ -706,6 +706,17 @@ class DocumentTestMain {
 			var source = new Document("Big.hx", [for (index in 0...4000) "var v" + index + " = 1; /* c */"].join("\n"), syntaxes);
 			require(hasToken(source.highlighter.line(3999).tokens, HighlightToken.KEYWORD) && source.highlighter.line(3999).stateBefore == 0, "far line was not tokenized");
 			require(hasToken(source.highlighter.line(10).tokens, HighlightToken.KEYWORD), "near line was not tokenized");
+			var commented = new Document("Open.hx", "class A {
+/* opened near the top
+" + [for (index in 0...4000) "var v" + index + " = 1;"].join("
+"), syntaxes);
+			require(!hasToken(commented.highlighter.line(4001).tokens, HighlightToken.COMMENT), "a far line was not answered alone");
+			require(syntax.Highlighter.hasPendingValidation(), "a far line did not start the background validation");
+			var turns = 0, revision = commented.highlighter.colorRevision;
+			while (syntax.Highlighter.hasPendingValidation() && turns++ < 10000) syntax.Highlighter.validateInBackground(0.004);
+			require(!syntax.Highlighter.hasPendingValidation() && commented.highlighter.colorRevision != revision && turns > 1,
+				"background validation did not finish in slices: " + turns);
+			require(hasToken(commented.highlighter.line(4001).tokens, HighlightToken.COMMENT), "background validation left the far line uncommented");
 			var edit = new BufferSelection();
 			edit.setCursor(source.buffer, new BufferPosition(5, 0));
 			source.insert(edit, "/* open\n");

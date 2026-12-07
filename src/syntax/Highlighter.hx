@@ -16,6 +16,49 @@ class Highlighter {
 	var cache:Array<Null<HighlightedLine>> = [];
 	final textMate:Null<TextMateTokenizer>;
 	var validatedThrough:Int = -1;
+	/** Lines tokenized alone from the start state because no validated state reaches them yet (see `line`). */
+	var approximate:Map<Int, HighlightedLine> = [];
+	/** The farthest line `line` answered from `approximate`: background validation runs up to it. -1: none. */
+	var catchUpTarget:Int = -1;
+	var disposed:Bool = false;
+	/** Changes when lines answered from `approximate` get their validated tokens: a view showing them recolours. */
+	public var colorRevision(default, null):Int = 0;
+
+	/** How far past the validated lines `line` tokenizes in one call; farther lines are tokenized alone until the
+		background validation (`validateInBackground`) reaches them. */
+	static inline final CATCH_UP_LINES = 1500;
+	/** Highlighters with lines answered from `approximate`, in the order they asked. */
+	static final pending:Array<Highlighter> = [];
+
+	/** Whether some highlighter still has lines to validate in the background: the window keeps polling while it does. */
+	public static function hasPendingValidation():Bool
+		return pending.length > 0;
+
+	/**
+		Validates lines of pending highlighters for at most `seconds` (UI thread, between frames). Returns the highlighters
+		whose approximate lines got their validated tokens, so their views redraw; a highlighter leaves the list once it has
+		validated up to every line it answered approximately, after which nothing runs.
+	**/
+	public static function validateInBackground(seconds:Float):Array<Highlighter> {
+		var recolored:Array<Highlighter> = [];
+		var deadline = haxe.Timer.stamp() + seconds;
+		while (pending.length > 0 && haxe.Timer.stamp() < deadline) {
+			var highlighter = pending[0];
+			if (highlighter.disposed || highlighter.catchUpTarget <= highlighter.validatedThrough) {
+				pending.shift();
+				highlighter.catchUpTarget = -1;
+				continue;
+			}
+			if (highlighter.validateUntil(highlighter.catchUpTarget, deadline)) {
+				pending.shift();
+				highlighter.catchUpTarget = -1;
+				highlighter.approximate = [];
+				highlighter.colorRevision++;
+				recolored.push(highlighter);
+			}
+		}
+		return recolored;
+	}
 
 	public function new(buffer:TextBuffer, syntax:SyntaxDefinition, ?syntaxes:SyntaxRegistry) {
 		this.buffer = buffer;
@@ -35,6 +78,12 @@ class Highlighter {
 			}
 		}
 		if (validatedThrough >= line) validatedThrough = line - 1;
+		if (approximate.iterator().hasNext()) approximate = [];
+		if (catchUpTarget >= 0) {
+			var delta = insertedLines - removedLines;
+			if (catchUpTarget > line + removedLines) catchUpTarget += delta;
+			if (catchUpTarget >= buffer.lineCount()) catchUpTarget = buffer.lineCount() - 1;
+		}
 	}
 
 	inline function cached(index:Int):Null<HighlightedLine>
@@ -50,6 +99,30 @@ class Highlighter {
 
 	public function line(index:Int):HighlightedLine {
 		if (index <= validatedThrough) return cache[index];
+		if (index - validatedThrough > CATCH_UP_LINES) {
+			// A line far past the validated ones (the end of a 10 MB paste): tokenizing every line before it took seconds on
+			// the UI thread. It is tokenized alone from the start state now, and the background validation brings the
+			// validated lines up to it in slices of a few milliseconds, then the view recolours it (colorRevision).
+			var text = buffer.line(index), guess = approximate.get(index);
+			if (guess == null || guess.text != text) {
+				guess = tokenize(text, textMate == null ? NORMAL_STATE : null);
+				approximate.set(index, guess);
+			}
+			if (index > catchUpTarget) {
+				if (catchUpTarget < 0 && pending.indexOf(this) < 0) pending.push(this);
+				catchUpTarget = index;
+			}
+			return guess;
+		}
+		validateUntil(index, Math.POSITIVE_INFINITY);
+		return cache[index];
+	}
+
+	/** Tokenizes forward from the validated lines through `index`, or until `deadline` (haxe.Timer.stamp). Returns whether it
+		reached `index`. */
+	function validateUntil(index:Int, deadline:Float):Bool {
+		if (index >= buffer.lineCount()) index = buffer.lineCount() - 1;
+		if (index <= validatedThrough) return true;
 		var start = validatedThrough + 1, state:Dynamic = textMate == null ? NORMAL_STATE : null;
 		if (start > 0) {
 			var previous = cached(start - 1);
@@ -58,6 +131,7 @@ class Highlighter {
 				validatedThrough = -1;
 			} else state = previous.tokenizerStateAfter;
 		}
+		var bounded = deadline != Math.POSITIVE_INFINITY;
 		for (lineIndex in start...index + 1) {
 			var text = buffer.line(lineIndex), known = cached(lineIndex);
 			if (known == null || known.text != text || known.tokenizerStateBefore != state) {
@@ -65,9 +139,10 @@ class Highlighter {
 				store(lineIndex, known);
 			}
 			state = known.tokenizerStateAfter;
+			validatedThrough = lineIndex;
+			if (bounded && (lineIndex & 15) == 15 && lineIndex < index && haxe.Timer.stamp() >= deadline) return false;
 		}
-		validatedThrough = index;
-		return cache[index];
+		return true;
 	}
 
 	function tokenize(text:String, initialState:Dynamic):HighlightedLine {
@@ -156,6 +231,9 @@ class Highlighter {
 	public function dispose():Void {
 		if (textMate != null) textMate.dispose();
 		cache = [];
+		approximate = [];
+		disposed = true;
+		pending.remove(this);
 		validatedThrough = -1;
 	}
 

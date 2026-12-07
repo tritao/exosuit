@@ -33,6 +33,12 @@ class UiDocumentView extends View {
 	public var isActive:Void->Bool = function() return true;
 	var disposed:Bool = false;
 	static var nextId:Int = 1;
+	/** Open views: a highlighter that validated lines in the background redraws the views of its document. */
+	static final open:Array<UiDocumentView> = [];
+
+	/** Runs the scope of every open view whose document uses one of `highlighters` (their colours changed). */
+	public static function recolor(highlighters:Array<syntax.Highlighter>):Void
+		for (view in open.copy()) if (highlighters.indexOf(view.document.highlighter) >= 0) view.invalidate();
 	/** Stable identity for this view, independent of the shared document. */
 	public final id:Int;
 	public final document:Document;
@@ -89,6 +95,7 @@ class UiDocumentView extends View {
 	public function new(document:Document, selection:BufferSelection, ?settings:config.Settings) {
 		super(document.title);
 		id = nextId++;
+		open.push(this);
 		this.document = document;
 		this.selection = selection;
 		applyScrollSettings(settings == null ? new config.Settings() : settings);
@@ -107,7 +114,7 @@ class UiDocumentView extends View {
 
 	override public function dispose():Void {
 		if (disposed) return;
-		disposed = true; bufferSubscription.release(); scrollController.cancelAnimation(); onDispose();
+		disposed = true; open.remove(this); bufferSubscription.release(); scrollController.cancelAnimation(); onDispose();
 	}
 
 	override public function isDirty():Bool

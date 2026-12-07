@@ -478,7 +478,8 @@ class EditorPane implements View {
 			return true;
 		};
 		var current = [document.buffer.stateId, decorations.revision, searchRevision(), editorTheme.styleRevision,
-			editorTheme.searchMatch, editorTheme.editorForeground, definitionStart, definitionEnd, definitionState, semanticRevision];
+			editorTheme.searchMatch, editorTheme.editorForeground, definitionStart, definitionEnd, definitionState, semanticRevision,
+			document.highlighter.colorRevision];
 		for (kind in 0...8) current.push(editorTheme.tokenColor(kind));
 		var changed = caretPresentation.update(document, selection, editorTheme);
 		if (current.length != previousPresentation.length) changed = true;
