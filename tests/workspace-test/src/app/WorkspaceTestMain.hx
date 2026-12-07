@@ -47,6 +47,7 @@ class WorkspaceTestMain {
 	}
 
 	static function main():Int {
+		plugin.NativeSourcePluginLoader.install();
 		var arguments = Sys.args();
 		require(arguments.length == 2, "expected project roots");
 

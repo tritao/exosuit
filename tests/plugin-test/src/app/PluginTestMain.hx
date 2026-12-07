@@ -155,6 +155,7 @@ class PluginTestMain {
 	}
 
 	static function main():Int {
+		plugin.NativeSourcePluginLoader.install();
 
 		var arguments = Sys.args();
 		require(arguments.length == 1, "plugin test requires process fixture");

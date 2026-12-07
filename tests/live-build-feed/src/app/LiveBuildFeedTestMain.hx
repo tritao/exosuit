@@ -23,6 +23,7 @@ class LiveBuildFeedTestMain {
 		return event("output-line", time, '"build":2,"line":' + haxe.Json.stringify(text));
 
 	static function main():Int {
+		plugin.NativeSourcePluginLoader.install();
 		var temporary = Sys.getEnv("TEMP");
 		var project = haxe.io.Path.join([temporary != null ? temporary : "/tmp", "exosuit-live-feed-" + Std.random(1000000)]);
 		for (directory in [project, project + "/src", project + "/src/ui"]) FileSystem.createDirectory(directory);

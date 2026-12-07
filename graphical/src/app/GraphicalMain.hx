@@ -43,6 +43,8 @@ class GraphicalMain {
 	static var placementReader:Null<Void->Null<haxeon.ui.host.UiHostOptions.WindowPlacement>> = null;
 
 	static function main():Int {
+		// Source plugins compile with the Haxeon compiler, which only this entry links in (see plugin.SourcePluginLoaders).
+		plugin.NativeSourcePluginLoader.install();
 		var launch = LaunchForwarding.forward(Sys.args());
 		if (launch == null) return 0;
 		open(launch.arguments, launch.positions);

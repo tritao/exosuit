@@ -42,9 +42,7 @@ class PluginManager {
 		this.settings = settings;
 		this.reportDiagnostic = reportDiagnostic == null ? function(message:String) {} : reportDiagnostic;
 		var loader = sourceLoader;
-		#if !wasm
-		if (dynamicHost && loader == null) loader = new NativeSourcePluginLoader();
-		#end
+		if (dynamicHost && loader == null) loader = SourcePluginLoaders.create();
 		if (dynamicHost && loader != null) {
 			loader.initialize();
 			ownedSourceLoader = loader;

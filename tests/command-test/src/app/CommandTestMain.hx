@@ -14,6 +14,7 @@ class CommandTestMain {
 	}
 
 	static function main():Int {
+		plugin.NativeSourcePluginLoader.install();
 
 		var suggestions = [new completion.CompletionItem("Alpha"), new completion.CompletionItem("display", "", "inserted", "alphabet"), new completion.CompletionItem("Beta")];
 		var matches = completion.CompletionItem.matching(suggestions, "AL");

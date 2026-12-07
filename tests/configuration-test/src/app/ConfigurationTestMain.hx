@@ -22,6 +22,7 @@ class ConfigurationTestMain {
 	}
 
 	static function main():Int {
+		plugin.NativeSourcePluginLoader.install();
 		var arguments = Sys.args(), userPath = arguments[0], projectPath = arguments[1];
 		require(config.LanguageServerCommand.resolve(["configured", "argument"], "environment", "bundled", true, "compiler").join("|") == "configured|argument"
 			&& config.LanguageServerCommand.resolve([], "environment", "bundled", true, "compiler")[0] == "environment"

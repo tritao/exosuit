@@ -12,6 +12,7 @@ class HostCapabilitiesTestMain {
 	}
 
 	static function main():Int {
+		plugin.NativeSourcePluginLoader.install();
 
 		var capabilities = HostCapabilities.browser();
 		for (capability in [Processes, Threads, LocalIpc, Terminal, LanguageServices, SourcePlugins, Clipboard])

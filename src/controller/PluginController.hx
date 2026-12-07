@@ -9,11 +9,9 @@ import completion.CompletionRegistry;
 import config.Settings;
 import core.WorkbenchHost;
 import jobs.JobScheduler;
-#if !wasm
-import plugin.NativeSourcePluginLoader;
-#end
 import plugin.PluginManager;
 import plugin.SourcePluginLoader;
+import plugin.SourcePluginLoaders;
 import plugin.PluginPanelRegistry;
 import syntax.SyntaxRegistry;
 import process.ProcessManager;
@@ -31,9 +29,7 @@ class PluginController {
 		completions:CompletionRegistry, panels:PluginPanelRegistry, jobs:JobScheduler, settings:Void->Settings, root:WorkbenchHost,
 		processes:ProcessManager, reportError:(String, String)->Void, reportInformation:String->Void, available:Bool = true, ?sourceLoader:SourcePluginLoader) {
 		this.sourceLoader = sourceLoader;
-		#if !wasm
-		if (available && this.sourceLoader == null) this.sourceLoader = new NativeSourcePluginLoader();
-		#end
+		if (available && this.sourceLoader == null) this.sourceLoader = SourcePluginLoaders.create();
 		this.available = available && this.sourceLoader != null;
 		this.root = root;
 		this.reportError = reportError;

@@ -18,6 +18,7 @@ class DynamicPluginTestMain {
 	}
 
 	static function main():Int {
+		plugin.NativeSourcePluginLoader.install();
 		var arguments = Sys.args();
 		require(arguments.length == 2, "expected manifest and source paths");
 		// Extend only the disposable fixture to exercise SDK errors caught inside plugin code.

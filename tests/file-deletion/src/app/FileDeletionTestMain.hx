@@ -13,6 +13,7 @@ import sys.io.File;
 /** Exercise deletion through the same controller used by the Explorer menu. */
 class FileDeletionTestMain {
 	static function main():Int {
+		plugin.NativeSourcePluginLoader.install();
 		var args = Sys.args();
 		require(args.length == 1, "expected deletion fixture directory");
 		run(args[0]);

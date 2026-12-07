@@ -23,6 +23,7 @@ class ApplicationTestMain {
 	}
 
 	static function main():Int {
+		plugin.NativeSourcePluginLoader.install();
 
 		var welcome = new testing.model.ModelWelcomeView(), welcomeActions = 0;
 		welcome.newFile = function() { welcomeActions++; };
