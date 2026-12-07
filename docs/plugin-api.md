@@ -60,3 +60,13 @@ Compilation runs away from the event loop. Completed artifacts are published onl
 from an editor update safe point. Obsolete results are rejected by compiler
 generation, and unloading retires an unpublished build before disposing its runtime
 module.
+
+## Where the compiler comes from
+
+Loading a source plugin compiles it with the Haxeon compiler, which is most of a desktop program's code. The
+application (`core.Application`, `controller.PluginController`, `plugin.PluginManager`) and the UI reach plugins only
+through `plugin.SourcePluginLoader`; the program's entry installs the desktop implementation with
+`plugin.NativeSourcePluginLoader.install()` (graphical/src/app/GraphicalMain.hx and the test mains that build an
+`Application`). The browser and the phone install none and have no source plugins. Keep `compiler.*` imports out of
+everything the UI imports: the language server types a file's whole import closure, and the compiler behind
+`ui/ExosuitApp.hx` once made it type 1626 modules instead of 1038 (19.8 s instead of 7.9 s to its first answer).
