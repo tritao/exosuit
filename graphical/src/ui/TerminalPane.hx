@@ -532,9 +532,16 @@ class TerminalPane implements AgentTerminalPanel {
 	}
 
 	/** Typed text follows the shell's input mode; ConPTY asks for Win32 key events. `exosuit.terminal.send` types this way. */
-	public function sendText(text:String):Void {
-		session.emulator.text(Bytes.ofString(text));
-		deliverInput(session.flushInput);
+	/** Text for the program. Returns why it was refused (over the 1 MiB the emulator holds, say), or null when sent. */
+	public function sendText(text:String):Null<String> {
+		try session.input(Bytes.ofString(text), false) catch (error:Dynamic) return inputRefusal(error);
+		return null;
+	}
+
+	/** A refusal in words for the status bar: the emulator refuses a paste or text whose encoding is over 1 MiB. */
+	static function inputRefusal(error:Dynamic):String {
+		var message = Std.string(error);
+		return message.indexOf("pending input limit") >= 0 ? "Paste too large for the terminal (over 1 MiB)" : message;
 	}
 
 	/** Typed text; with the sticky Ctrl of the extra-keys row set, one letter becomes its control character. */
@@ -548,7 +555,8 @@ class TerminalPane implements AgentTerminalPanel {
 				return;
 			}
 		}
-		sendText(text);
+		var refused = sendText(text);
+		if (refused != null && inputFailure == null) inputFailure = refused;
 	}
 
 	static function isTouch(event:UiEvent):Bool return Std.isOfType(event.data, haxeon.ui.core.UiEvent.UiTouchData);
@@ -648,7 +656,9 @@ class TerminalPane implements AgentTerminalPanel {
 			};
 			if (closed || session.status != "running" || !canSendInput()) return;
 			prepareInput();
-			if (text.length > 0) session.emulator.paste(Bytes.ofString(text));
+			if (text.length > 0) {
+						try session.input(Bytes.ofString(text), true) catch (error:Dynamic) if (inputFailure == null) inputFailure = inputRefusal(error);
+					}
 			else if (passControlV) writeInput(Bytes.ofString("\x16"));
 			else return;
 			sendInput();
@@ -1041,7 +1051,9 @@ class TerminalPane implements AgentTerminalPanel {
 					};
 					if (closed || session.status != "running" || !canSendInput()) return;
 					prepareInput();
-					if (text.length > 0) session.emulator.paste(Bytes.ofString(text));
+					if (text.length > 0) {
+						try session.input(Bytes.ofString(text), true) catch (error:Dynamic) if (inputFailure == null) inputFailure = inputRefusal(error);
+					}
 					// No text (an image, say): pass ^V through so programs read the clipboard themselves.
 					else if (controlV) writeInput(Bytes.ofString("\x16"));
 					else return;

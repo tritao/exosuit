@@ -299,9 +299,13 @@ class EditorControl {
 					return;
 				}
 				if (!input.begin(answer)) return;
-				withTerminal(id, answer, function(pane) {
-					pane.sendText(typed);
-					return {id: id, sent: typed.length};
+				// A refused text (over the 1 MiB the terminal's emulator holds) is an error, not "sent".
+				var refused:Null<String> = null;
+				withTerminal(id, function(result, error) {
+					if (refused != null) answer(null, new ControlError("refused", refused)) else answer(result, error);
+				}, function(pane) {
+					refused = pane.sendText(typed);
+					return {id: id, sent: refused == null ? typed.length : 0};
 				});
 			case "exosuit.terminal.read":
 				var id = text(params, "id", null);

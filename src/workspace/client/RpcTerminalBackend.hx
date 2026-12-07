@@ -52,6 +52,9 @@ class RpcTerminalBackend implements TerminalBackend {
   var position:Int64 = 0;
   var sequence:Int = 0;
   final writes:Array<Bytes> = [];
+  /** The most one INPUT call carries (the service refuses more), and the most input queued (TerminalSession.input). **/
+  static inline final INPUT_PART = 65536;
+  static inline final INPUT_QUEUE_LIMIT = 2 * 1024 * 1024;
   var writeBytes:Int = 0;
   var writing:Bool = false;
   var failure:Null<String>;
@@ -369,7 +372,13 @@ class RpcTerminalBackend implements TerminalBackend {
     if (writeBytes > 0) {
       var typed = new StringBuf();
       if (unsentInput != null) typed.add(unsentInput);
-      for (part in writes) typed.add(part.toString());
+      // Joined before decoding: a part can end inside a UTF-8 sequence.
+      var joined = Bytes.alloc(writeBytes), offset = 0;
+      for (part in writes) {
+        joined.blit(offset, part, 0, part.length);
+        offset += part.length;
+      }
+      typed.add(joined.toString());
       unsentInput = typed.toString();
     }
     writes.resize(0);
@@ -386,8 +395,14 @@ class RpcTerminalBackend implements TerminalBackend {
     }
     if (attached && !controller) return;
     if (bytes == null || bytes.length == 0) return;
-    if (writeBytes + bytes.length > 65536) throw "Terminal input queue exceeds limit";
-    writes.push(bytes.sub(0, bytes.length));
+    if (writeBytes + bytes.length > INPUT_QUEUE_LIMIT) throw "Terminal input queue exceeds limit";
+    // In parts the service takes in one INPUT call (a 1 MiB paste goes in turn, one part per acknowledgement).
+    var at = 0;
+    while (at < bytes.length) {
+      var take = Std.int(Math.min(INPUT_PART, bytes.length - at));
+      writes.push(bytes.sub(at, take));
+      at += take;
+    }
     terminalsession.TerminalLatencyTrace.mark("terminal.input.queued");
     if (!echoAwaited) {
       // Keystroke -> echo on screen, timed in the app (perf-harness gui_scenarios/terminal_echo.py).
@@ -403,16 +418,19 @@ class RpcTerminalBackend implements TerminalBackend {
   function flushInput(c:RpcConnection):Void {
     var epoch = attachEpoch;
     if (writing || writeBytes == 0 || resizePending || themePending || !synchronized || !attached || !controller) return;
-    var bytes = writes.length == 1 ? writes[0] : Bytes.alloc(writeBytes);
-    if (writes.length > 1) {
+    // The queued parts that fit one INPUT call (each part is at most INPUT_PART); the rest waits for its acknowledgement.
+    var count = 0, size = 0;
+    while (count < writes.length && size + writes[count].length <= INPUT_PART) size += writes[count++].length;
+    var bytes = count == 1 ? writes[0] : Bytes.alloc(size);
+    if (count > 1) {
       var offset = 0;
-      for (part in writes) {
-        bytes.blit(offset, part, 0, part.length);
-        offset += part.length;
+      for (i in 0...count) {
+        bytes.blit(offset, writes[i], 0, writes[i].length);
+        offset += writes[i].length;
       }
     }
-    writes.resize(0);
-    writeBytes = 0;
+    writes.splice(0, count);
+    writeBytes -= size;
     writing = true;
     sequence++;
     terminalsession.TerminalLatencyTrace.mark("terminal.input.sent");

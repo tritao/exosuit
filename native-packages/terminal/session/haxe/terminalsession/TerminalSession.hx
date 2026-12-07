@@ -41,6 +41,17 @@ class TerminalSession {
         var replies = emulator.takeReplies();
         if (respondToQueries && replies.length > 0) backend.write(replies);
     }
+    /**
+      Typed text or a paste, in one pass through the emulator. It encodes it for the program's input mode (the brackets of
+      bracketed paste; on Windows, Win32 key events for non-ASCII characters, 10-15 bytes each) and refuses it whole when
+      the encoding does not fit the 1 MiB of pending input it holds, so a paste goes out complete or not at all, its
+      closing bracket included. The backend sends it on in parts (RpcTerminalBackend.write).
+    **/
+    public function input(bytes:haxe.io.Bytes, paste:Bool):Void {
+        ensureOpen();
+        if (paste) emulator.paste(bytes) else emulator.text(bytes);
+        flushInput();
+    }
     /** Send explicit keyboard/paste replies even when server owns VT query responses. */
     public function flushInput():Void {
         ensureOpen();
