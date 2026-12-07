@@ -61,6 +61,46 @@ and the status.
   as a module. tritao's `feature/partial-source-recovery` (Sep 2026, not merged) improves recovery and edit latency but
   still preloads every source and recovers every module.
 
+### The language server overflows its stack naming a type for the editor (found 2026-12-06, goal-1206b M)
+
+- **Symptom:** opening `graphical/src/ui/ExosuitApp.hx` in its project (alone, or after other files) and asking for a
+  definition answers after 12-14 s "Language analysis could not complete: Stack overflow"; the next request hangs and
+  LspMain ends with 0xC0000005 (0xC00000FD under a debugger). Exosuit restarts it three times, then disables it.
+  Repros: `evidence/b-bighx/lsp_probe.py` (ExosuitApp.hx alone), `evidence/m-lsp/tools/crash-run.sh` (eleven files).
+- **Cause:** `SemanticIndex.displayType`, which names each function's argument and result types for signatures and
+  hover while `FrontendCompilation.publishFunctions` indexes a module, and `LanguageService.compilerTypeName` fell back
+  to `Std.string(type)` for the types they do not spell (abstracts, anonymous structures, ...). `Std.string` prints a
+  `CompilerType`'s whole object graph (declaration ids, anonymous fields, monomorph cells), which for Exosuit's types
+  recursed through HashLink's `hl_buffer_rec` until the 8 MB dispatcher thread overflowed. With the recursion capped
+  (a diagnostic HashLink patch, `evidence/m-lsp/hl-buffer-depthcap.patch`) the same analysis built a string of several
+  GB (9 GB private on ExosuitApp.hx alone). `compiler/types/Type.hx` already says never to stringify a `CompilerType`.
+- **Fix (haxeon branch goal-1206b-lspfix, e762943e1, not upstream):** both use `SemanticSignature.display`, the source
+  spelling (`Foo<Args>`, `{a:Int}`, a recursive structure by its typedef name), which never throws; `SemanticSignature.type`
+  is an identity key (`abstract:Foo<>`, `$anon:<digest>`) and throws on an open structure. ExosuitApp.hx alone:
+  definition, hover and completion answer, first definition ready in about 15-25 s, peak about 2.1 GB; of 695 hovers on
+  its declarations, the 23 that showed an abstract or a structure now spell it, the rest are unchanged.
+
+### A failed analysis stopped the language server (found 2026-12-06, goal-1206b M)
+
+- **Symptom:** after the overflow above the language server answered the request with "Language analysis could not
+  complete: Stack overflow", then the next request hung (120 s in the probe) and the process later ended with
+  0xC0000005. With both fixed, every later request still re-ran the failing analysis (about 11 s each).
+- **Cause:** (1) The overflow came inside HashLink's allocator, which held the GC global lock; the exception unwound past
+  `gc_global_lock(false)`, so the thread reading stdin and the sweeper blocked at their next allocation (thread stacks
+  of the hung server: `evidence/m-lsp/hang-recoveronly/`). (2) Windows removes a thread's stack guard page when it raises
+  a stack overflow; HashLink turns the overflow into a Haxe exception, but nothing put the guard page back, so the next
+  overflow on that thread ran past the stack with no handler able to run. (3) `LspProtocol.ensureAnalyzed` kept no
+  record of a failed analysis: requests on the file analysed it again.
+- **Fix (haxeon goal-1206b-lspfix 124a22457 + d4073c6b2, HashLink 3fd3c58e + a634b061, not upstream):** on Windows
+  the slow allocation path throws "Stack overflow" before it takes the lock when less than 256 KB of stack is left (only
+  the exception's own message is allocated past that);
+  `hl_stack_overflow_recover` (`_resetstkoflw`), exposed as `std.thread.Thread.recoverStackOverflow`, which the
+  dispatcher calls before each task; the protocol keeps each foreground analysis failure until `analysisGeneration`
+  moves (an edit, a watched-file or configuration change) and answers it at once, for the failures the sources decide
+  (compile errors, a stack overflow). Without the root-cause fix,
+  ExosuitApp.hx now answers the first request with the error after about 11 s and the rest in 0-2 ms, and the server
+  stays up. Test: `tests/programs/std-thread-stack-overflow.hx` (exit 42; without the recovery call it ends 0xC0000005).
+
 Found while timing live edits (goal 12-06, track T2, haxeon branch `goal-1206-t2-live`).
 
 ### A resumed live session cannot compile: "Ordinary C pointer result ... requires @borrowed or @owned metadata"
