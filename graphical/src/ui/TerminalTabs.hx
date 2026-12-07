@@ -438,54 +438,68 @@ class TerminalTabs {
 		app.requestFrame();
 	}
 	function pollTerminals():Void {
-		for (terminal in app.host.collectTerminalTabs(polled)) {
-			if (terminal.disposed) continue;
-			try {
-				if (terminal.poll()) app.requestFrame();
-				terminalErrors.remove(terminal.id);
-			} catch (error:Dynamic) {
-				app.statusMessage = "Terminal: " + Std.string(error);
-				var message = Std.string(error);
-				if (terminalErrors.get(terminal.id) != message) {
-					terminalErrors.set(terminal.id, message);
-					app.application.errors.record("terminal", message);
-					var actions:Array<feedback.NotificationAction> = [];
-					var terminalId = terminal.id;
-					if (terminal.remote) actions.push(new feedback.NotificationAction("Open terminal", function() {
-						for (target in app.host.allTerminalTabs()) if (target.id == terminalId && !target.disposed) {
-							app.hideNotifications();
-							var index = app.host.panelTerminals.indexOf(target);
-							if (index >= 0) { app.host.activePanelTerminalIndex = index; openTerminalPanel(); }
-							else showTerminalInEditor(target);
-							return;
+		try {
+			for (terminal in app.host.collectTerminalTabs(polled)) {
+				if (terminal.disposed) continue;
+				try {
+					if (terminal.poll()) app.requestFrame();
+					terminalErrors.remove(terminal.id);
+					var pane = terminalPaneOf(terminal);
+					if (pane != null) {
+						var notice = pane.takeInputNotice();
+						if (notice != null) {
+							app.statusMessage = "Terminal: " + notice;
+							app.host.getNotifications().publish(terminal.title + ": " + notice, feedback.NotificationKind.Warning, "terminal");
+							app.requestFrame();
 						}
-					}));
-					if (app.createTerminal != null || app.createWorkspaceTerminal != null)
-						actions.push(new feedback.NotificationAction("Create terminal", function() {
-							app.hideNotifications();
-							var replacement = newTerminalTab();
-							if (replacement != null) showTerminalInEditor(replacement);
+					}
+				} catch (error:Dynamic) {
+					app.statusMessage = "Terminal: " + Std.string(error);
+					var message = Std.string(error);
+					if (terminalErrors.get(terminal.id) != message) {
+						terminalErrors.set(terminal.id, message);
+						app.application.errors.record("terminal", message);
+						var actions:Array<feedback.NotificationAction> = [];
+						var terminalId = terminal.id;
+						if (terminal.remote) actions.push(new feedback.NotificationAction("Open terminal", function() {
+							for (target in app.host.allTerminalTabs()) if (target.id == terminalId && !target.disposed) {
+								app.hideNotifications();
+								var index = app.host.panelTerminals.indexOf(target);
+								if (index >= 0) { app.host.activePanelTerminalIndex = index; openTerminalPanel(); }
+								else showTerminalInEditor(target);
+								return;
+							}
 						}));
-					var explanation = terminal.title + ": " + message;
-					if (terminal.remote) explanation += "\nWorkspace: " + terminal.workspaceRoot
-						+ "\nSession: " + terminal.resourceId
-						+ "\nThis view refers to the original session. Create a terminal to start a new shell in the current workspace.";
-					app.host.getNotifications().publish(explanation, feedback.NotificationKind.Error, "terminal", actions);
+						if (app.createTerminal != null || app.createWorkspaceTerminal != null)
+							actions.push(new feedback.NotificationAction("Create terminal", function() {
+								app.hideNotifications();
+								var replacement = newTerminalTab();
+								if (replacement != null) showTerminalInEditor(replacement);
+							}));
+						var explanation = terminal.title + ": " + message;
+						if (terminal.remote) explanation += "\nWorkspace: " + terminal.workspaceRoot
+							+ "\nSession: " + terminal.resourceId
+							+ "\nThis view refers to the original session. Create a terminal to start a new shell in the current workspace.";
+						app.host.getNotifications().publish(explanation, feedback.NotificationKind.Error, "terminal", actions);
+					}
+					if (terminal.remote) { app.requestFrame(); continue; }
+					terminal.dispose();
+					app.host.hiddenTerminals.remove(terminal);
+					app.host.detachTerminal(terminal);
+					var index = app.host.panelTerminals.indexOf(terminal);
+					if (index >= 0) {
+						app.host.panelTerminals.splice(index, 1);
+						if (app.host.activePanelTerminalIndex > index) app.host.activePanelTerminalIndex--;
+						else if (app.host.activePanelTerminalIndex == index)
+							app.host.activePanelTerminalIndex = Std.int(Math.min(index, app.host.panelTerminals.length - 1));
+					}
+					app.requestFrame();
 				}
-				if (terminal.remote) { app.requestFrame(); continue; }
-				terminal.dispose();
-                app.host.hiddenTerminals.remove(terminal);
-				app.host.detachTerminal(terminal);
-				var index = app.host.panelTerminals.indexOf(terminal);
-				if (index >= 0) {
-					app.host.panelTerminals.splice(index, 1);
-					if (app.host.activePanelTerminalIndex > index) app.host.activePanelTerminalIndex--;
-					else if (app.host.activePanelTerminalIndex == index)
-						app.host.activePanelTerminalIndex = Std.int(Math.min(index, app.host.panelTerminals.length - 1));
-				}
-				app.requestFrame();
 			}
+		} catch (error:Dynamic) {
+			polled.resize(0);
+			throw error;
 		}
-
+		polled.resize(0);
 	}
 }

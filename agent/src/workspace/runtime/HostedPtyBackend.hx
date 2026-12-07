@@ -49,6 +49,9 @@ class HostedPtyBackend {
 	final reconnects:Array<Float> = [];
 	static inline final RECONNECT_SECONDS = 20.0;
 	static inline final LIVE_SECONDS = 30.0;
+	/** Matches RpcTerminalBackend.INPUT_QUEUE_LIMIT (2 MiB) plus per-chunk protocol tags and control messages. */
+	static inline final OUTGOING_QUEUE_LIMIT = 2 * 1024 * 1024 + 65536;
+	static inline final INPUT_CHUNK = 60000;
 	final deadline:Float;
 	final outgoing:Array<Bytes> = [];
 	var outgoingBytes:Int = 0;
@@ -146,10 +149,12 @@ class HostedPtyBackend {
 	public function write(bytes:Bytes):Void {
 		ensureOpen();
 		if (bytes == null || bytes.length == 0 || ended) return;
-		if (outgoingBytes + bytes.length > 1048576) throw "PTY input queue is full";
+		flush();
+		var chunks = Std.int((bytes.length + INPUT_CHUNK - 1) / INPUT_CHUNK);
+		if (outgoingBytes + bytes.length + chunks > OUTGOING_QUEUE_LIMIT) throw "PTY input queue is full";
 		var position = 0;
 		while (position < bytes.length) {
-			var count = bytes.length - position > 60000 ? 60000 : bytes.length - position;
+			var count = bytes.length - position > INPUT_CHUNK ? INPUT_CHUNK : bytes.length - position;
 			outgoing.push(TerminalHostProtocol.message(TerminalHostProtocol.INPUT, bytes, position, count));
 			outgoingBytes += count + 1;
 			position += count;
@@ -381,6 +386,7 @@ class HostedPtyBackend {
 			} else link.close();
 		}
 		outgoing.resize(0);
+		outgoingBytes = 0;
 		var process = child;
 		child = null;
 		if (process != null) try process.close() catch (_:Dynamic) {}

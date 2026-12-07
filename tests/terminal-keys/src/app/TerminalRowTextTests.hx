@@ -12,6 +12,7 @@ import ui.TerminalRowText;
 	per-cell Strings gave: the same row text, code point counts, grid decisions and colors, with and without the
 	Android stand-ins, and the same screen snapshot.
 **/
+@:access(terminalkit.CellRow)
 class TerminalRowTextTests {
 	static function require(condition:Bool, message:String):Void {
 		if (!condition) throw message;
@@ -63,6 +64,45 @@ class TerminalRowTextTests {
 		var snapshot = emulator.screenSnapshot();
 		require(snapshot.compare(oldScreenSnapshot(emulator, snapshot)) == 0, "screen snapshot differs");
 		emulator.close();
+
+		// CellRow.load must validate before mutating records/data/length so a throw leaves prior state intact.
+		var stable = new CellRow();
+		var valid = new BytesOutput();
+		valid.writeInt32(0);
+		valid.writeInt32(0);
+		valid.writeInt32(1);
+		valid.writeInt32(1);
+		valid.writeString("A");
+		valid.writeInt32(0);
+		valid.writeInt32(0);
+		valid.writeInt32(1);
+		valid.writeInt32(1);
+		valid.writeString("B");
+		var validBytes = valid.getBytes();
+		stable.load(validBytes, 2);
+		require(stable.length == 2 && stable.text(0) == "A" && stable.text(1) == "B", "valid CellRow load");
+		var truncated = new BytesOutput();
+		truncated.writeInt32(0);
+		truncated.writeInt32(0);
+		truncated.writeInt32(1);
+		truncated.writeInt32(3);
+		truncated.writeString("xyz");
+		truncated.writeInt32(0);
+		var threw = false;
+		try stable.load(truncated.getBytes(), 2) catch (_:Dynamic) threw = true;
+		require(threw, "truncated CellRow load did not throw");
+		require(stable.length == 2 && stable.text(0) == "A" && stable.text(1) == "B", "CellRow mutated on truncated load");
+		var trailing = new BytesOutput();
+		trailing.write(validBytes);
+		trailing.writeByte(0);
+		threw = false;
+		try stable.load(trailing.getBytes(), 2) catch (_:Dynamic) threw = true;
+		require(threw, "trailing CellRow load did not throw");
+		require(stable.length == 2 && stable.text(0) == "A" && stable.text(1) == "B", "CellRow mutated on trailing load");
+		threw = false;
+		try stable.load(validBytes, -1) catch (_:Dynamic) threw = true;
+		require(threw, "negative-column CellRow load did not throw");
+		require(stable.length == 2 && stable.text(0) == "A" && stable.text(1) == "B", "CellRow mutated on negative-column load");
 	}
 
 	/** The cells of a screen snapshot as Emulator.screenSnapshot wrote them from per-cell Strings, after its header. */

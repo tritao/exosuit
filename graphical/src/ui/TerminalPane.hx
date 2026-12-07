@@ -145,20 +145,41 @@ class TerminalPane implements AgentTerminalPanel {
 		registry fallback, which maps every "useful" system font (86 files) into the collection; with a collection per
 		terminal that happened once per terminal (+860 MB working set for 4 agent terminals, evidence/t3-mem/runs).
 	**/
+	static function windowsConsolaFont():Null<String> {
+		try {
+			if (Sys.systemName() != "Windows") return null;
+			var windir = Sys.getEnv("WINDIR");
+			return (windir == null || windir == "" ? "C:/Windows" : windir) + "/Fonts/consola.ttf";
+		} catch (_:Dynamic) {
+			return null;
+		}
+	}
+
 	static function terminalFonts():FontCollection {
 		var fonts = sharedFonts;
 		if (fonts != null && !fonts.isDisposed()) return fonts;
 		fonts = FontCollection.create();
 		// The first monospace face present on this host; system fallbacks are proportional.
-		for (mono in [Sys.getEnv("EXOSUIT_TERMINAL_FONT"), "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
-				"/System/Library/Fonts/Menlo.ttc", "C:/Windows/Fonts/consola.ttf", "/system/fonts/DroidSansMono.ttf",
-				"/system/fonts/CutiveMono.ttf"])
-			if (mono != null && mono.length > 0 && FileSystem.exists(mono)) {
+		var envFont:Null<String> = null;
+		try envFont = Sys.getEnv("EXOSUIT_TERMINAL_FONT") catch (_:Dynamic) {}
+		var candidates:Array<Null<String>> = [envFont, "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+			"/System/Library/Fonts/Menlo.ttc", windowsConsolaFont(), "/system/fonts/DroidSansMono.ttf",
+			"/system/fonts/CutiveMono.ttf"];
+		for (mono in candidates) {
+			if (mono == null || mono.length == 0) continue;
+			var exists = false;
+			try exists = FileSystem.exists(mono) && !FileSystem.isDirectory(mono) catch (_:Dynamic) {}
+			if (!exists) continue;
+			try {
 				fonts.add(mono, FontFamily.Monospace);
 				break;
-			}
-		for (symbols in PlatformFonts.symbolFallbacks())
-			if (FileSystem.exists(symbols)) fonts.add(symbols, FontFamily.Monospace);
+			} catch (_:Dynamic) {}
+		}
+		for (symbols in PlatformFonts.symbolFallbacks()) {
+			var exists = false;
+			try exists = FileSystem.exists(symbols) && !FileSystem.isDirectory(symbols) catch (_:Dynamic) {}
+			if (exists) try fonts.add(symbols, FontFamily.Monospace) catch (_:Dynamic) {}
+		}
 		fonts.addDefaultFonts();
 		sharedFonts = fonts;
 		return fonts;
@@ -544,6 +565,14 @@ class TerminalPane implements AgentTerminalPanel {
 		return message.indexOf("pending input limit") >= 0 ? "Paste too large for the terminal (over 1 MiB)" : message;
 	}
 
+	/** Non-fatal input refusals that leave the terminal alive and usable. */
+	static function isNonFatalInputRefusal(error:Dynamic):Bool {
+		var message = Std.string(error);
+		return message.indexOf("pending input limit") >= 0
+			|| message == "Terminal input queue exceeds limit"
+			|| message == "PTY input queue is full";
+	}
+
 	/** Typed text; with the sticky Ctrl of the extra-keys row set, one letter becomes its control character. */
 	function sendTyped(text:String):Void {
 		if (ctrlSticky) {
@@ -555,8 +584,7 @@ class TerminalPane implements AgentTerminalPanel {
 				return;
 			}
 		}
-		var refused = sendText(text);
-		if (refused != null && inputFailure == null) inputFailure = refused;
+		try session.input(Bytes.ofString(text), false) catch (error:Dynamic) recordInputError(error);
 	}
 
 	static function isTouch(event:UiEvent):Bool return Std.isOfType(event.data, haxeon.ui.core.UiEvent.UiTouchData);
@@ -647,23 +675,52 @@ class TerminalPane implements AgentTerminalPanel {
 	/** Reads the clipboard and pastes it (bracketed when the program asked for that); with no text it passes ^V on when asked. */
 	function pasteClipboard(passControlV:Bool):Void {
 		var reader = pasteContext;
-		if (reader == null || !canSendInput()) return;
-		try reader.clipboard.readText(function(answer) {
+		if (reader == null) return;
+		pasteFromClipboard(reader.clipboard, passControlV);
+	}
+
+	function pasteFromClipboard(clipboard:haxeon.ui.core.ClipboardService, passControlV:Bool):Void {
+		if (!canSendInput()) return;
+		// The clipboard is read now, when the key arrives. The key was delivered to this
+		// terminal, so the paste belongs here even if focus flickers before completion.
+		try clipboard.readText(function(answer) {
 			// A read that failed or was cancelled pastes nothing and passes nothing on.
 			var text = switch answer {
 				case Ok(text): text;
 				case Err(_): return;
 			};
-			if (closed || session.status != "running" || !canSendInput()) return;
-			prepareInput();
-			if (text.length > 0) {
-						try session.input(Bytes.ofString(text), true) catch (error:Dynamic) if (inputFailure == null) inputFailure = inputRefusal(error);
-					}
-			else if (passControlV) writeInput(Bytes.ofString("\x16"));
-			else return;
-			sendInput();
-			invalidate();
+			pasteText(text, passControlV);
 		}) catch (e:Dynamic) {}
+	}
+
+	function pasteText(text:String, passControlV:Bool):Void {
+		if (closed || session.status != "running" || !canSendInput()) return;
+		if (text.length == 0 && !passControlV) return;
+		prepareInput();
+		if (text.length > 0) {
+			var sent = false;
+			try {
+				session.input(Bytes.ofString(text), true);
+				sent = true;
+			} catch (error:Dynamic) {
+				recordInputError(error);
+			}
+			if (!sent) return;
+			// session.input already flushed encoded paste bytes; poll once for immediate echo/events.
+			deliverInput(session.pollEvents);
+		} else {
+			// No text (an image, say): pass ^V through so programs read the clipboard themselves.
+			var sent = false;
+			try {
+				session.write(Bytes.ofString("\x16"));
+				sent = true;
+			} catch (error:Dynamic) {
+				recordInputError(error);
+			}
+			if (!sent) return;
+			deliverInput(session.pollEvents);
+		}
+		invalidate();
 	}
 
 	/** The scope's body: the rows as they are now. Reads only what invalidate() covers, plus what a root build changes. */
@@ -1040,26 +1097,7 @@ class TerminalPane implements AgentTerminalPanel {
 				(controlV || chord == (UiModifier.Control | UiModifier.Shift));
 			if (paste) {
 				event.preventDefault();
-				if (!canSendInput()) return;
-				// The clipboard is read now, when the key arrives. The key was delivered to this
-				// terminal, so the paste belongs here even if focus flickers before completion.
-				try context.clipboard.readText(function(answer) {
-					// A read that failed or was cancelled pastes nothing and passes nothing on.
-					var text = switch answer {
-						case Ok(text): text;
-						case Err(_): return;
-					};
-					if (closed || session.status != "running" || !canSendInput()) return;
-					prepareInput();
-					if (text.length > 0) {
-						try session.input(Bytes.ofString(text), true) catch (error:Dynamic) if (inputFailure == null) inputFailure = inputRefusal(error);
-					}
-					// No text (an image, say): pass ^V through so programs read the clipboard themselves.
-					else if (controlV) writeInput(Bytes.ofString("\x16"));
-					else return;
-					sendInput();
-					invalidate();
-				}) catch (e:Dynamic) {}
+				pasteFromClipboard(context.clipboard, controlV);
 			} else handleKey(event);
 		});
 		node.on(UiEventKind.KeyRepeat, function(event) { if (event.target == node.id) handleKey(event); });
@@ -1138,6 +1176,32 @@ class TerminalPane implements AgentTerminalPanel {
 		and clipboard callbacks, where an exception ends the window, so the failure waits there for the next poll.
 	**/
 	var inputFailure:Null<Dynamic> = null;
+	/** Optional immediate callback for non-fatal input notices (e.g. a refused >1 MiB paste). */
+	public var onNotice:Null<String->Void> = null;
+	/** Pending non-fatal input notice when `onNotice` is not set, drained by the host on poll. */
+	var inputNotice:Null<String> = null;
+
+	/** Returns and clears any pending non-fatal input notice (such as an oversized paste refusal). */
+	public function takeInputNotice():Null<String> {
+		var notice = inputNotice;
+		inputNotice = null;
+		return notice;
+	}
+
+	function recordInputError(error:Dynamic):Void {
+		if (isNonFatalInputRefusal(error)) {
+			reportInputNotice(inputRefusal(error));
+		} else if (inputFailure == null) {
+			inputFailure = error;
+		}
+	}
+
+	function reportInputNotice(message:String):Void {
+		var notify = onNotice;
+		if (notify != null) notify(message);
+		else if (inputNotice == null) inputNotice = message;
+		requestFrame();
+	}
 
 	function sendInput():Void
 		deliverInput(function() {
@@ -1149,9 +1213,7 @@ class TerminalPane implements AgentTerminalPanel {
 		deliverInput(() -> session.write(bytes));
 
 	function deliverInput(send:() -> Void):Void {
-		try send() catch (error:Dynamic) {
-			if (inputFailure == null) inputFailure = error;
-		}
+		try send() catch (error:Dynamic) recordInputError(error);
 	}
 
 	/** UIKit button/modifier values differ from the terminal wire protocol. */
@@ -1349,6 +1411,8 @@ class TerminalPane implements AgentTerminalPanel {
 		if (closed) return;
 		selectionDrag.dispose();
 		closed = true;
+		inputFailure = null;
+		inputNotice = null;
 		for (row in renderedRows) row.layout.dispose();
 		renderedRows.resize(0);
 		session.close();

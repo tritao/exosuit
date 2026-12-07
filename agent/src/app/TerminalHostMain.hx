@@ -265,14 +265,21 @@ class TerminalHostMain {
 		}
 
 		var lastLoop = Sys.time();
+		var writesProgressed = false;
 		while (!ending) {
 			// The program's output, a connection and every message or credit from the service are events that end this wait,
 			// so the loop runs when there is something to do. The timeout only paces the checks below (the workspace, a stalled
-			// service, saving the screen): output held back for credit looks again after 50 ms, anything else after 250 ms.
+			// service, saving the screen): queued PTY writes retry immediately after making progress and otherwise every 5 ms
+			// (without busy-spinning or stalling for 250 ms), output held back for credit looks again after 50 ms, and an idle
+			// host waits 250 ms.
 			// Until 12-06 an attached host looked every 10 ms, idle or not: about 10% of a core and 350 wakeups a second.
 			// Output the last read left behind raises no new event (the PTY's readable event fires once a read drains it), so
 			// the loop goes on at once while there is more and nothing holds it back.
-			runtime.events.wait(workspace.transport.NativeRpcTransport.takeMore() || !exited && pty.moreOutput && outgoing.length == 0 ? 0.0 : outgoing.length > 0 ? 0.05 : 0.25);
+			var waitSeconds = workspace.transport.NativeRpcTransport.takeMore()
+				|| (!exited && ((pty.moreOutput && outgoing.length == 0) || (writesProgressed && pty.hasPendingWrites())))
+				? 0.0
+				: (!exited && pty.hasPendingWrites() ? 0.005 : (outgoing.length > 0 ? 0.05 : 0.25));
+			runtime.events.wait(waitSeconds);
 			for (_ in 0...128)
 				if (!runtime.events.poll())
 					break;
@@ -357,6 +364,11 @@ class TerminalHostMain {
 					// exit code (queued is not delivered): the host then ends once the last screen is kept, below.
 				}
 			}
+			// Drain queued PTY input even while output is paused for service credit, so slow-reading programs or Ctrl+C do
+			// not stall behind output backpressure.
+			writesProgressed = false;
+			if (!exited && pty.hasPendingWrites())
+				try writesProgressed = pty.flushWrites() catch (_:Dynamic) {}
 			// Output is read only when the attached service took what was queued, so a slow service slows the program down
 			// instead of growing this queue; a stalled one is dropped.
 			if (!exited && outgoing.length == 0) {

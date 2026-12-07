@@ -7,6 +7,7 @@ import nativekit.ffi.NativeKitTypes;
 /** Bounded, nonblocking NativeKit PTY adapter. NativeKit must be initialized. */
 class LocalPtyBackend implements TerminalBackend {
     static var nextId:Int = 1;
+    static inline final WRITE_QUEUE_LIMIT = 2 * 1024 * 1024;
     public final idValue:String;
     final pty:OwnedPtyHandle;
     final readBuffer:Bytes = Bytes.alloc(65536);
@@ -48,8 +49,8 @@ class LocalPtyBackend implements TerminalBackend {
     public function write(bytes:Bytes):Void {
         ensureOpen();
         if (bytes == null || bytes.length == 0) return;
-        if (writeBytes + bytes.length > 1048576) throw "PTY input queue is full";
         flushWrites();
+        if (writeBytes + bytes.length > WRITE_QUEUE_LIMIT) throw "PTY input queue is full";
         var sent = 0;
         if (writes.length == 0) {
             var result = NativeKit.nk_pty_write(pty.borrow(), bytes, bytes.length);
@@ -116,20 +117,30 @@ class LocalPtyBackend implements TerminalBackend {
         pty.close();
         closed = true;
         writes.resize(0);
+        writeBytes = 0;
     }
 
-    private function flushWrites():Void {
+    /** Whether input bytes are queued waiting for the PTY input pipe to become writable. */
+    public function hasPendingWrites():Bool
+        return !closed && writes.length > 0;
+
+    /** Drains queued input into the PTY input pipe without reading output. Returns true if any bytes were written. */
+    public function flushWrites():Bool {
+        ensureOpen();
+        var progressed = false;
         while (writes.length > 0) {
             var bytes = writes[0];
             var sent = NativeKit.nk_pty_write(pty.borrow(), bytes, bytes.length);
-            if (sent.status == Result.Pending) return;
+            if (sent.status == Result.Pending) return progressed;
             check(sent.status, "write");
             var count = haxe.Int64.toInt(sent.out_written);
-            if (count <= 0) return;
+            if (count <= 0) return progressed;
+            progressed = true;
             writeBytes -= count;
             if (count == bytes.length) writes.shift();
             else writes[0] = bytes.sub(count, bytes.length - count);
         }
+        return progressed;
     }
     private function ensureOpen():Void {
         if (closed) throw "PTY backend is closed";

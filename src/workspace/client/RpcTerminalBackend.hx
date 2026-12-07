@@ -55,6 +55,7 @@ class RpcTerminalBackend implements TerminalBackend {
   /** The most one INPUT call carries (the service refuses more), and the most input queued (TerminalSession.input). **/
   static inline final INPUT_PART = 65536;
   static inline final INPUT_QUEUE_LIMIT = 2 * 1024 * 1024;
+  static inline final UNSENT_INPUT_LIMIT = 65536;
   var writeBytes:Int = 0;
   var writing:Bool = false;
   var failure:Null<String>;
@@ -356,6 +357,20 @@ class RpcTerminalBackend implements TerminalBackend {
   }
   static inline final SNAPSHOT_RETRIES = 6;
   static function retryable(code:String):Bool return code == "timeout" || code == "disconnected";
+  static function trimIncompleteUtf8(bytes:Bytes, length:Int):Int {
+    if (length <= 0) return 0;
+    var start = length - 1, scanned = 0;
+    while (start > 0 && scanned < 3 && (bytes.get(start) & 0xC0) == 0x80) {
+      start--;
+      scanned++;
+    }
+    var lead = bytes.get(start);
+    var expected = (lead & 0x80) == 0 ? 1
+      : (lead & 0xE0) == 0xC0 ? 2
+      : (lead & 0xF0) == 0xE0 ? 3
+      : (lead & 0xF8) == 0xF0 ? 4 : 0;
+    return expected > 0 && length - start < expected ? start : length;
+  }
   function fail(message:String):Void {
     message = switch (message) {
       case "unknown_terminal":
@@ -370,16 +385,22 @@ class RpcTerminalBackend implements TerminalBackend {
     failure = message;
     attached = false;
     if (writeBytes > 0) {
-      var typed = new StringBuf();
-      if (unsentInput != null) typed.add(unsentInput);
-      // Joined before decoding: a part can end inside a UTF-8 sequence.
-      var joined = Bytes.alloc(writeBytes), offset = 0;
-      for (part in writes) {
-        joined.blit(offset, part, 0, part.length);
-        offset += part.length;
+      var existing = unsentInput == null ? "" : unsentInput;
+      var room = UNSENT_INPUT_LIMIT - existing.length;
+      if (room > 0) {
+        // Joined before decoding: a part can end inside a UTF-8 sequence. Capped to UNSENT_INPUT_LIMIT.
+        var take = writeBytes > room ? room : writeBytes;
+        var joined = Bytes.alloc(take), offset = 0;
+        for (part in writes) {
+          if (offset >= take) break;
+          var count = part.length > take - offset ? take - offset : part.length;
+          joined.blit(offset, part, 0, count);
+          offset += count;
+        }
+        if (take < writeBytes) take = trimIncompleteUtf8(joined, take);
+        var combined = existing + joined.getString(0, take);
+        unsentInput = combined.length > UNSENT_INPUT_LIMIT ? combined.substr(0, UNSENT_INPUT_LIMIT) : combined;
       }
-      typed.add(joined.toString());
-      unsentInput = typed.toString();
     }
     writes.resize(0);
     writeBytes = 0;
@@ -389,7 +410,7 @@ class RpcTerminalBackend implements TerminalBackend {
     if (failure != null) {
       // Typed into a terminal that failed: kept on screen with the cause, never sent (Workbench design Q11).
       var kept = (unsentInput == null ? "" : unsentInput) + bytes.toString();
-      if (kept.length > 65536) throw "Terminal input queue exceeds limit";
+      if (kept.length > UNSENT_INPUT_LIMIT) throw "Terminal input queue exceeds limit";
       unsentInput = kept;
       return;
     }

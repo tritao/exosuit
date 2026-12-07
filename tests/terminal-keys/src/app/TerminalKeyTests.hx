@@ -12,9 +12,10 @@ import terminalsession.TerminalEvent;
 /** Records what the pane writes, with no process behind it. */
 class RecordingBackend implements TerminalBackend {
 	public var replies:String = "";
+	public var writes:Int = 0;
 	public function new() {}
 	public function id():String return "key-fixture";
-	public function write(bytes:haxe.io.Bytes):Void { replies += bytes.toString(); }
+	public function write(bytes:haxe.io.Bytes):Void { writes++; replies += bytes.toString(); }
 	public function resize(columns:Int, rows:Int):Void {}
 	public function pollEvents(emit:TerminalEvent->Void):Void {}
 	public function requestReplay(offset:haxe.Int64):Void {}
@@ -130,6 +131,27 @@ class TerminalKeyTests {
 				"Backspace after " + show(mode.flags) + " reached the PTY as " + show(backend.replies) + ", expected " + show(mode.bytes));
 		}
 		emulator.feedString("\x1b[<u\x1b[<u");
+		// A >1 MiB paste is refused non-fatally: poll() must not throw, the terminal stays alive, and normal paste writes once.
+		var pane = fixture.pane;
+		var chunk = "0123456789abcdef";
+		while (chunk.length < 4096) chunk += chunk;
+		var oversized = new StringBuf();
+		for (_ in 0...257) oversized.add(chunk);
+		backend.replies = "";
+		backend.writes = 0;
+		pane.pasteText(oversized.toString(), false);
+		pane.poll();
+		var notice = pane.takeInputNotice();
+		require(notice == "Paste too large for the terminal (over 1 MiB)",
+			"Oversized paste notice was " + Std.string(notice));
+		require(pane.takeInputNotice() == null, "Oversized paste notice was not cleared after take");
+		require(!pane.closed && pane.session.status == "running", "Oversized paste closed or failed the terminal");
+		require(backend.replies.length == 0 && backend.writes == 0, "Oversized paste wrote to the backend");
+		pane.pasteText("hello", false);
+		pane.poll();
+		require(pane.takeInputNotice() == null, "Normal paste raised an input notice");
+		require(backend.replies == "hello" && backend.writes == 1,
+			"Normal paste wrote " + backend.writes + " times (" + show(backend.replies) + ")");
 		fixture.dispose();
 	}
 
@@ -217,10 +239,12 @@ class TerminalKeyTests {
 private class Fixture {
 	final context:UiContext;
 	final tab:ui.UiTerminalTab;
+	public final pane:ui.TerminalPane;
 
 	public function new(session:TerminalSession, fonts:haxeon.ui.FontCollection) {
 		context = new UiContext(null, fonts);
-		tab = new ui.UiTerminalTab("keys", "Terminal", "/", new ui.TerminalPane(session, function() {}, new ui.TerminalPalette(true), fonts));
+		pane = new ui.TerminalPane(session, function() {}, new ui.TerminalPalette(true), fonts);
+		tab = new ui.UiTerminalTab("keys", "Terminal", "/", pane);
 		var view = new ui.TerminalTabView(tab, function() {}, function(_, _) {}, null,
 			function(id) return ui.TerminalShortcutPolicy.allows(id, []));
 		// The pane learns its size while the first frame is laid out and asks for more, as the app does (size, then focus); the

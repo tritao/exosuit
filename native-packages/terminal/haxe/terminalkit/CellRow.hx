@@ -18,16 +18,23 @@ class CellRow {
     public function new() {}
 
     function load(packed:Bytes, columns:Int):Void {
+        if (packed == null) throw "Terminal cell data is missing";
+        if (columns < 0) throw "Terminal cell column count is negative";
+        // Validate the whole row before mutating records, data, or length so a throw leaves prior state intact.
         var offset = 0;
-        for (column in 0...columns) {
+        for (_ in 0...columns) {
             if (offset + 16 > packed.length) throw "Terminal cell data is truncated";
             var size = packed.getInt32(offset + 12);
             if (size < 0 || size > packed.length - offset - 16) throw "Terminal cell text is truncated";
-            if (column < records.length) records[column] = offset;
-            else records.push(offset);
             offset += 16 + size;
         }
         if (offset != packed.length) throw "Terminal cell data has trailing bytes";
+        offset = 0;
+        for (column in 0...columns) {
+            if (column < records.length) records[column] = offset;
+            else records.push(offset);
+            offset += 16 + packed.getInt32(offset + 12);
+        }
         data = packed;
         length = columns;
     }
