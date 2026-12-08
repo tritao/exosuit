@@ -269,6 +269,6 @@ class EditorDirectory {
 	public function dispose():Void {
 		for (entry in entries)
 			entry.transport.close();
-		entries.resize(0);
+		entries.truncate(0);
 	}
 }

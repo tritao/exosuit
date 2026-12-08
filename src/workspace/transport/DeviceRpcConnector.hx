@@ -211,7 +211,7 @@ class DeviceRpcConnector implements RpcConnector {
 		if (disposed) return;
 		disposed = true;
 		for (attempt in pending.copy()) attempt.abort();
-		pending.resize(0);
+		pending.truncate(0);
 		var transport = first;
 		first = null;
 		if (transport != null) transport.close();

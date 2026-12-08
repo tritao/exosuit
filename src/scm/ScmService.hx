@@ -464,8 +464,8 @@ class ScmService {
 		disposed = true;
 		for (state in roots) cancelState(state);
 		roots.clear();
-		listeners.resize(0);
-		watchPathListeners.resize(0);
+		listeners.truncate(0);
+		watchPathListeners.truncate(0);
 	}
 
 	function scheduleRoot(state:ScmRootState, now:Float, immediate:Bool):Void {
@@ -591,7 +591,7 @@ class ScmService {
 	function cancelState(state:ScmRootState):Void {
 		cancelJobs(state);
 		for (handle in state.handles) handle.dispose();
-		state.handles.resize(0);
+		state.handles.truncate(0);
 		state.snapshots.clear();
 		state.errors.clear();
 		publishWatchPaths(state);
@@ -611,12 +611,12 @@ class ScmService {
 
 	function queryExclusions(state:ScmRootState):Void {
 		for (job in state.exclusionsJobs) job.cancel();
-		state.exclusionsJobs.resize(0);
+		state.exclusionsJobs.truncate(0);
 		var generation = ++state.exclusionsGeneration;
 		var gitHandles = [for (handle in state.handles) if (Std.isOfType(handle, scm.git.GitScmRepositoryHandle)) (cast handle : scm.git.GitScmRepositoryHandle)];
 		var pending = gitHandles.length, excluded:Array<String> = [];
 		function finish():Void {
-			state.exclusionsJobs.resize(0);
+			state.exclusionsJobs.truncate(0);
 			state.excluded = excluded;
 			publishWatchPaths(state);
 		}
@@ -642,7 +642,7 @@ class ScmService {
 		if (state.detectJob != null) state.detectJob.cancel();
 		state.detectJob = null;
 		for (job in state.exclusionsJobs) job.cancel();
-		state.exclusionsJobs.resize(0);
+		state.exclusionsJobs.truncate(0);
 		state.exclusionsGeneration++;
 		for (job in state.refreshJobs) job.cancel();
 		state.refreshJobs.clear();

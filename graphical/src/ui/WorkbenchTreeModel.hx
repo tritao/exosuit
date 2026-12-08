@@ -81,7 +81,7 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 	**/
 	public function update(view:WorkbenchMachineView, sources:Map<String, WorkbenchRowSource>, ?draft:WorkspaceGroup, ?draftWorkspace:String):Void {
 		children.clear();
-		roots.resize(0);
+		roots.truncate(0);
 		nodes.clear();
 		shown.clear();
 		workspaces.clear();

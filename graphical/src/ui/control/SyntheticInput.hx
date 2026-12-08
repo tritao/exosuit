@@ -323,7 +323,7 @@ class SyntheticInput {
 	/** Releases what an abandoned action left pressed, where it was pressed, so the user's next move is not a drag. */
 	function releasePressed():Void {
 		var held = pressed.copy();
-		pressed.resize(0);
+		pressed.truncate(0);
 		injecting = true;
 		for (item in held)
 			try events.dispatch(PointerButton(source(), cast item.button, InputAction.Release, cast 0, item.x, item.y)) catch (_:Dynamic) {}
@@ -335,6 +335,6 @@ class SyntheticInput {
 		subscription.dispose();
 		for (action in queue)
 			action.done(null, ControlError.internal("the window closed"));
-		queue.resize(0);
+		queue.truncate(0);
 	}
 }

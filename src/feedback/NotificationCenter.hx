@@ -61,7 +61,7 @@ class NotificationCenter {
 
 	public function clear():Void {
 		if (entries.length == 0) return;
-		entries.resize(0);
+		entries.truncate(0);
 		revision++;
 	}
 }

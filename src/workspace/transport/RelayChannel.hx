@@ -47,7 +47,7 @@ class RelayChannel implements MessageTransport {
 			return;
 		terminal = true;
 		failure = "closed";
-		incoming.resize(0);
+		incoming.truncate(0);
 		queuedBytes = 0;
 		link.forgetChannel(this, true);
 	}
@@ -67,7 +67,7 @@ class RelayChannel implements MessageTransport {
 	private function linkClosed(reason:String):Void {
 		terminal = true;
 		failure = reason;
-		incoming.resize(0);
+		incoming.truncate(0);
 		queuedBytes = 0;
 	}
 }

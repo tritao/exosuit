@@ -96,7 +96,7 @@ class VisualLineMap {
 	}
 
 	public function rebuild():Void {
-		rows.resize(0);
+		rows.truncate(0);
 		var line = 0;
 		while (line < buffer.lineCount()) {
 			var text = buffer.line(line), fold = foldAt(line), width = wrapColumns <= 0 ? (text.length > 0 ? text.length : 1) : wrapColumns,

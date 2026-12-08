@@ -90,7 +90,7 @@ class InspectionClient {
 			attempt = hub.connect(NativeRpcHub.local(endpoint), function(result) {
 				attempt = null; connecting = false;
 				switch result {
-					case Ok(peer): transport = peer; full = true; frames.resize(0); afterFrame = 0; outstanding = false; status = "Connected";
+					case Ok(peer): transport = peer; full = true; frames.truncate(0); afterFrame = 0; outstanding = false; status = "Connected";
 					case Err(error): status = switch error { case ConnectFailed(reason, _): reason; default: error.code(); };
 				}
 				revision++;

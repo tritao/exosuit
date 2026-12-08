@@ -223,7 +223,7 @@ class TerminalHostMain {
 			}
 			owner = transport;
 			everAttached = true;
-			outgoing.resize(0);
+			outgoing.truncate(0);
 			unacknowledged = 0;
 			stalledSince = 0;
 			current(outgoing);
@@ -359,7 +359,7 @@ class TerminalHostMain {
 					log(logPath, "service detached" + (reason == null ? "" : " (" + reason + ")") + (exited ? "" : "; the program keeps running"));
 					owner = null;
 					service = null;
-					outgoing.resize(0);
+					outgoing.truncate(0);
 					// A service that heard of the exit says END before it leaves. One that left without may not have got the
 					// exit code (queued is not delivered): the host then ends once the last screen is kept, below.
 				}
@@ -416,7 +416,7 @@ class TerminalHostMain {
 					log(logPath, "the attached service stopped reading; dropped it");
 					service.close();
 					owner = null;
-					outgoing.resize(0);
+					outgoing.truncate(0);
 					stalledSince = 0;
 				}
 			}

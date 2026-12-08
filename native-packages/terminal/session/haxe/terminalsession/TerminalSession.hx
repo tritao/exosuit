@@ -75,7 +75,7 @@ class TerminalSession {
         if (at < 0) throw "Terminal checkpoint offset is negative";
         emulator.restore(checkpoint);
         offset = at;
-        pending.resize(0);
+        pending.truncate(0);
         pendingBytes = 0;
         replayAt = -1;
     }
@@ -84,7 +84,7 @@ class TerminalSession {
         if (at < 0 || snapshot == null) throw "Invalid terminal screen snapshot";
         emulator.restoreScreenSnapshot(snapshot);
         offset = at;
-        pending.resize(0);
+        pending.truncate(0);
         pendingBytes = 0;
         replayAt = -1;
     }
@@ -92,7 +92,7 @@ class TerminalSession {
         if (closed) return;
         backend.close();
         emulator.close();
-        pending.resize(0);
+        pending.truncate(0);
         closed = true;
         status = "closed";
     }
@@ -103,7 +103,7 @@ class TerminalSession {
     private function applyEvent(event:TerminalEvent):Void {
         if (event.kind == "reset") {
             offset = 0;
-            pending.resize(0);
+            pending.truncate(0);
             pendingBytes = 0;
             replayAt = -1;
             emulator.feedString("\033[3J\033c");
@@ -114,7 +114,7 @@ class TerminalSession {
             emulator.resize(event.columns, event.rows);
         } else if (event.kind == "history") {
             // It starts by clearing the screen and the scrollback; whatever was queued belongs to the replaced stream.
-            pending.resize(0);
+            pending.truncate(0);
             pendingBytes = 0;
             replayAt = -1;
             // The view keeps its place in the scrollback across the replacement (the snapshot that follows puts it back).
@@ -151,7 +151,7 @@ class TerminalSession {
     }
     private function queueGap(event:TerminalEvent):Void {
         if (pendingBytes + event.length > 1048576 || pending.length >= 256) {
-            pending.resize(0);
+            pending.truncate(0);
             pendingBytes = 0;
             replayAt = -1;
         } else {

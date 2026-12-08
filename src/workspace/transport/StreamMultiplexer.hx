@@ -73,7 +73,7 @@ class MuxStream implements MessageTransport {
 	@:allow(workspace.transport.StreamMultiplexer)
 	function end():Void {
 		ended = true;
-		inbox.resize(0);
+		inbox.truncate(0);
 		inboxBytes = 0;
 	}
 }
@@ -237,7 +237,7 @@ class StreamMultiplexer {
 		for (stream in streams)
 			stream.end();
 		streams.clear();
-		outbox.resize(0);
+		outbox.truncate(0);
 		secure.close();
 	}
 }

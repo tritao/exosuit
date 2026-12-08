@@ -60,7 +60,7 @@ class Preferences {
 		if (!force && next == signature) return parentChanged;
 		var candidate = new PreferencesStore(registry, path);
 		if (candidate.lastError != null) {
-			diagnostics.resize(0); diagnostics.push(candidate.lastError);
+			diagnostics.truncate(0); diagnostics.push(candidate.lastError);
 			signature = next;
 			return false;
 		}
@@ -68,12 +68,12 @@ class Preferences {
 			var candidateValue = PreferencesRegistry.snapshot(candidate, parent == null ? null : parent.current);
 			if (!force && haxe.Json.stringify(candidateValue) == haxe.Json.stringify(current)) {
 				signature = next;
-				diagnostics.resize(0);
+				diagnostics.truncate(0);
 				return parentChanged;
 			}
 		}
 		catch (error:Dynamic) {
-			diagnostics.resize(0); diagnostics.push(Std.string(error)); signature = next; return false;
+			diagnostics.truncate(0); diagnostics.push(Std.string(error)); signature = next; return false;
 		}
 		var previousRelease = releaseStore;
 		if (previousRelease != null) previousRelease();
@@ -89,7 +89,7 @@ class Preferences {
 	}
 
 	function refresh():Bool {
-		diagnostics.resize(0);
+		diagnostics.truncate(0);
 		if (store.lastError != null) diagnostics.push(store.lastError);
 		try {
 			var next = PreferencesRegistry.snapshot(store, parent == null ? null : parent.current);

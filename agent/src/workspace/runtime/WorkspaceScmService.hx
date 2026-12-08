@@ -129,7 +129,7 @@ class WorkspaceScmService {
 			endStream(root);
 			roots.remove(root);
 			rootsById.remove(root.id);
-			root.listeners.resize(0);
+			root.listeners.truncate(0);
 			unmapRoot(root.id);
 			rootIds.forget(root.path);
 			core.forgetRoot(root.path);
@@ -140,7 +140,7 @@ class WorkspaceScmService {
 			var root = existing == null ? addRoot(path) : existing;
 			if (ordered.indexOf(root) < 0) ordered.push(root);
 		}
-		roots.resize(0);
+		roots.truncate(0);
 		for (root in ordered) roots.push(root);
 		if (roots.length > 0 && !rootsById.exists(WorkspaceRootIds.PRIMARY)) promote(roots[0]);
 	}
@@ -165,10 +165,10 @@ class WorkspaceScmService {
 		root.id = WorkspaceRootIds.PRIMARY;
 		rootIds.promote(root.path);
 		rootsById.set(root.id, root);
-		root.listeners.resize(0);
+		root.listeners.truncate(0);
 		root.epoch = newEpoch(root.path);
 		root.sequence = 0;
-		root.history.resize(0);
+		root.history.truncate(0);
 		for (mapped in repositoryRoots) {
 			var at = mapped.indexOf(old);
 			if (at >= 0) mapped[at] = root.id;
@@ -330,8 +330,8 @@ class WorkspaceScmService {
 		for (record in operations)
 			if (record.work != null && !record.finished) record.work.cancel();
 		operations.clear();
-		operationOrder.resize(0);
-		for (root in roots) root.listeners.resize(0);
+		operationOrder.truncate(0);
+		for (root in roots) root.listeners.truncate(0);
 		core.dispose();
 	}
 
@@ -359,7 +359,7 @@ class WorkspaceScmService {
 		record.error = result.error;
 		for (listener in record.listeners.copy())
 			if (listener.job.finish()) listener.complete(new ScmJobResult<ScmApplyResult>(listener.job.generation, result.value, result.error));
-		record.listeners.resize(0);
+		record.listeners.truncate(0);
 	}
 
 	function makeRoom():Bool {
@@ -395,7 +395,7 @@ class WorkspaceScmService {
 		if (root.sequence == 0x7fffffff) {
 			root.epoch = newEpoch(root.path);
 			root.sequence = 0;
-			root.history.resize(0);
+			root.history.truncate(0);
 		}
 		root.sequence++;
 		var event:ScmWatchEvent = {workspace: workspace, root: rootId, epoch: root.epoch,
@@ -783,7 +783,7 @@ private class WorkspaceScmBinding {
 		closed = true;
 		for (root in [for (id in watchers.keys()) id]) unwatch(root);
 		for (cancel in activeJobs.copy()) cancel();
-		activeJobs.resize(0);
+		activeJobs.truncate(0);
 	}
 
 	function fail<T>(context:haxeon.rpc.RpcContext<T>, code:String, message:String, retryable:Bool = false):Void

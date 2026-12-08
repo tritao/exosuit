@@ -99,7 +99,7 @@ class TextMateTokenizer {
 
 	public function dispose():Void {
 		for (scanner in scanners) scanner.close();
-		scanners.resize(0);
+		scanners.truncate(0);
 		frames.clear();
 	}
 

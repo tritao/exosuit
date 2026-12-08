@@ -28,7 +28,7 @@ class LiftedTooltipHost implements View {
 		var lifted = context.lazyState(context.id("lifted-tooltips"), () -> new Array<LiftedTooltip>()).value;
 		// Retained anchors must recover their tooltip before being reused.
 		for (entry in lifted) entry.anchor.add(entry.tip.detach());
-		lifted.resize(0);
+		lifted.truncate(0);
 		// The overlay is a box of its own around the content (a ViewRoot's node is haxeon's to touch), as large as the window.
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow();
@@ -77,7 +77,7 @@ class LiftedTooltipHost implements View {
 				}
 				if (entry.tip.parent == overlay) entry.tip.detach();
 			}
-			lifted.resize(kept);
+			lifted.truncate(kept);
 		};
 		return root;
 	}

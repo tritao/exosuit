@@ -68,8 +68,8 @@ class SearchController {
 	public function contextChanged():Void {
 		replacementPreview = null;
 		workspaceSearch.cancel();
-		workspaceSearch.results.resize(0);
-		workspaceSearch.errors.resize(0);
+		workspaceSearch.results.truncate(0);
+		workspaceSearch.errors.truncate(0);
 		if (workspaceSearch.query.length > 0)
 			workspaceSearch.request(workspaceSearch.query, options, effectiveSettings().searchMaxResults);
 		else workspaceSearchChanged();
@@ -211,7 +211,7 @@ class SearchController {
 
 	function refreshDocumentSearch(query:String):Void {
 		documentSearchQuery = query;
-		documentMatches.resize(0);
+		documentMatches.truncate(0);
 		var document = activeDocument();
 		documentSearchDocument = document;
 		documentSearchRevision = document == null ? -1 : document.buffer.stateId;

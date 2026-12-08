@@ -115,7 +115,7 @@ class ChildInputQueue {
 		mutex.acquire();
 		var signal = started && !stopped;
 		stopped = true;
-		ranges.resize(0);
+		ranges.truncate(0);
 		queued = 0;
 		var off = !busy || finished;
 		if (!off && seconds <= 0 && onDeferred != null) onStopped = onDeferred;
@@ -163,7 +163,7 @@ class ChildInputQueue {
 					queued = queued > range.length ? queued - range.length : 0;
 					if (error != null && failure == null) {
 						failure = error;
-						ranges.resize(0);
+						ranges.truncate(0);
 						queued = 0;
 					}
 					var stopNow = stopped;

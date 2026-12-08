@@ -17,5 +17,5 @@ class ErrorLog {
 	}
 
 	public function clear():Void
-		entries.resize(0);
+		entries.truncate(0);
 }

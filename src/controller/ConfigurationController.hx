@@ -197,7 +197,7 @@ class ConfigurationController {
 			local.reload();
 			if (noteSettings(count++, local.current)) changed = true;
 		}
-		if (count != seenSettings.length) { seenSettings.resize(count); changed = true; }
+		if (count != seenSettings.length) { seenSettings.truncate(count); changed = true; }
 		if (changed) revision++;
 		var effective = effectiveSettings();
 		if (effective != appliedSettings) apply(effective);

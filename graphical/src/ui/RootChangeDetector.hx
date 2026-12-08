@@ -135,7 +135,7 @@ private class SeenView {
 		if (selection.rangeCount() > 1) {
 			var all = selection.allRanges();
 			var count = (all.length - 1) * 4;
-			if (ranges.length != count) { edited = true; ranges.resize(count); }
+			if (ranges.length != count) { edited = true; if (count < ranges.length) ranges.truncate(count); else ranges.resize(count, 0); }
 			for (index in 1...all.length) {
 				var range = all[index], at = (index - 1) * 4;
 				if (ranges[at] != range.anchor.line || ranges[at + 1] != range.anchor.column
@@ -147,7 +147,7 @@ private class SeenView {
 			}
 		} else if (ranges.length > 0) {
 			edited = true;
-			ranges.resize(0);
+			ranges.truncate(0);
 		}
 		// Written before the build, outside tracking, on the UI thread: the scopes that read them run again in this frame. A
 		// root build runs them anyway.

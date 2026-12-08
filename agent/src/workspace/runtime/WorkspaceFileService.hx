@@ -698,8 +698,8 @@ private class WorkspaceFileBinding {
 
 	function closeSearch(state:FileSearchState):Void {
 		closeCurrentDirectory(state);
-		state.pendingDirectories.resize(0);
-		state.pendingMatches.resize(0);
+		state.pendingDirectories.truncate(0);
+		state.pendingMatches.truncate(0);
 		state.scanComplete = true;
 	}
 
@@ -1023,7 +1023,7 @@ class WorkspaceFileService {
 				unwatched.set(added.id, true);
 			ordered.push(added);
 		}
-		roots.resize(0);
+		roots.truncate(0);
 		for (root in ordered) roots.push(root);
 		if (roots.length > 0 && !rootsById.exists(WorkspaceRootIds.PRIMARY)) promote(roots[0]);
 	}

@@ -497,9 +497,9 @@ class TerminalTabs {
 				}
 			}
 		} catch (error:Dynamic) {
-			polled.resize(0);
+			polled.truncate(0);
 			throw error;
 		}
-		polled.resize(0);
+		polled.truncate(0);
 	}
 }

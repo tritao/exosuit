@@ -47,7 +47,7 @@ class BufferSelection {
 		buffer.breakHistoryGroup();
 		cursor = buffer.positionAt(position.line, position.column);
 		if (!extend) anchor = cursor;
-		additional.resize(0);
+		additional.truncate(0);
 		preferredColumn = -1;
 	}
 
@@ -55,7 +55,7 @@ class BufferSelection {
 		if (breakHistoryGroup) buffer.breakHistoryGroup();
 		this.cursor = buffer.positionAt(cursor.line, cursor.column);
 		this.anchor = buffer.positionAt(anchor.line, anchor.column);
-		additional.resize(0);
+		additional.truncate(0);
 		preferredColumn = -1;
 	}
 
@@ -121,7 +121,7 @@ class BufferSelection {
 		buffer.breakHistoryGroup();
 		anchor = new BufferPosition(0, 0);
 		cursor = buffer.endPosition();
-		additional.resize(0);
+		additional.truncate(0);
 		preferredColumn = -1;
 	}
 
@@ -177,7 +177,7 @@ class BufferSelection {
 		var chosen = merged[primaryMerged];
 		cursor = chosen.cursor;
 		anchor = chosen.anchor;
-		additional.resize(0);
+		additional.truncate(0);
 		for (index in 0...merged.length) if (index != primaryMerged) additional.push(merged[index]);
 		preferredColumn = -1;
 	}

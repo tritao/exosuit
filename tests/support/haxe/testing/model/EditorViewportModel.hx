@@ -150,7 +150,7 @@ class EditorViewportModel {
 	}
 
 	public function setSearchMatches(matches:Array<SearchMatch>):Void {
-		searchMatches.resize(0);
+		searchMatches.truncate(0);
 		for (match in matches) searchMatches.push(match);
 	}
 

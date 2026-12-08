@@ -81,7 +81,7 @@ class LocalPtyBackend implements TerminalBackend {
         ensureOpen();
         moreOutput = false;
         for (event in geometry) emit(event);
-        geometry.resize(0);
+        geometry.truncate(0);
         flushWrites();
         var drained = false;
         for (_ in 0...4) {
@@ -116,7 +116,7 @@ class LocalPtyBackend implements TerminalBackend {
         if (closed) return;
         pty.close();
         closed = true;
-        writes.resize(0);
+        writes.truncate(0);
         writeBytes = 0;
     }
 
@@ -126,7 +126,7 @@ class LocalPtyBackend implements TerminalBackend {
 
     /** Drops queued input bytes after a fatal write failure so callers stop retrying them. */
     public function clearPendingWrites():Void {
-        writes.resize(0);
+        writes.truncate(0);
         writeBytes = 0;
     }
 

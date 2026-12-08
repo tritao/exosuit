@@ -195,12 +195,12 @@ class AgentLineTransport {
 		if (failure != null)
 			return;
 		failure = reason;
-		queue.resize(0);
+		queue.truncate(0);
 		input = new BytesBuffer();
 		inputLength = 0;
 		pendingInput = null;
 		pendingOffset = 0;
-		sizes.resize(0);
+		sizes.truncate(0);
 		offset = 0;
 		queued = 0;
 		rejections.clear();

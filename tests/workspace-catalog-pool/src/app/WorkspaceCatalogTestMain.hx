@@ -111,16 +111,16 @@ private class FakeService {
 		up = false;
 		for (entry in handshakes.concat([])) entry.transport.close();
 		for (entry in open) entry.transport.close();
-		handshakes.resize(0);
-		open.resize(0);
-		watchers.resize(0);
+		handshakes.truncate(0);
+		open.truncate(0);
+		watchers.truncate(0);
 	}
 
 	/** Starts again as a new instance: tokens of the old one are unknown, the work is what was stored. */
 	public function restart(next:String):Void {
 		instance = next;
 		version = 0;
-		log.resize(0);
+		log.truncate(0);
 		up = true;
 	}
 

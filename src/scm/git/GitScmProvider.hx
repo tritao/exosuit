@@ -280,7 +280,7 @@ private class GitDetectTask implements JobTask {
 		if (child != null) child.cancel();
 		stopReader();
 		for (handle in handles) handle.dispose();
-		handles.resize(0);
+		handles.truncate(0);
 	}
 
 	function startRun(arguments:Array<String>, cwd:String):Void {

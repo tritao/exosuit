@@ -156,7 +156,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 
 	/** `allTerminalTabs` written into `result`, emptied first: the terminals are polled on every turn, without new lists. */
 	public function collectTerminalTabs(result:Array<UiTerminalTab>):Array<UiTerminalTab> {
-		result.resize(0);
+		result.truncate(0);
 		for (terminal in panelTerminals) result.push(terminal);
 		for (terminal in hiddenTerminals) result.push(terminal);
 		for (pane in panes) for (item in pane.items) {
@@ -291,12 +291,12 @@ class UiWorkbenchHost implements WorkbenchHost {
 		}
 		contextLayouts.clear(); pendingContextLayouts.clear(); contextDocumentRefs.clear(); contextResolver = null;
 		for (terminal in hiddenTerminals) terminal.dispose();
-		hiddenTerminals.resize(0);
+		hiddenTerminals.truncate(0);
 		for (terminal in panelTerminals) terminal.dispose();
-		panelTerminals.resize(0);
+		panelTerminals.truncate(0);
 		for (pane in panes) {
 			for (item in pane.items) UiEditorTabs.dispose(item);
-			pane.items.resize(0);
+			pane.items.truncate(0);
 			pane.activeIndex = -1;
 		}
 	}
@@ -1376,7 +1376,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 			var terminal = UiEditorTabs.terminal(item);
 			if (terminal == null || allTerminalTabs().indexOf(terminal) < 0) UiEditorTabs.dispose(item);
 		}
-		removed.items.resize(0);
+		removed.items.truncate(0);
 		for (document in lost) workspace.documents.close(document, true);
 		if (activePane == removed) activatePane(panes[0]); else requestFrame();
 		return true;
@@ -1838,7 +1838,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 		dismissLanguagePopup();
 		closeCommandView();
 		for (pane in panes) dockActions.model.unregister(pane.id);
-		panes.resize(0); panelTerminals.resize(0); hiddenTerminals.resize(0); activePanelTerminalIndex = -1;
+		panes.truncate(0); panelTerminals.truncate(0); hiddenTerminals.truncate(0); activePanelTerminalIndex = -1;
 		contextKey = key;
 		beforeContextRestore();
 		var saved = contextLayouts.get(key);
@@ -1967,8 +1967,8 @@ class UiWorkbenchHost implements WorkbenchHost {
 		for (pane in panes) for (item in pane.items) {
 			var terminal = UiEditorTabs.terminal(item); if (terminal != null) retainedTerminals.set(terminal.id, terminal);
 		}
-		hiddenTerminals.resize(0);
-		panelTerminals.resize(0);
+		hiddenTerminals.truncate(0);
+		panelTerminals.truncate(0);
 		activePanelTerminalIndex = -1;
 		focus.activate(null);
 		for (pane in panes) for (item in pane.items) {
@@ -1977,7 +1977,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 		}
 		for (view in allViews()) view.dispose();
 		for (pane in panes) dockActions.model.unregister(pane.id);
-		panes.resize(0);
+		panes.truncate(0);
 		var modern = false;
 		var snapshot:Null<String> = null, selectedPane:Null<String> = null;
 		for (raw in lines) {

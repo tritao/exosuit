@@ -18,7 +18,7 @@ class ModelContextMenu {
 	public function new() {}
 
 	public function open(x:Int, y:Int, items:Array<ModelContextMenuItem>, viewportWidth:Int, viewportHeight:Int):Void {
-		this.items.resize(0);
+		this.items.truncate(0);
 		for (item in items) this.items.push(item);
 		this.x = x + WIDTH > viewportWidth ? viewportWidth - WIDTH : x;
 		var menuHeight = items.length * ROW_HEIGHT;

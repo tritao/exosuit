@@ -22,7 +22,7 @@ class CommandView {
 	public function open(provider:CommandViewProvider):Void {
 		this.provider = provider;
 		provider.refresh = function() { if (active && this.provider == provider) changed(); };
-		results.resize(0);
+		results.truncate(0);
 		input.reset();
 		clearComposition();
 		selected = 0;
@@ -230,7 +230,7 @@ class CommandView {
 
 	function filter():Void {
 		var previousValue = selected >= 0 && selected < results.length ? results[selected].value : null;
-		results.resize(0);
+		results.truncate(0);
 		var source = provider;
 		if (source == null) return;
 		for (index in 0...source.entries.length) {

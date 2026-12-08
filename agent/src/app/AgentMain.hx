@@ -294,7 +294,7 @@ class AgentMain {
 		accept = server.acceptLocal;
 		for (transport in early)
 			server.acceptLocal(transport);
-		early.resize(0);
+		early.truncate(0);
 		ServiceLog.note('service ready on $socket for ${directories.root}');
 		AgentNative.installStopSignals();
 		// Busy until then: the loop turns every 10 ms for a moment after anything happened, so replies, catalog pushes and

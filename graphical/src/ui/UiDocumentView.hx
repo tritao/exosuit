@@ -292,7 +292,7 @@ class UiDocumentView extends View {
 
 	override public function setSearchMatches(matches:Array<SearchMatch>):Void {
 		searchRevision++;
-		this.matches.resize(0);
+		this.matches.truncate(0);
 		for (match in matches) this.matches.push(match);
 	}
 

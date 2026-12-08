@@ -285,7 +285,7 @@ class WorkspaceRpcServer {
 			for (cleanup in peer.cleanup)
 				cleanup();
 		}
-		peers.resize(0);
+		peers.truncate(0);
 	}
 
 	public function dispose():Void

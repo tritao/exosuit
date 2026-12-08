@@ -27,7 +27,7 @@ class FakeBackend implements TerminalBackend {
     }
     public function pollEvents(emit:TerminalEvent->Void):Void {
         var batch = events.copy();
-        events.resize(0);
+        events.truncate(0);
         for (event in batch) emit(event);
     }
     public function requestReplay(offset:haxe.Int64):Void replays.push(offset);

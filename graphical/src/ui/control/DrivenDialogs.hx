@@ -63,7 +63,7 @@ class DrivenDialogs implements HostFileDialogs {
 		if (pending.length == 0 || driven())
 			return;
 		var shown = pending.copy();
-		pending.resize(0);
+		pending.truncate(0);
 		for (item in shown)
 			item.showNative();
 	}
@@ -109,7 +109,7 @@ class DrivenDialogs implements HostFileDialogs {
 	public function shutdown():Void {
 		for (item in pending)
 			item.answer([], item.choices.length > 0 ? "cancel" : null);
-		pending.resize(0);
+		pending.truncate(0);
 		native.shutdown();
 	}
 }

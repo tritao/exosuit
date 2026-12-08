@@ -164,7 +164,7 @@ class MachineRemote implements MachineSessionHost {
 	function teardown():Void {
 		for (session in sessions)
 			session.close();
-		sessions.resize(0);
+		sessions.truncate(0);
 		if (manager != null)
 			manager.dispose();
 		manager = null;

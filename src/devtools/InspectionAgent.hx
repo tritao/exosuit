@@ -33,7 +33,7 @@ class InspectionAgent {
 		hub.listen(NativeRpcHub.local(path), function(transport) {
 			if (peer != null && peer.isOpen()) { transport.close(); return; }
 			peer = transport; previous = []; lastRequest = 0;
-			model.frames.resize(0); model.droppedFrames = 0; frameEvents.clear();
+			model.frames.truncate(0); model.droppedFrames = 0; frameEvents.clear();
 			lastFrame = -1; recordFrame(lastFrameAt);
 		});
 	}

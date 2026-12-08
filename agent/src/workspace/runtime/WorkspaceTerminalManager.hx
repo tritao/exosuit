@@ -441,7 +441,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
   /** Answers the views waiting for a terminal whose host will not send its screen any more. */
   function answerWaiting(t:RuntimeTerminal):Void {
     var waiting = t.waiting.copy();
-    t.waiting.resize(0);
+    t.waiting.truncate(0);
     t.history = null;
     for (request in waiting) answerFromLastScreen(t, request);
   }
@@ -995,7 +995,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
           var history = t.history == null ? Bytes.alloc(0) : t.history;
           t.history = null;
           var waiting = t.waiting.copy();
-          t.waiting.resize(0);
+          t.waiting.truncate(0);
           for (request in waiting) answerSnapshot(t, request, history, event.data);
         }
       }) catch (failure:Dynamic) {
@@ -1061,7 +1061,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     terminals.clear();
     controllers.clear();
     controllerKeys.clear();
-    watchers.resize(0);
+    watchers.truncate(0);
     snapshotPages.clear();
   }
 }

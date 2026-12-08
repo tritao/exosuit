@@ -54,7 +54,7 @@ class WorkspaceAgentService implements WorkspaceAgents {
   for(factory in factories) if(factory.kind == kind) {
    built=factory.build();
    registry.set(kind,built);
-   providers.resize(0);
+   providers.truncate(0);
    for(f in factories) { var p=registry.get(f.kind); if(p != null) providers.push(p); }
    attachImages(built);
    return built;
@@ -132,7 +132,7 @@ class WorkspaceAgentService implements WorkspaceAgents {
    found.sort(function(a,b) return Reflect.compare(a.id,b.id));
    found=[for(r in found) if(q.after == null || Reflect.compare(r.id,q.after)>0) r];
    var more=found.length>6;
-   if(more) found.resize(6);
+   if(more) found.truncate(6);
    ctx.respond({instance:instance,root:root,records:found,status:status,
     canMove:true,canRename:true,nativeRenameProviders:[for(p in providers) if(p.nativeNamingSupported()) p.driverKind()],providers:[for(f in factories) f.kind],next:more ? found[found.length-1].id : null});
   });

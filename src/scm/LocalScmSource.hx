@@ -158,7 +158,7 @@ class LocalScmSource implements ScmSource implements ScmRemoteReader {
 		if (disposed) return;
 		disposed = true;
 		for (cancel in subscriptions.copy()) cancel();
-		subscriptions.resize(0);
+		subscriptions.truncate(0);
 	}
 
 	function scopedRepository(repositoryId:String):Null<ScmRepository> {

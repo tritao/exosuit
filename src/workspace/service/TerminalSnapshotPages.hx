@@ -79,7 +79,7 @@ class TerminalSnapshotPages {
 			if (!entry.viewer.isOpen() || now - entry.touched >= IDLE_SECONDS) stored.remove(entry);
 	}
 
-	public function clear():Void stored.resize(0);
+	public function clear():Void stored.truncate(0);
 
 	/** Whether a viewer is still reading a snapshot of `terminal`. */
 	public function holds(terminal:String):Bool {

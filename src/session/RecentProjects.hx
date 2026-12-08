@@ -19,7 +19,7 @@ class RecentProjects {
 		var normalized = core.LocalFiles.fullPath(project);
 		paths.remove(normalized);
 		paths.unshift(normalized);
-		if (paths.length > LIMIT) paths.resize(LIMIT);
+		if (paths.length > LIMIT) paths.truncate(LIMIT);
 		save();
 	}
 
@@ -28,7 +28,7 @@ class RecentProjects {
 	}
 
 	public function clear():Void {
-		paths.resize(0);
+		paths.truncate(0);
 		save();
 	}
 

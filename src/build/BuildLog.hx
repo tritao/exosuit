@@ -11,7 +11,7 @@ class BuildLog {
 	public function new() {}
 
 	public function reset(cwd:String):Void {
-		lines.resize(0);
+		lines.truncate(0);
 		byteCount = 0;
 		pending = "";
 		this.cwd = cwd;

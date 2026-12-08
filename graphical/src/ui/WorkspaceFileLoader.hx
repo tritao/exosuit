@@ -18,7 +18,7 @@ class WorkspaceFileLoader {
 
 	public function clearCache():Void {
 		epoch++;
-		cache.resize(0);
+		cache.truncate(0);
 		cachedBytes = 0;
 	}
 

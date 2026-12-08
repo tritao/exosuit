@@ -90,11 +90,11 @@ class GitStatusParser implements JobTask {
 		if (finished || cancelled) return;
 		cancelled = true;
 		input = null;
-		merge.resize(0);
-		index.resize(0);
-		working.resize(0);
-		untracked.resize(0);
-		ignored.resize(0);
+		merge.truncate(0);
+		index.truncate(0);
+		working.truncate(0);
+		untracked.truncate(0);
+		ignored.truncate(0);
 	}
 
 	function nextRecord(bytes:Bytes):Bytes {

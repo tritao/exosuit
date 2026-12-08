@@ -341,7 +341,7 @@ class RpcTerminalBackend implements TerminalBackend {
       && (columns != observedColumns || rows != observedRows);
     if (terminalState == "running" || terminalState == "starting") restoreStreamGeometry();
     if (attached && !controller) {
-      writes.resize(0);
+      writes.truncate(0);
       writeBytes = 0;
     }
     if (autoClaimControl && !controlReleased && !controlOffered && attached && !controlled && info.state == "running")
@@ -402,7 +402,7 @@ class RpcTerminalBackend implements TerminalBackend {
         unsentInput = combined.length > UNSENT_INPUT_LIMIT ? combined.substr(0, UNSENT_INPUT_LIMIT) : combined;
       }
     }
-    writes.resize(0);
+    writes.truncate(0);
     writeBytes = 0;
   }
   public function write(bytes:Bytes):Void {
@@ -540,7 +540,7 @@ class RpcTerminalBackend implements TerminalBackend {
   function loseControl():Void {
     controller = false;
     controlled = true;
-    writes.resize(0);
+    writes.truncate(0);
     writeBytes = 0;
     resizePending = false;
   }
@@ -559,8 +559,8 @@ class RpcTerminalBackend implements TerminalBackend {
     }, 1000, function(_) {}, function(_) {});
     resumePages = null;
     connection = null;
-    output.resize(0);
-    writes.resize(0);
+    output.truncate(0);
+    writes.truncate(0);
     writeBytes = 0;
   }
   public function pollEvents(emit:TerminalEvent -> Void):Void {
@@ -614,7 +614,7 @@ class RpcTerminalBackend implements TerminalBackend {
       if (instance.length > 0 && instance != client.serviceGeneration()) {
         // A new owner can provide persisted history, but must never receive
         // input queued for the old shell. Its replay has an independent cursor.
-        writes.resize(0); writeBytes = 0;
+        writes.truncate(0); writeBytes = 0;
         position = 0; replayCursor = 0;
         viewColumns = 0; viewRows = 0; streamColumns = 0; streamRows = 0;
         output = [];

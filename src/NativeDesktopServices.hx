@@ -165,7 +165,7 @@ class NativeDesktopServices implements platform.HostFileDialogs {
 	public function shutdown():Void {
 		for (entry in pending.copy())
 			entry.abandon();
-		pending.resize(0);
+		pending.truncate(0);
 	}
 
 	static function require(result:NativeResult, operation:String):Void

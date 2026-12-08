@@ -39,7 +39,7 @@ class ProcessManager {
 			index--;
 			owned[index].dispose();
 		}
-		owned.resize(0);
+		owned.truncate(0);
 	}
 
 	public function activeCount():Int return owned.length;

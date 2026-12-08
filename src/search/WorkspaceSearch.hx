@@ -41,8 +41,8 @@ class WorkspaceSearch {
 		pending = true;
 		complete = false;
 		capped = false;
-		results.resize(0);
-		errors.resize(0);
+		results.truncate(0);
+		errors.truncate(0);
 		if (handle != null) scheduler.cancel(handle);
 		handle = null;
 		onChange();

@@ -208,7 +208,7 @@ class GitBlobReader implements JobTask {
 		scheduled = false;
 		if (scheduledHandle != null) scheduler.cancel(scheduledHandle);
 		var requests = queued.copy();
-		queued.resize(0);
+		queued.truncate(0);
 		if (active != null) requests.push(active);
 		active = null;
 		// Callers still waiting are told the reader went away, rather than left without an answer: a reader is disposed
@@ -404,7 +404,7 @@ class GitBlobReader implements JobTask {
 		var child = process;
 		process = null;
 		if (child != null) processes.release(child);
-		chunks.resize(0);
+		chunks.truncate(0);
 		chunkIndex = 0;
 		chunkOffset = 0;
 		stderr = "";

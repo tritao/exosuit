@@ -83,7 +83,7 @@ class Keymap {
 	}
 
 	public function setConfigured(values:Array<KeyBinding>):Void {
-		configured.resize(0);
+		configured.truncate(0);
 		for (value in values) configured.push(new KeyBinding(value.key, value.modifiers, copy(value.commands)));
 	}
 

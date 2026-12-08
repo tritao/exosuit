@@ -104,7 +104,7 @@ class Highlighter {
 			} else {
 				var after = line + removedLines + 1;
 				if (after >= cache.length) {
-					cache.resize(line);
+					cache.truncate(line);
 				} else {
 					var delta = insertedLines - removedLines;
 					var oldLength = cache.length;
@@ -117,7 +117,7 @@ class Highlighter {
 						}
 					} else {
 						for (index in after...oldLength) cache[index + delta] = cache[index];
-						cache.resize(oldLength + delta);
+						cache.truncate(oldLength + delta);
 					}
 					var clearEnd = line + insertedLines + 1;
 					if (clearEnd > cache.length) clearEnd = cache.length;

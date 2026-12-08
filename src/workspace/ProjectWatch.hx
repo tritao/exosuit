@@ -41,6 +41,6 @@ class ProjectWatches {
 	public function stop():Void {
 		open = null;
 		for (watch in live) watch.dispose();
-		live.resize(0);
+		live.truncate(0);
 	}
 }

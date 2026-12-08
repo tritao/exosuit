@@ -221,7 +221,7 @@ class FileController {
 
 	function beginClose(candidates:Array<Document>, action:Void->Bool):Bool {
 		if (closePending) return false;
-		closeDocuments.resize(0);
+		closeDocuments.truncate(0);
 		for (document in candidates)
 			if (document.dirty && closeDocuments.indexOf(document) < 0) closeDocuments.push(document);
 		closeIndex = 0;
@@ -273,7 +273,7 @@ class FileController {
 
 	function cancelClose():Void {
 		closePending = false;
-		closeDocuments.resize(0);
+		closeDocuments.truncate(0);
 		closeAction = null;
 		root.closeCommandView();
 		var cancelled = quitCancelled;

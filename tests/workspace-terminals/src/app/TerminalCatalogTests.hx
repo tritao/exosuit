@@ -21,7 +21,7 @@ private class FaultyTerminalStore implements workspace.service.WorkspaceTerminal
     if (records.length == 0) records.push(r);
     else records[0] = r;
   }
-  public function removeTerminal(id:String):Void records.resize(0);
+  public function removeTerminal(id:String):Void records.truncate(0);
 }
 class TerminalCatalogTests {
   static function require(v:Bool, message:String):Void {

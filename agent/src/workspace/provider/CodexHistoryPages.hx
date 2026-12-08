@@ -19,7 +19,7 @@ class CodexHistoryPages {
  public var first:Null<String> = null;
  final imageIdentity:Null<(String,String,String)->Null<String>>;
  public function new(?imageIdentity:(String,String,String)->Null<String>) {this.imageIdentity=imageIdentity;}
- public function reset(next:Null<String>):Void {pages.resize(0);handles.clear();first=next == null || next == "" ? null : next;}
+ public function reset(next:Null<String>):Void {pages.truncate(0);handles.clear();first=next == null || next == "" ? null : next;}
  static function number(epoch:String,value:String):Null<Int> {
   if(value == null) return null;
   var parts=value.split(":");

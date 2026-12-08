@@ -440,8 +440,8 @@ class DirectoryTreeModel implements ExplorerTreeModel {
 		refreshCursor = 0;
 		changesPending = true;
 		queueLock.acquire();
-		jobs.resize(0);
-		prefetchJobs.resize(0);
+		jobs.truncate(0);
+		prefetchJobs.truncate(0);
 		queueLock.release();
 		noteChange();
 	}

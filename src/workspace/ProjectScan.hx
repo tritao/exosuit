@@ -221,7 +221,7 @@ class ProjectScan implements JobTask {
 	function stopReader():Void {
 		readState.acquire();
 		readerStopped = true;
-		readQueue.resize(0);
+		readQueue.truncate(0);
 		readResults.clear();
 		readState.release();
 		if (readerStarted) readRequest.release();

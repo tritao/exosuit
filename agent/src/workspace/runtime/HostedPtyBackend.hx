@@ -385,7 +385,7 @@ class HostedPtyBackend {
 				hosts.drain(link, outgoing.copy());
 			} else link.close();
 		}
-		outgoing.resize(0);
+		outgoing.truncate(0);
 		outgoingBytes = 0;
 		var process = child;
 		child = null;

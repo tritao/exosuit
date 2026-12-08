@@ -447,7 +447,7 @@ class ExohostServices {
 	public function dispose():Void {
 		for (entry in entries)
 			entry.transport.close();
-		entries.resize(0);
+		entries.truncate(0);
 		for (start in starts)
 			close(start);
 		starts.clear();

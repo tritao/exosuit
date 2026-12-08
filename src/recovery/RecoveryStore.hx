@@ -149,7 +149,7 @@ class RecoveryStore {
 
 	public function load():Array<RecoverySnapshot> {
 		finishWrite(true);
-		diagnostics.resize(0);
+		diagnostics.truncate(0);
 		if (!fileSystem.exists(path) || fileSystem.isDirectory(path)) {
 			cached = null;
 			return [];

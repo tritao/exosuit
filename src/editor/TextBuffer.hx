@@ -96,13 +96,13 @@ class TextBuffer {
 			if (higherStart.before(lowerEnd)) return false;
 		}
 		breakHistoryGroup();
-		transactionEdits.resize(0);
+		transactionEdits.truncate(0);
 		inTransaction = true;
 		for (replacement in ordered)
 			replace(selection, replacement.from, replacement.to, replacement.text);
 		inTransaction = false;
 		var completed = transactionEdits.copy();
-		transactionEdits.resize(0);
+		transactionEdits.truncate(0);
 		if (completed.length == 0) return false;
 		var transaction = new BufferTransaction(completed[0], "", selectionBefore, selection.snapshot());
 		for (index in 1...completed.length) transaction.edits.push(completed[index]);
@@ -115,7 +115,7 @@ class TextBuffer {
 			transaction.setSelectionAfter(selection.snapshot());
 		}
 		undoStack.push(transaction);
-		redoStack.resize(0);
+		redoStack.truncate(0);
 		return true;
 	}
 
@@ -343,7 +343,7 @@ class TextBuffer {
 			} else undoStack.push(new BufferTransaction(edit, group, selectionBefore, selection.snapshot()));
 		}
 		historyGroupOpen = group.length > 0;
-		if (!inTransaction) redoStack.resize(0);
+		if (!inTransaction) redoStack.truncate(0);
 		return true;
 	}
 
@@ -401,7 +401,7 @@ class TextBuffer {
 	function spliceLines(at:Int, count:Int, replacement:Array<String>):Void {
 		var oldLength = lines.length, delta = replacement.length - count;
 		if (delta > 0) {
-			lines.resize(oldLength + delta);
+			lines.resize(oldLength + delta, "");
 			var index = oldLength - 1;
 			while (index >= at + count) {
 				lines[index + delta] = lines[index];
@@ -409,7 +409,7 @@ class TextBuffer {
 			}
 		} else if (delta < 0) {
 			for (index in at + count...oldLength) lines[index + delta] = lines[index];
-			lines.resize(oldLength + delta);
+			lines.truncate(oldLength + delta);
 		}
 		for (index in 0...replacement.length) lines[at + index] = replacement[index];
 	}

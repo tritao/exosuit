@@ -314,7 +314,7 @@ stdlib = "$home/stdlib"
 		var protocol:Array<String> = [];
 		serverSettings.haxeonEnabled = false;
 		require(!controller.start() && processes.activeCount() == 0, "disabled service launched a process");
-		failures.resize(0); serverSettings.haxeonEnabled = true;
+		failures.truncate(0); serverSettings.haxeonEnabled = true;
 		require(commands.perform("language:haxeon-start", context), "language start command was not installed");
 		var started = controller.client;
 		if (started == null) throw "controller failed to create configured client";

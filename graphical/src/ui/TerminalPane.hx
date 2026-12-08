@@ -359,7 +359,7 @@ class TerminalPane implements AgentTerminalPanel {
 		for (revision in revisions) if (revision >= fontRevision) fontRevision = revision + 1;
 		for (row in renderedRows) row.layout.dispose();
 		viewportWidth = -1; viewportHeight = -1;
-		renderedRows.resize(0); revisions.resize(0);
+		renderedRows.truncate(0); revisions.truncate(0);
 	}
 
 	/** Move unchanged rows before recycling storage for newly visible content. */
@@ -1415,7 +1415,7 @@ class TerminalPane implements AgentTerminalPanel {
 		inputFailure = null;
 		inputNotice = null;
 		for (row in renderedRows) row.layout.dispose();
-		renderedRows.resize(0);
+		renderedRows.truncate(0);
 		session.close();
 	}
 }

@@ -29,7 +29,7 @@ class ModelAnchoredPopup {
 	public function openCompletion(anchor:TextInputArea, values:Array<CompletionItem>, accept:CompletionItem->Void, ?input:String->Void, ?key:(Int, Int)->Bool):Void {
 		this.input = input;
 		this.completionKey = key;
-		items.resize(0);
+		items.truncate(0);
 		for (value in values) items.push(value);
 		this.anchor = anchor;
 		this.accept = accept;
@@ -43,7 +43,7 @@ class ModelAnchoredPopup {
 		accept = function(item) {};
 		input = null;
 		completionKey = null;
-		items.resize(0);
+		items.truncate(0);
 		this.anchor = anchor;
 		information = value;
 		emphasized = "";
@@ -54,7 +54,7 @@ class ModelAnchoredPopup {
 		accept = function(item) {};
 		input = null;
 		completionKey = null;
-		items.resize(0);
+		items.truncate(0);
 		this.anchor = anchor;
 		information = value.label + (value.documentation.length == 0 ? "" : "\n" + value.documentation);
 		emphasized = value.activeParameter;
@@ -63,7 +63,7 @@ class ModelAnchoredPopup {
 
 	public function close():Void {
 		visible = false;
-		items.resize(0);
+		items.truncate(0);
 		accept = function(item) {};
 		input = null;
 		completionKey = null;

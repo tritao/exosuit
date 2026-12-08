@@ -613,7 +613,7 @@ class TerminalHosts {
 			while (entry.messages.length > 0 && entry.transport.send(entry.messages[0])) entry.messages.shift();
 			entry.transport.close();
 		}
-		draining.resize(0);
+		draining.truncate(0);
 		hub.dispose();
 	}
 }

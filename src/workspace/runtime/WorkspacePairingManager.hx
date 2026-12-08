@@ -569,7 +569,7 @@ class WorkspacePairingManager {
 		if (disposed) return;
 		disposed = true;
 		for (item in handshakes) item.handshake.close();
-		handshakes.resize(0);
+		handshakes.truncate(0);
 		for (candidate in [for (item in pending) item]) rollback(candidate, "pairing_manager_closed");
 		for (transport in active) transport.close();
 		active.clear();

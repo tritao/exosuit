@@ -75,7 +75,7 @@ class DocumentManager {
 		if (!loadingInBackground()) return;
 		loadedMutex.acquire();
 		var ready = loaded.copy();
-		loaded.resize(0);
+		loaded.truncate(0);
 		loadedMutex.release();
 		for (result in ready) {
 			var waiting = loading.get(result.path);

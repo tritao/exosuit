@@ -29,7 +29,7 @@ class ModelSearchSidebar {
 
 	public function setResults(query:String, values:Array<SearchMatch>):Void {
 		this.query = query;
-		results.resize(0);
+		results.truncate(0);
 		for (value in values) results.push(value);
 		selected = 0;
 	}

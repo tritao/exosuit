@@ -273,7 +273,7 @@ class RpcScmSource implements ScmSource implements ScmRemoteReader {
 			activeClient = next;
 			watchPending = false;
 			watchSubscribed = false;
-			pendingEvents.resize(0);
+			pendingEvents.truncate(0);
 			if (next == null || !next.connection.isOpen()) {
 				activeClient = null;
 				notifyCached();
@@ -296,8 +296,8 @@ class RpcScmSource implements ScmSource implements ScmRemoteReader {
 		watchPending = false;
 		watchSubscribed = false;
 		retireJobs();
-		listeners.resize(0);
-		pendingEvents.resize(0);
+		listeners.truncate(0);
+		pendingEvents.truncate(0);
 	}
 
 	function subscribeWatch(client:WorkspaceScmClient):Void {
@@ -318,7 +318,7 @@ class RpcScmSource implements ScmSource implements ScmRemoteReader {
 			watchCursor = result.cursor;
 			if (reset) clearCached();
 			refreshRepositoryList(client);
-			pendingEvents.resize(0);
+			pendingEvents.truncate(0);
 		}, function(_) {
 			if (!current(client)) return;
 			watchPending = false;
@@ -397,7 +397,7 @@ class RpcScmSource implements ScmSource implements ScmRemoteReader {
 
 	function updateRepositories(values:Array<WorkspaceScmRepository>):Void {
 		var prior = repositoryById.copy(), seen:Map<String, Bool> = [];
-		repositoryValues.resize(0);
+		repositoryValues.truncate(0);
 		repositoryById.clear();
 		featureValues.clear();
 		originCapabilities.clear();
@@ -472,7 +472,7 @@ class RpcScmSource implements ScmSource implements ScmRemoteReader {
 
 	function retireJobs():Void {
 		for (job in activeJobs.copy()) job.cancel();
-		activeJobs.resize(0);
+		activeJobs.truncate(0);
 	}
 
 	function current(client:Null<WorkspaceScmClient>):Bool

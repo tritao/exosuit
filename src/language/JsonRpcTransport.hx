@@ -202,7 +202,7 @@ class JsonRpcTransport {
 	function terminate(message:String):Void {
 		if (failure != null) return;
 		failure = message;
-		outbound.resize(0);
+		outbound.truncate(0);
 		outboundBytes = 0;
 		var requests:Array<JsonRpcPending> = [];
 		for (request in pending) requests.push(request);

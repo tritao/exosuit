@@ -108,7 +108,7 @@ class TerminalReplayLog {
   public function cut():Void {
     tail = null;
     tailLength = 0;
-    entries.resize(0);
+    entries.truncate(0);
     retained = 0;
     startOffset = endOffset;
     startCursor = endCursor;

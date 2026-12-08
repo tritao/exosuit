@@ -636,6 +636,6 @@ class EditorControl {
 		if (focusSubscription != null) focusSubscription.dispose();
 		input.dispose();
 		for (item in waiting) item.answer(null, ControlError.internal("the window closed"));
-		waiting.resize(0);
+		waiting.truncate(0);
 	}
 }

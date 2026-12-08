@@ -92,7 +92,7 @@ class WorkbenchController {
 		if (indexed != view.indexed) {
 			view.indexed = indexed;
 			var entries = fileEntries();
-			view.provider.entries.resize(0);
+			view.provider.entries.truncate(0);
 			for (entry in entries) view.provider.entries.push(entry);
 			view.provider.refresh();
 		}

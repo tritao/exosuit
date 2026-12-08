@@ -350,7 +350,7 @@ class LanguageController {
 		var entries:Array<FolderLanguageSession> = [for (entry in sessions) entry];
 		for (entry in entries) retire(entry, Sys.time());
 		for (entry in retiring) entry.service.shutdown();
-		retiring.resize(0); suppressed.clear(); suppressedCount = 0; failedRoots.clear(); signedConfigurations.clear();
+		retiring.truncate(0); suppressed.clear(); suppressedCount = 0; failedRoots.clear(); signedConfigurations.clear();
 	}
 
 	function installCommands():Void {
@@ -460,7 +460,7 @@ class LanguageController {
 			if (!valid()) { root.getNotifications().publish(label + " result changed; run it again"); return; }
 			if (openLocation(location)) {
 				if (origin != null) { navigationBack.push(origin); if (navigationBack.length > 100) navigationBack.shift(); }
-				navigationForward.resize(0);
+				navigationForward.truncate(0);
 			}
 		};
 		var started = Sys.time(), sent = false, settled = false, sentAt = started;

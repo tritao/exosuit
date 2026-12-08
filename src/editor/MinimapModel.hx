@@ -47,7 +47,7 @@ class MinimapModel {
 		documentId = document.id;
 		revision = document.buffer.stateId;
 		syntax = document.syntax;
-		rows.resize(0);
+		rows.truncate(0);
 		var count = visualRows == null ? document.buffer.lineCount() : visualRows.length;
 		var start = firstLine < 0 ? 0 : Std.int(Math.max(0, Math.min(count - 1, firstLine)));
 		var end = lastLine < 0 ? count : Std.int(Math.max(start + 1, Math.min(count, lastLine + 1)));

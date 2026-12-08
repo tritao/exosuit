@@ -164,10 +164,10 @@ private class Rig {
   }
   public function dispose():Void {
     for (s in sessions) s.close();
-    sessions.resize(0);
+    sessions.truncate(0);
     manager.dispose();
     for (l in links) l.close();
-    links.resize(0);
+    links.truncate(0);
   }
 }
 
