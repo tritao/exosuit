@@ -27,6 +27,7 @@ class AgentConversation {
  static inline function entryKey(turn:String, id:String):String return turn.length + ":" + turn + id;
  function cacheKey(turn:String,id:String):String return speaker+"-"+cacheId+":"+turn.length+":"+turn+id;
  public function content(turn:String,id:String,token:String,offset:Int):Null<AgentContentChunk> {
+  if (turn == null || id == null) return null;
   var entry = byKey.get(entryKey(turn, id));
   if (entry != null && entry.kind == "agentMessage" && entry.contentToken == token) {
    var key=cacheKey(turn,id),chunk=AgentContentCache.chunk(key,token,offset);
@@ -54,11 +55,20 @@ class AgentConversation {
   restoring=false;
  }
  public function attachImages(turn:String,id:String,ids:Array<String>):Void {
+  if (turn == null || id == null) return;
   var entry = byKey.get(entryKey(turn, id));
   if (entry != null) entry.images=[for(imageId in ids) {id:imageId}];
  }
+ /** Clears all buffered items (e.g. before a full history replay) and invalidates pagination cursors. */
+ public function clear():Void {
+  entries.truncate(0);
+  byKey.clear();
+  revision++;
+  omitted = false;
+ }
  /** Keeps Pi's tool record and shows a real edit patch it reported as an activity of its own. */
  public function toolPatch(id:String, turn:String, output:Dynamic):Void {
+  if (id == null || turn == null) return;
   var tool = byKey.get(entryKey(turn, id));
   if (tool == null || tool.title != "edit" || tool.state != "completed") return;
   var details = output == null ? null : Reflect.field(output,"details");
@@ -105,7 +115,9 @@ class AgentConversation {
   }
   if(kind=="agentMessage" && (retainContent || state=="inProgress")) entry.contentDigest=null;
   if (kind == "agentMessage" && retainContent) entry.contentToken = AgentContentCache.replace(cacheKey(turn,id),text);
-  entry.text = text.length > 4096 ? text.substring(0,4096) : text;
+  // Partial tool status updates may omit previously captured stdout; never clobber existing tool output with "".
+  if (text != "" || kind != "tool" || entry.text == "")
+   entry.text = text.length > 4096 ? text.substring(0,4096) : text;
   // Tool results carry no input detail; keep the arguments received at tool_use.
   if (detail != "") entry.detail = detail.length > 2048 ? detail.substring(0,2048) : detail;
   entry.state = state;
@@ -124,7 +136,7 @@ class AgentConversation {
  public function delta(id:String, turn:String, text:String, kind:String = "agentMessage"):Void {
   if (id == null || id.length == 0 || id.length > 512 || turn == null || turn.length > 128) return;
   var existing = byKey.get(entryKey(turn, id));
-  var title = kind == "reasoning" ? "Reasoning" : speaker;
+  var title = kind == "reasoning" ? "Reasoning" : kind == "userMessage" ? "You" : speaker;
   if (existing == null) { put(id,turn,kind,title,text,"","inProgress"); return; }
   if (kind == "agentMessage") {
    existing.contentDigest = null;

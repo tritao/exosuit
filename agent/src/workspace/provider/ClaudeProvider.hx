@@ -44,10 +44,12 @@ private typedef ClaudeSession = {
 }
 
 /** One native CLI process per session, owned by the workspace daemon, not an editor attachment. */
-class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts {
+class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts implements AgentImageConsumer {
  public var imageUploadAvailable:Bool=false;
  public var imagePrepare:Null<(String,Array<String>,Null<String>,Null<String>)->Null<Array<Dynamic>>>;
  public var imageHold:Null<(String,String,String,String,Array<String>)->Bool>;
+ public function supportsImageUpload():Bool return true;
+ public function allowsImageAction(action:String):Bool return action == "prompt";
  public function modelCatalog(q:AgentModelsQuery,ctx:RpcContext<AgentModelsPage>):Void {
   ctx.fail(Remote("unsupported_operation", "Load models from an attached session", false));
  }

@@ -4,6 +4,7 @@ enum abstract SessionKind(String) to String {
 	var Claude = "claude";
 	var Codex = "codex";
 	var Antigravity = "antigravity";
+	var OpenCode = "opencode";
 	var Terminal = "terminal";
 	var Chat = "chat";
 	var Other = "other";
@@ -303,6 +304,7 @@ class SessionIndex {
 			case "claude": SessionKind.Claude;
 			case "codex": SessionKind.Codex;
 			case "antigravity": SessionKind.Antigravity;
+			case "opencode": SessionKind.OpenCode;
 			case "terminal": SessionKind.Terminal;
 			case "chat": SessionKind.Chat;
 			default: SessionKind.Other;

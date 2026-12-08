@@ -88,21 +88,12 @@ class WorkspaceAgentService implements WorkspaceAgents {
   }
   if(Std.isOfType(provider,AgentImageConsumer)) {
    var consumer:AgentImageConsumer=cast provider;
-   consumer.imageUploadAvailable=available;
-   consumer.imagePrepare=function(session,ids,turn,item) return images().piImages(session,ids,turn,item);
-   consumer.imageHold=function(session,thread,turn,item,ids) return images().holdInput(session,thread,turn,item,ids);
-  }
-  if(Std.isOfType(provider,PiProvider)) {
-   var pi:PiProvider=cast provider;
-   pi.imageUploadAvailable=available;
-   pi.imagePrepare=function(session,ids,turn,item) return images().piImages(session,ids,turn,item);
-   pi.imageHold=function(session,thread,turn,item,ids) return images().holdInput(session,thread,turn,item,ids);
-  }
-  if(Std.isOfType(provider,ClaudeProvider)) {
-   var claude:ClaudeProvider=cast provider;
-   claude.imageUploadAvailable=available;
-   claude.imagePrepare=function(session,ids,turn,item) return images().piImages(session,ids,turn,item);
-   claude.imageHold=function(session,thread,turn,item,ids) return images().holdInput(session,thread,turn,item,ids);
+   var enabled=available && consumer.supportsImageUpload();
+   consumer.imageUploadAvailable=enabled;
+   if(enabled) {
+    consumer.imagePrepare=function(session,ids,turn,item) return images().piImages(session,ids,turn,item);
+    consumer.imageHold=function(session,thread,turn,item,ids) return images().holdInput(session,thread,turn,item,ids);
+   }
   }
  }
  function owner(id:Null<String>):Null<LocalAgentProvider> {
@@ -160,16 +151,9 @@ class WorkspaceAgentService implements WorkspaceAgents {
    var provider=owner(q.id);
    if(provider == null) {ctx.fail(Remote("unknown_agent", "Unknown agent", false));return;}
    if (q.imageIds != null && q.imageIds.length > 0) {
-    if(Std.isOfType(provider,ClaudeProvider)) {
-     if(q.action!="prompt") {ctx.fail(Remote("unsupported_operation", "This Claude action cannot attach images", false));return;}
-     provider.action(q,ctx);return;
-    }
-    if(Std.isOfType(provider,PiProvider)) {
-     if(q.action!="prompt" && q.action!="queue" && q.action!="steer") {ctx.fail(Remote("unsupported_operation", "This Pi action cannot attach images", false));return;}
-     provider.action(q,ctx);return;
-    }
     if(Std.isOfType(provider,AgentImageConsumer)) {
-     if(q.action!="prompt") {ctx.fail(Remote("unsupported_operation", "This agent action cannot attach images", false));return;}
+     var consumer:AgentImageConsumer=cast provider;
+     if(!consumer.supportsImageUpload() || !consumer.allowsImageAction(q.action)) {ctx.fail(Remote("unsupported_operation", "This agent action cannot attach images", false));return;}
      provider.action(q,ctx);return;
     }
     if (q.action != "prompt" || !Std.isOfType(provider, CodexProvider)) {ctx.fail(Remote("unsupported_operation", "This provider does not support image attachments", false));return;}
@@ -204,7 +188,9 @@ class WorkspaceAgentService implements WorkspaceAgents {
   connection.register(WorkspaceAgentProtocol.IMAGE_UPLOAD,function(q,ctx) {
    if(!allowed(q.workspace,q.instance,true)) {ctx.fail(Remote("unauthorized", "Image upload denied", false));return;}
    var provider = owner(q.session);
-   if (provider == null || (!Std.isOfType(provider,CodexProvider) && !Std.isOfType(provider,PiProvider) && !Std.isOfType(provider,ClaudeProvider) && !Std.isOfType(provider,AgentImageConsumer))) {ctx.fail(Remote("unsupported_operation", "Image upload is unavailable for this session", false));return;}
+   var allowedImages = provider != null && (Std.isOfType(provider,CodexProvider)
+    || (Std.isOfType(provider,AgentImageConsumer) && (cast provider:AgentImageConsumer).supportsImageUpload()));
+   if (!allowedImages) {ctx.fail(Remote("unsupported_operation", "Image upload is unavailable for this session", false));return;}
    try ctx.respond(images().process(q)) catch (error:Dynamic) {
     var message = Std.string(error);
     var safe = ["Image staging requires recovery; check the workspace service", "Invalid session", "Image must be at most 2 MiB",
@@ -244,18 +230,30 @@ class WorkspaceAgentService implements WorkspaceAgents {
  */
  static function encodeFitted(view:AgentView,bytes:Int):haxe.io.Bytes {
   var encoded=WorkspaceAgentProtocol.ACTION.encodeResponse(view);
+  if(encoded.length <= bytes) return encoded;
   var items=view.items;
-  if(items == null || encoded.length <= bytes) return encoded;
-  var limit=2048;
-  while(limit >= 32) {
-   view.items=[for(item in items) item.text.length <= limit && item.detail.length <= limit ? item : {
-    id:item.id,turn:item.turn,kind:item.kind,title:item.title,text:item.text.substr(0,limit),detail:item.detail.substr(0,limit),
-    state:item.state,truncated:true,files:item.files,contentToken:item.contentToken,images:item.images,imagePath:item.imagePath,
-    contentDigest:item.contentDigest
-   }];
+  if(items != null) {
+   var limit=2048;
+   while(limit >= 32) {
+    view.items=[for(item in items) item.text.length <= limit && item.detail.length <= limit ? item : {
+     id:item.id,turn:item.turn,kind:item.kind,title:item.title,text:item.text.substr(0,limit),detail:item.detail.substr(0,limit),
+     state:item.state,truncated:true,files:item.files,contentToken:item.contentToken,images:item.images,imagePath:item.imagePath,
+     contentDigest:item.contentDigest
+    }];
+    encoded=WorkspaceAgentProtocol.ACTION.encodeResponse(view);
+    if(encoded.length <= bytes) return encoded;
+    limit=Std.int(limit/2);
+   }
+  }
+  if(view.commands != null && view.commands.length > 0) {
+   view.commands=[];
    encoded=WorkspaceAgentProtocol.ACTION.encodeResponse(view);
    if(encoded.length <= bytes) return encoded;
-   limit=Std.int(limit/2);
+  }
+  if(view.models != null && view.models.length > 0) {
+   view.models=[];
+   encoded=WorkspaceAgentProtocol.ACTION.encodeResponse(view);
+   if(encoded.length <= bytes) return encoded;
   }
   return encoded;
  }

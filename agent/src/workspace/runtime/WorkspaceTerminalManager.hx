@@ -187,52 +187,10 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
   static function applyTheme(t:RuntimeTerminal, theme:Null<TerminalTheme>):Void {
     if (theme != null && t.state == "running" && t.backend != null) t.backend.theme(theme.foreground, theme.background);
   }
-  static function validAgentProvider(provider:Null<String>):Bool return provider == null || ["codex", "claude", "pi", "antigravity"].indexOf(provider) >= 0;
-  static function absolutePath(path:String):Bool {
-    if (Sys.systemName() != "Windows") return StringTools.startsWith(path, "/");
-    return ~/^[A-Za-z]:[\\\/]/.match(path) || StringTools.startsWith(path, "\\\\");
-  }
-  static function plainAgentPath(argument:String):Bool
-    return argument.length <= 1024 && argument.indexOf("..") < 0
-      && ~/^([A-Za-z]:[\\\/]|\/)[A-Za-z0-9 _.\\\/:-]+$/.match(argument);
-  static function antigravityProfile(cwd:String, ?extra:Array<String>):TerminalProfile {
-    if (extra == null) extra = [];
-    for (argument in extra)
-      if (!~/^[A-Za-z0-9-][A-Za-z0-9._-]{0,127}$/.match(argument) && !plainAgentPath(argument))
-        throw "Invalid terminal agent argument";
-    var configured = Sys.getEnv("EXOSUIT_ANTIGRAVITY_BIN");
-    var commands = configured != null && StringTools.trim(configured) != "" ? [StringTools.trim(configured)] : ["agy", "antigravity"];
-    var script = Sys.getEnv("EXOSUIT_ANTIGRAVITY_SCRIPT");
-    var arguments = script == null || script.length == 0 ? [] : [script];
-    var windows = Sys.systemName() == "Windows";
-    var pathEnv = Sys.getEnv("PATH");
-    var extensions = windows ? [".exe", ".cmd", ".bat", ""] : [""];
-    var candidates:Array<String> = [];
-    for (command in commands) {
-      if (absolutePath(command)) candidates.push(command);
-      else if (pathEnv != null) for (directory in pathEnv.split(windows ? ";" : ":")) {
-        if (directory.length == 0) continue;
-        for (extension in extensions) candidates.push(haxe.io.Path.join([directory, command + extension]));
-      }
-    }
-    for (candidate in candidates) {
-      if (!sys.FileSystem.exists(candidate) || sys.FileSystem.isDirectory(candidate)) continue;
-      var resolved = sys.FileSystem.fullPath(candidate);
-      if (windows && (StringTools.endsWith(resolved.toLowerCase(), ".cmd") || StringTools.endsWith(resolved.toLowerCase(), ".bat"))) {
-        var processor = Sys.getEnv("ComSpec");
-        if (processor == null || !absolutePath(processor)) throw "Command processor is unavailable";
-        if (arguments.length > 0) throw "Script overrides require an executable rather than a command shim";
-        return new TerminalProfile(processor, ["/d", "/c", resolved].concat(extra), cwd);
-      }
-      return new TerminalProfile(resolved, arguments.concat(extra), cwd);
-    }
-    throw "The antigravity CLI (agy) was not found on the workspace host PATH";
-  }
+  static function validAgentProvider(provider:Null<String>):Bool return provider == null || ["codex", "claude", "pi", "antigravity", "opencode"].indexOf(provider) >= 0;
   static function profile(record:TerminalRecord, launch:Null<AgentTerminalLaunch>):TerminalProfile return record.agentProvider == null
     ? TerminalProfile.shell(record.cwd)
-    : record.agentProvider == "antigravity"
-      ? antigravityProfile(record.cwd, launch == null ? null : launch.arguments)
-      : TerminalProfile.agent(record.agentProvider, record.cwd, launch == null ? null : launch.arguments);
+    : TerminalProfile.agent(record.agentProvider, record.cwd, launch == null ? null : launch.arguments);
   /** How a provider terminal starts (which conversation it resumes); null for a shell. Records the choice in `record`. */
   function agentLaunch(record:TerminalRecord, restart:Bool):Null<AgentTerminalLaunch> {
     if (record.agentProvider == null) return null;
@@ -351,7 +309,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
   public function snapshot():TerminalCatalog {
     var records = [for (r in catalog) copy(r)];
     records.sort(function(a, b) return Reflect.compare(a.id, b.id));
-    return {instance: instance, groups: groups(), terminals: records, next: null, workspaceRoot: root, agentProviders:["codex","claude","pi","antigravity"]};
+    return {instance: instance, groups: groups(), terminals: records, next: null, workspaceRoot: root, agentProviders:["codex","claude","pi","antigravity","opencode"]};
   }
   function controller(id:String):Null<RpcConnection> {
     var owner = controllers.get(id);
@@ -528,7 +486,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         terminals: records,
         next: more ? records[records.length - 1].id : null,
         workspaceRoot: root,
-        agentProviders: ["codex","claude","pi","antigravity"]
+        agentProviders: ["codex","claude","pi","antigravity","opencode"]
       }
       );
     }
@@ -688,6 +646,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
               case "claude": "Claude Code";
               case "codex": "Codex";
               case "antigravity": "Antigravity";
+              case "opencode": "OpenCode";
               default: "Pi";
             }) + " · Terminal",
             group: selectedGroup,

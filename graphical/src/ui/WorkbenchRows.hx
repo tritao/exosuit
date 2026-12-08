@@ -101,13 +101,13 @@ class WorkbenchRows {
 		return next.revision == source.revision && next.terminals == source.terminals && next.agents == source.agents
 			&& next.snapshot == source.snapshot && (next.snapshot == null || next.snapshot.revision == snapshotRevision) && nextDraft == draft;
 
-	/** Claude and Pi continue the same conversation when a prompt arrives; a Codex session is only disconnected. */
+	/** Claude, Pi, Antigravity and OpenCode continue the same conversation when a prompt arrives; a Codex session is only disconnected. */
 	public static function agentStateLabel(state:String, ?provider:String):String {
 		return switch (state) {
 			case "reconnecting": "Reconnecting…";
 			case "reconnect-failed": "Session unavailable";
 			// Stopped with the service; a message (or Resume) continues the same conversation.
-			case "disconnected": provider == "claude" || provider == "pi" ? "Resumable" : "Disconnected";
+			case "disconnected": provider == "claude" || provider == "pi" || provider == "antigravity" || provider == "opencode" ? "Resumable" : "Disconnected";
 			default: state;
 		};
 	}

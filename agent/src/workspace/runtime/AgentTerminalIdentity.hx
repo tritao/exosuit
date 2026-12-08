@@ -43,7 +43,7 @@ class AgentTerminalIdentity {
   * `fresh` empties the log: a terminal's first start, whose conversation is the one it is given.
   */
  public static function reporting(provider:String, folder:Null<String>, fresh:Bool):Array<String> {
-  if (folder == null) return [];
+  if (folder == null || provider == "opencode") return [];
   try {
    var full = Path.normalize(folder);
    if (!plain(full)) return [];
@@ -129,17 +129,31 @@ class AgentTerminalIdentity {
   return null;
  }
 
- /** Removes the terminal's folder (the terminal was removed). */
+ /** Removes the terminal's folder (the terminal was removed). Never follows symlinks or junctions; depth capped at 2. */
  public static function remove(folder:Null<String>):Void {
-  if (folder == null) return;
+  removeBounded(folder, 0);
+ }
+
+ static function removeBounded(folder:Null<String>, depth:Int):Void {
+  if (folder == null || depth > 2) return;
   try {
    if (!FileSystem.exists(folder)) return;
    // Every entry it can (including nested hook folders such as `.agents`), then the folder.
-   for (name in FileSystem.readDirectory(folder)) {
-    var child = Path.join([folder, name]);
+   for (entry in core.LocalFiles.readDirectoryEntries(folder)) {
+    var child = Path.join([folder, entry.name]);
     try {
-     if (FileSystem.isDirectory(child)) remove(child);
-     else FileSystem.deleteFile(child);
+     if (entry.isLink) {
+      // Never recurse into symlinks or Windows junctions; unlink only the link itself.
+      if (entry.isDirectory && Sys.systemName() == "Windows") {
+       try FileSystem.deleteDirectory(child) catch (_:Dynamic) FileSystem.deleteFile(child);
+      } else {
+       FileSystem.deleteFile(child);
+      }
+     } else if (entry.isDirectory) {
+      if (depth < 2) removeBounded(child, depth + 1);
+     } else {
+      FileSystem.deleteFile(child);
+     }
     } catch (_:Dynamic) {}
    }
    FileSystem.deleteDirectory(folder);

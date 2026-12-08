@@ -34,6 +34,21 @@ class TerminalProfile {
         return argument.length <= 2048 && argument.indexOf("..") < 0
             && ~/^[a-z_]{1,64}=\['[A-Za-z0-9 _.\\\/:-]*'(,'[A-Za-z0-9 _.\\\/:-]*')*\]$/.match(argument);
 
+    /** Whether a resolved Windows `.cmd`/`.bat` path is safe to pass through `cmd.exe /d /c call`. */
+    static function safeBatchPath(path:String):Bool {
+        if (path == null || path.length == 0 || path.length > 1024) return false;
+        var hasSpace = path.indexOf(" ") >= 0 || path.indexOf("\t") >= 0;
+        for (i in 0...path.length) {
+            var c = StringTools.fastCodeAt(path, i);
+            // Reject cmd.exe metacharacters and control characters; when unquoted (no spaces), also reject parens/delimiters.
+            if (c < 32 || c == 34 || c == 37 || c == 33 || c == 38 || c == 124 || c == 60 || c == 62 || c == 94)
+                return false;
+            if (!hasSpace && (c == 40 || c == 41 || c == 59 || c == 44 || c == 61))
+                return false;
+        }
+        return true;
+    }
+
     /**
      * Interactive CLI, without a command string injected into a shell. `extra` comes after the program (and its script
      * override): the provider's own arguments, such as the conversation to resume. Each must be a plain word (letters,
@@ -45,18 +60,21 @@ class TerminalProfile {
         for (argument in extra)
             if (!~/^[A-Za-z0-9-][A-Za-z0-9._-]{0,127}$/.match(argument) && !plainPath(argument) && !plainList(argument))
                 throw "Invalid terminal agent argument";
-        if (["codex", "claude", "pi"].indexOf(provider) < 0) throw "Unsupported terminal agent provider";
+        if (["codex", "claude", "pi", "antigravity", "opencode"].indexOf(provider) < 0) throw "Unsupported terminal agent provider";
         var overrideName = "EXOSUIT_" + provider.toUpperCase() + "_BIN";
         var configured = Sys.getEnv(overrideName);
-        var command = configured == null || StringTools.trim(configured) == "" ? provider : configured;
+        var commands = configured != null && StringTools.trim(configured) != ""
+            ? [StringTools.trim(configured)]
+            : provider == "antigravity" ? ["agy", "antigravity"] : [provider];
         var script = Sys.getEnv("EXOSUIT_" + provider.toUpperCase() + "_SCRIPT");
         var arguments = script == null || script.length == 0 ? [] : [script];
+        var windows = Sys.systemName() == "Windows";
+        var path = Sys.getEnv("PATH");
+        var extensions = windows ? [".exe", ".cmd", ".bat", ""] : [""];
         var candidates:Array<String> = [];
-        if (absolute(command)) candidates.push(command);
-        else {
-            var path = Sys.getEnv("PATH");
-            var extensions = Sys.systemName() == "Windows" ? [".exe", ".cmd", ".bat", ""] : [""];
-            if (path != null) for (directory in path.split(Sys.systemName() == "Windows" ? ";" : ":")) {
+        for (command in commands) {
+            if (absolute(command)) candidates.push(command);
+            else if (path != null) for (directory in path.split(windows ? ";" : ":")) {
                 if (directory.length == 0) continue;
                 for (extension in extensions) candidates.push(haxe.io.Path.join([directory, command + extension]));
             }
@@ -64,13 +82,14 @@ class TerminalProfile {
         for (candidate in candidates) {
             if (!sys.FileSystem.exists(candidate) || sys.FileSystem.isDirectory(candidate)) continue;
             var resolved = sys.FileSystem.fullPath(candidate);
-            if (Sys.systemName() == "Windows" && (StringTools.endsWith(resolved.toLowerCase(), ".cmd") || StringTools.endsWith(resolved.toLowerCase(), ".bat"))) {
+            if (windows && (StringTools.endsWith(resolved.toLowerCase(), ".cmd") || StringTools.endsWith(resolved.toLowerCase(), ".bat"))) {
                 var processor = Sys.getEnv("ComSpec");
                 if (processor == null || !absolute(processor)) throw "Command processor is unavailable";
                 if (arguments.length > 0) throw "Script overrides require an executable rather than a command shim";
-                // NativeKit quotes each argument for the C runtime (a path with spaces becomes "path"), and cmd /c keeps
-                // a lone quoted program path. Hand-written ""path"" quoting reached cmd escaped as \"\" and failed.
-                return new TerminalProfile(processor, ["/d", "/c", resolved].concat(extra), cwd);
+                if (!safeBatchPath(resolved)) throw "Unsafe command shim path";
+                // Prefix with `call` so the command string after `/c` does not start with `"` — otherwise `cmd.exe`
+                // strips the first and last quotes when both the `.cmd` path and an argument contain spaces (>2 quotes).
+                return new TerminalProfile(processor, ["/d", "/c", "call", resolved].concat(extra), cwd);
             }
             return new TerminalProfile(resolved, arguments.concat(extra), cwd);
         }

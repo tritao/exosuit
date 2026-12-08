@@ -59,10 +59,12 @@ private typedef PiSession = {
 }
 
 /** Pi owns credentials, extensions and native session files. The daemon owns process lifetime and delivery. */
-class PiProvider implements AgentMessageSource {
+class PiProvider implements AgentMessageSource implements AgentImageConsumer {
  public var imageUploadAvailable:Bool=false;
  public var imagePrepare:Null<(String,Array<String>,Null<String>,Null<String>)->Null<Array<Dynamic>>>;
  public var imageHold:Null<(String,String,String,String,Array<String>)->Bool>;
+ public function supportsImageUpload():Bool return true;
+ public function allowsImageAction(action:String):Bool return action == "prompt" || action == "queue" || action == "steer";
  public function hasHeldImages(id:String):Bool {
   var session=sessions.get(id);if(session==null) return false;
   for(input in session.inputs.pending()) if(input.imageIds!=null && input.imageIds.length>0) return true;

@@ -40,6 +40,7 @@ private typedef AcpSession = {
 	var supportedEfforts:Array<String>;
 	var currentModel:Null<String>;
 	var currentEffort:Null<String>;
+	var currentMode:Null<String>;
 	var supportsImagePrompt:Bool;
 	var supportsLoadSession:Bool;
 	var supportsResumeSession:Bool;
@@ -48,6 +49,9 @@ private typedef AcpSession = {
 	var messageSerial:Int;
 	var activeMessageId:Null<String>;
 	var activeThoughtId:Null<String>;
+	var activeUserId:Null<String>;
+	var replayingHistory:Bool;
+	var replayCleared:Bool;
 	var interrupting:Bool;
 	var queued:Null<AgentAction>;
 	var broken:Null<String>;
@@ -66,9 +70,13 @@ private typedef AcpDiscoveryTask = {
  * parameterized by `AcpProviderSpec` so Antigravity, OpenCode, and future ACP CLIs share one implementation.
  */
 class AcpProvider implements AgentMessageSource implements AgentRequestCounts implements AgentImageConsumer {
+	static inline final DISCOVERY_TIMEOUT_MS:Float = 15000.0;
+
 	public var imageUploadAvailable:Bool = false;
 	public var imagePrepare:Null<(String, Array<String>, Null<String>, Null<String>) -> Null<Array<Dynamic>>>;
 	public var imageHold:Null<(String, String, String, String, Array<String>) -> Bool>;
+	public function supportsImageUpload():Bool return spec.supportsImages;
+	public function allowsImageAction(action:String):Bool return spec.supportsImages && action == "prompt";
 
 	final spec:AcpProviderSpec;
 	final directories:WorkspaceDirectories;
@@ -107,7 +115,8 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			if (!valid(r.id, 128) || sessions.exists(r.id)) continue;
 			var problem:Null<String> = null;
 			if (!valid(r.name, 256)) r.name = spec.displayName + " session";
-			if (!validMode(r.permissionMode, spec.permissionModes)) r.permissionMode = spec.defaultPermissionMode;
+			// Defer dynamic mode clamping until applySessionConfig learns the server's real mode list.
+			if (!valid(r.permissionMode, 128)) r.permissionMode = spec.defaultPermissionMode;
 			if (!valid(r.cwd, 1024) || !inside(r.cwd))
 				problem = "The saved session has no working folder; it cannot be resumed.";
 			r.workspaceRoot = directories.root;
@@ -156,14 +165,21 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 		ctx.fail(Remote("unsupported_operation", "Load models from an attached session", false));
 	}
 
+	function spawnProcess(args:Array<String>, cwd:String):OwnedProcess {
+		return ProcessManager.isWindowsBatch(executable)
+			? processes.startBatch(executable, args, cwd, spec.env)
+			: processes.start(executable, args, cwd, spec.env);
+	}
+
 	public function discover(q:AgentDiscoveryQuery, ctx:RpcContext<AgentDiscovery>):Void {
+		if (ctx.isCancelled()) return;
 		var targetCwd = directories.root;
 		if (q.group != null && q.group != "") {
 			var resolved = directories.forGroup(groups(), q.group);
 			if (resolved != null) targetCwd = resolved;
 		}
-		// Reuse an already-ready session transport when available to avoid spawning a transient process.
-		for (s in sessions) if (s.ready && s.transport != null && s.supportsListSessions) {
+		// Reuse an idle, ready session transport when available to avoid spawning a transient process.
+		for (s in sessions) if (s.ready && !s.busy && s.transport != null && s.supportsListSessions) {
 			requestSessionList(s.transport, targetCwd, q.cursor, ctx, null);
 			return;
 		}
@@ -178,8 +194,8 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			if (transportFactory != null) {
 				transport = transportFactory(executable, args, targetCwd);
 			} else {
-				proc = processes.start(executable, args, targetCwd);
-				transport = new AcpTransport(proc, spec.displayName, spec.requestTimeoutMs);
+				proc = spawnProcess(args, targetCwd);
+				transport = new AcpTransport(proc, spec.displayName, DISCOVERY_TIMEOUT_MS);
 			}
 		} catch (e:Dynamic) {
 			if (proc != null) processes.release(proc);
@@ -192,6 +208,11 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			if (task.done) return;
 			if (r.error != null) {
 				finishDiscovery(task, Remote("provider_error", r.error, false));
+				return;
+			}
+			var proto:Dynamic = r.result == null ? null : Reflect.field(r.result, "protocolVersion");
+			if (proto != 1) {
+				finishDiscovery(task, Remote("provider_error", spec.displayName + " returned unsupported ACP protocolVersion: " + Std.string(proto), false));
 				return;
 			}
 			var caps = parseCapabilities(r.result);
@@ -286,13 +307,14 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 		approvals: [],
 		models: [],
 		commands: null,
-		modes: spec.permissionModes.copy(),
+		modes: [],
 		modelConfigId: null,
 		effortConfigId: null,
 		modeConfigId: null,
 		supportedEfforts: [],
 		currentModel: r.preferredModel,
 		currentEffort: r.preferredEffort,
+		currentMode: null,
 		supportsImagePrompt: false,
 		supportsLoadSession: false,
 		supportsResumeSession: false,
@@ -301,6 +323,9 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 		messageSerial: 0,
 		activeMessageId: null,
 		activeThoughtId: null,
+		activeUserId: null,
+		replayingHistory: false,
+		replayCleared: false,
 		interrupting: false,
 		queued: null,
 		broken: null
@@ -373,6 +398,9 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 		s.busy = false;
 		s.activeMessageId = null;
 		s.activeThoughtId = null;
+		s.activeUserId = null;
+		s.replayingHistory = false;
+		s.replayCleared = false;
 		s.error = reason.substring(0, 2048);
 		s.approvals.clear();
 		if (s.record.turn != null) s.conversation.finish(s.record.turn, "failed");
@@ -442,13 +470,13 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 				}
 			} else if (category == "mode" || id == "mode") {
 				s.modeConfigId = id;
+				if (valid(current, 128)) s.currentMode = current;
 				if (Std.isOfType(choices, Array)) {
 					for (c in (cast choices:Array<Dynamic>)) {
 						var val = str(c, "value");
 						if (valid(val, 128) && parsedModes.length < 32) parsedModes.push(val);
 					}
 				}
-				if (valid(current, 128) && s.record.permissionMode == null) s.record.permissionMode = current;
 			}
 		}
 		if (parsedEfforts.length > 0) s.supportedEfforts = parsedEfforts;
@@ -495,8 +523,21 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 					}
 				}
 				var cur = str(modesObj, "currentModeId");
-				if (valid(cur, 128) && s.record.permissionMode == null) s.record.permissionMode = cur;
+				if (valid(cur, 128)) s.currentMode = cur;
 			}
+		}
+
+		if (s.modes.length == 0 && spec.permissionModes.length > 0)
+			s.modes = spec.permissionModes.copy();
+
+		// Reconcile/clamp persisted permissionMode against the server's real mode list.
+		if (s.record.permissionMode == null || s.record.permissionMode == "" || !validMode(s.record.permissionMode, s.modes)) {
+			if (s.currentMode != null && validMode(s.currentMode, s.modes))
+				s.record.permissionMode = s.currentMode;
+			else if (s.modes.length > 0)
+				s.record.permissionMode = s.modes[0];
+			else
+				s.record.permissionMode = spec.defaultPermissionMode;
 		}
 	}
 
@@ -518,7 +559,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			if (transportFactory != null) {
 				t = transportFactory(executable, args, s.record.cwd);
 			} else {
-				s.process = processes.start(executable, args, s.record.cwd);
+				s.process = spawnProcess(args, s.record.cwd);
 				t = new AcpTransport(s.process, spec.displayName, spec.requestTimeoutMs);
 			}
 			s.transport = t;
@@ -529,6 +570,11 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 				if (s.transport != t) return;
 				if (r.error != null) {
 					fail(s, r.error);
+					return;
+				}
+				var proto:Dynamic = r.result == null ? null : Reflect.field(r.result, "protocolVersion");
+				if (proto != 1) {
+					fail(s, spec.displayName + " returned unsupported ACP protocolVersion: " + Std.string(proto));
 					return;
 				}
 				var caps = parseCapabilities(r.result);
@@ -554,10 +600,19 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 	function openSession(s:AcpSession, t:AcpClientTransport, method:String, fallbackToLoad:Bool):Void {
 		var params:Dynamic = {cwd: s.record.cwd, mcpServers: []};
 		if (method != "session/new") Reflect.setField(params, "sessionId", s.record.thread);
+		var isLoad = method == "session/load";
+		if (isLoad) {
+			s.replayingHistory = true;
+			s.replayCleared = false;
+		}
 		t.request(method, params, clock(), function(r) {
 			if (s.transport != t) return;
+			if (isLoad) {
+				s.replayingHistory = false;
+				s.replayCleared = false;
+			}
 			if (r.error != null) {
-				if (fallbackToLoad && s.supportsLoadSession && isMethodUnsupported(r.error)) {
+				if (fallbackToLoad && s.supportsLoadSession && isMethodUnsupported(r.errorCode, r.error)) {
 					openSession(s, t, "session/load", false);
 					return;
 				}
@@ -575,12 +630,20 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 				fail(s, spec.displayName + " resumed a different session; refusing delivery");
 				return;
 			}
+			if (isLoad) {
+				s.conversation.finish("session", "completed");
+				s.activeUserId = null;
+				s.activeMessageId = null;
+				s.activeThoughtId = null;
+			}
 			applySessionConfig(s, r.result);
 			applyStartupPreferences(s, t);
 		});
 	}
 
-	static function isMethodUnsupported(message:String):Bool {
+	static function isMethodUnsupported(code:Null<Int>, message:Null<String>):Bool {
+		if (code == -32601) return true;
+		if (message == null) return false;
 		var lower = message.toLowerCase();
 		return lower.indexOf("method not found") >= 0 || lower.indexOf("not supported") >= 0 || lower.indexOf("unknown method") >= 0;
 	}
@@ -605,8 +668,17 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 		function applyMode():Void {
 			if (s.transport != t) return;
 			var desiredMode = s.record.permissionMode;
-			if (desiredMode != null && desiredMode != "" && desiredMode != spec.defaultPermissionMode && validMode(desiredMode, s.modes)) {
-				sendModeChange(s, t, desiredMode, function(_) finishReady());
+			if (desiredMode != null && desiredMode != "" && desiredMode != s.currentMode && validMode(desiredMode, s.modes)) {
+				sendModeChange(s, t, desiredMode, function(err) {
+					if (s.transport != t) return;
+					if (err != null) {
+						s.error = spec.displayName + " mode sync failed: " + err;
+						if (s.currentMode != null) s.record.permissionMode = s.currentMode;
+					} else {
+						s.currentMode = desiredMode;
+					}
+					finishReady();
+				});
 			} else {
 				finishReady();
 			}
@@ -650,13 +722,19 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 				configId: s.modelConfigId,
 				value: modelId
 			}, clock(), function(r) {
-				if (s.transport != t) return;
+				if (s.transport != t) {
+					done(r.error != null ? r.error : "Session transport closed");
+					return;
+				}
 				if (r.error == null && r.result != null) parseConfigOptions(s, Reflect.field(r.result, "configOptions"));
 				done(r.error);
 			});
 		} else {
 			t.request("session/set_model", {sessionId: s.record.thread, modelId: modelId}, clock(), function(r) {
-				if (s.transport != t) return;
+				if (s.transport != t) {
+					done(r.error != null ? r.error : "Session transport closed");
+					return;
+				}
 				done(r.error);
 			});
 		}
@@ -669,13 +747,19 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 				configId: s.modeConfigId,
 				value: modeId
 			}, clock(), function(r) {
-				if (s.transport != t) return;
+				if (s.transport != t) {
+					done(r.error != null ? r.error : "Session transport closed");
+					return;
+				}
 				if (r.error == null && r.result != null) parseConfigOptions(s, Reflect.field(r.result, "configOptions"));
 				done(r.error);
 			});
 		} else {
 			t.request("session/set_mode", {sessionId: s.record.thread, modeId: modeId}, clock(), function(r) {
-				if (s.transport != t) return;
+				if (s.transport != t) {
+					done(r.error != null ? r.error : "Session transport closed");
+					return;
+				}
 				done(r.error);
 			});
 		}
@@ -739,10 +823,20 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 		};
 	}
 
+	function prepareHistoryReplay(s:AcpSession):Void {
+		if (s.replayingHistory && !s.replayCleared) {
+			s.conversation.clear();
+			s.replayCleared = true;
+			s.activeMessageId = null;
+			s.activeThoughtId = null;
+			s.activeUserId = null;
+		}
+	}
+
 	function onNotification(s:AcpSession, method:String, params:Dynamic):Void {
 		if (method != "session/update" || params == null) return;
 		var sid = str(params, "sessionId");
-		if (sid != "" && s.record.thread != "" && sid != s.record.thread) return;
+		if (s.record.thread == "" || sid != s.record.thread) return;
 		var u:Dynamic = Reflect.field(params, "update");
 		if (u == null) return;
 		var kind = str(u, "sessionUpdate");
@@ -752,27 +846,35 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			case "agent_message_chunk":
 				var text = extractChunkText(u);
 				if (text == "") return;
+				prepareHistoryReplay(s);
 				s.activeThoughtId = null;
+				s.activeUserId = null;
 				if (s.activeMessageId == null) s.activeMessageId = turn + ":msg:" + (++s.messageSerial);
 				s.conversation.delta(s.activeMessageId, turn, text, "agentMessage");
 
 			case "agent_thought_chunk":
 				var text = extractChunkText(u);
 				if (text == "") return;
+				prepareHistoryReplay(s);
 				s.activeMessageId = null;
+				s.activeUserId = null;
 				if (s.activeThoughtId == null) s.activeThoughtId = turn + ":thought:" + (++s.messageSerial);
 				s.conversation.delta(s.activeThoughtId, turn, text, "reasoning");
 
 			case "user_message_chunk":
 				var text = extractChunkText(u);
 				if (text == "") return;
+				prepareHistoryReplay(s);
 				s.activeMessageId = null;
 				s.activeThoughtId = null;
-				s.conversation.put(turn + ":user:" + (++s.messageSerial), turn, "userMessage", "You", text, "", "completed");
+				if (s.activeUserId == null) s.activeUserId = turn + ":user:" + (++s.messageSerial);
+				s.conversation.delta(s.activeUserId, turn, text, "userMessage");
 
 			case "tool_call", "tool_call_update":
+				prepareHistoryReplay(s);
 				s.activeMessageId = null;
 				s.activeThoughtId = null;
+				s.activeUserId = null;
 				var callId = str(u, "toolCallId");
 				if (!valid(callId, 256)) return;
 				var title = str(u, "title");
@@ -786,6 +888,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			case "plan":
 				var entries:Dynamic = Reflect.field(u, "entries");
 				if (!Std.isOfType(entries, Array)) return;
+				prepareHistoryReplay(s);
 				var lines:Array<String> = [];
 				for (item in (cast entries:Array<Dynamic>)) {
 					if (lines.length >= 32) break;
@@ -817,7 +920,10 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 
 			case "current_mode_update":
 				var modeId = str(u, "currentModeId");
-				if (valid(modeId, 128)) s.record.permissionMode = modeId;
+				if (valid(modeId, 128)) {
+					s.currentMode = modeId;
+					s.record.permissionMode = modeId;
+				}
 
 			case "session_info_update":
 				var title = str(u, "title");
@@ -908,15 +1014,20 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			var images = imagePrepare == null ? null : imagePrepare(s.record.id, q.imageIds, null, null);
 			if (images == null)
 				return err("image_unavailable", "An image is unavailable; remove it and upload it again");
+			// Estimate serialized frame size without double-stringifying multi-MiB base64 payloads.
+			var estimatedBytes = 128 + Bytes.ofString(s.record.thread).length
+				+ (q.text == "" ? 0 : Bytes.ofString(Json.stringify(q.text)).length + 32);
 			for (image in images) {
+				var dataStr = str(image, "data");
+				var mimeStr = str(image, "mimeType");
+				estimatedBytes += dataStr.length + mimeStr.length + 48;
 				blocks.push({
 					type: "image",
-					data: Reflect.field(image, "data"),
-					mimeType: Reflect.field(image, "mimeType")
+					data: dataStr,
+					mimeType: mimeStr
 				});
 			}
-			var probe = Bytes.ofString(Json.stringify({jsonrpc: "2.0", id: 2147483647, method: "session/prompt", params: {sessionId: s.record.thread, prompt: blocks}}));
-			if (probe.length + 1 > AcpTransport.MAX_FRAME_BYTES)
+			if (estimatedBytes > AcpTransport.MAX_FRAME_BYTES)
 				return err("image_unavailable", "Images exceed the " + spec.displayName + " input limit");
 			if (imageHold == null || !imageHold(s.record.id, s.record.thread, turn, turn, q.imageIds))
 				return err("image_unavailable", "Could not retain this image for " + spec.displayName);
@@ -929,6 +1040,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 		s.interrupting = false;
 		s.activeMessageId = null;
 		s.activeThoughtId = null;
+		s.activeUserId = null;
 		s.conversation.put(turn, turn, "userMessage", "You", q.text, "", "completed");
 		if (hasImages) s.conversation.attachImages(turn, turn, q.imageIds);
 
@@ -943,6 +1055,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			if (s.transport != t) return;
 			s.activeMessageId = null;
 			s.activeThoughtId = null;
+			s.activeUserId = null;
 			if (r.error != null) {
 				s.record.state = s.interrupting ? "interrupted" : "failed";
 				s.error = r.error;
@@ -1079,15 +1192,19 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 				error("storage_unavailable", "Session could not be removed");
 				return;
 			}
-			if (s.transport != null) {
-				s.transport.close("Session removed");
-				s.transport = null;
-			}
-			if (s.process != null) {
-				processes.release(s.process);
-				s.process = null;
-			}
+			// Detach transport and remove session BEFORE close() so synchronous pending callbacks
+			// cannot see `s.transport == t` and resurrect the deleted record via `fail()` -> `save()`.
+			var transport = s.transport;
+			var proc = s.process;
+			s.transport = null;
+			s.process = null;
+			s.ready = false;
+			s.busy = false;
+			s.queued = null;
+			s.approvals.clear();
 			sessions.remove(q.id);
+			if (transport != null) transport.close("Session deleted");
+			if (proc != null) processes.release(proc);
 			ctx.respond(result);
 			return;
 		}
@@ -1115,11 +1232,23 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			return;
 		}
 		if (q.action == "stop") {
+			var hasApprovals = s.approvals.keys().hasNext();
+			if (!s.busy && !hasApprovals) {
+				ctx.respond(view(s));
+				return;
+			}
 			s.interrupting = true;
 			// Cancel any pending permission requests so the agent can unwind cleanly without deadlocking.
-			for (approval in s.approvals) t.respond(approval.wireId, {outcome: {outcome: "cancelled"}});
+			for (approval in s.approvals) {
+				if (!t.respond(approval.wireId, {outcome: {outcome: "cancelled"}})) {
+					fail(s, spec.displayName + " permission cancel could not be queued");
+					error("backpressure", spec.displayName + " cancel was not queued", true);
+					return;
+				}
+			}
 			s.approvals.clear();
-			if (!t.notify("session/cancel", {sessionId: s.record.thread})) {
+			if (s.record.state == "needs-attention") s.record.state = s.busy ? "working" : "idle";
+			if (s.busy && !t.notify("session/cancel", {sessionId: s.record.thread})) {
 				fail(s, spec.displayName + " cancel notification could not be queued");
 				error("backpressure", spec.displayName + " cancel was not queued", true);
 				return;
@@ -1132,18 +1261,24 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 				error(WorkspaceErrorCodes.AGENT_BUSY, "Wait for this turn to finish");
 				return;
 			}
-			if (!validMode(q.text, s.modes)) {
+			var allowedModes = s.modes.length > 0 ? s.modes : spec.permissionModes;
+			if (!validMode(q.text, allowedModes)) {
 				error(WorkspaceErrorCodes.INVALID_INPUT, "Unsupported " + spec.displayName + " permission mode");
 				return;
 			}
 			s.busy = true;
 			sendModeChange(s, t, q.text, function(err) {
 				s.busy = false;
+				if (s.transport != t) {
+					error("provider_error", err != null ? err : "Session transport closed", true);
+					return;
+				}
 				if (err != null) {
 					fail(s, err);
 					error("provider_error", err, true);
 					return;
 				}
+				s.currentMode = q.text;
 				s.record.permissionMode = q.text;
 				try save(s) catch (_:Dynamic) {
 					fail(s, spec.displayName + " settings could not be saved");
@@ -1184,7 +1319,11 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 						configId: s.effortConfigId,
 						value: q.effort
 					}, clock(), function(r) {
-						if (s.transport != t) return;
+						if (s.transport != t) {
+							s.busy = false;
+							error("provider_error", r.error != null ? r.error : "Session transport closed", true);
+							return;
+						}
 						if (r.error != null) {
 							s.busy = false;
 							fail(s, r.error);
@@ -1197,12 +1336,17 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 						finishSettings();
 					});
 				} else {
-					if (q.effort == null) s.record.preferredEffort = null;
+					s.record.preferredEffort = q.effort;
 					finishSettings();
 				}
 			}
 			if (q.model != null && q.model != s.currentModel) {
 				sendModelChange(s, t, q.model, function(err) {
+					if (s.transport != t) {
+						s.busy = false;
+						error("provider_error", err != null ? err : "Session transport closed", true);
+						return;
+					}
 					if (err != null) {
 						s.busy = false;
 						fail(s, err);
@@ -1214,6 +1358,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 					applyEffort();
 				});
 			} else {
+				if (q.model != null) s.record.preferredModel = q.model;
 				applyEffort();
 			}
 			return;
@@ -1265,7 +1410,22 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 		}
 		var i = discoveries.length - 1;
 		while (i >= 0) {
+			if (i >= discoveries.length) {
+				i = discoveries.length - 1;
+				continue;
+			}
 			var task = discoveries[i];
+			if (task.done) {
+				discoveries.splice(i, 1);
+				i--;
+				continue;
+			}
+			if (task.ctx.isCancelled()) {
+				task.done = true;
+				cleanupDiscovery(task);
+				i--;
+				continue;
+			}
 			task.transport.poll(now);
 			if (!task.done && task.transport.failure != null)
 				finishDiscovery(task, Remote("provider_error", task.transport.failure, false));

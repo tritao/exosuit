@@ -23,6 +23,7 @@ class SessionList extends PhoneUi {
 			case Claude: "Claude";
 			case Codex: "Codex";
 			case Antigravity: "Antigravity";
+			case OpenCode: "OpenCode";
 			case Terminal: "terminal";
 			case Chat: "chat";
 			case Other: "session";

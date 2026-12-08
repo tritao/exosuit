@@ -69,10 +69,18 @@ class AcpTransport extends AgentLineTransport implements AcpClientTransport {
 		if (reqId == null) throw "Invalid " + label + " response id";
 		var err:Dynamic = Reflect.field(v, "error");
 		var message:Null<String> = null;
+		var code:Null<Int> = null;
 		if (err != null) {
 			var msg:Dynamic = Reflect.field(err, "message");
 			message = Std.isOfType(msg, String) ? cast msg : Std.string(err);
+			var rawCode:Dynamic = Reflect.field(err, "code");
+			if (Std.isOfType(rawCode, Int)) {
+				code = cast rawCode;
+			} else if (Std.isOfType(rawCode, Float)) {
+				var f:Float = cast rawCode;
+				if (Math.isFinite(f) && Std.int(f) == f) code = Std.int(f);
+			}
 		}
-		settle(reqId, Reflect.field(v, "result"), message);
+		settle(reqId, Reflect.field(v, "result"), message, code);
 	}
 }

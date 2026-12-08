@@ -78,9 +78,11 @@ print('TUI_%s:%d:%s' % (PROVIDER, len(sys.argv), os.getcwd()), flush=True)
 print('ARGS:[' + ' '.join(ARGS) + ']', flush=True)
 if PROVIDER == 'codex':
     current = after('resume')
+elif PROVIDER == 'opencode':
+    current = after('--session')
 else:
     current = after('--session-id') or after('--resume')
-if PROVIDER not in ('codex', 'antigravity') and current:
+if PROVIDER not in ('codex', 'antigravity', 'opencode') and current:
     report(current)
 for line in sys.stdin:
     line = line.strip()

@@ -78,7 +78,7 @@ class AgentLineTransport {
 	function exitReason():String return label + " exited with status " + process.exitStatus();
 
 	/** Completes request `id` with its result, or with `error` when it was refused. */
-	function settle(id:Int, result:Dynamic, error:Null<String>):Void {
+	function settle(id:Int, result:Dynamic, error:Null<String>, ?errorCode:Int):Void {
 		var p = pending.get(id);
 		if (p == null) return;
 		pending.remove(id);
@@ -86,7 +86,7 @@ class AgentLineTransport {
 		rejections.remove(id);
 		if (error != null) error = error.substring(0, 2048);
 		if (error != null && rejected != null) rejected(error);
-		else p.complete(new JsonRpcResponse(result, error));
+		else p.complete(new JsonRpcResponse(result, error, errorCode));
 	}
 
 	/** A request id written as decimal text, as Claude and Pi echo it; null for anything else. */

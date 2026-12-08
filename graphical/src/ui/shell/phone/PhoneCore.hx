@@ -226,6 +226,7 @@ class PhoneCore {
 			case Terminal: app.terminalTabs.newTerminal();
 			case Codex: app.agentTabs.createProviderAgent("codex", "");
 			case Antigravity: app.agentTabs.createProviderAgent("antigravity", "");
+			case OpenCode: app.agentTabs.createProviderAgent("opencode", "");
 			default: app.agentTabs.createProviderAgent("claude", "");
 		}
 	}

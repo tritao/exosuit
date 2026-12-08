@@ -63,6 +63,7 @@ class SessionIndexSource {
 				case null, "codex": SessionKind.Codex;
 				case "claude": SessionKind.Claude;
 				case "antigravity": SessionKind.Antigravity;
+				case "opencode": SessionKind.OpenCode;
 				default: SessionKind.Other;
 			};
 			result.push(entry(machineId, workspaceId, workspaceName, mirror, session.id, session.name, session.group, kind,
@@ -74,6 +75,7 @@ class SessionIndexSource {
 				case "codex": SessionKind.Codex;
 				case "claude": SessionKind.Claude;
 				case "antigravity": SessionKind.Antigravity;
+				case "opencode": SessionKind.OpenCode;
 				default: SessionKind.Other;
 			};
 			result.push(entry(machineId, workspaceId, workspaceName, mirror, terminal.id, terminal.name, terminal.group, kind,

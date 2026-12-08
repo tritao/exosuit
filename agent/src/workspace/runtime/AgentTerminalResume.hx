@@ -28,7 +28,7 @@ class AgentTerminalResume {
  public static function plan(record:TerminalRecord, restart:Bool, ?identity:String):AgentTerminalLaunch {
   var plain:AgentTerminalLaunch = {arguments: [], session: null, note: "── Shell restarted ──"};
   var provider = record.agentProvider;
-  if (provider != "claude" && provider != "codex" && provider != "pi" && provider != "antigravity") return plain;
+  if (provider != "claude" && provider != "codex" && provider != "pi" && provider != "antigravity" && provider != "opencode") return plain;
   var told = restart ? AgentTerminalIdentity.reported(identity) : null;
   var id = told != null ? told : record.agentSession;
   if (id != null && !valid(id)) id = null;
@@ -37,6 +37,7 @@ class AgentTerminalResume {
    case "claude": "Claude Code";
    case "codex": "Codex";
    case "antigravity": "Antigravity";
+   case "opencode": "OpenCode";
    default: "Pi";
   };
   if (!restart) id = null;
@@ -44,7 +45,8 @@ class AgentTerminalResume {
    if (provider == "codex" || provider == "antigravity")
     return {arguments: reporting, session: null, note: restart ? "── " + name + " restarted (new conversation) ──" : plain.note};
    id = newUuid(record.id);
-   return {arguments: reporting.concat(["--session-id", id]), session: id,
+   var sessionFlag = provider == "opencode" ? "--session" : "--session-id";
+   return {arguments: reporting.concat([sessionFlag, id]), session: id,
     note: restart ? "── " + name + " restarted (new conversation) ──" : plain.note};
   }
   var resumed = "── " + name + " resumed ──";
@@ -55,6 +57,8 @@ class AgentTerminalResume {
     : {arguments: reporting.concat(["--session-id", id]), session: id, note: "── Claude Code restarted ──"};
    case "codex": {arguments: reporting.concat(["resume", id]), session: id, note: resumed};
    case "antigravity": {arguments: reporting.concat(["--resume", id]), session: id, note: resumed};
+   // OpenCode continues an existing session ID or creates a new session with that exact ID.
+   case "opencode": {arguments: reporting.concat(["--session", id]), session: id, note: resumed};
    // Pi opens the session of that id in the folder, or begins it.
    default: {arguments: reporting.concat(["--session-id", id]), session: id, note: resumed};
   }

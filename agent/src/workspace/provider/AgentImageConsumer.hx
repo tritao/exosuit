@@ -8,4 +8,6 @@ interface AgentImageConsumer extends LocalAgentProvider {
 	public var imageUploadAvailable:Bool;
 	public var imagePrepare:Null<(String, Array<String>, Null<String>, Null<String>) -> Null<Array<Dynamic>>>;
 	public var imageHold:Null<(String, String, String, String, Array<String>) -> Bool>;
+	public function supportsImageUpload():Bool;
+	public function allowsImageAction(action:String):Bool;
 }
