@@ -68,19 +68,60 @@ class ExohostMenu implements ExohostMenuModel.ExohostMenuSink {
 }
 
 /**
+	Retains command actions for open/recent menus with monotonically increasing command ids so building a new menu
+	while one is already open never clears the open menu's actions, while keeping memory bounded when menus are
+	dismissed without choosing an item.
+**/
+class ExohostActionTable {
+	static inline var MAX_MENUS:Int = 16;
+
+	final menus:Array<Map<Int, Void->Void>> = [];
+	public var nextCommand(default, null):Int = 1;
+
+	public function new() {}
+
+	/** Records a completed menu's action map and advances `nextCommand`; returns the map's command count. */
+	public function push(actions:Map<Int, Void->Void>, nextId:Int):Void {
+		nextCommand = nextId;
+		if (menus.length >= MAX_MENUS)
+			menus.shift();
+		menus.push(actions);
+	}
+
+	/** Runs the action for `commandId` and drops that menu generation and any older ones. */
+	public function activate(commandId:Int):Bool {
+		for (index in 0...menus.length) {
+			var action = menus[index].get(commandId);
+			if (action != null) {
+				menus.splice(0, index + 1);
+				action();
+				return true;
+			}
+		}
+		return false;
+	}
+
+	public function clear():Void
+		menus.truncate(0);
+}
+
+/**
 	The Windows notification-area icon, or the macOS menu-bar item. A click asks for the menu; the daemon
 	builds it from a fresh inventory each time, so it never shows stale processes.
 **/
 class ExohostTray {
+	/** Win32 `NOTIFYICONDATAW.szTip` holds 128 UTF-16 code units including the trailing NUL. */
+	public static inline var WINDOWS_TOOLTIP_MAX:Int = 127;
+
 	final tray:OwnedTrayHandle;
-	final actions:Map<Int, Void->Void> = [];
+	final actions:ExohostActionTable = new ExohostActionTable();
 	var tooltip:String;
-	var nextCommand:Int = 1;
 
 	public function new(tooltip:String, icon:Null<String>) {
-		this.tooltip = tooltip;
+		var fitted = formatTooltip(tooltip);
+		this.tooltip = fitted;
 		var options = new TrayOptions();
-		options.set_tooltip(tooltip);
+		options.set_tooltip(fitted);
 		if (icon != null)
 			options.set_icon(icon);
 		tray = NativeKit.nk_tray_create_checked(options);
@@ -90,25 +131,49 @@ class ExohostTray {
 		return source == tray.rawValue;
 
 	public function setTooltip(text:String):Void {
-		if (text == tooltip)
+		var fitted = formatTooltip(text);
+		if (fitted == tooltip)
 			return;
-		tooltip = text;
-		NativeKit.nk_tray_set_tooltip(tray.borrow(), text);
+		tooltip = fitted;
+		NativeKit.nk_tray_set_tooltip(tray.borrow(), fitted);
 	}
+
+	/**
+		Truncates `text` to at most `maxUnits` UTF-16 code units with a trailing ellipsis (`…`), avoiding splitting
+		a UTF-16 surrogate pair. Used on Windows where `NOTIFYICONDATAW.szTip` is 128 WCHARs.
+	**/
+	public static function fitTooltip(text:String, maxUnits:Int = WINDOWS_TOOLTIP_MAX):String {
+		if (text == null || maxUnits <= 0)
+			return "";
+		if (text.length <= maxUnits)
+			return text;
+		if (maxUnits == 1)
+			return "\u2026";
+		var cut = maxUnits - 1;
+		var last = StringTools.fastCodeAt(text, cut - 1);
+		if (last >= 0xD800 && last <= 0xDBFF)
+			cut--;
+		return text.substr(0, cut) + "\u2026";
+	}
+
+	static function formatTooltip(text:String):String
+		return Sys.systemName() == "Windows" ? fitTooltip(text, WINDOWS_TOOLTIP_MAX) : text;
 
 	/**
 		Shows a menu built by `build` and returns at once; the choice arrives later as an event. On Windows NativeKit
 		runs the popup on its own thread, so the daemon keeps relaying frames and answering the CLI while it is open;
 		on macOS menus run on the main thread, so the daemon's loop pauses until the menu closes.
+		Existing actions are not cleared before showing, so a redundant show while a menu is open cannot invalidate
+		the open menu's choices.
 	**/
 	public function show(build:ExohostMenuModel.ExohostMenuSink->Void):Void {
-		actions.clear();
+		var pending:Map<Int, Void->Void> = [];
 		var menu = NativeKit.nk_menu_create_checked(new MenuOptions());
 		try {
-			var sink = new ExohostMenu(menu, actions, nextCommand);
+			var sink = new ExohostMenu(menu, pending, actions.nextCommand);
 			build(sink);
-			nextCommand = sink.nextId;
 			NativeKit.nk_tray_show_menu(tray.borrow(), menu.borrow());
+			actions.push(pending, sink.nextId);
 		} catch (error:Dynamic) {
 			menu.close();
 			throw error;
@@ -117,14 +182,11 @@ class ExohostTray {
 	}
 
 	/** Runs the action for a chosen command id. */
-	public function activate(commandId:Int):Bool {
-		var action = actions.get(commandId);
-		if (action == null)
-			return false;
-		action();
-		return true;
-	}
+	public function activate(commandId:Int):Bool
+		return actions.activate(commandId);
 
-	public function dispose():Void
+	public function dispose():Void {
+		actions.clear();
 		tray.close();
+	}
 }

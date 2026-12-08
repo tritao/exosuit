@@ -222,20 +222,20 @@ class WorkspaceScmTestMain {
 		var revision = writerSnapshot.revision;
 		var worktreeFeature = writerSource.features(repository.id);
 		require(worktreeFeature != null && worktreeFeature.worktrees, "Trusted workspace did not advertise worktree capability");
+		var worktreeTarget = scm.git.GitScmRepositoryHandle.worktreePath(root, "rpc-worktree");
+		if (worktreeTarget == null) throw "worktreePath returned null for the fixture root";
 		var worktreeResult:Null<String> = null;
 		writerSource.apply(repository.id, "dedupe-worktree", revision, ScmOperation.CreateWorktree("rpc-worktree", "rpc-worktree-branch"),
 			function(result) worktreeResult = result.error == null ? "success" : result.error.code);
 		wait(server, scm, connections, writerSource, function() return worktreeResult != null, "worktree operation resolves");
-		require(worktreeResult == "success" && sys.FileSystem.exists(root + "/rpc-worktree/tracked.txt"), "RPC worktree was not created: " + worktreeResult);
+		require(worktreeResult == "success" && sys.FileSystem.exists(worktreeTarget + "/tracked.txt")
+			&& !sys.FileSystem.exists(root + "/rpc-worktree"),
+			"RPC worktree was not created outside the repository folder: " + worktreeResult);
 		worktreeResult = null;
 		writerSource.apply(repository.id, "dedupe-worktree", revision, ScmOperation.CreateWorktree("rpc-worktree", "rpc-worktree-branch"),
 			function(result) worktreeResult = result.error == null ? "success" : result.error.code);
 		wait(server, scm, connections, writerSource, function() return worktreeResult != null, "worktree retry resolves");
 		require(worktreeResult == "success", "Worktree retry did not return its recorded outcome");
-		wait(server, scm, connections, writerSource, function() {
-			var latest = writerSource.snapshot(repository.id);
-			return latest != null && Int64.compare(latest.revision, revision) > 0;
-		}, "worktree creation refreshes the repository snapshot");
 		var afterWorktree = writerSource.snapshot(repository.id);
 		if (afterWorktree == null) throw "Missing snapshot after worktree creation";
 		revision = afterWorktree.revision;

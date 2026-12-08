@@ -57,8 +57,8 @@ class ExohostLineage {
 
 	/**
 		The descendants of `pid`, which started at `started`, that exosuit spawned: processes of exosuit's
-		kinds reached only through such processes, whose environment does not belong to another exohost's home (an environment that
-		could not be read does not exclude). Deepest first.
+		kinds reached only through such processes, whose environment was read and registers with this exohost's home
+		(an environment that could not be read fails closed and is excluded). Deepest first.
 		Nothing else is included, so a program a user started from a terminal is never among them.
 
 		When the snapshot lists `pid` with a later start time, the target exited and its pid was reused:
@@ -84,7 +84,7 @@ class ExohostLineage {
 					|| !ExohostClock.startedBefore(parentStarted, child.started) || (depth == 0 && child.started >= limit))
 					continue;
 				var kind = spawnedKind(child);
-				if (kind == null || (child.environment.length > 0 && !registersWith(child, ownHome)))
+				if (kind == null || child.environment.length == 0 || !registersWith(child, ownHome))
 					continue;
 				visited.set(child.pid, true);
 				visit(child.pid, child.started, depth + 1);

@@ -239,7 +239,7 @@ private class GitCommandTask implements JobTask {
 		processes.release(process);
 		child = null;
 		if (exitCode != 0) {
-			finish(null, new ScmError("git_unavailable", "Git is unavailable; xcode-select -p did not find an active toolchain"));
+			finish(null, new ScmError("git_unavailable", "Git is unavailable; xcode-select -p did not find an active toolchain", false, exitCode));
 			return true;
 		}
 		var path = GitProcess.locate(configuredPath, StringTools.trim(xcodeOutput));
@@ -356,21 +356,21 @@ private class GitCommandTask implements JobTask {
 	function mapError(stderr:String, exitCode:Int):ScmError {
 		var message = StringTools.trim(stderr), lower = message.toLowerCase();
 		if (lower.indexOf("is not a valid branch name") >= 0 || lower.indexOf("not a valid ref") >= 0)
-			return new ScmError("invalid_reference", bounded(message, GitProcess.MAX_STDERR));
+			return new ScmError("invalid_reference", bounded(message, GitProcess.MAX_STDERR), false, exitCode);
 		if (lower.indexOf("not a git repository") >= 0)
-			return new ScmError("not_a_repository", "The selected directory is not a Git repository");
+			return new ScmError("not_a_repository", "The selected directory is not a Git repository", false, exitCode);
 		if (lower.indexOf("safe.directory") >= 0 || lower.indexOf("dubious ownership") >= 0)
-			return new ScmError("safe_directory", "Git refused this repository because of its ownership; review safe.directory");
+			return new ScmError("safe_directory", "Git refused this repository because of its ownership; review safe.directory", false, exitCode);
 		if (lower.indexOf("gpg failed to sign") >= 0 || lower.indexOf("failed to sign the data") >= 0 ||
 			lower.indexOf("pinentry") >= 0 || lower.indexOf("signing failed") >= 0)
-			return new ScmError("signing_prompt_required", "Git signing failed. Configure a non-interactive GPG or SSH signing agent and retry: " + bounded(message, GitProcess.MAX_STDERR));
+			return new ScmError("signing_prompt_required", "Git signing failed. Configure a non-interactive GPG or SSH signing agent and retry: " + bounded(message, GitProcess.MAX_STDERR), false, exitCode);
 		if (lower.indexOf("terminal prompts disabled") >= 0 || lower.indexOf("could not read username") >= 0 ||
 			lower.indexOf("authentication failed") >= 0 || lower.indexOf("permission denied (publickey)") >= 0)
-			return new ScmError("authentication_required", "Git could not authenticate without an interactive prompt. Configure a credential helper or SSH agent and retry: " + bounded(message, GitProcess.MAX_STDERR));
+			return new ScmError("authentication_required", "Git could not authenticate without an interactive prompt. Configure a credential helper or SSH agent and retry: " + bounded(message, GitProcess.MAX_STDERR), false, exitCode);
 		if (lower.indexOf("index.lock") >= 0 || (lower.indexOf("unable to create") >= 0 && lower.indexOf(".lock") >= 0))
-			return new ScmError("lock_contention", bounded(message, GitProcess.MAX_STDERR), true);
+			return new ScmError("lock_contention", bounded(message, GitProcess.MAX_STDERR), true, exitCode);
 		return new ScmError("operation_failed", message.length == 0 ? "Git command failed with status " + exitCode
-			: bounded(message, GitProcess.MAX_STDERR));
+			: bounded(message, GitProcess.MAX_STDERR), false, exitCode);
 	}
 
 	static function bounded(value:String, max:Int):String return value.length <= max ? value : value.substring(0, max);

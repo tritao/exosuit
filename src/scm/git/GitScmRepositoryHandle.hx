@@ -75,8 +75,8 @@ class GitScmRepositoryHandle implements ScmRepositoryHandle implements scm.ScmOr
 		var epoch = configurationEpoch;
 		return process.run(["config", "--type=bool", "--get", "core.ignorecase"], root, generation, function(result) {
 			var value = result.value, error = result.error;
-			// `git config --get` exits 1, saying nothing, when the key is unset.
-			var unset = error != null && error.message == "Git command failed with status 1";
+			// `git config --get` exits 1 when the key is unset.
+			var unset = error != null && error.exitCode == 1;
 			if (error == null && value != null) ignoreCase = StringTools.trim(value.stdout.toString()) == "true";
 			else if (unset) ignoreCase = false;
 			if (epoch == configurationEpoch && (error == null || unset)) ignoreCaseRead = true;
@@ -536,15 +536,14 @@ class GitScmRepositoryHandle implements ScmRepositoryHandle implements scm.ScmOr
 			case CreateBranch(name):
 				if (!validBranchName(name)) invalidBranch(); else run(["checkout", "--quiet", "-b", name], null, "Created branch " + name);
 			case CreateWorktree(directory, branch):
-				// A single new child of the canonical repository root keeps the session in the workspace.
-				var safeName = directory != null && ~/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.match(directory)
-					&& directory.indexOf("..") < 0 && !StringTools.endsWith(directory, ".")
-					&& !~/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i.match(directory);
-				if (!safeName || FileSystem.exists(root + "/" + directory)) {
+				var target = worktreePath(root, directory);
+				var container = target == null ? null : target.substring(0, target.lastIndexOf("/"));
+				var invalidContainer = container != null && FileSystem.exists(container) && !FileSystem.isDirectory(container);
+				if (target == null || invalidContainer || FileSystem.exists(target)) {
 					if (job.finish()) complete(new ScmJobResult<ScmApplyResult>(generation, null,
-						new ScmError("invalid_directory", "Choose a new folder name directly inside the repository")));
+						new ScmError("invalid_directory", "Choose a new worktree folder name")));
 				} else if (!validBranchName(branch)) invalidBranch();
-				else run(["worktree", "add", "-b", branch, "--", root + "/" + directory, "HEAD"], null, "Created worktree " + directory);
+				else run(["worktree", "add", "-b", branch, "--", target, "HEAD"], null, "Created worktree " + directory);
 			case Fetch(remote):
 				if (remote != null && (remote.length == 0 || remote.charAt(0) == "-" || remote.indexOf("\n") >= 0 || remote.indexOf("\r") >= 0)) {
 					if (job.finish()) complete(new ScmJobResult<ScmApplyResult>(generation, null, new ScmError("invalid_remote", "Enter a valid Git remote name")));
@@ -612,6 +611,28 @@ class GitScmRepositoryHandle implements ScmRepositoryHandle implements scm.ScmOr
 		blobReader = new GitBlobReader(processes, scheduler, process, root, restricted, 64 * 1024 * 1024);
 	}
 
+	/**
+		Where a linked worktree named `directory` is placed for a repository at `root`: in a sibling
+		`<repo>-worktrees/<directory>` directory outside `root`, so the parent repository does not list it as untracked.
+		Returns null for an unsafe directory name or a filesystem root with no parent directory.
+	**/
+	public static function worktreePath(root:String, directory:String):Null<String> {
+		if (root == null || root.length == 0) return null;
+		var safeName = directory != null && ~/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.match(directory)
+			&& directory.indexOf("..") < 0 && !StringTools.endsWith(directory, ".")
+			&& !~/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i.match(directory);
+		if (!safeName) return null;
+		var normalized = StringTools.replace(root, "\\", "/");
+		while (normalized.length > 1 && StringTools.endsWith(normalized, "/"))
+			normalized = normalized.substring(0, normalized.length - 1);
+		var slash = normalized.lastIndexOf("/");
+		if (slash < 0) return null;
+		var parent = normalized.substring(0, slash);
+		var name = normalized.substring(slash + 1);
+		if (name.length == 0) return null;
+		return (parent.length == 0 ? "" : parent) + "/" + name + "-worktrees/" + directory;
+	}
+
 	static function ensureDirectory(path:String):Bool {
 		if (FileSystem.exists(path)) return FileSystem.isDirectory(path);
 		try FileSystem.createDirectory(path) catch (_:Dynamic) return false;
@@ -631,7 +652,7 @@ class GitScmRepositoryHandle implements ScmRepositoryHandle implements scm.ScmOr
 		var start = 0;
 		for (index in 0...bytes.length) {
 			if (bytes.get(index) != 0) continue;
-			var key = bytes.sub(start, index - start).toString();
+			var key = bytes.getString(start, index - start);
 			start = index + 1;
 			if (key.length == 0 || !StringTools.startsWith(key, "filter.")) continue;
 			for (suffix in [".process", ".clean", ".smudge"]) {

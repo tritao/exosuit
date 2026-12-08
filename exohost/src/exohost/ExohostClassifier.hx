@@ -38,6 +38,8 @@ class ExohostClassifier {
 			return result(ExohostKind.AgentProvider);
 		if (lowered.indexOf("--mode rpc") >= 0 && lowered.indexOf("pi-permissions-") >= 0)
 			return result(ExohostKind.AgentProvider);
+		if (isAntigravityProvider(exe, arguments))
+			return result(ExohostKind.AgentProvider);
 		// The language server: a bundle's `haxeon-lsp.hl`, or what `haxeon lsp` runs from its tool cache, `<haxeon>/out/tools/LspMain-<key>.hl`.
 		if (lowered.indexOf("haxeon-lsp") >= 0 || lowered.indexOf("/out/tools/lspmain-") >= 0)
 			return result(ExohostKind.LanguageServer);
@@ -159,6 +161,30 @@ class ExohostClassifier {
 		if (normalized.length <= suffix.length || !StringTools.endsWith(normalized.toLowerCase(), suffix))
 			return null;
 		return normalized.substr(0, normalized.length - suffix.length);
+	}
+
+	/** True for an Antigravity ACP provider launch (`agy acp`, `antigravity acp`, or a script wrapper running it with `acp`). */
+	static function isAntigravityProvider(exe:String, arguments:Array<String>):Bool {
+		var acpIndex = -1;
+		for (index in 1...arguments.length)
+			if (arguments[index].toLowerCase() == "acp") {
+				acpIndex = index;
+				break;
+			}
+		if (acpIndex < 0)
+			return false;
+		if (exe == "agy.exe" || exe == "agy" || exe == "antigravity.exe" || exe == "antigravity")
+			return true;
+		for (index in 0...acpIndex) {
+			var value = StringTools.replace(arguments[index], "\\", "/").toLowerCase();
+			if (value.indexOf("antigravity") >= 0)
+				return true;
+			var base = Path.withoutDirectory(value);
+			if (base == "agy" || base == "agy.exe" || base == "agy.cmd" || base == "agy.js" || base == "agy.mjs" || base == "agy.cjs"
+				|| base == "agy.py")
+				return true;
+		}
+		return false;
 	}
 
 	static function result(kind:ExohostKind):ExohostClassification

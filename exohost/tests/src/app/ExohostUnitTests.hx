@@ -41,6 +41,10 @@ class ExohostUnitTests {
 		terminalHosts();
 		haxeonClients();
 		languageServers();
+		antigravityProviders();
+		tooltipTruncation();
+		trayActionTable();
+		menuSkipsTerminateForForeign();
 		failures += MachineRemoteUnitTests.run();
 		if (failures > 0) {
 			Sys.println('FAIL: $failures exohost unit check(s)');
@@ -61,12 +65,12 @@ class ExohostUnitTests {
 	/** A service's compiler worker dies with it; a terminal shell and what it started do not. */
 	static function descendantsFollowOnlyExosuitKinds():Void {
 		var snapshot = [
-			process(11, 1, 110, "hl.exe", DAEMON),
-			process(12, 11, 120, "hl.exe", WORKER),
-			process(13, 11, 130, "pwsh.exe", "pwsh.exe -NoLogo"),
-			process(14, 13, 140, "hl.exe", WORKER), // a build the user ran in an exosuit terminal
-			process(15, 13, 150, "code.exe", "code.exe ."), // a program the user started from it
-			process(16, 11, 90, "hl.exe", WORKER) // names 11 as parent but started first: an earlier owner of that pid
+			process(11, 1, 110, "hl.exe", DAEMON, OWN),
+			process(12, 11, 120, "hl.exe", WORKER, OWN),
+			process(13, 11, 130, "pwsh.exe", "pwsh.exe -NoLogo", OWN),
+			process(14, 13, 140, "hl.exe", WORKER, OWN), // a build the user ran in an exosuit terminal
+			process(15, 13, 150, "code.exe", "code.exe .", OWN), // a program the user started from it
+			process(16, 11, 90, "hl.exe", WORKER, OWN) // names 11 as parent but started first: an earlier owner of that pid
 		];
 		var found = pids(new ExohostLineage(snapshot, HOME).exosuitDescendants(11, 110, -1));
 		check(found == "12", 'a stop kills only exosuit-spawned descendants, got $found');
@@ -112,18 +116,18 @@ class ExohostUnitTests {
 	**/
 	static function reusedPidKeepsTheOldTargetsChildren():Void {
 		var snapshot = [
-			process(20, 1, 900, "hl.exe", "hl.exe other.hl"), // the pid's new owner
-			process(21, 20, 500, "hl.exe", WORKER), // started by the old target (start 100)
-			process(22, 20, 950, "hl.exe", WORKER) // started by the new owner
+			process(20, 1, 900, "hl.exe", "hl.exe other.hl", OWN), // the pid's new owner
+			process(21, 20, 500, "hl.exe", WORKER, OWN), // started by the old target (start 100)
+			process(22, 20, 950, "hl.exe", WORKER, OWN) // started by the new owner
 		];
 		var lineage = new ExohostLineage(snapshot, HOME);
 		check(pids(lineage.exosuitDescendants(20, 100, -1)) == "21", "a reused pid keeps the old target's children only");
 		check(lineage.exosuitDescendants(20, 1000, -1).length == 0, "a snapshot older than the target follows nothing");
-		var gone = new ExohostLineage([process(21, 20, 950, "hl.exe", WORKER)], HOME);
+		var gone = new ExohostLineage([process(21, 20, 950, "hl.exe", WORKER, OWN)], HOME);
 		check(gone.exosuitDescendants(20, 100, -1).length == 1, "an exited target's exosuit children are still swept");
 	}
 
-	/** The sweep never kills a process whose environment belongs elsewhere; an unreadable one is still swept. */
+	/** The sweep fails closed: processes whose environment belongs elsewhere or cannot be read are skipped. */
 	static function sweepRespectsEnvironment():Void {
 		var snapshot = [
 			process(30, 1, 100, "hl.exe", DAEMON, OWN),
@@ -132,7 +136,7 @@ class ExohostUnitTests {
 			process(34, 30, 140, "hl.exe", WORKER, "")
 		];
 		var found = pids(new ExohostLineage(snapshot, HOME).exosuitDescendants(30, 100, -1));
-		check(found == "33,34", 'the sweep skips another exohost\'s processes, got $found');
+		check(found == "33", 'the sweep fails closed on unreadable and foreign environments, got $found');
 	}
 
 	static function adoptionNeedsExosuitChainAndEnvironment():Void {
@@ -441,6 +445,91 @@ class ExohostUnitTests {
 		check(toolchain != exohost.ExohostClassifier.toolchainOf(split("C:/other/haxeon/out/cmake/windows-msvc/hashlink-runtime/hl.exe x.hl")), "another checkout's hl.exe is another toolchain");
 		check(exohost.ExohostClassifier.toolchainOf(split("hl.exe x.hl")) == null && exohost.ExohostClassifier.toolchainOf([]) == null, "a bare program name names no toolchain");
 		check(exohost.ExohostClassifier.toolchainOf(split("out/hl.exe x.hl")) == null, "a relative program path names no toolchain");
+	}
+
+	/** Antigravity ACP provider processes (`agy acp`, `antigravity acp`, wrappers) are recognized; interactive `agy` is not. */
+	static function antigravityProviders():Void {
+		var agy = exohost.ExohostClassifier.classify("agy.exe", "C:/Users/u/bin/agy.exe acp");
+		var agyPosix = exohost.ExohostClassifier.classify("agy", "/usr/local/bin/agy acp");
+		var antigravity = exohost.ExohostClassifier.classify("antigravity.exe", "antigravity.exe acp");
+		var wrappedNode = exohost.ExohostClassifier.classify("node.exe", "node.exe C:/Users/u/antigravity-cli/dist/cli.js acp");
+		var wrappedPy = exohost.ExohostClassifier.classify("python.exe", "python.exe tests/fake-antigravity.py acp");
+		check(agy != null && agy.kind == ExohostKind.AgentProvider, "agy.exe acp is classified as an agent provider");
+		check(agyPosix != null && agyPosix.kind == ExohostKind.AgentProvider, "agy acp is classified as an agent provider");
+		check(antigravity != null && antigravity.kind == ExohostKind.AgentProvider, "antigravity.exe acp is classified as an agent provider");
+		check(wrappedNode != null && wrappedNode.kind == ExohostKind.AgentProvider, "node-wrapped antigravity acp is classified as an agent provider");
+		check(wrappedPy != null && wrappedPy.kind == ExohostKind.AgentProvider, "python-wrapped antigravity acp is classified as an agent provider");
+		check(exohost.ExohostClassifier.classify("agy.exe", "agy.exe") == null, "interactive agy is not classified as an agent provider");
+		check(exohost.ExohostClassifier.classify("agy.exe", "agy.exe --version") == null, "agy --version is not classified as an agent provider");
+		check(exohost.ExohostClassifier.classify("node.exe", "node.exe server.js acp") == null, "unrelated node acp is not classified as antigravity");
+	}
+
+	/** Tray tooltips fit Win32's 127-wchar limit cleanly with an ellipsis and never split a UTF-16 surrogate pair. */
+	static function tooltipTruncation():Void {
+		var exact = StringTools.lpad("", "a", 127);
+		check(exohost.ExohostTray.fitTooltip(exact) == exact, "a 127-character tooltip is kept unchanged");
+		var over = StringTools.lpad("", "b", 140);
+		var fitted = exohost.ExohostTray.fitTooltip(over);
+		check(fitted.length == 127 && StringTools.endsWith(fitted, "\u2026"),
+			'a long tooltip truncates to 127 code units with an ellipsis, got length ${fitted.length}');
+		// Place a supplementary-plane emoji (2 UTF-16 code units: high surrogate at index 125, low surrogate at 126).
+		var withSurrogate = StringTools.lpad("", "c", 125) + "\u{1F600}" + "tail";
+		var safe = exohost.ExohostTray.fitTooltip(withSurrogate);
+		var beforeEllipsis = safe.length >= 2 ? StringTools.fastCodeAt(safe, safe.length - 2) : 0;
+		check(safe.length == 126 && StringTools.endsWith(safe, "\u2026") && !(beforeEllipsis >= 0xD800 && beforeEllipsis <= 0xDBFF),
+			'tooltip truncation must not leave a dangling high surrogate, got length ${safe.length}');
+	}
+
+	/** Opening a new tray menu while one is open keeps the open menu's actions alive, and history stays bounded. */
+	static function trayActionTable():Void {
+		var table = new exohost.ExohostTray.ExohostActionTable();
+		var ranFirst = 0, ranSecond = 0;
+		var first:Map<Int, Void->Void> = [1 => function() ranFirst++];
+		table.push(first, 2);
+		var second:Map<Int, Void->Void> = [2 => function() ranSecond++];
+		table.push(second, 3);
+		check(table.activate(1) && ranFirst == 1, "building a second menu did not wipe the open first menu's actions");
+		check(!table.activate(1), "an already-activated menu's action does not run twice");
+		check(table.activate(2) && ranSecond == 1, "a newer menu's action remains runnable after an older menu ran");
+		for (_ in 0...32) {
+			var id = table.nextCommand;
+			table.push([id => function() {}], id + 1);
+		}
+		check(!table.activate(3), "dismissed menus are evicted once past the retention bound");
+		check(table.activate(table.nextCommand - 1), "the newest menu stays active");
+	}
+
+	/** Processes exosuit did not start (Scanned) never offer Terminate in the tray menu. */
+	static function menuSkipsTerminateForForeign():Void {
+		var prevScan = Sys.getEnv("EXOSUIT_EXOHOST_SCAN");
+		Sys.putEnv("EXOSUIT_EXOHOST_SCAN", "0");
+		var inventory = new ExohostInventory(false, []);
+		Sys.putEnv("EXOSUIT_EXOHOST_SCAN", prevScan == null ? "" : prevScan);
+		inventory.processes.truncate(0);
+		inventory.processes.push({
+			pid: 9001, started: 1000, parent: 1, kind: ExohostKind.CompilerWorker, source: ExohostSource.Scanned,
+			root: null, roots: [], workspace: null, workspaces: [], stateDir: null, generation: null, owner: null,
+			commandLine: WORKER, orphaned: false, shared: false, group: ExohostGroup.NotStartedByExosuit, terminal: null
+		});
+		inventory.processes.push({
+			pid: 9002, started: 1001, parent: 1, kind: ExohostKind.WorkspaceHost, source: ExohostSource.Registered,
+			root: "C:/proj", roots: [], workspace: "ws-1", workspaces: [], stateDir: null, generation: null, owner: null,
+			commandLine: DAEMON, orphaned: false, shared: false, group: ExohostGroup.OtherGroup, terminal: null
+		});
+		var menu = new exohost.ExohostMenuModel.ExohostTextMenu();
+		var ignore = function(_:Dynamic) {};
+		exohost.ExohostMenuModel.build(menu, inventory, {terminate: ignore, openViewer: ignore, quit: function() {}, quitKeepingTerminals: function() {}});
+		var text = menu.toString();
+		var lines = text.split("\n");
+		var foreignLine:Null<String> = null, ownedLine:Null<String> = null;
+		for (line in lines) {
+			if (line.indexOf("pid 9001") >= 0) foreignLine = line;
+			if (line.indexOf("pid 9002") >= 0) ownedLine = line;
+		}
+		check(foreignLine != null && StringTools.startsWith(foreignLine, "[") && !StringTools.endsWith(foreignLine, ">"),
+			'a scanned process must be a disabled label without a Terminate submenu, got $foreignLine');
+		check(ownedLine != null && StringTools.endsWith(ownedLine, ">"),
+			'a registered process keeps its submenu with Terminate, got $ownedLine');
 	}
 
 	static function check(condition:Bool, message:String):Void {

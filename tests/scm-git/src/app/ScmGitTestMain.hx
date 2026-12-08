@@ -732,21 +732,31 @@ class ScmGitTestMain {
 		require(currentReference != null, "Git branch listing did not identify the current local branch");
 		var originalBranchReference:String = cast currentReference;
 		require(mutationHandle.features().worktrees, "Trusted Git repository did not advertise worktrees");
+		require(scm.git.GitScmRepositoryHandle.worktreePath("/", "wt") == null
+			&& scm.git.GitScmRepositoryHandle.worktreePath("C:/", "wt") == null,
+			"worktreePath accepted a filesystem root");
 		for (name in ["../escape", "CON", "name.", "existing/path"]) {
 			var invalid = applyOperation(mutationHandle, gitScheduler, ScmOperation.CreateWorktree(name, "invalid-test"), 7650);
 			require(invalid.error != null, "Unsafe worktree directory accepted: " + name);
 		}
+		var invalidBranchTarget = scm.git.GitScmRepositoryHandle.worktreePath(mutationRoot, "branch-invalid");
 		var invalidBranch = applyOperation(mutationHandle, gitScheduler, ScmOperation.CreateWorktree("branch-invalid", "-unsafe"), 76500);
-		require(invalidBranch.error != null && !sys.FileSystem.exists(mutationRoot + "/branch-invalid"), "Invalid branch created a worktree");
+		require(invalidBranch.error != null && (invalidBranchTarget == null || !sys.FileSystem.exists(invalidBranchTarget)), "Invalid branch created a worktree");
+		var worktreeTarget = scm.git.GitScmRepositoryHandle.worktreePath(mutationRoot, "linked-worktree");
+		if (worktreeTarget == null) throw "worktreePath returned null for a valid repository root";
 		var worktree = applyOperation(mutationHandle, gitScheduler, ScmOperation.CreateWorktree("linked-worktree", "linked-worktree-test"), 76501);
-		require(worktree.error == null && sys.FileSystem.exists(mutationRoot + "/linked-worktree/tracked.txt"), "Could not create a linked worktree");
+		require(worktree.error == null && sys.FileSystem.exists(worktreeTarget + "/tracked.txt")
+			&& !sys.FileSystem.exists(mutationRoot + "/linked-worktree"),
+			"Could not create a linked worktree outside the repository folder");
+		require(StringTools.trim(runGit(git, gitScheduler, ["status", "--porcelain"], mutationRoot, 765011).stdout.toString()) == "",
+			"Creating a linked worktree left an untracked entry in the parent repository");
 		require(runGit(git, gitScheduler, ["symbolic-ref", "--short", "HEAD"], mutationRoot, 76502).stdout.toString()
 			== originalBranchReference.substring("refs/heads/".length) + "\n", "Creating a worktree changed the original branch");
 		var existingPath = applyOperation(mutationHandle, gitScheduler, ScmOperation.CreateWorktree("linked-worktree", "another-branch"), 76503);
 		require(existingPath.error != null, "Existing worktree directory was accepted");
 		var existingBranch = applyOperation(mutationHandle, gitScheduler, ScmOperation.CreateWorktree("other-worktree", "linked-worktree-test"), 76504);
 		require(existingBranch.error != null, "Existing branch was accepted");
-		runGit(git, gitScheduler, ["worktree", "remove", "--force", mutationRoot + "/linked-worktree"], mutationRoot, 76505);
+		runGit(git, gitScheduler, ["worktree", "remove", "--force", worktreeTarget], mutationRoot, 76505);
 		var createBranchResult = applyOperation(mutationHandle, gitScheduler, ScmOperation.CreateBranch("scm-branch-test"), 7652);
 		require(createBranchResult.error == null && runGit(git, gitScheduler, ["symbolic-ref", "--short", "HEAD"], mutationRoot, 7653).stdout.toString() == "scm-branch-test\n",
 			"Git branch creation did not create and check out the requested branch");
@@ -922,17 +932,60 @@ class ScmGitTestMain {
 			"a staged submodule outside the folder was committed");
 		runGit(git, gitScheduler, ["rm", "-q", "--cached", "vendor-module"], mutationRoot, 77135);
 		runGit(git, gitScheduler, ["config", "--unset", "diff.ignoreSubmodules"], mutationRoot, 77136);
-		// With a commit hook the provider runs `git commit` after the check, so the hook still runs.
+		// Commit hooks run on the atomic path too: pre-commit, commit-msg and post-commit all execute, while an
+		// outside file staged after the check still cannot slip into the commit.
 		var scopedHooks = fixtureBase + "/scoped-hooks";
 		FileSystem.createDirectory(scopedHooks);
 		File.saveBytes(scopedHooks + "/pre-commit", Bytes.ofString("#!/bin/sh\necho ran > \"$(git rev-parse --absolute-git-dir)/scoped-hook-ran\"\nexit 0\n"));
-		if (Sys.systemName() != "Windows") require(Sys.command("chmod", ["+x", scopedHooks + "/pre-commit"]) == 0, "the pre-commit hook could not be made executable");
+		File.saveBytes(scopedHooks + "/commit-msg", Bytes.ofString("#!/bin/sh\nprintf '\\n\\nSigned-off-by: Hook Test\\n' >> \"$1\"\nexit 0\n"));
+		File.saveBytes(scopedHooks + "/post-commit", Bytes.ofString("#!/bin/sh\necho posted > \"$(git rev-parse --absolute-git-dir)/scoped-post-hook-ran\"\nexit 0\n"));
+		if (Sys.systemName() != "Windows") {
+			for (hookName in ["pre-commit", "commit-msg", "post-commit"])
+				require(Sys.command("chmod", ["+x", scopedHooks + "/" + hookName]) == 0, "the " + hookName + " hook could not be made executable");
+		}
 		runGit(git, gitScheduler, ["config", "core.hooksPath", scopedHooks], mutationRoot, 77140);
-		var hooked = applyOperation(mutationHandle, gitScheduler, ScmOperation.ScopedCommit("Hooked", false, ["sub/"]), 77142);
+		File.saveContent(mutationRoot + "/scoped-outside.txt", "outside changed for hook test\n");
+		var hooked = scopedCommit(git, gitScheduler, mutationRoot, 77142, "Hooked", false,
+			function() { Sys.command("git", ["-C", mutationRoot, "add", "--", "scoped-outside.txt"]); });
 		var gitDirectory = StringTools.trim(runGit(git, gitScheduler, ["rev-parse", "--absolute-git-dir"], mutationRoot, 77143).stdout.toString());
-		require(hooked.error == null && lastSubject() == "Hooked\n" && FileSystem.exists(gitDirectory + "/scoped-hook-ran"),
-			"a folder-scoped commit skipped the repository's pre-commit hook: " + (hooked.error == null ? "" : hooked.error.message));
+		var hookedBody = runGit(git, gitScheduler, ["log", "-1", "--format=%B"], mutationRoot, 771431).stdout.toString();
+		var hookedNames = runGit(git, gitScheduler, ["show", "--name-only", "--format=", "HEAD"], mutationRoot, 771432).stdout.toString();
+		var hookedStillStaged = runGit(git, gitScheduler, ["diff", "--cached", "--name-only"], mutationRoot, 771433).stdout.toString();
+		require(hooked == null && lastSubject() == "Hooked\n"
+			&& FileSystem.exists(gitDirectory + "/scoped-hook-ran")
+			&& FileSystem.exists(gitDirectory + "/scoped-post-hook-ran")
+			&& hookedBody.indexOf("Signed-off-by: Hook Test") >= 0
+			&& StringTools.trim(hookedNames) == "sub/d.txt"
+			&& StringTools.trim(hookedStillStaged) == "scoped-outside.txt",
+			"a folder-scoped commit did not run hooks atomically: error=" + (hooked == null ? "none" : hooked.message)
+				+ ", names=" + hookedNames + ", staged=" + hookedStillStaged + ", body=" + hookedBody);
+		runGit(git, gitScheduler, ["reset", "-q", "--", "scoped-outside.txt"], mutationRoot, 771434);
+		// A pre-commit hook that stages an outside file is caught by the post-hook tree check.
+		File.saveBytes(scopedHooks + "/pre-commit", Bytes.ofString("#!/bin/sh\ngit add -- scoped-outside.txt\nexit 0\n"));
+		if (Sys.systemName() != "Windows") require(Sys.command("chmod", ["+x", scopedHooks + "/pre-commit"]) == 0, "could not chmod pre-commit");
+		File.saveContent(mutationRoot + "/sub/e.txt", "inside e\n");
+		runGit(git, gitScheduler, ["add", "--", "sub/e.txt"], mutationRoot, 771435);
+		var dirtyHook = applyOperation(mutationHandle, gitScheduler, ScmOperation.ScopedCommit("Dirty hook", false, ["sub/"]), 771436);
+		require(dirtyHook.error != null && dirtyHook.error.code == "outside_folder" && lastSubject() == "Hooked\n",
+			"a pre-commit hook that staged an outside file was allowed to commit");
+		runGit(git, gitScheduler, ["reset", "-q", "--", "scoped-outside.txt"], mutationRoot, 771437);
+		// A failing commit-msg hook aborts the atomic commit and reports its output.
+		File.saveBytes(scopedHooks + "/pre-commit", Bytes.ofString("#!/bin/sh\nexit 0\n"));
+		File.saveBytes(scopedHooks + "/commit-msg", Bytes.ofString("#!/bin/sh\necho EXOSUIT_COMMIT_MSG_REJECT >&2\nexit 1\n"));
+		if (Sys.systemName() != "Windows") {
+			require(Sys.command("chmod", ["+x", scopedHooks + "/pre-commit"]) == 0, "could not chmod pre-commit");
+			require(Sys.command("chmod", ["+x", scopedHooks + "/commit-msg"]) == 0, "could not chmod commit-msg");
+		}
+		var rejectedMsg = applyOperation(mutationHandle, gitScheduler, ScmOperation.ScopedCommit("Rejected", false, ["sub/"]), 771438);
+		require(rejectedMsg.error != null && rejectedMsg.error.message.indexOf("EXOSUIT_COMMIT_MSG_REJECT") >= 0 && lastSubject() == "Hooked\n",
+			"a failing commit-msg hook did not abort the atomic scoped commit");
+		runGit(git, gitScheduler, ["reset", "-q", "--", "sub/e.txt"], mutationRoot, 771439);
+		FileSystem.deleteFile(mutationRoot + "/sub/e.txt");
 		runGit(git, gitScheduler, ["config", "core.hooksPath", emptyHooks], mutationRoot, 77144);
+		// ScmError exposes the Git subprocess exit code directly (e.g. exit 1 for an unset config key).
+		var missingConfig = runGitResult(git, gitScheduler, ["config", "--get", "exosuit.missing.key"], mutationRoot, 771441, true);
+		require(missingConfig.error != null && missingConfig.error.exitCode == 1,
+			"ScmError did not expose exitCode 1 for an unset git config key: " + Std.string(missingConfig.error == null ? null : missingConfig.error.exitCode));
 		// With core.ignorecase unset the repository keeps the platform's rule: ignore case on Windows and macOS.
 		var savedCase = runGitResult(git, gitScheduler, ["config", "--get", "core.ignorecase"], mutationRoot, 77145, true);
 		if (savedCase.value != null) runGit(git, gitScheduler, ["config", "--unset", "core.ignorecase"], mutationRoot, 77146);

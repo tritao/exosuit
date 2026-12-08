@@ -72,13 +72,15 @@ class ExohostInventory {
 		Executables whose command lines exohost reads when scanning. `cmd.exe` is read only for its parent link (the live
 		session starts its live host, the editor, through `cmd /C`: hostedEditors follows it); it is never classified.
 	**/
-	public static inline var SCANNED_NAMES:String = "cmd.exe;hl.exe;hl;exosuit.exe;exosuit;exosuit-agent.exe;exosuit-agent;claude.exe;claude;codex.exe;codex;pi.exe;pi;node.exe;node;python.exe;python;python3.exe;python3;haxeon-lsp.exe;haxeon-lsp;haxeon.exe;haxeon";
+	public static inline var SCANNED_NAMES:String = "cmd.exe;hl.exe;hl;exosuit.exe;exosuit;exosuit-agent.exe;exosuit-agent;claude.exe;claude;codex.exe;codex;pi.exe;pi;agy.exe;agy;antigravity.exe;antigravity;node.exe;node;python.exe;python;python3.exe;python3;haxeon-lsp.exe;haxeon-lsp;haxeon.exe;haxeon";
 
 	public final processes:Array<ExohostProcess> = [];
 	public final snapshot:Array<ProcessInfo>;
 	public final scanning:Bool;
 	final self:Int;
 	final byPid:Map<Int, ProcessInfo> = new Map();
+	/** Pids of known terminal hosts in `processes`, maintained incrementally so `belowTerminalHost` allocates no map per scan entry. */
+	final terminalHostPids:Map<Int, Bool> = new Map();
 	/** False when this platform cannot list processes; records are then checked one pid at a time. */
 	final listed:Bool;
 	/** True for the daemon's inventory: it prunes stale records and persists adoptions. */
@@ -147,17 +149,30 @@ class ExohostInventory {
 
 	/** One-line summary used for the tray title and tooltip. */
 	public function summary():String {
-		var editorCount = editors().length, backgroundCount = background().length, orphanCount = orphans().length;
+		var editorCount = 0, backgroundCount = 0, orphanCount = 0, terminalCount = 0, sharedCount = 0, foreignCount = 0;
+		for (process in processes) {
+			if (process.orphaned)
+				orphanCount++;
+			if (process.shared)
+				sharedCount++;
+			if (process.source == Scanned) {
+				foreignCount++;
+				continue;
+			}
+			if (process.kind == ExohostKind.Editor)
+				editorCount++;
+			else if (!process.shared)
+				backgroundCount++;
+			if (process.kind == ExohostKind.TerminalHost)
+				terminalCount++;
+		}
 		var text = 'Exosuit: $editorCount ${editorCount == 1 ? "editor" : "editors"}, $backgroundCount background ${backgroundCount == 1 ? "process" : "processes"}';
 		if (orphanCount > 0)
 			text += ' ($orphanCount orphaned)';
-		var terminalCount = terminals().length;
 		if (terminalCount > 0)
 			text += ', $terminalCount ${terminalCount == 1 ? "terminal" : "terminals"}';
-		var sharedCount = shared().length;
 		if (sharedCount > 0)
 			text += ', $sharedCount shared with your builds';
-		var foreignCount = foreign().length;
 		if (foreignCount > 0)
 			text += ', $foreignCount not started by exosuit';
 		return text;
@@ -291,6 +306,8 @@ class ExohostInventory {
 				group: OtherGroup,
 				terminal: null
 			});
+			if (record.kind == ExohostKind.TerminalHost)
+				terminalHostPids.set(info.pid, true);
 		}
 	}
 
@@ -345,6 +362,8 @@ class ExohostInventory {
 				terminal: null
 			};
 			processes.push(process);
+			if (found.kind == ExohostKind.TerminalHost)
+				terminalHostPids.set(info.pid, true);
 			if ((owner != null || ownHost) && maintain)
 				persistAdoption(process);
 		}
@@ -446,13 +465,8 @@ class ExohostInventory {
 	}
 
 	/** True when `info` runs in a terminal (ExohostLineage.belowTerminalHost): the user's program, never listed by kind. */
-	function belowTerminalHost(info:ProcessInfo):Bool {
-		var hosts = new Map<Int, Bool>();
-		for (process in processes)
-			if (process.kind == ExohostKind.TerminalHost)
-				hosts.set(process.pid, true);
-		return lineage.belowTerminalHost(info, hosts);
-	}
+	function belowTerminalHost(info:ProcessInfo):Bool
+		return lineage.belowTerminalHost(info, terminalHostPids);
 
 	/** Lists `info` as exosuit's `kind`: a scanned entry for it is adopted, a missing one added. Registered ones stay. */
 	function adoptChain(info:ProcessInfo, kind:ExohostKind, owner:Null<Int>):Void {

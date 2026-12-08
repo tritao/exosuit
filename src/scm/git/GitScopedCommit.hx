@@ -6,19 +6,21 @@ import scm.ScmFolderScope;
 import scm.ScmJob;
 import scm.ScmJobResult;
 import sys.FileSystem;
+import sys.io.File;
 
 /**
 	A commit that may only change paths under repository-relative folders (ScmOperation.ScopedCommit).
 
 	It snapshots the index with `write-tree`, compares that tree with every parent the new commit gets (HEAD, or with
 	amend HEAD's own parents, so an amended merge is compared with each side), and refuses when a path outside the
-	folders differs, submodules included. Without commit hooks, signing or a `commit.cleanup` setting it then commits
+	folders differs, submodules included. Without signing or a non-default `commit.cleanup` setting it runs Git's commit
+	hooks (`pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-rewrite` on amend, and `post-commit`) directly via
+	`git hook run` on the atomic path (Git 2.36+), re-snapshots and re-checks the tree after `pre-commit`, then commits
 	that exact tree with `commit-tree` and moves HEAD with `update-ref` against the HEAD it started from (the zero id on
-	an unborn branch), so nothing staged meanwhile can enter and a HEAD that moved fails the commit. With a pre-commit,
-	prepare-commit-msg, commit-msg or post-commit hook (post-rewrite too for an amend), `commit.gpgsign` or a
-	`commit.cleanup` setting, it runs `git commit` right after the check instead, so those behave as usual; a change
-	staged between the check and that commit (by a hook or another process) is not caught then. It refuses to commit
-	while a merge, cherry-pick, revert or rebase is in progress, since the commit would drop that operation's state.
+	an unborn branch), so nothing staged meanwhile can enter and a HEAD that moved fails the commit. With `commit.gpgsign`,
+	a non-default `commit.cleanup` setting, or commit hooks on Git older than 2.36, it runs `git commit` right after the
+	check instead. It refuses to commit while a merge, cherry-pick, revert or rebase is in progress, since the commit
+	would drop that operation's state.
 **/
 class GitScopedCommit {
 	static final COMMIT_HOOKS:Array<String> = ["pre-commit", "prepare-commit-msg", "commit-msg", "post-commit"];
@@ -40,6 +42,9 @@ class GitScopedCommit {
 	var head:Null<String>;
 	var tree:String = "";
 	var parents:Array<String> = [];
+	var hooksDir:String = "";
+	var commitEditMsgPath:String = "";
+	var postRewriteFile:Null<String> = null;
 	/** Runs after the tree passed the check and before the commit is written; tests use it to race the commit. */
 	final afterCheck:Null<Void->Void>;
 
@@ -57,18 +62,40 @@ class GitScopedCommit {
 			return fail("outside_folder", folder + " is not a plain repository folder");
 		var arguments = ["rev-parse"];
 		for (name in OPERATION_STATE) { arguments.push("--git-path"); arguments.push(name); }
+		arguments.push("--git-path"); arguments.push("hooks");
+		arguments.push("--git-path"); arguments.push("COMMIT_EDITMSG");
 		run(arguments, null, function(output) {
 			var paths = StringTools.replace(output.toString(), "\r", "").split("\n");
 			for (index in 0...OPERATION_STATE.length) {
-				var path = index < paths.length ? StringTools.trim(paths[index]) : "";
+				var path = index < paths.length ? resolveGitPath(paths[index]) : "";
 				if (path.length == 0) continue;
-				if (!haxe.io.Path.isAbsolute(path)) path = root + "/" + path;
 				if (FileSystem.exists(path))
 					return fail(OPERATION_IN_PROGRESS, OPERATION_NAMES[index] + " is in progress, so this folder's changes cannot be committed on their own.");
 			}
+			var hooksIndex = OPERATION_STATE.length;
+			hooksDir = hooksIndex < paths.length ? resolveGitPath(paths[hooksIndex]) : "";
+			commitEditMsgPath = hooksIndex + 1 < paths.length ? resolveGitPath(paths[hooksIndex + 1]) : "";
 			readHead();
 		});
 	}
+
+	function resolveGitPath(raw:String):String {
+		var path = StringTools.trim(raw);
+		if (path.length == 0) return "";
+		path = StringTools.replace(path, "\\", "/");
+		return haxe.io.Path.isAbsolute(path) ? path : root + "/" + path;
+	}
+
+	function hasHook(name:String):Bool
+		return hooksDir.length > 0 && FileSystem.exists(hooksDir + "/" + name);
+
+	function hasAnyHook():Bool {
+		for (name in COMMIT_HOOKS) if (hasHook(name)) return true;
+		return amend && hasHook("post-rewrite");
+	}
+
+	function canRunHooks():Bool
+		return process.version == null || process.version.supportsHookRun();
 
 	function readHead():Void {
 		// A missing HEAD is an unborn branch: a first commit has no parents and there is nothing to amend.
@@ -80,55 +107,80 @@ class GitScopedCommit {
 				head = null;
 				if (amend) return fail("nothing_to_amend", "There is no commit to amend yet on this branch");
 				parents = [];
-				writeTree();
+				writeTree(true);
 			} else if (!amend) {
 				parents = [current];
-				writeTree();
+				writeTree(true);
 			} else run(["rev-parse", current + "^@"], null, function(output) {
 				parents = [for (line in output.toString().split("\n")) if (StringTools.trim(line).length > 0) StringTools.trim(line)];
-				writeTree();
+				writeTree(true);
 			});
 		});
 	}
 
 	public function cancel():Void {
 		done = true;
+		cleanupTempFiles();
 		var running = child;
 		if (running != null) running.cancel();
 	}
 
-	function writeTree():Void run(["write-tree"], null, function(output) {
+	function writeTree(allowPreCommit:Bool):Void run(["write-tree"], null, function(output) {
 		tree = StringTools.trim(output.toString());
-		checkParents(0, []);
+		checkParents(0, [], allowPreCommit);
 	});
 
 	/** Collects the paths in which the tree differs from each parent, then checks them against the folders. */
-	function checkParents(index:Int, changed:Array<String>):Void {
+	function checkParents(index:Int, changed:Array<String>, allowPreCommit:Bool):Void {
 		if (index < parents.length) {
-			run(["diff-tree", "-r", "-z", "--name-only", "--no-renames", "--ignore-submodules=none", parents[index], tree], null,
-				function(output) checkParents(index + 1, changed.concat(GitScopedCommit.names(output))));
+			run(["diff-tree", "-r", "-z", "--name-only", "--no-renames", "--ignore-submodules=none", parents[index], tree], null, function(output) {
+				for (name in GitScopedCommit.names(output)) changed.push(name);
+				checkParents(index + 1, changed, allowPreCommit);
+			});
 			return;
 		}
 		if (parents.length == 0) {
-			run(["ls-tree", "-r", "-z", "--name-only", "--full-tree", tree], null, output -> checked(GitScopedCommit.names(output)));
+			run(["ls-tree", "-r", "-z", "--name-only", "--full-tree", tree], null, output -> checked(GitScopedCommit.names(output), allowPreCommit));
 			return;
 		}
-		checked(changed);
+		checked(changed, allowPreCommit);
 	}
 
-	function checked(changed:Array<String>):Void {
+	function checked(changed:Array<String>, allowPreCommit:Bool):Void {
 		if (!amend && changed.length == 0) return fail("nothing_staged", "There are no staged changes to commit");
 		var outside = ScmFolderScope.outside(changed, folders, ignoreCase);
 		if (outside.length > 0) {
 			var what = amend ? "Changes in the commit being amended" : "Staged changes";
 			return fail(ScmFolderScope.OUTSIDE_FOLDER, ScmFolderScope.refusal(what, outside, folders));
 		}
-		var seam = afterCheck;
-		if (seam != null) seam();
-		usesCommitCommand(function(porcelain) porcelain ? commitCommand() : commitTree());
+		if (!allowPreCommit) {
+			afterTreeChecked();
+			return;
+		}
+		usesCommitCommand(function(porcelain) {
+			if (porcelain) {
+				var seam = afterCheck;
+				if (seam != null) seam();
+				commitCommand();
+				return;
+			}
+			if (hasHook("pre-commit")) {
+				// Run pre-commit on the atomic path, then re-snapshot and re-check the tree so a hook's formatting inside
+				// the folders enters the commit while any file staged outside the folders is still refused.
+				run(["hook", "run", "--ignore-missing", "pre-commit"], null, _ -> writeTree(false));
+				return;
+			}
+			afterTreeChecked();
+		});
 	}
 
-	/** Whether hooks, signing or a message cleanup setting need `git commit` to apply them. */
+	function afterTreeChecked():Void {
+		var seam = afterCheck;
+		if (seam != null) seam();
+		prepareMessage(commitTree);
+	}
+
+	/** Whether signing, a non-default message cleanup setting, or hooks on Git < 2.36 need `git commit`. */
 	function usesCommitCommand(next:Bool->Void):Void {
 		git(["config", "--type=bool", "--get", "commit.gpgsign"], null, function(signing) {
 			var value = signing.value;
@@ -136,14 +188,34 @@ class GitScopedCommit {
 			git(["config", "--get", "commit.cleanup"], null, function(cleanup) {
 				var mode = cleanup.value;
 				if (cleanup.error == null && mode != null && StringTools.trim(mode.stdout.toString()) != "default") return next(true);
-				run(["rev-parse", "--git-path", "hooks"], null, function(output) {
-					var hooks = StringTools.trim(output.toString());
-					if (!haxe.io.Path.isAbsolute(hooks)) hooks = root + "/" + hooks;
-					for (name in COMMIT_HOOKS) if (FileSystem.exists(hooks + "/" + name)) return next(true);
-					next(amend && FileSystem.exists(hooks + "/post-rewrite"));
-				});
+				next(!canRunHooks() && hasAnyHook());
 			});
 		});
+	}
+
+	function prepareMessage(next:String->Void):Void {
+		var runPrepare = hasHook("prepare-commit-msg");
+		var runCommitMsg = hasHook("commit-msg");
+		if (!runPrepare && !runCommitMsg) {
+			next(message);
+			return;
+		}
+		if (commitEditMsgPath.length == 0) return fail("operation_failed", "Git did not return a commit message path");
+		try File.saveContent(commitEditMsgPath, message) catch (failure:Dynamic) {
+			return fail("operation_failed", "Could not write commit message for Git hook: " + Std.string(failure));
+		}
+		function readResult():Void {
+			try next(File.getContent(commitEditMsgPath)) catch (failure:Dynamic) {
+				fail("operation_failed", "Could not read commit message after Git hook: " + Std.string(failure));
+			}
+		}
+		function maybeCommitMsg():Void {
+			if (!runCommitMsg) { readResult(); return; }
+			run(["hook", "run", "--ignore-missing", "commit-msg", "--", commitEditMsgPath], null, _ -> readResult());
+		}
+		if (runPrepare)
+			run(["hook", "run", "--ignore-missing", "prepare-commit-msg", "--", commitEditMsgPath, "message"], null, _ -> maybeCommitMsg());
+		else maybeCommitMsg();
 	}
 
 	function commitCommand():Void {
@@ -152,8 +224,8 @@ class GitScopedCommit {
 		run(arguments, Bytes.ofString(message), _ -> succeed());
 	}
 
-	function commitTree():Void {
-		run(["stripspace"], Bytes.ofString(message), function(cleaned) {
+	function commitTree(rawMessage:String):Void {
+		run(["stripspace"], Bytes.ofString(rawMessage), function(cleaned) {
 			var text = cleaned.toString();
 			if (StringTools.trim(text).length == 0) return fail("empty_commit_message", "Commit message cannot be empty");
 			var arguments = ["commit-tree", tree];
@@ -168,8 +240,9 @@ class GitScopedCommit {
 				git(["update-ref", "-m", reason, "HEAD", commit, expected], null, function(moved) {
 					var error = moved.error;
 					if (error != null) return fail("head_moved",
-						"The branch changed while committing, so nothing was committed. Refresh and try again. (" + error.message + ")");
-					succeed();
+						"The branch changed while committing, so nothing was committed. Refresh and try again. (" + error.message + ")",
+						error.exitCode);
+					runPostHooks(previous, commit);
 				});
 			}, environment);
 			if (!amend) { write(null); return; }
@@ -183,6 +256,35 @@ class GitScopedCommit {
 				write(author);
 			});
 		});
+	}
+
+	/** Post-commit and post-rewrite hooks run after HEAD moves; their exit code never fails an already-created commit. */
+	function runPostHooks(previous:Null<String>, commit:String):Void {
+		function maybePostCommit():Void {
+			if (!hasHook("post-commit")) { succeed(); return; }
+			git(["hook", "run", "--ignore-missing", "post-commit"], null, _ -> succeed());
+		}
+		if (amend && previous != null && hasHook("post-rewrite") && commitEditMsgPath.length > 0) {
+			var rewriteFile = commitEditMsgPath + ".post-rewrite";
+			try {
+				File.saveContent(rewriteFile, previous + " " + commit + "\n");
+				postRewriteFile = rewriteFile;
+				git(["hook", "run", "--ignore-missing", "--to-stdin=" + rewriteFile, "post-rewrite", "--", "amend"], null, function(_) {
+					cleanupTempFiles();
+					maybePostCommit();
+				});
+				return;
+			} catch (_:Dynamic) {
+				cleanupTempFiles();
+			}
+		}
+		maybePostCommit();
+	}
+
+	function cleanupTempFiles():Void {
+		var file = postRewriteFile;
+		postRewriteFile = null;
+		if (file != null) try FileSystem.deleteFile(file) catch (_:Dynamic) {}
 	}
 
 	/** GIT_AUTHOR_* from a raw commit's `author Name <email> 1700000000 +0100` header line. */
@@ -201,20 +303,22 @@ class GitScopedCommit {
 	function succeed():Void {
 		if (done) return;
 		done = true;
+		cleanupTempFiles();
 		complete(amend ? "Amended commit" : "Created commit", null);
 	}
 
-	function fail(code:String, message:String):Void {
+	function fail(code:String, message:String, ?exitCode:Int):Void {
 		if (done) return;
 		done = true;
-		complete(null, new ScmError(code, message));
+		cleanupTempFiles();
+		complete(null, new ScmError(code, message, false, exitCode));
 	}
 
 	/** Runs Git and passes its stdout on, or fails the commit with Git's error. */
 	function run(arguments:Array<String>, input:Null<Bytes>, next:Bytes->Void, ?environment:Map<String, String>):Void {
 		git(arguments, input, function(result) {
 			var value = result.value, error = result.error;
-			if (error != null) return fail(error.code, error.message);
+			if (error != null) return fail(error.code, error.message, error.exitCode);
 			if (value == null) return fail("operation_failed", "Git returned nothing for " + arguments[0]);
 			next(value.stdout);
 		}, environment);

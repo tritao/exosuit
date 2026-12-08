@@ -39,10 +39,11 @@ typedef ExohostRemoteActions = {
 
 /**
 	The tray menu: a title with counts, processes grouped by editor (terminal hosts, orphans, then processes
-	exosuit did not start, last), remote access, then bulk actions. Bulk actions cover only exosuit's processes; one not
-	started by exosuit can still be terminated from its own submenu. Terminal hosts are ended by "Terminate all
-	background processes", "End all terminals" (and its per-workspace entries), their own submenus and the full Quit,
-	which says how many it ends; "Quit, keep terminals running" leaves them.
+	exosuit did not start, last), remote access, then bulk actions. Bulk actions and per-process Terminate cover only
+	exosuit's processes; one not started by exosuit is shown as a disabled label without Terminate (it can still be ended
+	by pid from the CLI). Terminal hosts are ended by "Terminate all background processes", "End all terminals" (and its
+	per-workspace entries), their own submenus and the full Quit, which says how many it ends; "Quit, keep terminals
+	running" leaves them.
 **/
 class ExohostMenuModel {
 	static inline var GROUP_LIMIT:Int = 30;
@@ -63,6 +64,10 @@ class ExohostMenuModel {
 				continue;
 			}
 			var target = process;
+			if (process.source == Scanned) {
+				menu.item("    " + ExohostReport.label(process), null, 0);
+				continue;
+			}
 			var entry = menu.submenu("    " + ExohostReport.label(process), 0);
 			var source = ExohostReport.sourceNote(process);
 			if (source.length > 0)

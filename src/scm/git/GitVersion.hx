@@ -13,6 +13,9 @@ class GitVersion {
 
 	public function supportsScm():Bool return major > 2 || (major == 2 && minor >= 25);
 
+	/** `git hook run` was added in Git 2.36. */
+	public function supportsHookRun():Bool return major > 2 || (major == 2 && minor >= 36);
+
 	public function toString():String return '$major.$minor.$patch';
 
 	public static function parse(output:String):Null<GitVersion> {

@@ -44,6 +44,9 @@ extern function releaseLock(lock:ExohostLockHandle):Void;
 **/
 class ExohostDaemon {
 	static inline var REFRESH_SECONDS:Float = 10;
+	/** Cap unattached transient control connections so misbehaving local clients cannot grow `clients` without bound. */
+	static inline var MAX_CLIENTS:Int = 128;
+	static inline var MAX_REFUSED_ATTACHES:Int = 64;
 
 	final runtime:Runtime;
 	final hub:NativeRpcHub;
@@ -184,12 +187,33 @@ class ExohostDaemon {
 				try hub.forget(mainListener) catch (_:Dynamic) {}
 			mainListener = null;
 			listenFailed = false;
-			mainListener = hub.listen(NativeRpcHub.local(ExohostPaths.endpoint()), function(transport) clients.push(transport),
+			mainListener = hub.listen(NativeRpcHub.local(ExohostPaths.endpoint()), acceptClient,
 				function() listenFailed = true);
 		} catch (error:Dynamic) {
 			return Std.string(error);
 		}
 		return null;
+	}
+
+	function acceptClient(transport:NativeRpcTransport):Void {
+		if (clients.length >= MAX_CLIENTS) {
+			var i = clients.length;
+			while (i-- > 0)
+				if (!clients[i].isOpen())
+					clients.splice(i, 1);
+		}
+		if (clients.length >= MAX_CLIENTS) {
+			try transport.close() catch (_:Dynamic) {}
+			return;
+		}
+		clients.push(transport);
+	}
+
+	function isWaiting(client:NativeRpcTransport):Bool {
+		for (item in waiting)
+			if (item.client == client)
+				return true;
+		return false;
 	}
 
 	function loop():Void {
@@ -468,7 +492,7 @@ class ExohostDaemon {
 				clients.splice(index, 1);
 				continue;
 			}
-			if (Lambda.exists(waiting, function(item) return item.client == client))
+			if (isWaiting(client))
 				continue;
 			var count = 0;
 			while (count < 32 && client.isOpen()) {
@@ -488,9 +512,12 @@ class ExohostDaemon {
 					clients.splice(index, 1);
 					var accepted = op == "editor-attach" ? directory.attach(client, request)
 						: op == "service-spare" ? services.linkSpare(client, request) : services.attach(client, request);
-					if (!accepted)
-						refusedAttaches.push({transport: client, until: Sys.time() + 2}); // closed later, so the reply is read first
-					else if (op == "editor-attach" && quitting != null && !quitAsked(ExohostRecords.intField(request, "pid")))
+					if (!accepted) {
+						if (refusedAttaches.length >= MAX_REFUSED_ATTACHES)
+							try client.close() catch (_:Dynamic) {}
+						else
+							refusedAttaches.push({transport: client, until: Sys.time() + 2}); // closed later, so the reply is read first
+					} else if (op == "editor-attach" && quitting != null && !quitAsked(ExohostRecords.intField(request, "pid")))
 						cancelQuit(); // A window the quit did not ask to close: the user started Exosuit again.
 					count = 0;
 					break;
