@@ -310,8 +310,8 @@ class WorkspaceScmService {
 		try operation = decodeOperation(request) catch (failure:Dynamic)
 			return failed(null, complete, WorkspaceErrorCodes.INVALID_INPUT, Std.string(failure));
 		switch operation {
-			case CreateWorktree(_, _):
-				if (!worktreeInScope(request.repository)) return failed(null, complete, "invalid_directory", "Worktrees must be created inside the workspace");
+			case CreateWorktree(directory, _):
+				if (!worktreeInScope(request.repository, directory)) return failed(null, complete, "invalid_directory", "Worktrees must be created inside the workspace");
 			case _:
 		}
 		if (!makeRoom()) return failed(null, complete, "operation_limit", "SCM operation history is full");
@@ -435,12 +435,25 @@ class WorkspaceScmService {
 			remotes: features.remotes, stash: features.stash, worktrees: features.worktrees && worktreeInScope(value.id), originRead: value.providerId == "git"};
 	}
 
-	function worktreeInScope(id:String):Bool {
+	function worktreeInScope(id:String, ?directory:String):Bool {
 		var repository = core.repository(id), mapped = repositoryRoots.get(id);
 		if (repository == null || mapped == null) return false;
+		var repoRoot = normalize(repository.root);
+		var container = scm.git.GitScmRepositoryHandle.worktreeContainer(repoRoot);
+		if (container == null) return false;
+		var resolvedContainer = sys.FileSystem.exists(container) ? normalize(container) : container;
+		var target:Null<String> = null, resolvedTarget:String = "";
+		if (directory != null) {
+			target = scm.git.GitScmRepositoryHandle.worktreePath(repoRoot, directory);
+			if (target == null) return false;
+			resolvedTarget = sys.FileSystem.exists(target) ? normalize(target) : target;
+		}
 		for (rootId in mapped) {
 			var root = rootsById.get(rootId);
-			if (root != null && within(root.path, normalize(repository.root))) return true;
+			if (root == null || !within(root.path, repoRoot)) continue;
+			if (!within(root.path, container) || !within(root.path, resolvedContainer)) continue;
+			if (target != null && (!within(root.path, target) || !within(root.path, resolvedTarget))) continue;
+			return true;
 		}
 		return false;
 	}

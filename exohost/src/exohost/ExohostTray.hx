@@ -74,15 +74,17 @@ class ExohostMenu implements ExohostMenuModel.ExohostMenuSink {
 **/
 class ExohostActionTable {
 	static inline var MAX_MENUS:Int = 16;
+	/** Wrap before 32-bit signed overflow while leaving room for one menu; 0 is reserved by Win32 TrackPopupMenuEx. */
+	public static inline var WRAP_COMMAND:Int = 0x7fff0000;
 
 	final menus:Array<Map<Int, Void->Void>> = [];
 	public var nextCommand(default, null):Int = 1;
 
 	public function new() {}
 
-	/** Records a completed menu's action map and advances `nextCommand`; returns the map's command count. */
+	/** Records a shown menu's action map and advances `nextCommand` (wrapping before 32-bit signed overflow). */
 	public function push(actions:Map<Int, Void->Void>, nextId:Int):Void {
-		nextCommand = nextId;
+		nextCommand = (nextId <= 0 || nextId >= WRAP_COMMAND) ? 1 : nextId;
 		if (menus.length >= MAX_MENUS)
 			menus.shift();
 		menus.push(actions);
@@ -163,22 +165,26 @@ class ExohostTray {
 		Shows a menu built by `build` and returns at once; the choice arrives later as an event. On Windows NativeKit
 		runs the popup on its own thread, so the daemon keeps relaying frames and answering the CLI while it is open;
 		on macOS menus run on the main thread, so the daemon's loop pauses until the menu closes.
-		Existing actions are not cleared before showing, so a redundant show while a menu is open cannot invalidate
-		the open menu's choices.
+		Actions are only recorded when `nk_tray_show_menu` succeeds (`Result.Ok`), so a redundant show while a menu is
+		already open never evicts the open menu's choices.
 	**/
-	public function show(build:ExohostMenuModel.ExohostMenuSink->Void):Void {
+	public function show(build:ExohostMenuModel.ExohostMenuSink->Void):Bool {
 		var pending:Map<Int, Void->Void> = [];
 		var menu = NativeKit.nk_menu_create_checked(new MenuOptions());
+		var shown = false;
 		try {
 			var sink = new ExohostMenu(menu, pending, actions.nextCommand);
 			build(sink);
-			NativeKit.nk_tray_show_menu(tray.borrow(), menu.borrow());
-			actions.push(pending, sink.nextId);
+			if (NativeKit.nk_tray_show_menu(tray.borrow(), menu.borrow()) == Result.Ok) {
+				actions.push(pending, sink.nextId);
+				shown = true;
+			}
 		} catch (error:Dynamic) {
 			menu.close();
 			throw error;
 		}
 		menu.close();
+		return shown;
 	}
 
 	/** Runs the action for a chosen command id. */

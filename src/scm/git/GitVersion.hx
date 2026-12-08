@@ -16,6 +16,9 @@ class GitVersion {
 	/** `git hook run` was added in Git 2.36. */
 	public function supportsHookRun():Bool return major > 2 || (major == 2 && minor >= 36);
 
+	/** `git hook run --to-stdin` was added in Git 2.40. */
+	public function supportsHookRunStdin():Bool return major > 2 || (major == 2 && minor >= 40);
+
 	public function toString():String return '$major.$minor.$patch';
 
 	public static function parse(output:String):Null<GitVersion> {

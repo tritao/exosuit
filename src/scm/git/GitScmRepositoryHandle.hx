@@ -612,25 +612,58 @@ class GitScmRepositoryHandle implements ScmRepositoryHandle implements scm.ScmOr
 	}
 
 	/**
+		The sibling `<repo>-worktrees` container directory for a repository at `root`, or null when `root` is a
+		filesystem root, drive root, UNC share root, device-prefixed drive/volume root, contains `.`/`..` segments,
+		or has a basename containing `:`.
+	**/
+	public static function worktreeContainer(root:String):Null<String> {
+		if (root == null || root.length == 0) return null;
+		var normalized = StringTools.replace(root, "\\", "/");
+		while (normalized.length > 1 && StringTools.endsWith(normalized, "/"))
+			normalized = normalized.substring(0, normalized.length - 1);
+		if (normalized.length == 0 || normalized == "/") return null;
+		var lower = normalized.toLowerCase();
+		var rest = normalized;
+		var minSegments = 2;
+		if (StringTools.startsWith(lower, "//?/unc/") || StringTools.startsWith(lower, "//./unc/")) {
+			rest = normalized.substring(8);
+			minSegments = 3;
+		} else if (StringTools.startsWith(lower, "//?/") || StringTools.startsWith(lower, "//./")) {
+			rest = normalized.substring(4);
+			minSegments = 2;
+		} else if (StringTools.startsWith(normalized, "//")) {
+			rest = normalized.substring(2);
+			minSegments = 3;
+		} else if (StringTools.startsWith(normalized, "/")) {
+			rest = normalized.substring(1);
+			minSegments = 1;
+		}
+		var segments = rest.split("/");
+		if (segments.length < minSegments) return null;
+		for (segment in segments) {
+			if (segment.length == 0 || segment == "." || segment == "..") return null;
+		}
+		var name = segments[segments.length - 1];
+		if (name.indexOf(":") >= 0) return null;
+		var slash = normalized.lastIndexOf("/");
+		if (slash < 0) return null;
+		var parent = normalized.substring(0, slash);
+		return (parent.length == 0 ? "" : parent) + "/" + name + "-worktrees";
+	}
+
+	/**
 		Where a linked worktree named `directory` is placed for a repository at `root`: in a sibling
 		`<repo>-worktrees/<directory>` directory outside `root`, so the parent repository does not list it as untracked.
-		Returns null for an unsafe directory name or a filesystem root with no parent directory.
+		Returns null for an unsafe directory name or a root that has no valid sibling container.
 	**/
 	public static function worktreePath(root:String, directory:String):Null<String> {
-		if (root == null || root.length == 0) return null;
+		var container = worktreeContainer(root);
+		if (container == null) return null;
 		var safeName = directory != null && ~/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.match(directory)
 			&& directory.indexOf("..") < 0 && !StringTools.endsWith(directory, ".")
 			&& !~/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\..*)?$/i.match(directory);
 		if (!safeName) return null;
-		var normalized = StringTools.replace(root, "\\", "/");
-		while (normalized.length > 1 && StringTools.endsWith(normalized, "/"))
-			normalized = normalized.substring(0, normalized.length - 1);
-		var slash = normalized.lastIndexOf("/");
-		if (slash < 0) return null;
-		var parent = normalized.substring(0, slash);
-		var name = normalized.substring(slash + 1);
-		if (name.length == 0) return null;
-		return (parent.length == 0 ? "" : parent) + "/" + name + "-worktrees/" + directory;
+		return container + "/" + directory;
 	}
 
 	static function ensureDirectory(path:String):Bool {

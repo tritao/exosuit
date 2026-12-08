@@ -332,8 +332,10 @@ class AgentTabs {
   var nearest:Null<scm.ScmRepository> = null;
   for (repository in source.repositories()) {
    var features = source.features(repository.id);
+   var container = scm.git.GitScmRepositoryHandle.worktreeContainer(repository.root);
    if (repository.providerId == "git" && features != null && features.worktrees && source.canWrite(repository.id)
      && workspace.client.SessionFileScope.allowsRepository(root, record.cwd, repository.root, local, workspace.client.SessionLinkTarget.relativeWithin)
+     && workspace.client.SessionFileScope.allowsWorktreeDestination(root, container, local, workspace.client.SessionLinkTarget.relativeWithin)
      && source.snapshot(repository.id) != null && (nearest == null || repository.root.length > nearest.root.length)) nearest = repository;
   }
   return nearest;
@@ -363,7 +365,9 @@ class AgentTabs {
     var selected = sessionWorktreeRepository(resource, root);
     if (current == null || selected == null || selected.id != repository.id) { app.application.reportError("agent", "Repository is unavailable or changed"); return; }
     var destination = scm.git.GitScmRepositoryHandle.worktreePath(repository.root, directory);
-    if (destination == null) { app.application.reportError("agent", "Enter a valid worktree folder name"); return; }
+    if (destination == null || !workspace.client.SessionFileScope.allowsWorktreeDestination(root, destination, app.sourceControl.sessionLocalFiles(), workspace.client.SessionLinkTarget.relativeWithin)) {
+     app.application.reportError("agent", "Enter a valid worktree folder name"); return;
+    }
     source.apply(repository.id, workspace.client.WorkspaceIds.create("worktree"), current.revision,
       scm.ScmOperation.CreateWorktree(directory, branch), function(result) {
        if (result.error != null) { app.application.reportError("agent", result.error.message); app.requestFrame(); return; }
@@ -572,7 +576,7 @@ class AgentTabs {
    return;
   }
   var defaults:workspace.client.AgentSessionDefaults={provider:provider,model:null,effort:null,
-   permissionProfile:(provider == "claude" || provider == "antigravity") ? "default" : "supervised",directory:directory};
+   permissionProfile:(provider == "claude" || provider == "antigravity" || provider == "opencode") ? "default" : "supervised",directory:directory};
   if(provider == "codex") {
    var settings=app.application.settings.current,model=StringTools.trim(settings.codexDefaultModel);
    defaults.model=model == "" ? null : model;
@@ -601,7 +605,7 @@ class AgentTabs {
   var client=app.workbenchClient,catalog=client == null ? null : client.terminalCatalog();
   return catalog == null ? "" : catalog.workspaceRoot;
  }
- static function providerLabel(provider:String):String return provider == "claude" ? "Claude" : provider == "pi" ? "Pi" : provider == "antigravity" ? "Antigravity" : "Codex";
+ static function providerLabel(provider:String):String return provider == "claude" ? "Claude" : provider == "pi" ? "Pi" : provider == "antigravity" ? "Antigravity" : provider == "opencode" ? "OpenCode" : "Codex";
  function createAgentTerminal(provider:String, group:String, ?directory:String):Void {
   var client = app.workbenchClient, catalog = client == null ? null : client.terminalCatalog();
   if (catalog == null || catalog.agentProviders == null || catalog.agentProviders.indexOf(provider) < 0) {

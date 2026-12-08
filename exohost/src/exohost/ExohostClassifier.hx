@@ -38,8 +38,6 @@ class ExohostClassifier {
 			return result(ExohostKind.AgentProvider);
 		if (lowered.indexOf("--mode rpc") >= 0 && lowered.indexOf("pi-permissions-") >= 0)
 			return result(ExohostKind.AgentProvider);
-		if (isAntigravityProvider(exe, arguments))
-			return result(ExohostKind.AgentProvider);
 		// The language server: a bundle's `haxeon-lsp.hl`, or what `haxeon lsp` runs from its tool cache, `<haxeon>/out/tools/LspMain-<key>.hl`.
 		if (lowered.indexOf("haxeon-lsp") >= 0 || lowered.indexOf("/out/tools/lspmain-") >= 0)
 			return result(ExohostKind.LanguageServer);
@@ -52,40 +50,44 @@ class ExohostClassifier {
 		// name bridge and the profiler bridge.
 		if (lowered.indexOf(ExohostKinds.HELPER_MARKER) >= 0)
 			return result(ExohostKind.HelperProcess);
-		if (exe != "hl.exe" && exe != "hl" && exe.indexOf("exosuit") != 0)
+		if (exe == "hl.exe" || exe == "hl" || exe.indexOf("exosuit") == 0) {
+			if (lowered.indexOf("/haxeon/compiler/") >= 0 && lowered.indexOf(".hl") >= 0)
+				return result(ExohostKind.CompilerWorker);
+			if (lowered.indexOf("live-host.hl") >= 0)
+				return result(ExohostKind.LiveHost);
+			if (lowered.indexOf("haxeon-cli.hl") >= 0)
+				return lowered.indexOf("--live") >= 0 ? result(ExohostKind.LiveSession) : null;
+			var program = programIndex(arguments, ["exohost/build/host/main.hl", "exosuit-exohost.hl"]);
+			if (program >= 0)
+				return result(ExohostKind.Exohost);
+			program = programIndex(arguments, ["agent/build/host/main.hl", "exosuit-agent.hl"]);
+			if (program < 0 && (exe == "exosuit-agent.exe" || exe == "exosuit-agent"))
+				program = 0;
+			if (program >= 0) {
+				// The warm spare (`--spare`) until it adopts a workspace; its registry record then names the workspace.
+				if (arguments.indexOf("--spare") > program)
+					return result(ExohostKind.WorkspaceSpare);
+				// A workspace's service: `--workspace ID [--folder F]... [--scratch S]`. Its state folder and generation are
+				// in its registry record.
+				var workspace = arguments.indexOf("--workspace");
+				if (workspace < program)
+					return null;
+				return {
+					kind: ExohostKind.WorkspaceHost,
+					root: firstFolder(arguments),
+					stateDir: null,
+					generation: null,
+					workspace: at(arguments, workspace + 1),
+					terminalDir: null
+				};
+			}
+			if (programIndex(arguments, ["graphical/build/host/main.hl", "tools/exosuit.hl"]) >= 0 || exe == "exosuit.exe" || exe == "exosuit")
+				return result(ExohostKind.Editor);
 			return null;
-		if (lowered.indexOf("/haxeon/compiler/") >= 0 && lowered.indexOf(".hl") >= 0)
-			return result(ExohostKind.CompilerWorker);
-		if (lowered.indexOf("live-host.hl") >= 0)
-			return result(ExohostKind.LiveHost);
-		if (lowered.indexOf("haxeon-cli.hl") >= 0)
-			return lowered.indexOf("--live") >= 0 ? result(ExohostKind.LiveSession) : null;
-		var program = programIndex(arguments, ["exohost/build/host/main.hl", "exosuit-exohost.hl"]);
-		if (program >= 0)
-			return result(ExohostKind.Exohost);
-		program = programIndex(arguments, ["agent/build/host/main.hl", "exosuit-agent.hl"]);
-		if (program < 0 && (exe == "exosuit-agent.exe" || exe == "exosuit-agent"))
-			program = 0;
-		if (program >= 0) {
-			// The warm spare (`--spare`) until it adopts a workspace; its registry record then names the workspace.
-			if (arguments.indexOf("--spare") > program)
-				return result(ExohostKind.WorkspaceSpare);
-			// A workspace's service: `--workspace ID [--folder F]... [--scratch S]`. Its state folder and generation are
-			// in its registry record.
-			var workspace = arguments.indexOf("--workspace");
-			if (workspace < program)
-				return null;
-			return {
-				kind: ExohostKind.WorkspaceHost,
-				root: firstFolder(arguments),
-				stateDir: null,
-				generation: null,
-				workspace: at(arguments, workspace + 1),
-				terminalDir: null
-			};
 		}
-		if (programIndex(arguments, ["graphical/build/host/main.hl", "tools/exosuit.hl"]) >= 0 || exe == "exosuit.exe" || exe == "exosuit")
-			return result(ExohostKind.Editor);
+		// ACP agent providers (`agy acp`, `antigravity acp`, `opencode acp`, or script wrappers): evaluated after explicit Exosuit markers.
+		if (isAntigravityProvider(exe, arguments) || isOpenCodeProvider(exe, arguments))
+			return result(ExohostKind.AgentProvider);
 		return null;
 	}
 
@@ -164,28 +166,70 @@ class ExohostClassifier {
 	}
 
 	/** True for an Antigravity ACP provider launch (`agy acp`, `antigravity acp`, or a script wrapper running it with `acp`). */
-	static function isAntigravityProvider(exe:String, arguments:Array<String>):Bool {
-		var acpIndex = -1;
-		for (index in 1...arguments.length)
-			if (arguments[index].toLowerCase() == "acp") {
-				acpIndex = index;
+	static function isAntigravityProvider(exe:String, arguments:Array<String>):Bool
+		return isAcpProvider(exe, arguments, ["agy.exe", "agy", "antigravity.exe", "antigravity"],
+			["agy", "antigravity"], ["antigravity", "antigravity-cli", "agy"]);
+
+	/** True for an OpenCode ACP provider launch (`opencode acp`, or a script wrapper running it with `acp`). */
+	static function isOpenCodeProvider(exe:String, arguments:Array<String>):Bool
+		return isAcpProvider(exe, arguments, ["opencode.exe", "opencode"],
+			["opencode"], ["opencode", "opencode-ai", "opencode-cli"]);
+
+	static function isAcpProvider(exe:String, arguments:Array<String>, directExes:Array<String>,
+			scriptWords:Array<String>, packageNames:Array<String>):Bool {
+		if (directExes.indexOf(exe) >= 0)
+			return arguments.length >= 2 && arguments[1].toLowerCase() == "acp";
+		if (exe != "node.exe" && exe != "node" && exe != "python.exe" && exe != "python" && exe != "python3.exe" && exe != "python3")
+			return false;
+		var scriptIndex = 1;
+		while (scriptIndex < arguments.length && StringTools.startsWith(arguments[scriptIndex], "-")) {
+			var flag = arguments[scriptIndex].toLowerCase();
+			if (flag == "-e" || flag == "--eval" || flag == "-p" || flag == "--print" || flag == "-c" || flag == "-m")
+				return false;
+			scriptIndex++;
+		}
+		if (scriptIndex + 1 >= arguments.length || arguments[scriptIndex + 1].toLowerCase() != "acp")
+			return false;
+		return matchesAcpScript(arguments[scriptIndex], scriptWords, packageNames);
+	}
+
+	static function matchesAcpScript(rawScript:String, scriptWords:Array<String>, packageNames:Array<String>):Bool {
+		var normalized = StringTools.replace(rawScript, "\\", "/").toLowerCase();
+		var parts = [for (part in normalized.split("/")) if (part.length > 0) part];
+		if (parts.length == 0)
+			return false;
+		var base = parts[parts.length - 1];
+		var stem = base;
+		for (ext in [".exe", ".cmd", ".bat", ".js", ".mjs", ".cjs", ".py"]) {
+			if (StringTools.endsWith(stem, ext)) {
+				stem = stem.substr(0, stem.length - ext.length);
 				break;
 			}
-		if (acpIndex < 0)
-			return false;
-		if (exe == "agy.exe" || exe == "agy" || exe == "antigravity.exe" || exe == "antigravity")
-			return true;
-		for (index in 0...acpIndex) {
-			var value = StringTools.replace(arguments[index], "\\", "/").toLowerCase();
-			if (value.indexOf("antigravity") >= 0)
+		}
+		for (word in scriptWords) {
+			if (stem == word)
 				return true;
-			var base = Path.withoutDirectory(value);
-			if (base == "agy" || base == "agy.exe" || base == "agy.cmd" || base == "agy.js" || base == "agy.mjs" || base == "agy.cjs"
-				|| base == "agy.py")
+			if (word.length > 3 && hasScriptToken(stem, word))
 				return true;
 		}
-		return false;
+		var genericEntry = base == "cli.js" || base == "cli.mjs" || base == "cli.cjs"
+			|| base == "index.js" || base == "index.mjs" || base == "index.cjs"
+			|| base == "main.js" || base == "main.py";
+		if (!genericEntry || parts.length < 2)
+			return false;
+		var pkgIndex = parts.length - 2;
+		var parent = parts[pkgIndex];
+		if (parent == "bin" || parent == "dist" || parent == "build" || parent == "lib" || parent == "out" || parent == "src")
+			pkgIndex--;
+		if (pkgIndex < 0)
+			return false;
+		if (pkgIndex >= 1 && (parts[pkgIndex - 1] == "users" || parts[pkgIndex - 1] == "home"))
+			return false;
+		return packageNames.indexOf(parts[pkgIndex]) >= 0;
 	}
+
+	static function hasScriptToken(stem:String, word:String):Bool
+		return ~/[-_.]+/.split(stem).indexOf(word) >= 0;
 
 	static function result(kind:ExohostKind):ExohostClassification
 		return {kind: kind, root: null, stateDir: null, generation: null, workspace: null, terminalDir: null};

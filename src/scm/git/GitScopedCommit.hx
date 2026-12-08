@@ -14,13 +14,14 @@ import sys.io.File;
 	It snapshots the index with `write-tree`, compares that tree with every parent the new commit gets (HEAD, or with
 	amend HEAD's own parents, so an amended merge is compared with each side), and refuses when a path outside the
 	folders differs, submodules included. Without signing or a non-default `commit.cleanup` setting it runs Git's commit
-	hooks (`pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-rewrite` on amend, and `post-commit`) directly via
-	`git hook run` on the atomic path (Git 2.36+), re-snapshots and re-checks the tree after `pre-commit`, then commits
-	that exact tree with `commit-tree` and moves HEAD with `update-ref` against the HEAD it started from (the zero id on
-	an unborn branch), so nothing staged meanwhile can enter and a HEAD that moved fails the commit. With `commit.gpgsign`,
-	a non-default `commit.cleanup` setting, or commit hooks on Git older than 2.36, it runs `git commit` right after the
-	check instead. It refuses to commit while a merge, cherry-pick, revert or rebase is in progress, since the commit
-	would drop that operation's state.
+	hooks (`pre-commit`, `prepare-commit-msg`, `commit-msg`, `post-commit`, and `post-rewrite` on amend) directly via
+	`git hook run` on the atomic path (Git 2.36+, or Git 2.40+ when `post-rewrite` needs `--to-stdin`), re-snapshots and
+	re-checks the tree after `pre-commit`, then commits that exact tree with `commit-tree` and moves HEAD with
+	`update-ref` against the HEAD it started from (the zero id on an unborn branch), so nothing staged meanwhile can
+	enter and a HEAD that moved fails the commit. With `commit.gpgsign`, a non-default `commit.cleanup` setting, or
+	commit hooks when the probed Git version cannot run them directly, it runs `git commit` right after the check
+	instead. It refuses to commit while a merge, cherry-pick, revert or rebase is in progress, since the commit would
+	drop that operation's state.
 **/
 class GitScopedCommit {
 	static final COMMIT_HOOKS:Array<String> = ["pre-commit", "prepare-commit-msg", "commit-msg", "post-commit"];
@@ -28,6 +29,7 @@ class GitScopedCommit {
 	public static inline final OPERATION_IN_PROGRESS:String = "operation_in_progress";
 	static final OPERATION_STATE:Array<String> = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply"];
 	static final OPERATION_NAMES:Array<String> = ["A merge", "A cherry-pick", "A revert", "A rebase", "A rebase"];
+	static var nextTempId:Int = 0;
 
 	final process:GitProcess;
 	final root:String;
@@ -95,7 +97,15 @@ class GitScopedCommit {
 	}
 
 	function canRunHooks():Bool
-		return process.version == null || process.version.supportsHookRun();
+		return process.version != null && process.version.supportsHookRun();
+
+	function canRunStdinHooks():Bool
+		return process.version != null && process.version.supportsHookRunStdin();
+
+	function needsPorcelainForHooks():Bool {
+		if (amend && hasHook("post-rewrite") && !canRunStdinHooks()) return true;
+		return hasAnyHook() && !canRunHooks();
+	}
 
 	function readHead():Void {
 		// A missing HEAD is an unborn branch: a first commit has no parents and there is nothing to amend.
@@ -120,9 +130,10 @@ class GitScopedCommit {
 
 	public function cancel():Void {
 		done = true;
-		cleanupTempFiles();
 		var running = child;
+		child = null;
 		if (running != null) running.cancel();
+		cleanupTempFiles();
 	}
 
 	function writeTree(allowPreCommit:Bool):Void run(["write-tree"], null, function(output) {
@@ -180,7 +191,7 @@ class GitScopedCommit {
 		prepareMessage(commitTree);
 	}
 
-	/** Whether signing, a non-default message cleanup setting, or hooks on Git < 2.36 need `git commit`. */
+	/** Whether signing, a non-default message cleanup setting, or hooks unsupported on this Git version need `git commit`. */
 	function usesCommitCommand(next:Bool->Void):Void {
 		git(["config", "--type=bool", "--get", "commit.gpgsign"], null, function(signing) {
 			var value = signing.value;
@@ -188,7 +199,7 @@ class GitScopedCommit {
 			git(["config", "--get", "commit.cleanup"], null, function(cleanup) {
 				var mode = cleanup.value;
 				if (cleanup.error == null && mode != null && StringTools.trim(mode.stdout.toString()) != "default") return next(true);
-				next(!canRunHooks() && hasAnyHook());
+				next(needsPorcelainForHooks());
 			});
 		});
 	}
@@ -201,7 +212,8 @@ class GitScopedCommit {
 			return;
 		}
 		if (commitEditMsgPath.length == 0) return fail("operation_failed", "Git did not return a commit message path");
-		try File.saveContent(commitEditMsgPath, message) catch (failure:Dynamic) {
+		var initialMessage = StringTools.endsWith(message, "\n") ? message : message + "\n";
+		try File.saveContent(commitEditMsgPath, initialMessage) catch (failure:Dynamic) {
 			return fail("operation_failed", "Could not write commit message for Git hook: " + Std.string(failure));
 		}
 		function readResult():Void {
@@ -258,27 +270,31 @@ class GitScopedCommit {
 		});
 	}
 
-	/** Post-commit and post-rewrite hooks run after HEAD moves; their exit code never fails an already-created commit. */
+	/** Post-commit and post-rewrite hooks run after HEAD moves (in standard Git order); their exit code never fails an already-created commit. */
 	function runPostHooks(previous:Null<String>, commit:String):Void {
-		function maybePostCommit():Void {
-			if (!hasHook("post-commit")) { succeed(); return; }
-			git(["hook", "run", "--ignore-missing", "post-commit"], null, _ -> succeed());
-		}
-		if (amend && previous != null && hasHook("post-rewrite") && commitEditMsgPath.length > 0) {
-			var rewriteFile = commitEditMsgPath + ".post-rewrite";
-			try {
-				File.saveContent(rewriteFile, previous + " " + commit + "\n");
-				postRewriteFile = rewriteFile;
-				git(["hook", "run", "--ignore-missing", "--to-stdin=" + rewriteFile, "post-rewrite", "--", "amend"], null, function(_) {
+		function maybePostRewrite():Void {
+			if (amend && previous != null && hasHook("post-rewrite") && canRunStdinHooks() && commitEditMsgPath.length > 0) {
+				var suffix = Sys.getPid() + "-" + (++nextTempId) + "-" + Std.string(Std.int((Sys.time() * 1000) % 1000000000));
+				var rewriteFile = commitEditMsgPath + ".post-rewrite." + suffix;
+				try {
+					File.saveContent(rewriteFile, previous + " " + commit + "\n");
+					postRewriteFile = rewriteFile;
+					git(["hook", "run", "--ignore-missing", "--to-stdin=" + rewriteFile, "post-rewrite", "--", "amend"], null, function(_) {
+						cleanupTempFiles();
+						succeed();
+					});
+					return;
+				} catch (_:Dynamic) {
 					cleanupTempFiles();
-					maybePostCommit();
-				});
-				return;
-			} catch (_:Dynamic) {
-				cleanupTempFiles();
+				}
 			}
+			succeed();
 		}
-		maybePostCommit();
+		if (!hasHook("post-commit")) {
+			maybePostRewrite();
+			return;
+		}
+		git(["hook", "run", "--ignore-missing", "post-commit"], null, _ -> maybePostRewrite());
 	}
 
 	function cleanupTempFiles():Void {

@@ -44,6 +44,7 @@ class WorkspaceScmTestMain {
 		cancellation(args[0] + "-fake", args[1] + ".fake");
 		changingRoots(args[0] + "-roots", args[1] + ".roots");
 		changingFolders(args[0] + "-folders", args[1] + ".folders");
+		remoteWorktreeContainment(args[0] + "-worktree-scope", args[1] + ".worktree-scope");
 		Sys.println("PASS: workspace SCM wire compatibility, local-only trust, read/write grants, operation deduplication, stale revisions, original reads and reconnect recovery");
 	}
 
@@ -221,24 +222,15 @@ class WorkspaceScmTestMain {
 		if (writerSnapshot == null) throw "Missing writer SCM snapshot";
 		var revision = writerSnapshot.revision;
 		var worktreeFeature = writerSource.features(repository.id);
-		require(worktreeFeature != null && worktreeFeature.worktrees, "Trusted workspace did not advertise worktree capability");
-		var worktreeTarget = scm.git.GitScmRepositoryHandle.worktreePath(root, "rpc-worktree");
-		if (worktreeTarget == null) throw "worktreePath returned null for the fixture root";
+		require(worktreeFeature == null || !worktreeFeature.worktrees,
+			"Workspace root repository unexpectedly advertised external worktree creation over RPC");
+		var escapedTarget = scm.git.GitScmRepositoryHandle.worktreePath(root, "rpc-worktree");
 		var worktreeResult:Null<String> = null;
-		writerSource.apply(repository.id, "dedupe-worktree", revision, ScmOperation.CreateWorktree("rpc-worktree", "rpc-worktree-branch"),
+		writerSource.apply(repository.id, "reject-escaped-worktree", revision, ScmOperation.CreateWorktree("rpc-worktree", "rpc-worktree-branch"),
 			function(result) worktreeResult = result.error == null ? "success" : result.error.code);
-		wait(server, scm, connections, writerSource, function() return worktreeResult != null, "worktree operation resolves");
-		require(worktreeResult == "success" && sys.FileSystem.exists(worktreeTarget + "/tracked.txt")
-			&& !sys.FileSystem.exists(root + "/rpc-worktree"),
-			"RPC worktree was not created outside the repository folder: " + worktreeResult);
-		worktreeResult = null;
-		writerSource.apply(repository.id, "dedupe-worktree", revision, ScmOperation.CreateWorktree("rpc-worktree", "rpc-worktree-branch"),
-			function(result) worktreeResult = result.error == null ? "success" : result.error.code);
-		wait(server, scm, connections, writerSource, function() return worktreeResult != null, "worktree retry resolves");
-		require(worktreeResult == "success", "Worktree retry did not return its recorded outcome");
-		var afterWorktree = writerSource.snapshot(repository.id);
-		if (afterWorktree == null) throw "Missing snapshot after worktree creation";
-		revision = afterWorktree.revision;
+		wait(server, scm, connections, writerSource, function() return worktreeResult != null, "escaped worktree rejection resolves");
+		require(worktreeResult == "invalid_directory" && (escapedTarget == null || !sys.FileSystem.exists(escapedTarget)),
+			"RPC worktree escaped outside the served workspace root: " + worktreeResult);
 		var applied = 0, failures:Array<String> = [];
 		writerSource.apply(repository.id, "dedupe-create-branch", revision,
 			ScmOperation.CreateBranch("scm-dedupe-test"), function(result) {
@@ -429,6 +421,80 @@ class WorkspaceScmTestMain {
 		require(files.paths().length == 2 && scm.rootPath("root-2") == idBefore && scm.rootPath("root-1") == null,
 			"a refused change left the roots and their ids as they were");
 		files.dispose();
+		scm.dispose();
+		processes.shutdown();
+	}
+
+	/** Sub-repositories whose sibling `<repo>-worktrees/<dir>` stays inside the served workspace root allow RPC worktrees. */
+	static function remoteWorktreeContainment(parent:String, trustPath:String):Void {
+		if (!sys.FileSystem.exists(parent)) sys.FileSystem.createDirectory(parent);
+		var subrepo = parent + "/subrepo";
+		if (!sys.FileSystem.exists(subrepo)) sys.FileSystem.createDirectory(subrepo);
+		require(Sys.command(gitPath(), ["init", "-q", subrepo]) == 0, "git init of nested subrepo");
+		require(Sys.command(gitPath(), ["-C", subrepo, "config", "user.name", "SCM Test"]) == 0, "git config user.name");
+		require(Sys.command(gitPath(), ["-C", subrepo, "config", "user.email", "scm@example.invalid"]) == 0, "git config user.email");
+		require(Sys.command(gitPath(), ["-C", subrepo, "config", "commit.gpgsign", "false"]) == 0, "git config commit.gpgsign");
+		sys.io.File.saveContent(subrepo + "/tracked.txt", "nested initial\n");
+		require(Sys.command(gitPath(), ["-C", subrepo, "add", "tracked.txt"]) == 0, "git add nested tracked.txt");
+		require(Sys.command(gitPath(), ["-C", subrepo, "commit", "-q", "-m", "nested initial"]) == 0, "git commit nested initial");
+		var processes = new ProcessManager(), now = function() return Sys.time() * 1000;
+		var workspaces = new WorkspaceService("workspace", "worktree-epoch", [{id: "work", name: "Work", cwd: parent, revision: 1}]);
+		var scm = new WorkspaceScmService("workspace", [parent], processes, gitPath(), null, trustPath);
+		var server = new WorkspaceRpcServer(workspaces, now, null, null, null, null, null, scm);
+		var connections:Array<RpcConnection> = [];
+		var local = connect(server, [WorkspaceScmProtocol.READ], true, now);
+		connections.push(local.connection);
+		var localClient = new WorkspaceScmClient(local.connection);
+		var discovered:Null<WorkspaceScmProtocol.ScmRepositoriesResult> = null;
+		localClient.repositories("workspace", "root", value -> discovered = value, error -> throw RpcFailures.message(error));
+		wait(server, scm, connections, null, function() return discovered != null, "subrepo discovery completes");
+		if (discovered == null || discovered.repositories.length != 1)
+			throw "Workspace SCM test failed: nested subrepo was not discovered under workspace root";
+		var repoId = discovered.repositories[0].id;
+		var trusted = false;
+		localClient.trust("workspace", repoId, value -> trusted = value.trusted, error -> throw RpcFailures.message(error));
+		wait(server, scm, connections, null, function() return trusted, "nested subrepo trusted locally");
+		var writerLink = connect(server, [WorkspaceScmProtocol.READ, WorkspaceScmProtocol.WRITE], false, now);
+		connections.push(writerLink.connection);
+		var writerClient = new WorkspaceScmClient(writerLink.connection);
+		var writerSource = new RpcScmSource(function() return writerClient, "workspace", "root", "workspace:subrepo-writer",
+			function() return true, function() return false);
+		writerSource.poll();
+		wait(server, scm, connections, writerSource, function() return writerSource.repositories().length == 1
+			&& writerSource.snapshot(repoId) != null, "remote writer sees nested subrepo snapshot");
+		var features = writerSource.features(repoId);
+		require(features != null && features.worktrees, "Trusted nested subrepo inside workspace root did not advertise worktree capability");
+		var normalizedSubrepo = normalize(subrepo), normalizedParent = normalize(parent);
+		var worktreeTarget = scm.git.GitScmRepositoryHandle.worktreePath(normalizedSubrepo, "rpc-worktree");
+		if (worktreeTarget == null) throw "worktreePath returned null for nested subrepo";
+		require(workspace.client.SessionFileScope.allowsWorktreeDestination(normalizedParent, worktreeTarget, false,
+			workspace.client.SessionLinkTarget.relativeWithin),
+			"SessionFileScope rejected an in-root remote worktree destination");
+		require(!workspace.client.SessionFileScope.allowsWorktreeDestination(normalizedSubrepo, worktreeTarget, false,
+			workspace.client.SessionLinkTarget.relativeWithin),
+			"SessionFileScope allowed an out-of-root remote worktree destination");
+		require(workspace.client.SessionFileScope.allowsWorktreeDestination(normalizedSubrepo, worktreeTarget, true,
+			workspace.client.SessionLinkTarget.relativeWithin),
+			"SessionFileScope rejected a local sibling worktree destination");
+		var snapshot = writerSource.snapshot(repoId);
+		if (snapshot == null) throw "Missing nested subrepo snapshot";
+		var worktreeResult:Null<String> = null;
+		writerSource.apply(repoId, "dedupe-subrepo-worktree", snapshot.revision,
+			ScmOperation.CreateWorktree("rpc-worktree", "rpc-worktree-branch"),
+			function(result) worktreeResult = result.error == null ? "success" : result.error.code);
+		wait(server, scm, connections, writerSource, function() return worktreeResult != null, "in-root subrepo worktree resolves");
+		require(worktreeResult == "success" && sys.FileSystem.exists(worktreeTarget + "/tracked.txt")
+			&& !sys.FileSystem.exists(subrepo + "/rpc-worktree"),
+			"In-root RPC worktree was not created at sibling path inside workspace root: " + worktreeResult);
+		worktreeResult = null;
+		writerSource.apply(repoId, "dedupe-subrepo-worktree", snapshot.revision,
+			ScmOperation.CreateWorktree("rpc-worktree", "rpc-worktree-branch"),
+			function(result) worktreeResult = result.error == null ? "success" : result.error.code);
+		wait(server, scm, connections, writerSource, function() return worktreeResult != null, "in-root worktree retry resolves");
+		require(worktreeResult == "success", "In-root worktree retry did not return its recorded outcome");
+		writerSource.dispose();
+		for (connection in connections) connection.close();
+		server.dispose();
 		scm.dispose();
 		processes.shutdown();
 	}

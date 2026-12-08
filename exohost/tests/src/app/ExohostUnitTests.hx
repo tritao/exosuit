@@ -42,6 +42,7 @@ class ExohostUnitTests {
 		haxeonClients();
 		languageServers();
 		antigravityProviders();
+		openCodeProviders();
 		tooltipTruncation();
 		trayActionTable();
 		menuSkipsTerminateForForeign();
@@ -127,7 +128,7 @@ class ExohostUnitTests {
 		check(gone.exosuitDescendants(20, 100, -1).length == 1, "an exited target's exosuit children are still swept");
 	}
 
-	/** The sweep fails closed: processes whose environment belongs elsewhere or cannot be read are skipped. */
+	/** The sweep never kills a process whose environment belongs elsewhere; an unreadable PEB environment on a verified child is still swept. */
 	static function sweepRespectsEnvironment():Void {
 		var snapshot = [
 			process(30, 1, 100, "hl.exe", DAEMON, OWN),
@@ -136,7 +137,15 @@ class ExohostUnitTests {
 			process(34, 30, 140, "hl.exe", WORKER, "")
 		];
 		var found = pids(new ExohostLineage(snapshot, HOME).exosuitDescendants(30, 100, -1));
-		check(found == "33", 'the sweep fails closed on unreadable and foreign environments, got $found');
+		check(found == "33,34", 'the sweep excludes foreign homes while keeping unreadable-PEB verified children, got $found');
+		// An owned Editor's verified LanguageServer child whose PEB environment could not be read on Windows is still swept.
+		var editorTree = [
+			process(40, 1, 100, "hl.exe", "hl.exe C:/x/graphical/build/host/main.hl", OWN),
+			process(41, 40, 110, "hl.exe", "C:/w/haxeon/out/hl.exe C:/w/haxeon/out/tools/LspMain-0123.hl", ""),
+			process(42, 40, 120, "hl.exe", "C:/w/haxeon/out/hl.exe C:/w/haxeon/out/tools/LspMain-4567.hl", "EXOSUIT_EXOHOST_HOME=C:/elsewhere\nPATH=C:/bin")
+		];
+		var editorChildren = pids(new ExohostLineage(editorTree, HOME).exosuitDescendants(40, 100, -1));
+		check(editorChildren == "41", 'an owned editor sweeps its unreadable-PEB language server child but skips foreign homes, got $editorChildren');
 	}
 
 	static function adoptionNeedsExosuitChainAndEnvironment():Void {
@@ -447,7 +456,7 @@ class ExohostUnitTests {
 		check(exohost.ExohostClassifier.toolchainOf(split("out/hl.exe x.hl")) == null, "a relative program path names no toolchain");
 	}
 
-	/** Antigravity ACP provider processes (`agy acp`, `antigravity acp`, wrappers) are recognized; interactive `agy` is not. */
+	/** Antigravity ACP provider processes (`agy acp`, `antigravity acp`, wrappers) are recognized; interactive `agy` and unrelated paths are not. */
 	static function antigravityProviders():Void {
 		var agy = exohost.ExohostClassifier.classify("agy.exe", "C:/Users/u/bin/agy.exe acp");
 		var agyPosix = exohost.ExohostClassifier.classify("agy", "/usr/local/bin/agy acp");
@@ -461,7 +470,47 @@ class ExohostUnitTests {
 		check(wrappedPy != null && wrappedPy.kind == ExohostKind.AgentProvider, "python-wrapped antigravity acp is classified as an agent provider");
 		check(exohost.ExohostClassifier.classify("agy.exe", "agy.exe") == null, "interactive agy is not classified as an agent provider");
 		check(exohost.ExohostClassifier.classify("agy.exe", "agy.exe --version") == null, "agy --version is not classified as an agent provider");
+		check(exohost.ExohostClassifier.classify("agy.exe", "agy.exe --flag acp") == null, "agy with acp outside subcommand position is not classified");
 		check(exohost.ExohostClassifier.classify("node.exe", "node.exe server.js acp") == null, "unrelated node acp is not classified as antigravity");
+		check(exohost.ExohostClassifier.classify("node.exe", "node.exe C:/Users/antigravity/server.js acp") == null,
+			"antigravity in an unrelated user directory path is not classified as antigravity");
+		check(exohost.ExohostClassifier.classify("node.exe", "node.exe C:/Users/antigravity/cli.js acp") == null,
+			"antigravity username directory above cli.js is not classified as antigravity");
+		check(exohost.ExohostClassifier.classify("node.exe", "node.exe C:/Users/u/antigravity-cli/dist/cli.js --port 8080 acp") == null,
+			"node-wrapped antigravity with acp outside subcommand position is not classified");
+		var workspaceInAgyDir = exohost.ExohostClassifier.classify("hl.exe",
+			"hl.exe C:/Users/antigravity/exosuit/agent/build/host/main.hl --workspace w1 --folder C:/acp");
+		check(workspaceInAgyDir != null && workspaceInAgyDir.kind == ExohostKind.WorkspaceHost,
+			"explicit Exosuit .hl workspace host takes precedence over ACP heuristics");
+		var helperInAgyDir = exohost.ExohostClassifier.classify("node.exe",
+			"node.exe C:/Users/u/antigravity-cli/dist/cli.js acp --exosuit-helper=claude-name-bridge");
+		check(helperInAgyDir != null && helperInAgyDir.kind == ExohostKind.HelperProcess,
+			"explicit Exosuit helper marker takes precedence over ACP heuristics");
+	}
+
+	/** OpenCode ACP provider processes (`opencode acp` and wrappers) are recognized and scanned; interactive/unrelated launches are not. */
+	static function openCodeProviders():Void {
+		var openCodeWin = exohost.ExohostClassifier.classify("opencode.exe", "C:/Users/u/bin/opencode.exe acp");
+		var openCodePosix = exohost.ExohostClassifier.classify("opencode", "/usr/local/bin/opencode acp");
+		var wrappedBin = exohost.ExohostClassifier.classify("node.exe", "node.exe C:/Users/u/npm/node_modules/opencode-ai/bin/opencode acp");
+		var wrappedCli = exohost.ExohostClassifier.classify("node.exe", "node.exe C:/Users/u/opencode-cli/dist/cli.js acp");
+		var wrappedCmd = exohost.ExohostClassifier.classify("node.exe", "node.exe C:/Users/u/bin/opencode.cmd acp");
+		var wrappedPy = exohost.ExohostClassifier.classify("python.exe", "python.exe tests/fake-opencode.py acp");
+		check(openCodeWin != null && openCodeWin.kind == ExohostKind.AgentProvider, "opencode.exe acp is classified as an agent provider");
+		check(openCodePosix != null && openCodePosix.kind == ExohostKind.AgentProvider, "opencode acp is classified as an agent provider");
+		check(wrappedBin != null && wrappedBin.kind == ExohostKind.AgentProvider, "node-wrapped opencode bin acp is classified as an agent provider");
+		check(wrappedCli != null && wrappedCli.kind == ExohostKind.AgentProvider, "node-wrapped opencode-cli acp is classified as an agent provider");
+		check(wrappedCmd != null && wrappedCmd.kind == ExohostKind.AgentProvider, "node-wrapped opencode.cmd acp is classified as an agent provider");
+		check(wrappedPy != null && wrappedPy.kind == ExohostKind.AgentProvider, "python-wrapped opencode acp is classified as an agent provider");
+		check(exohost.ExohostClassifier.classify("opencode.exe", "opencode.exe") == null, "interactive opencode is not classified as an agent provider");
+		check(exohost.ExohostClassifier.classify("opencode.exe", "opencode.exe run acp") == null, "opencode with acp outside subcommand position is not classified");
+		check(exohost.ExohostClassifier.classify("node.exe", "node.exe C:/Users/opencode/server.js acp") == null,
+			"opencode in an unrelated path is not classified as opencode");
+		check(exohost.ExohostClassifier.classify("node.exe", "node.exe C:/Users/u/opencode-cli/dist/cli.js --flag acp") == null,
+			"node-wrapped opencode with acp outside subcommand position is not classified");
+		var scanned = ExohostInventory.SCANNED_NAMES.split(";");
+		check(scanned.indexOf("opencode.exe") >= 0 && scanned.indexOf("opencode") >= 0,
+			"SCANNED_NAMES includes opencode.exe and opencode");
 	}
 
 	/** Tray tooltips fit Win32's 127-wchar limit cleanly with an ellipsis and never split a UTF-16 surrogate pair. */
@@ -497,6 +546,10 @@ class ExohostUnitTests {
 		}
 		check(!table.activate(3), "dismissed menus are evicted once past the retention bound");
 		check(table.activate(table.nextCommand - 1), "the newest menu stays active");
+		table.push([100 => function() {}], exohost.ExohostTray.ExohostActionTable.WRAP_COMMAND);
+		check(table.nextCommand == 1, "nextCommand wraps back to 1 before 32-bit overflow");
+		table.push([101 => function() {}], 0);
+		check(table.nextCommand == 1, "nextCommand never stays at 0");
 	}
 
 	/** Processes exosuit did not start (Scanned) never offer Terminate in the tray menu. */

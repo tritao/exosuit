@@ -575,6 +575,12 @@ class ScmGitTestMain {
 			&& checkedVersion.value.supportsScm() && git.executable != null, "Git discovery or minimum-version probe failed");
 		require(!GitVersion.parse("git version 2.24.9").supportsScm() && GitVersion.parse("git version 2.25").supportsScm(),
 			"Git minimum-version boundary was incorrect");
+		require(!GitVersion.parse("git version 2.35.1").supportsHookRun() && GitVersion.parse("git version 2.36.0").supportsHookRun()
+			&& GitVersion.parse("git version 3.0.0").supportsHookRun(),
+			"Git hook run minimum-version boundary was incorrect");
+		require(!GitVersion.parse("git version 2.36.0").supportsHookRunStdin() && !GitVersion.parse("git version 2.39.5").supportsHookRunStdin()
+			&& GitVersion.parse("git version 2.40.0").supportsHookRunStdin() && GitVersion.parse("git version 3.0.0").supportsHookRunStdin(),
+			"Git hook run --to-stdin minimum-version boundary was incorrect");
 		var boundedResult:Null<ScmJobResult<scm.git.GitCommandResult>> = null;
 		git.run(["--version"], "", 52, value -> boundedResult = value, false, false, 1);
 		deadline = Sys.time() + 10.0;
@@ -735,6 +741,15 @@ class ScmGitTestMain {
 		require(scm.git.GitScmRepositoryHandle.worktreePath("/", "wt") == null
 			&& scm.git.GitScmRepositoryHandle.worktreePath("C:/", "wt") == null,
 			"worktreePath accepted a filesystem root");
+		for (badRoot in ["//server", "//server/share", "\\\\server\\share\\", "//?/UNC/server/share", "//./UNC/server/share",
+			"//?/C:", "//?/C:/", "//./C:", "//?/Volume{1234}", "C:/a/.", "C:/a/..", "C:/a/../b", "C:/a/./b", "C:/a/foo:bar"]) {
+			require(scm.git.GitScmRepositoryHandle.worktreePath(badRoot, "wt") == null,
+				"worktreePath accepted an invalid root: " + badRoot);
+		}
+		require(scm.git.GitScmRepositoryHandle.worktreePath("//server/share/repo", "wt") == "//server/share/repo-worktrees/wt"
+			&& scm.git.GitScmRepositoryHandle.worktreePath("//?/UNC/server/share/repo", "wt") == "//?/UNC/server/share/repo-worktrees/wt"
+			&& scm.git.GitScmRepositoryHandle.worktreePath("//?/C:/repo", "wt") == "//?/C:/repo-worktrees/wt",
+			"worktreePath rejected a valid UNC or device-prefixed repository path");
 		for (name in ["../escape", "CON", "name.", "existing/path"]) {
 			var invalid = applyOperation(mutationHandle, gitScheduler, ScmOperation.CreateWorktree(name, "invalid-test"), 7650);
 			require(invalid.error != null, "Unsafe worktree directory accepted: " + name);
@@ -937,10 +952,12 @@ class ScmGitTestMain {
 		var scopedHooks = fixtureBase + "/scoped-hooks";
 		FileSystem.createDirectory(scopedHooks);
 		File.saveBytes(scopedHooks + "/pre-commit", Bytes.ofString("#!/bin/sh\necho ran > \"$(git rev-parse --absolute-git-dir)/scoped-hook-ran\"\nexit 0\n"));
-		File.saveBytes(scopedHooks + "/commit-msg", Bytes.ofString("#!/bin/sh\nprintf '\\n\\nSigned-off-by: Hook Test\\n' >> \"$1\"\nexit 0\n"));
-		File.saveBytes(scopedHooks + "/post-commit", Bytes.ofString("#!/bin/sh\necho posted > \"$(git rev-parse --absolute-git-dir)/scoped-post-hook-ran\"\nexit 0\n"));
+		// Append a trailer without a leading newline so we verify COMMIT_EDITMSG already ends with '\n'.
+		File.saveBytes(scopedHooks + "/commit-msg", Bytes.ofString("#!/bin/sh\necho 'Signed-off-by: Hook Test' >> \"$1\"\nexit 0\n"));
+		File.saveBytes(scopedHooks + "/post-commit", Bytes.ofString("#!/bin/sh\necho posted > \"$(git rev-parse --absolute-git-dir)/scoped-post-hook-ran\"\necho post-commit >> \"$(git rev-parse --absolute-git-dir)/scoped-hook-order\"\nexit 0\n"));
+		File.saveBytes(scopedHooks + "/post-rewrite", Bytes.ofString("#!/bin/sh\nline=$(cat)\necho \"post-rewrite:$1:$line\" >> \"$(git rev-parse --absolute-git-dir)/scoped-hook-order\"\nexit 0\n"));
 		if (Sys.systemName() != "Windows") {
-			for (hookName in ["pre-commit", "commit-msg", "post-commit"])
+			for (hookName in ["pre-commit", "commit-msg", "post-commit", "post-rewrite"])
 				require(Sys.command("chmod", ["+x", scopedHooks + "/" + hookName]) == 0, "the " + hookName + " hook could not be made executable");
 		}
 		runGit(git, gitScheduler, ["config", "core.hooksPath", scopedHooks], mutationRoot, 77140);
@@ -948,25 +965,50 @@ class ScmGitTestMain {
 		var hooked = scopedCommit(git, gitScheduler, mutationRoot, 77142, "Hooked", false,
 			function() { Sys.command("git", ["-C", mutationRoot, "add", "--", "scoped-outside.txt"]); });
 		var gitDirectory = StringTools.trim(runGit(git, gitScheduler, ["rev-parse", "--absolute-git-dir"], mutationRoot, 77143).stdout.toString());
-		var hookedBody = runGit(git, gitScheduler, ["log", "-1", "--format=%B"], mutationRoot, 771431).stdout.toString();
+		var hookedBody = normalizeLineEndings(runGit(git, gitScheduler, ["log", "-1", "--format=%B"], mutationRoot, 771431).stdout.toString());
 		var hookedNames = runGit(git, gitScheduler, ["show", "--name-only", "--format=", "HEAD"], mutationRoot, 771432).stdout.toString();
 		var hookedStillStaged = runGit(git, gitScheduler, ["diff", "--cached", "--name-only"], mutationRoot, 771433).stdout.toString();
-		require(hooked == null && lastSubject() == "Hooked\n"
+		require(hooked == null
 			&& FileSystem.exists(gitDirectory + "/scoped-hook-ran")
 			&& FileSystem.exists(gitDirectory + "/scoped-post-hook-ran")
-			&& hookedBody.indexOf("Signed-off-by: Hook Test") >= 0
+			&& hookedBody.indexOf("Hooked\nSigned-off-by: Hook Test") == 0
 			&& StringTools.trim(hookedNames) == "sub/d.txt"
 			&& StringTools.trim(hookedStillStaged) == "scoped-outside.txt",
-			"a folder-scoped commit did not run hooks atomically: error=" + (hooked == null ? "none" : hooked.message)
+			"a folder-scoped commit did not run hooks atomically or lacked trailing newline in COMMIT_EDITMSG: error=" + (hooked == null ? "none" : hooked.message)
 				+ ", names=" + hookedNames + ", staged=" + hookedStillStaged + ", body=" + hookedBody);
 		runGit(git, gitScheduler, ["reset", "-q", "--", "scoped-outside.txt"], mutationRoot, 771434);
+		// Amending with post-commit and post-rewrite runs post-commit first, passes old/new OIDs to post-rewrite, and cleans up temp files.
+		if (FileSystem.exists(gitDirectory + "/scoped-hook-order")) FileSystem.deleteFile(gitDirectory + "/scoped-hook-order");
+		var beforeAmendOid = StringTools.trim(runGit(git, gitScheduler, ["rev-parse", "HEAD"], mutationRoot, 7714341).stdout.toString());
+		var hookedAmend = scopedCommit(git, gitScheduler, mutationRoot, 7714342, "Hooked amended", true);
+		var afterAmendOid = StringTools.trim(runGit(git, gitScheduler, ["rev-parse", "HEAD"], mutationRoot, 7714343).stdout.toString());
+		var hookOrderLines = FileSystem.exists(gitDirectory + "/scoped-hook-order")
+			? [for (line in normalizeLineEndings(File.getContent(gitDirectory + "/scoped-hook-order")).split("\n")) if (line.length > 0) line]
+			: [];
+		var leakedPostRewrite = false;
+		for (entry in FileSystem.readDirectory(gitDirectory))
+			if (entry.indexOf(".post-rewrite") >= 0) leakedPostRewrite = true;
+		require(hookedAmend == null && hookOrderLines.length == 2
+			&& hookOrderLines[0] == "post-commit"
+			&& hookOrderLines[1] == "post-rewrite:amend:" + beforeAmendOid + " " + afterAmendOid
+			&& !leakedPostRewrite,
+			"scoped amend hook order or post-rewrite temp cleanup failed: lines=" + hookOrderLines.join(" | ") + ", leaked=" + leakedPostRewrite);
+		// With an unprobed GitProcess (version == null), canRunHooks() fails closed and falls back to porcelain `git commit` so hooks still run.
+		if (FileSystem.exists(gitDirectory + "/scoped-hook-order")) FileSystem.deleteFile(gitDirectory + "/scoped-hook-order");
+		var unprobedGit = new GitProcess(processManager, gitScheduler, git.executable, emptyHooks);
+		require(unprobedGit.version == null, "unprobed GitProcess unexpectedly had a version");
+		var unprobedAmend = scopedCommit(unprobedGit, gitScheduler, mutationRoot, 7714344, "Hooked", true);
+		var unprobedOrder = FileSystem.exists(gitDirectory + "/scoped-hook-order")
+			? normalizeLineEndings(File.getContent(gitDirectory + "/scoped-hook-order")) : "";
+		require(unprobedAmend == null && unprobedOrder.indexOf("post-commit") >= 0 && unprobedOrder.indexOf("post-rewrite:amend:") >= 0,
+			"unprobed GitProcess did not fall back to git commit when hooks were present: " + unprobedOrder);
 		// A pre-commit hook that stages an outside file is caught by the post-hook tree check.
 		File.saveBytes(scopedHooks + "/pre-commit", Bytes.ofString("#!/bin/sh\ngit add -- scoped-outside.txt\nexit 0\n"));
 		if (Sys.systemName() != "Windows") require(Sys.command("chmod", ["+x", scopedHooks + "/pre-commit"]) == 0, "could not chmod pre-commit");
 		File.saveContent(mutationRoot + "/sub/e.txt", "inside e\n");
 		runGit(git, gitScheduler, ["add", "--", "sub/e.txt"], mutationRoot, 771435);
 		var dirtyHook = applyOperation(mutationHandle, gitScheduler, ScmOperation.ScopedCommit("Dirty hook", false, ["sub/"]), 771436);
-		require(dirtyHook.error != null && dirtyHook.error.code == "outside_folder" && lastSubject() == "Hooked\n",
+		require(dirtyHook.error != null && dirtyHook.error.code == "outside_folder" && StringTools.startsWith(lastSubject(), "Hooked"),
 			"a pre-commit hook that staged an outside file was allowed to commit");
 		runGit(git, gitScheduler, ["reset", "-q", "--", "scoped-outside.txt"], mutationRoot, 771437);
 		// A failing commit-msg hook aborts the atomic commit and reports its output.
@@ -977,7 +1019,7 @@ class ScmGitTestMain {
 			require(Sys.command("chmod", ["+x", scopedHooks + "/commit-msg"]) == 0, "could not chmod commit-msg");
 		}
 		var rejectedMsg = applyOperation(mutationHandle, gitScheduler, ScmOperation.ScopedCommit("Rejected", false, ["sub/"]), 771438);
-		require(rejectedMsg.error != null && rejectedMsg.error.message.indexOf("EXOSUIT_COMMIT_MSG_REJECT") >= 0 && lastSubject() == "Hooked\n",
+		require(rejectedMsg.error != null && rejectedMsg.error.message.indexOf("EXOSUIT_COMMIT_MSG_REJECT") >= 0 && StringTools.startsWith(lastSubject(), "Hooked"),
 			"a failing commit-msg hook did not abort the atomic scoped commit");
 		runGit(git, gitScheduler, ["reset", "-q", "--", "sub/e.txt"], mutationRoot, 771439);
 		FileSystem.deleteFile(mutationRoot + "/sub/e.txt");

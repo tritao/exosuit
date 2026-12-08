@@ -28,4 +28,16 @@ class SessionFileScope {
 		if (relative(root, repositoryRoot) != null) return true;
 		return localFiles && relative(root, cwd) == null;
 	}
+
+	/**
+		Whether a session in workspace `root` may create a worktree at `destination`.
+		With local file access a sibling worktree outside `root` is usable (its group folder and repository are reachable
+		locally). A remote attachment stays bounded by `root`, so the worktree destination itself must lie within `root`.
+	**/
+	public static function allowsWorktreeDestination(root:String, destination:Null<String>, localFiles:Bool,
+			relative:(String, String)->Null<String>):Bool {
+		if (destination == null || destination.length == 0) return false;
+		if (localFiles) return true;
+		return root != null && root.length > 0 && relative(root, destination) != null;
+	}
 }

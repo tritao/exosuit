@@ -46,11 +46,13 @@ class ExohostDaemon {
 	static inline var REFRESH_SECONDS:Float = 10;
 	/** Cap unattached transient control connections so misbehaving local clients cannot grow `clients` without bound. */
 	static inline var MAX_CLIENTS:Int = 128;
+	/** Close idle unattached connections that neither send a request nor attach within this window. */
+	static inline var CLIENT_IDLE_TIMEOUT_SECONDS:Float = 20;
 	static inline var MAX_REFUSED_ATTACHES:Int = 64;
 
 	final runtime:Runtime;
 	final hub:NativeRpcHub;
-	final clients:Array<NativeRpcTransport> = [];
+	final clients:Array<{transport:NativeRpcTransport, lastActivity:Float}> = [];
 	final directory:EditorDirectory = new EditorDirectory();
 	final services:ExohostServices;
 	final router:ControlRouter;
@@ -196,17 +198,23 @@ class ExohostDaemon {
 	}
 
 	function acceptClient(transport:NativeRpcTransport):Void {
+		var now = Sys.time();
 		if (clients.length >= MAX_CLIENTS) {
 			var i = clients.length;
-			while (i-- > 0)
-				if (!clients[i].isOpen())
+			while (i-- > 0) {
+				var entry = clients[i];
+				if (!entry.transport.isOpen()
+					|| (!isWaiting(entry.transport) && now - entry.lastActivity >= CLIENT_IDLE_TIMEOUT_SECONDS)) {
+					try entry.transport.close() catch (_:Dynamic) {}
 					clients.splice(i, 1);
+				}
+			}
 		}
 		if (clients.length >= MAX_CLIENTS) {
 			try transport.close() catch (_:Dynamic) {}
 			return;
 		}
-		clients.push(transport);
+		clients.push({transport: transport, lastActivity: now});
 	}
 
 	function isWaiting(client:NativeRpcTransport):Bool {
@@ -475,6 +483,7 @@ class ExohostDaemon {
 	}
 
 	function serveClients():Void {
+		var now = Sys.time();
 		var held = waiting.length;
 		while (held-- > 0) {
 			var item = waiting[held];
@@ -483,18 +492,27 @@ class ExohostDaemon {
 			else if (item.reply.reply != null) {
 				waiting.splice(held, 1);
 				item.client.send(Bytes.ofString(Json.stringify(item.reply.reply)));
+				for (entry in clients)
+					if (entry.transport == item.client) {
+						entry.lastActivity = now;
+						break;
+					}
 			}
 		}
 		var index = clients.length;
 		while (index-- > 0) {
-			var client = clients[index];
+			var entry = clients[index];
+			var client = entry.transport;
 			if (!client.isOpen()) {
 				clients.splice(index, 1);
 				continue;
 			}
-			if (isWaiting(client))
+			if (isWaiting(client)) {
+				entry.lastActivity = now;
 				continue;
+			}
 			var count = 0;
+			var detached = false;
 			while (count < 32 && client.isOpen()) {
 				var message:Null<Bytes> = null;
 				try message = client.receive() catch (_:Dynamic) {
@@ -504,12 +522,14 @@ class ExohostDaemon {
 				if (message == null)
 					break;
 				count++;
+				entry.lastActivity = now;
 				var request:Dynamic = null;
 				try request = Json.parse(message.toString()) catch (_:Dynamic) {}
 				var op = ExohostRecords.stringField(request, "op");
 				if (op == "editor-attach" || op == "service-attach" || op == "service-spare") {
 					// From here on the connection belongs to the editor's link, the service's report or the spare's link.
 					clients.splice(index, 1);
+					detached = true;
 					var accepted = op == "editor-attach" ? directory.attach(client, request)
 						: op == "service-spare" ? services.linkSpare(client, request) : services.attach(client, request);
 					if (!accepted) {
@@ -525,6 +545,7 @@ class ExohostDaemon {
 				if (ControlRouter.isSubscription(request)) {
 					// From here on the connection carries the events it asked for (TDD Q18: events are opt-in).
 					clients.splice(index, 1);
+					detached = true;
 					router.subscribe(client, request);
 					count = 0;
 					break;
@@ -537,6 +558,17 @@ class ExohostDaemon {
 					break;
 				}
 				client.send(Bytes.ofString(Json.stringify(reply)));
+			}
+			if (detached)
+				continue;
+			if (!client.isOpen()) {
+				clients.splice(index, 1);
+				continue;
+			}
+			if (count == 0 && !isWaiting(client) && now - entry.lastActivity >= CLIENT_IDLE_TIMEOUT_SECONDS) {
+				try client.close() catch (_:Dynamic) {}
+				clients.splice(index, 1);
+				continue;
 			}
 			if (count == 32 && client.isOpen())
 				NativeRpcTransport.noteMore();
@@ -695,8 +727,8 @@ class ExohostDaemon {
 		if (tray != null)
 			tray.dispose();
 		tray = null;
-		for (client in clients)
-			client.close();
+		for (entry in clients)
+			entry.transport.close();
 		pragtical.dispose();
 		directory.dispose();
 		services.dispose();

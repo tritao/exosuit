@@ -59,7 +59,8 @@ class LocalScmSource implements ScmSource implements ScmRemoteReader {
 		var repository = scopedRepository(repositoryId), value = repository == null ? null : service.features(repositoryId);
 		if (value == null || repository == null || !value.worktrees) return value;
 		var allowed = false;
-		for (scope in roots) if (within(scope, repository.root)) allowed = true;
+		if (repository.providerId != "git" || scm.git.GitScmRepositoryHandle.worktreeContainer(normalize(repository.root)) != null)
+			for (scope in roots) if (within(scope, repository.root)) { allowed = true; break; }
 		return new ScmFeatures(value.staging, value.partialStaging, value.amend, value.branches, value.remotes, value.stash, allowed);
 	}
 	public function branches(repositoryId:String, complete:ScmJobResult<Array<ScmBranch>>->Void):ScmJob<Array<ScmBranch>> {
