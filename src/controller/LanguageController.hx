@@ -272,9 +272,12 @@ class LanguageController {
 		}
 		for (project in workspace.projects) {
 			var value = configuration(project), entry = sessions.get(project.root);
-			var fingerprint = configurationSignature(project.root, value);
-			var reconfigure = entry != null && entry.configuration != fingerprint;
-			if (entry != null && (!value.haxeonEnabled || entry.configuration != fingerprint)) { retire(entry, now); entry = null; }
+			var reconfigure = false;
+			if (entry != null) {
+				var fingerprint = configurationSignature(project.root, value);
+				reconfigure = entry.configuration != fingerprint;
+				if (!value.haxeonEnabled || reconfigure) { retire(entry, now); entry = null; }
+			}
 			if (!value.haxeonEnabled || suppressed.exists(project.root)) continue;
 			if (entry == null && settings != null) {
 				var active = activeDocument();

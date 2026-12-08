@@ -696,7 +696,6 @@ class TerminalPane implements AgentTerminalPanel {
 	function pasteText(text:String, passControlV:Bool):Void {
 		if (closed || session.status != "running" || !canSendInput()) return;
 		if (text.length == 0 && !passControlV) return;
-		prepareInput();
 		if (text.length > 0) {
 			var sent = false;
 			try {
@@ -706,6 +705,7 @@ class TerminalPane implements AgentTerminalPanel {
 				recordInputError(error);
 			}
 			if (!sent) return;
+			prepareInput();
 			// session.input already flushed encoded paste bytes; poll once for immediate echo/events.
 			deliverInput(session.pollEvents);
 		} else {
@@ -718,6 +718,7 @@ class TerminalPane implements AgentTerminalPanel {
 				recordInputError(error);
 			}
 			if (!sent) return;
+			prepareInput();
 			deliverInput(session.pollEvents);
 		}
 		invalidate();

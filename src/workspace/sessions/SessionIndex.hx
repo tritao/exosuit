@@ -161,7 +161,7 @@ class SessionIndex {
 				var names = entry.groupNames.copy();
 				item = {
 					section: {id: id, title: names.length == 0 ? ["Ungrouped"] : names, entries: []},
-					workspace: order.get(entry.workspaceId),
+					workspace: order.get(entry.workspaceId) ?? 0,
 					names: [for (name in names) name.toLowerCase()]
 				};
 				index.set(id, item);

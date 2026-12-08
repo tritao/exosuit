@@ -80,13 +80,13 @@ function Get-ProcessTree([int]$RootId) {
 		foreach ($id in $next) { [void]$ids.Add($id) }
 		$frontier = $next
 	}
-	return $ids
+	return , $ids
 }
 
 function Get-DialogSnapshot {
 	$set = [System.Collections.Generic.HashSet[long]]::new()
 	foreach ($w in [PerfHarness.Windows]::Visible()) { [void]$set.Add($w.Handle.ToInt64()) }
-	return $set
+	return , $set
 }
 
 <#

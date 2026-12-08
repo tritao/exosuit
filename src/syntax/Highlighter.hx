@@ -55,9 +55,9 @@ class Highlighter {
 				continue;
 			}
 			if (highlighter.catchUpTarget <= highlighter.validatedThrough) {
+				highlighter.sweepApproximate();
 				pending.shift();
 				highlighter.catchUpTarget = -1;
-				highlighter.sweepApproximate();
 				if (highlighter.needsRecolor) {
 					highlighter.needsRecolor = false;
 					if (recolored.indexOf(highlighter) < 0) recolored.push(highlighter);

@@ -44,6 +44,7 @@ class MemoryStats {
 	}
 
 	final directory:Null<String>;
+	var directoryReady = false;
 	var next:Float = 0;
 
 	/** With `EXOSUIT_MEMORY_CENSUS_SECONDS` too: the length of each census window, which ends in its own dump. */
@@ -81,22 +82,34 @@ class MemoryStats {
 		censusEnd = now + censusPeriod;
 	}
 
+	function ensureDirectory(folder:String):Bool {
+		if (directoryReady) return true;
+		try {
+			if (!sys.FileSystem.exists(folder)) sys.FileSystem.createDirectory(folder);
+			directoryReady = true;
+			return true;
+		} catch (_:Dynamic) {
+			return false;
+		}
+	}
+
 	/** Writes the counters once `period` seconds have passed since the last write; `force` writes now. */
 	public function poll(now:Float, force:Bool = false, period:Float = 2.0):Void {
 		var folder = directory;
 		if (folder == null) return;
-		try {
-			if (!sys.FileSystem.exists(folder)) sys.FileSystem.createDirectory(folder);
-		} catch (_:Dynamic) {
-			return;
-		}
-		pollCensus(folder, now);
-		if (!force && now < next) return;
+		var censusDue = censusPeriod > 0 && (censusEnd < 0 || now >= censusEnd);
+		var statsDue = force || now >= next;
+		if (!censusDue && !statsDue) return;
+		if (!ensureDirectory(folder)) return;
+		if (censusDue) pollCensus(folder, now);
+		if (!statsDue) return;
 		next = now + period;
 		try {
 			var path = folder + "/service-" + Sys.getPid() + ".json";
 			sys.io.File.saveContent(path + ".tmp", haxe.Json.stringify(sample()));
 			sys.FileSystem.rename(path + ".tmp", path);
-		} catch (_:Dynamic) {}
+		} catch (_:Dynamic) {
+			directoryReady = false;
+		}
 	}
 }

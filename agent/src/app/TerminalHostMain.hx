@@ -368,7 +368,10 @@ class TerminalHostMain {
 			// not stall behind output backpressure.
 			writesProgressed = false;
 			if (!exited && pty.hasPendingWrites())
-				try writesProgressed = pty.flushWrites() catch (_:Dynamic) {}
+				try writesProgressed = pty.flushWrites() catch (failure:Dynamic) {
+					log(logPath, "PTY write failed; dropping queued input: " + Std.string(failure));
+					pty.clearPendingWrites();
+				}
 			// Output is read only when the attached service took what was queued, so a slow service slows the program down
 			// instead of growing this queue; a stalled one is dropped.
 			if (!exited && outgoing.length == 0) {

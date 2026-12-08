@@ -94,7 +94,7 @@ class LanguageServiceClient {
 	public function start(now:Float):Bool {
 		clock = now;
 		if (transport != null) return true;
-		stopping = false; failureScheduled = false; readySince = -1;
+		stopping = false; failureScheduled = false; readySince = -1; restartAt = -1;
 		var finding = launcher;
 		if (finding != null && !finding.done) {
 			// The command is known once the launcher's question exits; update() starts the server then.
@@ -142,7 +142,7 @@ class LanguageServiceClient {
 		long as the server takes.
 	**/
 	public function busy(?now:Float):Bool {
-		if (!stopping && (status == "starting" && launcher != null && !launcher.done || restartAt >= 0)) return true;
+		if (!stopping && (status == "starting" && launcher != null && !launcher.done || (transport == null && restartAt >= 0))) return true;
 		var session = transport;
 		if (session == null) return false;
 		var time = now == null ? Sys.time() : now;

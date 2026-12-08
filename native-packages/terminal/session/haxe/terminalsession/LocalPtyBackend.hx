@@ -124,6 +124,12 @@ class LocalPtyBackend implements TerminalBackend {
     public function hasPendingWrites():Bool
         return !closed && writes.length > 0;
 
+    /** Drops queued input bytes after a fatal write failure so callers stop retrying them. */
+    public function clearPendingWrites():Void {
+        writes.resize(0);
+        writeBytes = 0;
+    }
+
     /** Drains queued input into the PTY input pipe without reading output. Returns true if any bytes were written. */
     public function flushWrites():Bool {
         ensureOpen();
