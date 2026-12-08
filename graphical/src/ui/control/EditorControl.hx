@@ -586,20 +586,18 @@ class EditorControl {
 		if (stats == null) return null;
 		var created = haxe.Int64.toFloat(stats.resourceCreations), destroyed = haxe.Int64.toFloat(stats.resourceDestructions);
 		// Cumulative frame work: a reader takes deltas between two samples (docs/benchmarks/perf-harness/render_cost.py).
-		var work = host.rendererWorkCounters();
-		if (work == null) return null;
 		return {
-			gpuFrames: work.gpuFrames,
-			drawCalls: work.drawCalls,
-			uploadBytes: work.uploadBytes,
-			glyphsRasterized: work.glyphsRasterized,
-			glyphUploads: work.glyphUploads,
-			atlasRebuilds: work.atlasRebuilds,
-			planCompiles: work.planCompiles,
-			planReuses: work.planReuses,
-			displayListBytes: work.displayListBytes,
-			textLayoutMisses: work.textLayoutMisses,
-			pathPreparations: work.pathPreparations,
+			gpuFrames: haxe.Int64.toFloat(stats.gpuFrames),
+			drawCalls: haxe.Int64.toFloat(stats.drawCalls),
+			uploadBytes: haxe.Int64.toFloat(stats.uploadBytes),
+			glyphsRasterized: haxe.Int64.toFloat(stats.glyphsRasterized),
+			glyphUploads: haxe.Int64.toFloat(stats.glyphUploads),
+			atlasRebuilds: haxe.Int64.toFloat(stats.atlasRebuilds),
+			planCompiles: haxe.Int64.toFloat(stats.planCompiles),
+			planReuses: haxe.Int64.toFloat(stats.planReuses),
+			displayListBytes: haxe.Int64.toFloat(stats.displayListBytes),
+			textLayoutMisses: haxe.Int64.toFloat(stats.textLayoutMisses),
+			pathPreparations: haxe.Int64.toFloat(stats.pathPreparations),
 			imageBytes: haxe.Int64.toFloat(stats.imageBytes),
 			renderTargetBytes: haxe.Int64.toFloat(stats.renderTargetBytes),
 			rasterCacheBytes: haxe.Int64.toFloat(stats.rasterCacheBytes),
