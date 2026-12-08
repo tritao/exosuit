@@ -19,20 +19,41 @@ typedef CodexMarkdownInline = {
 }
 
 class CodexMarkdown {
-  /** Complete image markup, optionally extracted from a prose line. */
-  static function imageAt(value:String, start:Int):Null<{block:CodexMarkdownBlock, end:Int}> {
-    if (value.substr(start,2) != "![") return null;
-    var labelEnd = closing(value, start+1, "[", "]");
-    if (labelEnd < 0 || value.charAt(labelEnd+1) != "(") return null;
-    var end = closing(value,labelEnd+1,"(",")");
+  static final WEB_IMAGE_RE = ~/^https?:\/\/[^\s<>]+$/i;
+  static final HEADING_RE = ~/^#{1,6} +/;
+  static final QUOTE_RE = ~/^> ?/;
+  static final LIST_RE = ~/^(?:[-*+] |[0-9]+[.)] )/;
+
+  /** Complete image markup, optionally extracted from a prose line using precomputed bracket maps. */
+  static function imageAt(value:String, start:Int, ?brackets:Map<Int, Int>, ?parens:Map<Int, Int>):Null<{block:CodexMarkdownBlock, end:Int}> {
+    if (start + 1 >= value.length || value.charCodeAt(start) != 33 || value.charCodeAt(start + 1) != 91) return null;
+    var labelEnd = brackets != null ? (brackets.get(start + 1) ?? -1) : closing(value, start + 1, "[", "]");
+    if (labelEnd < 0 || labelEnd + 1 >= value.length || value.charCodeAt(labelEnd + 1) != 40) return null;
+    var end = parens != null ? (parens.get(labelEnd + 1) ?? -1) : closing(value, labelEnd + 1, "(", ")");
     if (end < 0) return null;
-    var target = StringTools.trim(value.substring(labelEnd+2,end));
-    if (StringTools.startsWith(target,"<") && StringTools.endsWith(target,">")) target=target.substring(1,target.length-1);
-    var webImage = ~/^https?:\/\/[^\s<>]+$/i.match(target);
+    var target = StringTools.trim(value.substring(labelEnd + 2, end));
+    if (StringTools.startsWith(target, "<") && StringTools.endsWith(target, ">")) target = target.substring(1, target.length - 1);
+    var webImage = WEB_IMAGE_RE.match(target);
     var lower = target.toLowerCase();
-    var dataImage = dataImageTarget(target,lower);
+    var dataImage = dataImageTarget(target, lower);
     if (!webImage && !dataImage && SessionLinkTarget.parse(target) == null) return null;
-    return {block:{kind:"image",text:value.substring(start+2,labelEnd),language:target},end:end+1};
+    return {block: {kind: "image", text: value.substring(start + 2, labelEnd), language: target}, end: end + 1};
+  }
+  /** Precomputes matching `[...]` and `(...)` pairs in a single O(n) pass so image extraction is never quadratic. */
+  static function indexDelimiters(value:String):{brackets:Map<Int, Int>, parens:Map<Int, Int>} {
+    var brackets:Map<Int, Int> = [], parens:Map<Int, Int> = [];
+    var bStack:Array<Int> = [], pStack:Array<Int> = [];
+    var i = 0, len = value.length;
+    while (i < len) {
+      var c = value.charCodeAt(i);
+      if (c == 92) { i += 2; continue; } // '\\'
+      if (c == 91) bStack.push(i); // '['
+      else if (c == 93) { var open = bStack.pop(); if (open != null) brackets.set(open, i); } // ']'
+      else if (c == 40) pStack.push(i); // '('
+      else if (c == 41) { var open = pStack.pop(); if (open != null) parens.set(open, i); } // ')'
+      i++;
+    }
+    return {brackets: brackets, parens: parens};
   }
   static function dataImageTarget(target:String, lower:String):Bool {
     if (target.length > 5592440 || !(StringTools.startsWith(lower,"data:image/png;base64,")
@@ -41,9 +62,9 @@ class CodexMarkdown {
     if (length == 0 || length % 4 != 0 || length > 5592408) return false;
     var padding=false, paddingCount=0;
     for (index in comma+1...target.length) {
-      var ch=target.charAt(index);
-      if (ch == "=") { padding=true; paddingCount++; if (paddingCount > 2) return false; }
-      else if (padding || "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".indexOf(ch) < 0) return false;
+      var code=target.charCodeAt(index);
+      if (code == 61) { padding=true; paddingCount++; if (paddingCount > 2) return false; } // '='
+      else if (padding || !((code >= 65 && code <= 90) || (code >= 97 && code <= 122) || (code >= 48 && code <= 57) || code == 43 || code == 47)) return false;
     }
     return true;
   }
@@ -234,27 +255,32 @@ class CodexMarkdown {
         language = StringTools.trim(trimmed.substr(length)).split(" ")[0].toLowerCase();
       } else if (StringTools.trim(line) == "") flush();
       else {
-        var heading = ~/^#{1,6} +/.match(trimmed) && indent <= 3;
-        var kind = heading ? "heading" : ~/^> ?/.match(trimmed) && indent <= 3 ? "quote"
-          : ~/^(?:[-*+] |[0-9]+[.)] )/.match(trimmed) ? "list" : "paragraph";
+        var heading = indent <= 3 && HEADING_RE.match(trimmed);
+        var kind = heading ? "heading" : indent <= 3 && QUOTE_RE.match(trimmed) ? "quote"
+          : LIST_RE.match(trimmed) ? "list" : "paragraph";
         if (prose.length > 0 && (heading || proseKind != kind)) flush();
         proseKind = kind;
-        var cursor=0, segment=0, codeMarker=0;
-        while (cursor < line.length) {
-          var ch=line.charAt(cursor);
-          if (ch == "\\") { cursor += 2; continue; }
-          if (ch == "`") {
-            var run=1; while(line.charAt(cursor+run)=="`") run++;
-            if(codeMarker==0) codeMarker=run; else if(codeMarker==run) codeMarker=0;
-            cursor+=run; continue;
+        if (line.indexOf("![") < 0 || line.indexOf("](") < 0) {
+          prose.push(line);
+        } else {
+          var delimiters = indexDelimiters(line);
+          var cursor=0, segment=0, codeMarker=0;
+          while (cursor < line.length) {
+            var ch=line.charCodeAt(cursor);
+            if (ch == 92) { cursor += 2; continue; } // '\\'
+            if (ch == 96) { // '`'
+              var run=1; while(cursor + run < line.length && line.charCodeAt(cursor+run)==96) run++;
+              if(codeMarker==0) codeMarker=run; else if(codeMarker==run) codeMarker=0;
+              cursor+=run; continue;
+            }
+            var found = codeMarker == 0 && ch == 33 ? imageAt(line, cursor, delimiters.brackets, delimiters.parens) : null;
+            if (found != null) {
+              if (cursor > segment) prose.push(line.substring(segment,cursor));
+              flush(); blocks.push(found.block); cursor=found.end; segment=cursor;
+            } else cursor++;
           }
-          var found = codeMarker == 0 && ch == "!" ? imageAt(line,cursor) : null;
-          if (found != null) {
-            if (cursor > segment) prose.push(line.substring(segment,cursor));
-            flush(); blocks.push(found.block); cursor=found.end; segment=cursor;
-          } else cursor++;
+          if (segment < line.length) prose.push(line.substring(segment));
         }
-        if (segment < line.length) prose.push(line.substring(segment));
         if (heading) flush();
       }
     }

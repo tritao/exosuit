@@ -41,40 +41,108 @@ class ScmPanelController {
 	final scmDecorationRevisions:Map<String, String> = [];
 	final scmDocumentMarkers:Map<Int, scm.ScmOpenDocumentMarkers> = [];
 	final scmDocumentMarkerKeys:Map<Int, String> = [];
+	final scmDocumentMarkerStamps:Map<Int, Int> = [];
 	final scmMarkerTargets:Map<Int, ScmMarkerTarget> = [];
+	var scmMarkerSyncStamp:Int = 0;
 	var scmBranchStatus:Null<plugin.PluginStatusItem>;
 	var scmPresentationSourceIdentity:Null<String>;
 	var pendingScmSource:Null<ScmSource>;
 	var pendingScmRepository:Null<scm.ScmRepository>;
 	var pendingScmGroup:Null<scm.ScmGroup>;
 	var pendingScmResource:Null<scm.ScmResource>;
+	/** Set when a session Commit request targeted a repo outside the narrowed panel scope. */
+	var suppressNextCommitFocus:Bool = false;
 	var nextScmOperationId:Int = 1;
 	var nextScmPoll:Float = 0.0;
 	/** When the open documents' change markers are next brought up to date (`syncScmDocumentMarkers`). */
 	var nextMarkerSync:Float = 0.0;
 	static inline final MARKER_SYNC_INTERVAL = 0.2;
+	static inline final MISSING_FOLDER_RECHECK_SECONDS = 1.0;
 	final scmAutoFetchPending:Map<String, Bool> = [];
 	final scmAutoFetchLast:Map<String, Float> = [];
+	/** Cached panel SCM resolution so repeated frames and marker polls do not re-resolve scopes or stat folders. */
+	var panelScopeCached:Bool = false;
+	var panelScopeExplorerRoot:Null<String> = null;
+	var panelScopeAgentScope:Null<AgentScope> = null;
+	var panelScopeContextRoots:Array<String> = [];
+	var panelScopeValue:Null<ScmSource> = null;
+	var panelScopeCheckedAt:Float = 0.0;
+	/** Cached editor SCM resolution (unnarrowed) derived alongside panel scope. */
+	var editorScopeCached:Bool = false;
+	var editorScopePanel:Null<ScmSource> = null;
+	var editorScopeAgentScope:Null<AgentScope> = null;
+	var editorScopeContextRoots:Array<String> = [];
+	var editorScopeActiveRoots:Array<String> = [];
+	var editorScopeValue:Null<ScmSource> = null;
+	/** Cached session SCM sources per raw session `cwd`, avoiding repeated path normalization and folder stats per frame. */
+	var sessionCacheActiveRoots:Array<String> = [];
+	var sessionCacheAvailableRoots:Array<String> = [];
+	var sessionCacheRootsValid:Bool = false;
+	var sessionCacheRootsCheckedAt:Float = 0.0;
+	final sessionSourceCache:Map<String, SessionSourceCacheEntry> = [];
+	var sessionSourceCacheCount:Int = 0;
+
+	static function sameFolderList(a:Array<String>, b:Array<String>):Bool {
+		if (a == b) return true;
+		if (a == null || b == null || a.length != b.length) return false;
+		for (i in 0...a.length) if (a[i] != b[i]) return false;
+		return true;
+	}
+
+	function invalidateScopeCaches():Void {
+		panelScopeCached = false;
+		panelScopeValue = null;
+		editorScopeCached = false;
+		editorScopeValue = null;
+		sessionCacheRootsValid = false;
+		sessionSourceCache.clear();
+		sessionSourceCacheCount = 0;
+	}
+
 	/** The Source Control view's source: the active explorer root's, or in the Agents layout the group folder's. */
 	public function sourceControlSource():Null<ScmSource> {
 		if (app.workspaceAttachment != null && !app.workspaceAttachment.hasLocalFileAccess()) {
 			clearLocalScmSource();
 			return app.workspaceAttachment.sourceControlSource();
 		}
-		if (!app.capabilities.supports(HostCapability.SourceControl) || app.explorerRoot == null && app.contextScope() == null) {
+		var scope = app.contextScope();
+		return sourceControlSourceFor(scope);
+	}
+
+	function sourceControlSourceFor(scope:Null<AgentScope>):Null<ScmSource> {
+		if (!app.capabilities.supports(HostCapability.SourceControl) || app.explorerRoot == null && scope == null) {
 			clearLocalScmSource();
 			return null;
 		}
+		var contextRoots = app.contextRoots();
+		if (panelScopeCached && panelScopeExplorerRoot == app.explorerRoot && panelScopeAgentScope == scope
+			&& sameFolderList(panelScopeContextRoots, contextRoots)) {
+			var cached = panelScopeValue;
+			if (cached != null && cached.connected()) return cached;
+			if (cached == null && Sys.time() - panelScopeCheckedAt < MISSING_FOLDER_RECHECK_SECONDS) return null;
+		}
 		// A group's folder narrows to itself; the workspace's scope covers its folders whole.
-		var scope = app.contextScope(), narrow = scope != null && !scope.isWorkspace();
-		var roots = [for (root in app.contextRoots()) if (controller.SavedWorkspaceController.available(root)) root];
-		if (roots.length == 0) { clearLocalScmSource(); return null; }
-		return panelScm.get(app.application.scm, roots, narrow, function(_) {
+		var narrow = scope != null && !scope.isWorkspace();
+		var roots = [for (root in contextRoots) if (controller.SavedWorkspaceController.available(root)) root];
+		panelScopeExplorerRoot = app.explorerRoot;
+		panelScopeAgentScope = scope;
+		panelScopeContextRoots = contextRoots.copy();
+		panelScopeCheckedAt = Sys.time();
+		if (roots.length == 0) {
+			clearLocalScmSource();
+			panelScopeCached = true;
+			panelScopeValue = null;
+			return null;
+		}
+		var resolved = panelScm.get(app.application.scm, roots, narrow, function(_) {
 			// A group folder may be any folder: outside the workspace, its own repository, or none. Discover each unless a
 			// discovered root already covers it, which would only duplicate that root's polling.
 			if (scope != null) for (root in roots)
 				if (app.application.scm.repositories(root).length == 0) app.application.scm.discover(root, discovered);
 		});
+		panelScopeCached = true;
+		panelScopeValue = resolved;
+		return resolved;
 	}
 	/**
 		A frame once a discovery started for a new source has finished. One that fails at once (source control disabled, a
@@ -89,12 +157,36 @@ class ScmPanelController {
 		context's folders and the group's folder whole; otherwise it is the same source.
 	**/
 	function editorSourceControlSource():Null<ScmSource> {
-		var panel = sourceControlSource(), scope = app.contextScope();
-		if (scope == null || panel == null || panel.isRemote()) { editorScm.clear(); return panel; }
-		var roots = [for (root in app.application.activeContext.roots) if (controller.SavedWorkspaceController.available(root)) root];
-		for (folder in app.contextRoots())
+		if (app.workspaceAttachment != null && !app.workspaceAttachment.hasLocalFileAccess()) {
+			clearLocalScmSource();
+			return app.workspaceAttachment.sourceControlSource();
+		}
+		var scope = app.contextScope();
+		var panel = sourceControlSourceFor(scope);
+		if (scope == null || panel == null || panel.isRemote()) {
+			editorScm.clear();
+			editorScopeCached = false;
+			editorScopeValue = null;
+			return panel;
+		}
+		var contextRoots = app.contextRoots();
+		var activeRoots = app.application.activeContext.roots;
+		if (editorScopeCached && editorScopePanel == panel && editorScopeAgentScope == scope
+			&& sameFolderList(editorScopeContextRoots, contextRoots) && sameFolderList(editorScopeActiveRoots, activeRoots)) {
+			var cached = editorScopeValue;
+			if (cached == null || cached.connected()) return cached;
+		}
+		var roots = [for (root in activeRoots) if (controller.SavedWorkspaceController.available(root)) root];
+		for (folder in contextRoots)
 			if (!Lambda.exists(roots, function(root) return PathKey.within(root, folder))) roots.push(folder);
-		return editorScm.get(app.application.scm, roots, false);
+		var resolved = editorScm.get(app.application.scm, roots, false);
+		editorScopeCached = true;
+		editorScopePanel = panel;
+		editorScopeAgentScope = scope;
+		editorScopeContextRoots = contextRoots.copy();
+		editorScopeActiveRoots = activeRoots.copy();
+		editorScopeValue = resolved;
+		return resolved;
 	}
 	/**
 		The source behind an Agent session's branch, commit, worktree and GitHub controls. It never narrows to the Workbench
@@ -105,16 +197,54 @@ class ScmPanelController {
 	function sessionSourceControlSource(cwd:String):Null<ScmSource> {
 		if (app.workspaceAttachment != null && !app.workspaceAttachment.hasLocalFileAccess()) {
 			sessionScm.clear();
+			sessionSourceCache.clear();
+			sessionSourceCacheCount = 0;
+			sessionCacheRootsValid = false;
 			return app.workspaceAttachment.sourceControlSource();
 		}
-		if (!app.capabilities.supports(HostCapability.SourceControl)) { sessionScm.clear(); return null; }
-		var roots = [for (root in app.application.activeContext.roots) if (controller.SavedWorkspaceController.available(root)) root];
-		var folder = app.normalizedPath(cwd);
+		if (!app.capabilities.supports(HostCapability.SourceControl)) {
+			sessionScm.clear();
+			sessionSourceCache.clear();
+			sessionSourceCacheCount = 0;
+			sessionCacheRootsValid = false;
+			return null;
+		}
+		var now = Sys.time();
+		var activeRoots = app.application.activeContext.roots;
+		if (!sessionCacheRootsValid || !sameFolderList(sessionCacheActiveRoots, activeRoots)
+			|| (sessionCacheAvailableRoots.length == 0 && activeRoots.length > 0 && now - sessionCacheRootsCheckedAt >= MISSING_FOLDER_RECHECK_SECONDS)) {
+			sessionCacheActiveRoots = activeRoots.copy();
+			sessionCacheAvailableRoots = [for (root in activeRoots) if (controller.SavedWorkspaceController.available(root)) root];
+			sessionCacheRootsValid = true;
+			sessionCacheRootsCheckedAt = now;
+			sessionSourceCache.clear();
+			sessionSourceCacheCount = 0;
+		}
+		var key = cwd == null ? "" : cwd;
+		var cached = sessionSourceCache.get(key);
+		if (cached != null) {
+			if (cached.source != null && cached.source.connected()) {
+				if (now - cached.touchedAt >= 1.0) {
+					cached.touchedAt = now;
+					sessionScm.touch(cached.folder, now);
+				}
+				return cached.source;
+			}
+			if (cached.source == null && now - cached.checkedAt < MISSING_FOLDER_RECHECK_SECONDS) return null;
+		}
+		var folder = app.normalizedPath(key);
 		if (!controller.SavedWorkspaceController.available(folder)) folder = "";
-		return sessionScm.get(app.application.scm, roots, folder, Sys.time(), function(_) {
+		var resolved = sessionScm.get(app.application.scm, sessionCacheAvailableRoots, folder, now, function(_) {
 			// A group folder may be any folder; discover it unless a discovered root already covers it.
 			if (folder != "" && app.application.scm.repositories(folder).length == 0) app.application.scm.discover(folder, discovered);
 		});
+		if (sessionSourceCacheCount >= 64) {
+			sessionSourceCache.clear();
+			sessionSourceCacheCount = 0;
+		}
+		if (!sessionSourceCache.exists(key)) sessionSourceCacheCount++;
+		sessionSourceCache.set(key, {folder: folder, source: resolved, touchedAt: now, checkedAt: now});
+		return resolved;
 	}
 	/** The session's source (see sessionSourceControlSource); null without a session record. */
 	function sessionScmSource(resource:String, root:String):Null<ScmSource> {
@@ -156,13 +286,13 @@ class ScmPanelController {
 				syncScmPresentation(source);
 				app.requestFrame();
 			}, function(repository, group, resource) {
-				rememberScmResource(source, repository, group, resource);
+				setPendingScmResource(source, repository, group, resource);
 				openScmResource(source, repository, group, resource);
 				app.requestFrame();
 			}, showScmResourceMenu,
 				function() { source.discover(_ -> app.requestFrame()); }, trustScmRepository,
 			function(repository, group, resource) {
-				rememberScmResource(source, repository, group, resource);
+				setPendingScmResource(source, repository, group, resource);
 				openScmSourceFile(source, repository, resource);
 			}, function(repository, group, event) { showScmRepositoryMenu(source, repository, group, event); },
 			function() return scmCommitRepository(source), function(repository) {
@@ -175,10 +305,13 @@ class ScmPanelController {
 				var value = app.application.scmCommitDrafts.get(repository.id);
 				commitScmMessage(source, repository, value, amend, all);
 			}, function(repository) return source.canWrite(repository.id) && hasStagedScmChanges(source, repository), function(repository, group, resource) {
-				rememberScmResource(source, repository, group, resource);
+				setPendingScmResource(source, repository, group, resource);
 			if (resource != null && group != null) applyPendingScmFile(group.id != ScmGroupId.Index);
 			else applyPendingScmGroup(group == null || group.id != ScmGroupId.Index);
-			}, function(repository, event) showScmCommitMenu(source, repository, event));
+			}, function(repository, event) showScmCommitMenu(source, repository, event), function() {
+				if (suppressNextCommitFocus) { suppressNextCommitFocus = false; return false; }
+				return true;
+			});
 			syncScmPresentation(source);
 		}
 		return sourceControlPanelValue;
@@ -294,20 +427,21 @@ class ScmPanelController {
 		does nothing.
 	**/
 	function syncScmDocumentMarkers(now:Float):Void {
+		SessionClipboardImage.poll();
 		if (now < nextMarkerSync && now >= nextMarkerSync - MARKER_SYNC_INTERVAL * 2) return;
 		nextMarkerSync = now + MARKER_SYNC_INTERVAL;
 		if (!scmDocumentMarkers.iterator().hasNext() && !scmMarkerTargets.iterator().hasNext() && !anyFileView()) return;
 		var source = editorSourceControlSource();
-		var desired:Map<Int, Bool> = [];
-		var visited:Map<Int, Bool> = [];
+		var stamp = ++scmMarkerSyncStamp;
 		if (source != null && !source.isRemote()) {
 			var repositories = source.repositories();
 			var sourceIdentity = source.identity();
-			for (view in app.host.allViews()) {
+			for (pane in app.host.panes) for (item in pane.items) {
+				var view = UiEditorTabs.document(item);
+				if (view == null) continue;
 				var document = view.document;
 				if (view.diffDocument != null || document.path == null) continue;
-				visited.set(document.id, true);
-				var target = scmMarkerTarget(sourceIdentity, repositories, document);
+				var target = scmMarkerTarget(sourceIdentity, repositories, document, stamp);
 				if (target == null) continue;
 				var repository = target.repository;
 				var relative = target.relative;
@@ -334,6 +468,7 @@ class ScmPanelController {
 					tracker.dispose();
 					scmDocumentMarkers.remove(document.id);
 					scmDocumentMarkerKeys.remove(document.id);
+					scmDocumentMarkerStamps.remove(document.id);
 					tracker = null;
 				}
 				if (tracker == null) {
@@ -345,16 +480,27 @@ class ScmPanelController {
 					scmDocumentMarkerKeys.set(document.id, identity);
 				}
 				tracker.update(snapshot, document.dirty || worktree || untracked, untracked, now);
-				desired.set(document.id, true);
+				scmDocumentMarkerStamps.set(document.id, stamp);
 			}
 		}
-		for (id in [for (id in scmDocumentMarkers.keys()) if (!desired.exists(id)) id]) {
+		var staleMarkers:Null<Array<Int>> = null;
+		for (id in scmDocumentMarkers.keys()) if (scmDocumentMarkerStamps.get(id) != stamp) {
+			if (staleMarkers == null) staleMarkers = [];
+			staleMarkers.push(id);
+		}
+		if (staleMarkers != null) for (id in staleMarkers) {
 			var tracker = scmDocumentMarkers.get(id);
 			if (tracker != null) tracker.dispose();
 			scmDocumentMarkers.remove(id);
 			scmDocumentMarkerKeys.remove(id);
+			scmDocumentMarkerStamps.remove(id);
 		}
-		for (id in [for (id in scmMarkerTargets.keys()) if (!visited.exists(id)) id]) scmMarkerTargets.remove(id);
+		var staleTargets:Null<Array<Int>> = null;
+		for (id => target in scmMarkerTargets) if (target.visitedStamp != stamp) {
+			if (staleTargets == null) staleTargets = [];
+			staleTargets.push(id);
+		}
+		if (staleTargets != null) for (id in staleTargets) scmMarkerTargets.remove(id);
 	}
 	function anyFileView():Bool {
 		for (pane in app.host.panes) for (item in pane.items) {
@@ -364,10 +510,13 @@ class ScmPanelController {
 		return false;
 	}
 	/** Resolves a document to its repository, recomputing only when its path or the repository list changed. */
-	function scmMarkerTarget(sourceIdentity:String, repositories:Array<scm.ScmRepository>, document:editor.Document):Null<ScmMarkerTarget> {
+	function scmMarkerTarget(sourceIdentity:String, repositories:Array<scm.ScmRepository>, document:editor.Document, stamp:Int):Null<ScmMarkerTarget> {
 		var cached = scmMarkerTargets.get(document.id);
 		if (cached != null && cached.path == document.path && cached.sourceIdentity == sourceIdentity
-			&& sameScmRepositories(cached.repositories, repositories)) return cached.repository == null ? null : cached;
+			&& sameScmRepositories(cached.repositories, repositories)) {
+			cached.visitedStamp = stamp;
+			return cached.repository == null ? null : cached;
+		}
 		var repository:Null<scm.ScmRepository> = null, relative:Null<String> = null;
 		for (candidate in repositories) {
 			var candidatePath = scmRelativePath(candidate.root, document.path);
@@ -380,7 +529,7 @@ class ScmPanelController {
 		var target:ScmMarkerTarget = {
 			path: document.path, sourceIdentity: sourceIdentity, repositories: repositories, repository: repository,
 			relative: relative, identity: repository == null ? "" : sourceIdentity + "|" + repository.id + "|" + relative,
-			snapshot: null, untracked: false, worktree: false
+			snapshot: null, untracked: false, worktree: false, visitedStamp: stamp
 		};
 		scmMarkerTargets.set(document.id, target);
 		return repository == null ? null : target;
@@ -550,15 +699,55 @@ class ScmPanelController {
 		return full.substr(prefix.length);
 	}
 	function reportScmReadError(message:String):Void app.application.reportError("source-control", message);
-	function rememberScmResource(source:Null<ScmSource>, repository:scm.ScmRepository, group:Null<scm.ScmGroup>,
+	function setPendingScmResource(source:Null<ScmSource>, repository:scm.ScmRepository, group:Null<scm.ScmGroup>,
 		resource:Null<scm.ScmResource>):Void {
+		suppressNextCommitFocus = false;
 		pendingScmSource = source;
 		pendingScmRepository = repository;
 		pendingScmGroup = group;
 		pendingScmResource = resource;
 	}
+	function rememberScmResource(source:Null<ScmSource>, repository:scm.ScmRepository, group:Null<scm.ScmGroup>,
+		resource:Null<scm.ScmResource>):Void {
+		suppressNextCommitFocus = false;
+		if (group == null && resource == null && source != null && repository != null) {
+			var scope = app.contextScope();
+			var activeTab = app.host.activeTab();
+			var agentTab = activeTab == null ? null : UiEditorTabs.agent(activeTab);
+			var sessionRecord = agentTab == null ? null : app.agentTabs.sessionRecord(agentTab.resource, agentTab.workspaceRoot);
+			var sessionCwd = sessionRecord == null ? null : app.normalizedPath(sessionRecord.cwd);
+			var outsideScope = source.repository(repository.id) == null || !source.canWrite(repository.id)
+				|| (scope != null && !scope.isWorkspace() && sessionCwd != null && !PathKey.within(scope.directory, sessionCwd));
+			if (outsideScope) {
+				// If the active tab is a session in the open workspace, switch the Workbench scope to that session's row first.
+				var panel = app.workbenchPanel;
+				if (agentTab != null && panel != null && panel.model.openWorkspace != null) {
+					var sessionKey = WorkbenchRowKey.agent(panel.model.openWorkspace, agentTab.resource);
+					if (WorkbenchTreeSafe.select(panel.tree, sessionKey)) {
+						invalidateScopeCaches();
+						source = sourceControlSource();
+						scope = app.contextScope();
+					}
+				}
+				var covered = source != null && source.repository(repository.id) != null && source.canWrite(repository.id)
+					&& (scope == null || scope.isWorkspace() || sessionCwd == null || PathKey.within(scope.directory, sessionCwd));
+				if (!covered) {
+					pendingScmSource = null;
+					pendingScmRepository = null;
+					pendingScmGroup = null;
+					pendingScmResource = null;
+					suppressNextCommitFocus = true;
+					app.host.getNotifications().publish(
+						"This session's repository is outside the narrowed Changes scope. Switch to the session's group or Editor layout to commit.",
+						feedback.NotificationKind.Information, "source-control");
+					return;
+				}
+			}
+		}
+		setPendingScmResource(source, repository, group, resource);
+	}
 	function showScmResourceMenu(repository:scm.ScmRepository, group:scm.ScmGroup, resource:scm.ScmResource, event:UiEvent):Void {
-		rememberScmResource(sourceControlSource(), repository, group, resource);
+		setPendingScmResource(sourceControlSource(), repository, group, resource);
 		var entries = [
 			new CommandMenuEntry("scm:open-changes", "Open Changes"),
 			new CommandMenuEntry("scm:open-file", "Open File")
@@ -576,7 +765,7 @@ class ScmPanelController {
 		app.showContextMenu(entries, event, function() return true);
 	}
 	function showScmRepositoryMenu(source:ScmSource, repository:scm.ScmRepository, group:Null<scm.ScmGroup>, event:UiEvent):Void {
-		rememberScmResource(source, repository, group, null);
+		setPendingScmResource(source, repository, group, null);
 		var entries:Array<CommandMenuEntry> = [];
 		if (group == null && canCheckoutScmRepository(repository)) {
 			entries.push(new CommandMenuEntry("scm:checkout-selected", "Switch Branch…"));
@@ -724,6 +913,7 @@ class ScmPanelController {
 		return source != null && repository != null && !source.isRemote() && !repository.trusted;
 	}
 	function refreshSourceControl():Void {
+		invalidateScopeCaches();
 		var source = sourceControlSource();
 		if (source == null) return;
 		source.poll();
@@ -861,8 +1051,10 @@ class ScmPanelController {
 			? error.message + " Finish or abort it from the Editor layout's Source Control." : error.message;
 	function scmCommitRepository(source:ScmSource):Null<scm.ScmRepository> {
 		if (source == null) return null;
-		if (pendingScmSource != null && pendingScmSource.identity() == source.identity() && pendingScmRepository != null)
-			return pendingScmRepository;
+		var pendingSource = pendingScmSource, pendingRepo = pendingScmRepository;
+		if (pendingSource != null && pendingSource.identity() == source.identity() && pendingRepo != null
+			&& source.repository(pendingRepo.id) != null && source.canWrite(pendingRepo.id))
+			return pendingRepo;
 		var repositories = source.repositories();
 		return repositories.length == 0 ? null : repositories[0];
 	}
@@ -890,7 +1082,7 @@ class ScmPanelController {
 			&& source.canWrite(repository.id) && !hasStagedScmChanges(source, repository) && canCommitCurrentScmRepository();
 	}
 	function showScmCommitMenu(source:ScmSource, repository:scm.ScmRepository, event:UiEvent):Void {
-		rememberScmResource(source, repository, null, null);
+		setPendingScmResource(source, repository, null, null);
 		var entries:Array<CommandMenuEntry> = [];
 		if (hasStagedScmChanges(source, repository)) entries.push(new CommandMenuEntry("scm:commit", "Commit Staged"));
 		var features = source.features(repository.id);
@@ -1048,7 +1240,16 @@ class ScmPanelController {
 		if (panelScm.clear()) app.scmBranches.cancel();
 		editorScm.clear();
 		sessionScm.clear();
+		invalidateScopeCaches();
 	}
+}
+
+/** Cached session source lookup per raw session `cwd`. */
+private typedef SessionSourceCacheEntry = {
+	var folder:String;
+	var source:Null<ScmSource>;
+	var touchedAt:Float;
+	var checkedAt:Float;
 }
 
 /** A document's resolved repository, with the snapshot scan cached so unchanged state costs nothing per poll. */
@@ -1062,4 +1263,5 @@ private typedef ScmMarkerTarget = {
 	var snapshot:Null<scm.ScmSnapshot>;
 	var untracked:Bool;
 	var worktree:Bool;
+	var visitedStamp:Int;
 }

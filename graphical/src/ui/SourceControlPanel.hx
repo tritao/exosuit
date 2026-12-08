@@ -43,12 +43,17 @@ class SourceControlPanel implements View {
 	final commitAction:(ScmRepository, Bool, Bool)->Void;
 	final canCommit:ScmRepository->Bool;
 	final commitMenu:(ScmRepository, UiEvent)->Void;
+	final canFocusCommit:Null<Void->Bool>;
 	final model:ScmTreeModel;
 	var disposed:Bool = false;
 	var commitFocusRequested:Bool = false;
 
 	/** Focus the existing draft editor; choosing this workflow never submits a commit. */
-	public function focusCommitMessage():Void { commitFocusRequested = true; changed(); }
+	public function focusCommitMessage():Void {
+		if (canFocusCommit != null && !canFocusCommit()) return;
+		commitFocusRequested = true;
+		changed();
+	}
 
 	public function new(source:ScmSource, theme:Theme, changed:Void->Void,
 		openResource:(ScmRepository, ScmGroup, ScmResource)->Void,
@@ -60,7 +65,8 @@ class SourceControlPanel implements View {
 		?changeCommitDraft:(ScmRepository, String)->Void, ?commitAction:(ScmRepository, Bool, Bool)->Void,
 		?canCommit:ScmRepository->Bool,
 		?mutationAction:(ScmRepository, Null<ScmGroup>, Null<ScmResource>)->Void,
-		?commitMenu:(ScmRepository, UiEvent)->Void) {
+		?commitMenu:(ScmRepository, UiEvent)->Void,
+		?canFocusCommit:Void->Bool) {
 		if (source == null || theme == null || changed == null || openResource == null) throw "Invalid source-control panel";
 		this.source = source;
 		this.theme = theme;
@@ -75,6 +81,7 @@ class SourceControlPanel implements View {
 		this.commitAction = commitAction;
 		this.canCommit = canCommit;
 		this.commitMenu = commitMenu;
+		this.canFocusCommit = canFocusCommit;
 		this.retryAction = retryAction == null ? function() {} : retryAction;
 		this.trustAction = trustAction == null ? function(_) {} : trustAction;
 		model = new ScmTreeModel(source, theme, changed, mutationAction, this.trustAction);

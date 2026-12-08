@@ -19,7 +19,8 @@ class AgentImageStaging {
   public static inline final MAX_IMAGE = 2 * 1024 * 1024;
   public static inline final MAX_CHUNK = 32 * 1024;
   static inline final MAX_TOTAL = 8 * 1024 * 1024;
-  static inline final TTL = 600.0;
+  public static inline final TTL = 600.0;
+  static final activeInstances:Array<AgentImageStaging> = [];
   final entries:Map<String,StagedImage> = [];
   final directory:Null<String>;
   final random:Void->String;
@@ -37,6 +38,7 @@ class AgentImageStaging {
     } catch (_:Dynamic) {}
     directory = dir;
     if (directory != null) try load() catch (_:Dynamic) failed = true;
+    activeInstances.push(this);
   }
   public function available():Bool return directory != null && !failed;
   public function supported():Bool return directory != null;
@@ -162,6 +164,42 @@ class AgentImageStaging {
     try persist() catch (_:Dynamic) { failed = true; return false; }
     return true;
   }
+  /** Releases pins on unarchived images after a failed turn/start so the session's two-image limit is not wedged. */
+  public function unpin(session:String, ids:Array<String>):Void {
+    if (ids == null || ids.length == 0) return;
+    var changed = false, toDiscard:Null<Array<StagedImage>> = null;
+    for (id in ids) {
+      var item = entries.get(id);
+      if (item == null || item.session != session || !item.pinned || item.turn != null) continue;
+      item.pinned = false;
+      item.thread = null;
+      item.updated = clock();
+      changed = true;
+      if (item.removed) {
+        if (toDiscard == null) toDiscard = [];
+        toDiscard.push(item);
+      }
+    }
+    if (toDiscard != null) for (item in toDiscard) discard(item);
+    else if (changed && available()) try persist() catch (_:Dynamic) { failed = true; }
+  }
+  /** Releases pinned unarchived entries matching staged `paths` for `session`. */
+  public function unpinMatchingPaths(session:String, paths:Array<String>):Void {
+    if (paths == null || paths.length == 0) return;
+    var ids:Null<Array<String>> = null;
+    for (item in entries) {
+      if (item.session == session && item.pinned && item.turn == null && item.path != null && paths.indexOf(item.path) >= 0) {
+        if (ids == null) ids = [];
+        ids.push(item.id);
+      }
+    }
+    if (ids != null) unpin(session, ids);
+  }
+  /** Unpins failed turn/start image paths across active staging instances for `session`. */
+  public static function unpinPaths(session:String, paths:Array<String>):Void {
+    if (paths == null || paths.length == 0) return;
+    for (instance in activeInstances) instance.unpinMatchingPaths(session, paths);
+  }
   /** Holds a durable queue submission before it can be acknowledged. */
   public function holdInput(session:String,thread:String,turn:String,item:String,ids:Array<String>):Bool {
     var paths=resolve(session,ids);
@@ -267,6 +305,7 @@ class AgentImageStaging {
     if (item.path != null) try persist() catch (_:Dynamic) { entries.set(item.id,item); failed = true; }
   }
   public function dispose():Void {
+    activeInstances.remove(this);
     for (item in [for (v in entries) v]) if (!item.pinned && item.turn == null) discard(item);
     if (directory != null) unlock();
   }

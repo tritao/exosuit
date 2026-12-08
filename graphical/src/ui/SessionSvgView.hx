@@ -21,10 +21,16 @@ import workspace.client.SessionSvg;
 /** Opt-in SVG geometry preview; unsupported content is never partially rendered. */
 class SessionSvgView implements View {
  final key:String; final source:String; final frame:Void->Void;
+ var cachedDigest:Null<String> = null;
  public function new(key:String, source:String, frame:Void->Void) {this.key=key;this.source=source;this.frame=frame;}
+ function sourceDigest():String {
+  if (cachedDigest == null) cachedDigest = Sha256.encode(source);
+  return cachedDigest;
+ }
  public function body(context:BuildContext):ViewRoot {
   return context.withScope(new Key(key), function() {
-   var state = context.resourceState(context.id("svg:" + Sha256.encode(source)), function() return new SvgState(), function(v) v.dispose()).value;
+   var digest = sourceDigest();
+   var state = context.resourceState(context.id("svg:" + digest), function() return new SvgState(), function(v) v.dispose()).value;
    var rows:Array<KeyedView> = [];
    if (state.document == null && state.error == null) rows.push(new KeyedView("show",new Button("Preview SVG",null,function() {
     var doc = SessionSvg.parse(source);
@@ -49,7 +55,7 @@ class SessionSvgView implements View {
       if (shape.stroke != null && shape.strokeWidth > 0) canvas.strokeTransient(path,rgb(shape.stroke),shape.strokeWidth);
      }
      canvas.restore();
-    }, key + ":" + Sha256.encode(source));
+    }, key + ":" + digest);
     rows.push(new KeyedView("image",new SvgNode(node)));
    }
    var layout=new LayoutStyle();layout.width=LayoutAxis.grow();layout.childGap=8;

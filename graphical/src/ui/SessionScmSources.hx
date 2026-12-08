@@ -23,8 +23,13 @@ class SessionScmSources {
 	/** The context's roots, plus `cwd` when none of them holds it. Paths are expected normalized. */
 	public static function roots(contextRoots:Array<String>, cwd:String):Array<String> {
 		var result = contextRoots.copy();
-		if (cwd != null && cwd.length > 0 && !Lambda.exists(result, function(root) return PathKey.within(root, cwd))) result.push(cwd);
+		if (cwd != null && cwd.length > 0 && !containsFolder(result, cwd)) result.push(cwd);
 		return result;
+	}
+
+	static function containsFolder(folders:Array<String>, cwd:String):Bool {
+		for (root in folders) if (PathKey.within(root, cwd)) return true;
+		return false;
 	}
 
 	/**
@@ -33,7 +38,8 @@ class SessionScmSources {
 	**/
 	public function get(service:ScmService, contextRoots:Array<String>, cwd:String, now:Float,
 			?created:LocalScmSource->Void):Null<LocalScmSource> {
-		var folders = roots(contextRoots, cwd);
+		var needsCwd = cwd != null && cwd.length > 0 && !containsFolder(contextRoots, cwd);
+		var folders = needsCwd ? roots(contextRoots, cwd) : contextRoots;
 		var key = PathKey.of(cwd == null ? "" : cwd);
 		// Mark this folder used first, so pruning never disposes the source about to be returned.
 		if (caches.exists(key)) used.set(key, now);
@@ -45,6 +51,13 @@ class SessionScmSources {
 		return cache.get(service, folders, false, created);
 	}
 
+	/** Marks an already-cached folder as recently used without re-resolving its source. */
+	public function touch(cwd:String, now:Float):Void {
+		var key = PathKey.of(cwd == null ? "" : cwd);
+		if (caches.exists(key)) used.set(key, now);
+		prune(now);
+	}
+
 	/** The number of live session folders. */
 	public function count():Int {
 		var result = 0;
@@ -54,12 +67,15 @@ class SessionScmSources {
 
 	/** Disposes the sources not used since `now - IDLE_SECONDS`. */
 	public function prune(now:Float):Void {
-		var stale:Array<String> = [];
+		var stale:Null<Array<String>> = null;
 		for (key in used.keys()) {
 			var at = used.get(key);
-			if (at == null || now - at >= IDLE_SECONDS) stale.push(key);
+			if (at == null || now - at >= IDLE_SECONDS) {
+				if (stale == null) stale = [];
+				stale.push(key);
+			}
 		}
-		for (key in stale) remove(key);
+		if (stale != null) for (key in stale) remove(key);
 	}
 
 	/** Disposes every source. */

@@ -305,7 +305,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     for (record in catalog.records) {
       if (!shownAgents.exists(record.id)) continue;
       var before = previous == null ? null : Lambda.find(previous.records, function(old) return old.id == record.id);
-      if (agentViews.get(record.id) == null || before == null || haxe.Json.stringify(before) != haxe.Json.stringify(record))
+      if (agentViews.get(record.id) == null || before == null || !sameAgentRecord(before, record))
         agentAction(record.id, "read", "", null);
     }
   }
@@ -315,7 +315,10 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     activeReadAt = clock() + ACTIVE_READ_MS;
     for (id in shownAgents.keys()) {
       var view = agentViews.get(id);
-      if (view != null && ["working", "creating", "reconnecting"].indexOf(view.record.state) >= 0) agentAction(id, "read", "", null);
+      if (view != null) {
+        var state = view.record.state;
+        if (state == "working" || state == "creating" || state == "reconnecting") agentAction(id, "read", "", null);
+      }
     }
   }
 
@@ -362,7 +365,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       // A list that holds nothing new must not redraw the window.
       var previous = agentCatalog;
       var changed = agentsError != null || previous == null
-        || haxe.Json.stringify(previous) != haxe.Json.stringify(value);
+        || !sameAgentCatalog(previous, value);
       agentsError = null;
       agentCatalog = value;
       if (changed) agentsRevision++;
@@ -814,7 +817,177 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
   }
   function publishAgentView(id:String,value:AgentView):Void {
     var previous=agentViews.get(id); agentViews.set(id,value);
-    if (previous == null || haxe.Json.stringify(previous) != haxe.Json.stringify(value)) agentsRevision++;
+    if (previous == null || !sameAgentView(previous, value)) agentsRevision++;
+  }
+
+  /** Zero-allocation structural comparisons for agent views, catalogs and records. */
+  public static function sameAgentView(a:AgentView, b:AgentView):Bool {
+    if (a == b) return true;
+    if (a == null || b == null) return false;
+    if (a.historyEpoch != b.historyEpoch || a.itemsNext != b.itemsNext || a.inputToken != b.inputToken
+      || a.connectionState != b.connectionState || a.recoveryReason != b.recoveryReason || a.error != b.error
+      || a.currentModel != b.currentModel || a.currentEffort != b.currentEffort || a.modelsNext != b.modelsNext
+      || a.commandsError != b.commandsError || a.commandsLoading != b.commandsLoading || a.queuePaused != b.queuePaused
+      || a.inputBusy != b.inputBusy || a.supportsSteering != b.supportsSteering || a.supportsQueue != b.supportsQueue
+      || a.supportsImageUpload != b.supportsImageUpload || a.supportsMessageContent != b.supportsMessageContent
+      || a.itemsOmitted != b.itemsOmitted || a.requestsOmitted != b.requestsOmitted
+      || a.historyOmitted != b.historyOmitted || a.promptResumes != b.promptResumes) return false;
+    if (a.activity.length != b.activity.length || a.activity != b.activity) return false;
+    if (!sameAgentRecord(a.record, b.record)) return false;
+    if (!sameActivityItems(a.items, b.items)) return false;
+    if (!sameRequests(a.requests, b.requests)) return false;
+    if (!sameModels(a.models, b.models)) return false;
+    if (!sameCommands(a.commands, b.commands)) return false;
+    if (!sameInputMessages(a.pendingInputs, b.pendingInputs)) return false;
+    if (!sameNativeInputs(a.nativePending, b.nativePending)) return false;
+    return true;
+  }
+
+  public static function sameAgentCatalog(a:AgentCatalog, b:AgentCatalog):Bool {
+    if (a == b) return true;
+    if (a == null || b == null) return false;
+    if (a.instance != b.instance || a.root != b.root || a.status != b.status || a.next != b.next
+      || a.canMove != b.canMove || a.canRename != b.canRename) return false;
+    if (!sameStrings(a.providers, b.providers) || !sameStrings(a.nativeRenameProviders, b.nativeRenameProviders)) return false;
+    if (a.records.length != b.records.length) return false;
+    for (i in 0...a.records.length) if (!sameAgentRecord(a.records[i], b.records[i])) return false;
+    return true;
+  }
+
+  public static function sameAgentRecord(a:AgentRecord, b:AgentRecord):Bool {
+    if (a == b) return true;
+    if (a == null || b == null) return false;
+    if (a.id != b.id || a.name != b.name || a.group != b.group || a.cwd != b.cwd || a.thread != b.thread
+      || a.state != b.state || a.turn != b.turn || a.workspaceRoot != b.workspaceRoot
+      || a.sandboxPolicy != b.sandboxPolicy || a.approvalPolicy != b.approvalPolicy
+      || a.permissionProfile != b.permissionProfile || a.preferredModel != b.preferredModel
+      || a.preferredEffort != b.preferredEffort || a.provider != b.provider || a.permissionMode != b.permissionMode
+      || a.nativeSessionRequired != b.nativeSessionRequired || a.inputSerial != b.inputSerial
+      || a.queuePaused != b.queuePaused || a.order != b.order) return false;
+    if (!sameNameMetadata(a.nameMetadata, b.nameMetadata)) return false;
+    if (!sameInputMessages(a.inputMessages, b.inputMessages)) return false;
+    if (!sameActivityItems(a.replay, b.replay)) return false;
+    return true;
+  }
+
+  static function sameStrings(a:Null<Array<String>>, b:Null<Array<String>>):Bool {
+    if (a == b) return true;
+    if (a == null || b == null || a.length != b.length) return false;
+    for (i in 0...a.length) if (a[i] != b[i]) return false;
+    return true;
+  }
+
+  static function sameNameMetadata(a:Null<AgentNameMetadata>, b:Null<AgentNameMetadata>):Bool {
+    if (a == b) return true;
+    if (a == null || b == null) return false;
+    if (a.source != b.source || a.nativeName != b.nativeName) return false;
+    var pa = a.pending, pb = b.pending;
+    if (pa == pb) return true;
+    if (pa == null || pb == null) return false;
+    return pa.expected == pb.expected && pa.target == pb.target && pa.session == pb.session;
+  }
+
+  static function sameActivityItems(a:Null<Array<AgentActivityItem>>, b:Null<Array<AgentActivityItem>>):Bool {
+    if (a == b) return true;
+    if (a == null || b == null || a.length != b.length) return false;
+    // Compare newest items first so streaming updates short-circuit on the first entry.
+    var i = a.length - 1;
+    while (i >= 0) {
+      if (!sameActivityItem(a[i], b[i])) return false;
+      i--;
+    }
+    return true;
+  }
+
+  static function sameActivityItem(a:AgentActivityItem, b:AgentActivityItem):Bool {
+    if (a == b) return true;
+    if (a == null || b == null) return false;
+    if (a.id != b.id || a.turn != b.turn || a.kind != b.kind || a.state != b.state || a.truncated != b.truncated
+      || a.contentToken != b.contentToken || a.contentDigest != b.contentDigest || a.imagePath != b.imagePath
+      || a.title != b.title || a.text.length != b.text.length || a.detail.length != b.detail.length
+      || a.text != b.text || a.detail != b.detail) return false;
+    var fa = a.files, fb = b.files;
+    if (fa != fb) {
+      if (fa == null || fb == null || fa.length != fb.length) return false;
+      for (i in 0...fa.length) {
+        var x = fa[i], y = fb[i];
+        if (x != y && (x.path != y.path || x.kind != y.kind || x.offset != y.offset || x.length != y.length || x.truncated != y.truncated)) return false;
+      }
+    }
+    var ia = a.images, ib = b.images;
+    if (ia != ib) {
+      if (ia == null || ib == null || ia.length != ib.length) return false;
+      for (i in 0...ia.length) if (ia[i].id != ib[i].id) return false;
+    }
+    return true;
+  }
+
+  static function sameRequests(a:Array<AgentRequest>, b:Array<AgentRequest>):Bool {
+    if (a == b) return true;
+    if (a == null || b == null || a.length != b.length) return false;
+    for (i in 0...a.length) {
+      var x = a[i], y = b[i];
+      if (x == y) continue;
+      if (x.id != y.id || x.method != y.method || x.detail != y.detail || x.reviewable != y.reviewable
+        || x.inputKind != y.inputKind || !sameStrings(x.options, y.options)) return false;
+      var qa = x.questions, qb = y.questions;
+      if (qa != qb) {
+        if (qa == null || qb == null || qa.length != qb.length) return false;
+        for (j in 0...qa.length) {
+          var q1 = qa[j], q2 = qb[j];
+          if (q1 == q2) continue;
+          if (q1.id != q2.id || q1.header != q2.header || q1.question != q2.question
+            || q1.multiple != q2.multiple || q1.secret != q2.secret || q1.allowOther != q2.allowOther
+            || q1.options.length != q2.options.length) return false;
+          for (k in 0...q1.options.length)
+            if (q1.options[k].label != q2.options[k].label || q1.options[k].description != q2.options[k].description) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  static function sameModels(a:Null<Array<AgentModel>>, b:Null<Array<AgentModel>>):Bool {
+    if (a == b) return true;
+    if (a == null || b == null || a.length != b.length) return false;
+    for (i in 0...a.length) {
+      var x = a[i], y = b[i];
+      if (x != y && (x.model != y.model || x.name != y.name || x.defaultEffort != y.defaultEffort
+        || !sameStrings(x.supportedEfforts, y.supportedEfforts))) return false;
+    }
+    return true;
+  }
+
+  static function sameCommands(a:Null<Array<AgentCommand>>, b:Null<Array<AgentCommand>>):Bool {
+    if (a == b) return true;
+    if (a == null || b == null || a.length != b.length) return false;
+    for (i in 0...a.length) {
+      var x = a[i], y = b[i];
+      if (x != y && (x.name != y.name || x.description != y.description || x.kind != y.kind
+        || x.invocation != y.invocation || x.scope != y.scope)) return false;
+    }
+    return true;
+  }
+
+  static function sameInputMessages(a:Null<Array<AgentInputMessage>>, b:Null<Array<AgentInputMessage>>):Bool {
+    if (a == b) return true;
+    if (a == null || b == null || a.length != b.length) return false;
+    for (i in 0...a.length) {
+      var x = a[i], y = b[i];
+      if (x != y && (x.id != y.id || x.kind != y.kind || x.text != y.text || x.fingerprint != y.fingerprint
+        || x.state != y.state || x.error != y.error || !sameStrings(x.imageIds, y.imageIds))) return false;
+    }
+    return true;
+  }
+
+  static function sameNativeInputs(a:Null<Array<AgentNativeInput>>, b:Null<Array<AgentNativeInput>>):Bool {
+    if (a == b) return true;
+    if (a == null || b == null || a.length != b.length) return false;
+    for (i in 0...a.length) {
+      var x = a[i], y = b[i];
+      if (x != y && (x.kind != y.kind || x.text != y.text || x.truncated != y.truncated)) return false;
+    }
+    return true;
   }
   function publishLatestAgentView(connection:RpcConnection,id:String,selected:Int,value:AgentView):Void {
     var state=historyWindow(id), previous=agentViews.get(id);
@@ -840,12 +1013,17 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       value.items=old.copy(); value.itemsNext=state.cursor;
       finishAgentRead(id); publishAgentView(id,value); return;
     }
-    var watched:Map<String,Bool>=[];
-    for (item in old) if (item.state == "inProgress") watched.set(AgentHistoryWindow.key(item),true);
-    for (item in fresh) watched.remove(AgentHistoryWindow.key(item));
-    if (watched.keys().hasNext()) {
-      value.items=old.copy(); value.itemsNext=state.cursor; publishAgentView(id,value);
-      bridgeAgentHistory(connection,id,selected,state,old,fresh,cast state.latest,watched,state.detached); return;
+    var watched:Null<Map<String,Bool>> = null;
+    for (item in old) if (item.state == "inProgress") {
+      if (watched == null) watched = [];
+      watched.set(AgentHistoryWindow.key(item),true);
+    }
+    if (watched != null) {
+      for (item in fresh) watched.remove(AgentHistoryWindow.key(item));
+      if (watched.keys().hasNext()) {
+        value.items=old.copy(); value.itemsNext=state.cursor; publishAgentView(id,value);
+        bridgeAgentHistory(connection,id,selected,state,old,fresh,cast state.latest,watched,state.detached); return;
+      }
     }
     if (state.detached) {
       var replacements:Map<String,AgentActivityItem>=[];

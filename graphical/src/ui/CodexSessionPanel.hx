@@ -45,7 +45,7 @@ private typedef CodexRecoveryPresentation = {
 
 private typedef SessionTextContext = { var path:String; var text:String; }
 private typedef LoadedMessageContent = { var token:String; var text:String; var partial:Bool; }
-private typedef SessionImageDraft = { var name:String; var id:String; var bytes:haxe.io.Bytes; var key:Int; }
+private typedef SessionImageDraft = { var name:String; var id:String; var bytes:haxe.io.Bytes; var key:Int; var uploadedAt:Float; }
 
 /**
   Conversation controls are a client projection; shared provider owns requests and turns.
@@ -114,9 +114,13 @@ class CodexSessionPanel implements View {
   var contextLoading = false;
   var contextGeneration = 0;
   var contextRevision = 0;
+  /** Matches `AgentImageStaging.TTL`: staged draft images expire on the host after 10 minutes. */
+  public static inline final IMAGE_DRAFT_TTL_SECONDS:Float = 600.0;
+  var clock:Void->Float = Sys.time;
   var textContext:Array<SessionTextContext> = [];
   var imageDrafts:Array<SessionImageDraft> = [];
   var imageUploading = false;
+  var pendingPasteCancel:Null<Void->Void> = null;
   var imageError:Null<String> = null;
   var imageGeneration = 0;
   var loadedContent:Map<String,LoadedMessageContent> = [];
@@ -124,6 +128,26 @@ class CodexSessionPanel implements View {
   var contentErrors:Map<String,String> = [];
   var contentErrorTokens:Map<String,String> = [];
   var contentLoading:Null<String> = null;
+  function pruneExpiredImageDrafts(client:WorkspaceAgentClient, id:String):Int {
+    if (imageDrafts.length == 0) return 0;
+    var now = clock(), expired = 0, index = imageDrafts.length - 1;
+    while (index >= 0) {
+      var draft = imageDrafts[index];
+      if (now - draft.uploadedAt >= IMAGE_DRAFT_TTL_SECONDS) {
+        imageDrafts.splice(index, 1);
+        contextRevision++;
+        client.removeAgentImage(id, draft.id);
+        expired++;
+      }
+      index--;
+    }
+    if (expired > 0) {
+      imageError = expired == 1
+        ? "An attached image expired after 10 minutes. Attach it again to send."
+        : "Attached images expired after 10 minutes. Attach them again to send.";
+    }
+    return expired;
+  }
   function imageSessionCurrent(client:WorkspaceAgentClient,id:String,thread:String):Bool {
     var current=getClient();
     if (current != client || current == null) return false;
@@ -139,7 +163,7 @@ class CodexSessionPanel implements View {
       }
       imageUploading=false;
       if (problem != null || upload == null) imageError=problem == null ? "Image upload failed" : problem;
-      else {imageDrafts.push({name:name,id:upload,bytes:bytes,key:generation});contextRevision++;imageError=null;}
+      else {imageDrafts.push({name:name,id:upload,bytes:bytes,key:generation,uploadedAt:clock()});contextRevision++;imageError=null;}
       frame();
     });
   }
@@ -391,6 +415,7 @@ class CodexSessionPanel implements View {
       == null ? "Loading Codex session…" : client.agentError()).build(context);
     var id = view.record.id;
     var imageThread = view.record.thread;
+    pruneExpiredImageDrafts(client, id);
     // The service record is authoritative, including after rejection or an
     // external settings change. Do not present an unaccepted selection.
     selectedModel = view.record.preferredModel == null ? "" : view.record.preferredModel;
@@ -420,6 +445,10 @@ class CodexSessionPanel implements View {
     var submitLimit = piActive ? 4096 : 8192;
     var imagesSupported = imageDrafts.length == 0 || view.supportsImageUpload == true;
     var submitAction = function(action:String) {
+      if (pruneExpiredImageDrafts(client, id) > 0) {
+        invalidate();
+        return;
+      }
       var allowed = action == "queue" ? canQueue : action == "steer" ? canSteer : canSend;
       var limit = action == "queue" || action == "steer" ? 4096 : 8192;
       if (allowed && imagesSupported && !contextLoading && !imageUploading && promptBytes <= limit && (StringTools.trim(prompt) != "" || imageDrafts.length > 0)) {
@@ -668,14 +697,35 @@ class CodexSessionPanel implements View {
         if (event.key == UiKey.V && !(event.modifiers & (UiModifier.Control | UiModifier.Super)).isEmpty()
             && !event.modifiers.contains(UiModifier.Alt) && workspaceActions != null && workspaceActions.pasteImage != null
             && view.supportsImageUpload == true && control && connectionReady) {
-          var readClipboard:Void->{bytes:Null<haxe.io.Bytes>, error:Null<String>} = cast workspaceActions.pasteImage;
+          var readClipboard:Void->{bytes:Null<haxe.io.Bytes>, error:Null<String>, ?pending:Null<((Null<haxe.io.Bytes>, Null<String>)->Void)->Void>, ?cancel:Null<Void->Void>} = cast workspaceActions.pasteImage;
           var pasted = readClipboard();
-          if (pasted.bytes != null || pasted.error != null) {
+          var pendingPaste:Null<((Null<haxe.io.Bytes>, Null<String>)->Void)->Void> = pasted.pending;
+          var cancelPaste:Null<Void->Void> = pasted.cancel;
+          if (pasted.bytes != null || pasted.error != null || pendingPaste != null) {
             event.preventDefault(); event.stopImmediatePropagation();
-            if (imageUploading) imageError = "Wait for the current image upload";
-            else if (imageDrafts.length >= 2) imageError = "Remove an image before pasting another";
-            else if (pasted.error != null) imageError = pasted.error;
-            else {
+            if (imageUploading) {
+              if (cancelPaste != null) cancelPaste();
+              imageError = "Wait for the current image upload";
+            } else if (imageDrafts.length >= 2) {
+              if (cancelPaste != null) cancelPaste();
+              imageError = "Remove an image before pasting another";
+            } else if (pasted.error != null) imageError = pasted.error;
+            else if (pendingPaste != null) {
+              var generation = ++imageGeneration;
+              imageUploading = true; imageError = null;
+              pendingPasteCancel = cancelPaste;
+              pendingPaste(function(bytes, error) {
+                if (pendingPasteCancel == cancelPaste) pendingPasteCancel = null;
+                if (generation != imageGeneration) return;
+                if (!imageSessionCurrent(client, id, imageThread)) {
+                  imageUploading = false; imageError = "Session changed while pasting the image"; frame(); return;
+                }
+                if (error != null || bytes == null) {
+                  imageUploading = false; imageError = error; frame(); return;
+                }
+                uploadImage(client, id, imageThread, "Pasted image.png", bytes, generation);
+              });
+            } else {
               var generation = ++imageGeneration;
               imageUploading = true; imageError = null;
               uploadImage(client,id,imageThread,"Pasted image.png",cast pasted.bytes,generation);
@@ -1316,7 +1366,11 @@ class CodexSessionPanel implements View {
     if (workspaceActions != null && workspaceActions.chooseImage != null && view.supportsImageUpload == true) {
       var chooseImage:((Null<String>, Null<haxe.io.Bytes>, Null<String>)->Void)->Void = cast workspaceActions.chooseImage;
       var imageAction = quietButton("", function() {
-        if (imageUploading) { imageGeneration++; imageUploading = false; invalidate(); return; }
+        if (imageUploading) {
+          imageGeneration++; imageUploading = false;
+          if (pendingPasteCancel != null) { var cancel = pendingPasteCancel; pendingPasteCancel = null; cancel(); }
+          invalidate(); return;
+        }
         var generation = ++imageGeneration;
         imageUploading = true; imageError = null; invalidate();
         chooseImage(function(name, bytes, error) {

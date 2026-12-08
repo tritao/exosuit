@@ -1066,7 +1066,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 
 	public function action(q:AgentAction, ctx:RpcContext<AgentView>):Void actionWithImages(q, ctx, []);
 
-	public function actionWithImages(q:AgentAction, ctx:RpcContext<AgentView>, imagePaths:Array<String>, ?pinImages:String->Bool):Void {
+	public function actionWithImages(q:AgentAction, ctx:RpcContext<AgentView>, imagePaths:Array<String>, ?pinImages:String->Bool, ?unpinImages:Void->Void):Void {
 		if (storageFailed) {
 			ctx.fail(Remote("storage_unavailable", "Agent storage requires recovery", false));
 			return;
@@ -1322,6 +1322,10 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
                 call("turn/start", params, function(r) {
 				s.busy = false;
 				if (r.error != null) {
+					if (imagePaths.length > 0) {
+						if (unpinImages != null) unpinImages();
+						else AgentImageStaging.unpinPaths(s.record.id, imagePaths);
+					}
 					var message = r.error;
 					for (path in imagePaths) message = StringTools.replace(message, path, "[attached image]");
 					s.error = message;

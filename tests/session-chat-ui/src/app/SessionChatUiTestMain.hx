@@ -768,6 +768,48 @@ class SessionChatUiTestMain {
         require(unmountedThumbnail != null && !unmountedThumbnail.isDisposed(), "Unmount test thumbnail missing");
         draftContext.dispose();
         require(unmountedThumbnail.isDisposed(), "Unmounted thumbnail was not disposed");
+        // Async clipboard paste + draft image 10-minute expiry pruning.
+        {
+          var asyncClient = new FakeAgent();
+          asyncClient.view.supportsImageUpload = true;
+          asyncClient.uploadEnabled = true;
+          var asyncNow = 1000.0;
+          var pendingDeliver:Null<(Null<haxe.io.Bytes>, Null<String>)->Void> = null;
+          var cancelled = 0;
+          var asyncContext = new UiContext(null, fonts, ui.ExosuitPalette.theme(true));
+          var asyncPanel = new CodexSessionPanel(function() return asyncClient, "session", "/repo", function() {},
+            new style.Theme(), new syntax.SyntaxRegistry(), function(_, _, _) {}, function(_) {}, null,
+            {context:function() return "Project", explore:function() {}, reviewChanges:function() {},
+             pasteImage:function() return {
+               bytes: null, error: null,
+               pending: function(done) pendingDeliver = done,
+               cancel: function() cancelled++
+             }});
+          asyncPanel.clock = function() return asyncNow;
+          function asyncBuild():RenderNode return asyncContext.submit(asyncPanel, new LayoutFrame(1000, 1000));
+          var asyncRoot = asyncBuild();
+          require(asyncContext.focusWidget(find(asyncRoot, "Codex prompt").id), "Cannot focus async paste prompt");
+          asyncContext.key(UiEventKind.KeyDown, UiKey.V, UiModifier.Control);
+          require(asyncPanel.imageUploading && pendingDeliver != null && asyncPanel.imageDrafts.length == 0,
+            "Async clipboard paste did not enter pending state");
+          var deliver:(Null<haxe.io.Bytes>, Null<String>)->Void = cast pendingDeliver;
+          deliver(fixtureImage, null);
+          require(!asyncPanel.imageUploading && asyncPanel.imageDrafts.length == 1,
+            "Completed async clipboard paste did not attach draft");
+          asyncRoot = asyncBuild();
+          // Advance past the 10-minute staging TTL: expired drafts are pruned and reported cleanly.
+          asyncNow += CodexSessionPanel.IMAGE_DRAFT_TTL_SECONDS + 1;
+          asyncRoot = asyncBuild();
+          require(asyncPanel.imageDrafts.length == 0 && asyncPanel.imageError != null
+            && asyncClient.removedImages.indexOf("opaque-image") >= 0,
+            "Expired draft image was not pruned from composer");
+          // Pathological markdown image syntax stays strictly linear.
+          var bomb = StringTools.rpad("", "![", 4000) + "](https://example.com/a.png)";
+          var t0 = Sys.time();
+          var parsed = workspace.client.CodexMarkdown.parse(bomb);
+          require(Sys.time() - t0 < 1.0 && parsed.length >= 1, "Pathological CodexMarkdown image line was too slow");
+          asyncContext.dispose();
+        }
         var planClient=new FakeAgent(),planContext=new UiContext(null,fonts,ui.ExosuitPalette.theme(true));
         planClient.view.supportsMessageContent=true;
         planClient.messageContent="## Implementation plan\n\n1. Inspect the **current code**.\n2. Update [source](src/Main.hx).";

@@ -145,6 +145,23 @@ class AgentImageStagingTest {
   require(rejected,"Invalid image bytes were accepted");
   rejected = false; try restored.process(request("one","begin",null,AgentImageStaging.MAX_IMAGE+1,0,null)) catch (_:Dynamic) rejected = true;
   require(rejected,"Oversized image was accepted");
+  // Unpinning after a failed turn/start releases pinned leases so the two-image limit is not wedged.
+  var failA = restored.process(request("one","begin",null,png.length,0,null));
+  restored.process(request("one","chunk",failA.upload,png.length,0,png));
+  restored.process(request("one","finish",failA.upload,png.length,png.length,null));
+  var failB = restored.process(request("one","begin",null,png.length,0,null));
+  restored.process(request("one","chunk",failB.upload,png.length,0,png));
+  restored.process(request("one","finish",failB.upload,png.length,png.length,null));
+  var failPaths = restored.resolve("one",[failA.upload,failB.upload]);
+  require(failPaths != null && failPaths.length == 2 && restored.pin("one","thread",[failA.upload,failB.upload]),
+   "Could not pin two images for failed turn/start check");
+  AgentImageStaging.unpinPaths("one", failPaths);
+  require(restored.resolve("one",[failA.upload,failB.upload]) != null,
+   "Unpinned images after failed turn/start could not be re-admitted");
+  restored.process(request("one","remove",failA.upload,0,0,null));
+  restored.process(request("one","remove",failB.upload,0,0,null));
+  var afterUnpin = restored.process(request("one","begin",null,png.length,0,null));
+  restored.process(request("one","remove",afterUnpin.upload,0,0,null));
   restored.dispose();
   Sys.println("PASS: bounded image chunks, scope, format, pinned restart and reconciliation");
  }

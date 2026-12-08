@@ -5,11 +5,9 @@
 #include <windows.h>
 #include <wrl.h>
 #include <WebView2.h>
+#include <cstdio>
 #include <memory>
 #include <string>
-#ifdef EXOSUIT_PREVIEW_TESTING
-#include <cstdio>
-#endif
 #include <nativekit_window.h>
 
 using Microsoft::WRL::Callback;
@@ -36,8 +34,10 @@ using PreviewPtr = std::shared_ptr<Preview>;
 
 void fail(const PreviewPtr &p) {
     if (p->closed) return;
-    MessageBoxW(p->window, L"The isolated artifact preview could not be started. Source remains available in the conversation.", L"Artifact preview unavailable", MB_OK | MB_ICONWARNING);
-    DestroyWindow(p->window);
+    p->closed = true;
+    OutputDebugStringW(L"Exosuit: isolated artifact preview could not be started; closing preview window.\n");
+    std::fprintf(stderr, "Exosuit: isolated artifact preview could not be started.\n");
+    if (p->window) DestroyWindow(p->window);
 }
 
 LRESULT CALLBACK window_proc(HWND hwnd, UINT message, WPARAM w, LPARAM l) {
@@ -216,6 +216,7 @@ extern "C" __declspec(dllexport) int exosuit_artifact_preview_open(uint32_t pare
     std::string utf8(static_cast<size_t>(utf8size), '\0');
     if (!WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, p->document.data(), static_cast<int>(p->document.size()), &utf8[0], utf8size, nullptr, nullptr)) { CoUninitialize(); return 0; }
     static const wchar_t alphabet[] = L"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    p->source_base64.reserve(((length + 2) / 3) * 4);
     for (size_t i = 0; i < length; i += 3) {
         unsigned a = static_cast<unsigned char>(source[i]);
         unsigned b = i + 1 < length ? static_cast<unsigned char>(source[i + 1]) : 0;
@@ -225,6 +226,7 @@ extern "C" __declspec(dllexport) int exosuit_artifact_preview_open(uint32_t pare
         p->source_base64 += i + 2 < length ? alphabet[c & 63] : L'=';
     }
     p->initial_uri = L"data:text/html;charset=utf-8;base64,";
+    p->initial_uri.reserve(p->initial_uri.size() + ((utf8.size() + 2) / 3) * 4);
     for (size_t i = 0; i < utf8.size(); i += 3) {
         unsigned a = static_cast<unsigned char>(utf8[i]);
         unsigned b = i + 1 < utf8.size() ? static_cast<unsigned char>(utf8[i + 1]) : 0;

@@ -20,8 +20,8 @@ typedef SessionWorkspaceActions = {
   @:optional var selectBranch:Null<Void->Void>;
   @:optional var canSelectWorktree:Null<Void->Bool>;
   @:optional var canSelectBranch:Null<Void->Bool>;
-  /** Clipboard image bytes are read locally and uploaded through the session. */
-  @:optional var pasteImage:Null<Void->{bytes:Null<haxe.io.Bytes>, error:Null<String>}>;
+  /** Clipboard image bytes are read locally and uploaded through the session; large bitmaps encode asynchronously. */
+  @:optional var pasteImage:Null<Void->{bytes:Null<haxe.io.Bytes>, error:Null<String>, ?pending:Null<((Null<haxe.io.Bytes>, Null<String>)->Void)->Void>, ?cancel:Null<Void->Void>}>;
   /** Local chooser returns a display name and bytes; the host path is never sent. */
   @:optional var chooseImage:Null<((Null<String>, Null<haxe.io.Bytes>, Null<String>)->Void)->Void>;
   @:optional var githubRepository:Null<Void->Void>;
