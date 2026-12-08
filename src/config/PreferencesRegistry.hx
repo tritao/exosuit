@@ -354,13 +354,13 @@ class PreferencesRegistry {
 			var options = new SettingOptions();
 			options.label = "Agent session mode";
 			options.options = [new PropertyOption("integrated", "Integrated"), new PropertyOption("terminal", "Terminal")];
-			options.tooltip = "How new Codex, Claude Code and Pi sessions open. Integrated uses Exosuit's structured interface. Terminal runs the interactive CLI with its own model and approval settings. Existing sessions keep their mode.";
+			options.tooltip = "How new Codex, Claude Code, Pi and Antigravity sessions open. Integrated uses Exosuit's structured interface. Terminal runs the interactive CLI with its own model and approval settings. Existing sessions keep their mode.";
 			registry.define("workbench/agents/session_mode", PropertyType.Enum, PropertyValue.Enum(defaults.agentSessionMode), options);
 		}
 		if (!projectOnly) {
 			var options = new SettingOptions();
 			options.label = "Default agent provider";
-			options.options = [new PropertyOption("claude", "Claude"), new PropertyOption("codex", "Codex"), new PropertyOption("pi", "Pi")];
+			options.options = [new PropertyOption("claude", "Claude"), new PropertyOption("codex", "Codex"), new PropertyOption("pi", "Pi"), new PropertyOption("antigravity", "Antigravity")];
 			options.tooltip = "The provider New Agent Session starts at once. The other providers are in its submenu.";
 			registry.define("workbench/agents/default_provider", PropertyType.Enum, PropertyValue.Enum(defaults.defaultAgentProvider), options);
 		}

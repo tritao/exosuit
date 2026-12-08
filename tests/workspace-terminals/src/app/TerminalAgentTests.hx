@@ -67,6 +67,17 @@ class TerminalAgentTests {
   // An id a command line would change is never passed.
   log({session_id:"x\" & calc"});
   require(Resume.plan(record("pi",old),true,identity).session==old,"An unusable reported id was taken");
+  // Antigravity: --add-dir <identity> with .agents/hooks.json; no pre-generated id, resumes via --resume <conversationId>.
+  plan=Resume.plan(record("antigravity"),false,identity);
+  require(plan.session==null && plan.arguments.length==2 && plan.arguments[0]=="--add-dir",
+   "An Antigravity terminal was not started with its --add-dir reporter: "+plan.arguments.join(" "));
+  require(sys.FileSystem.exists(plan.arguments[1]+"/.agents/hooks.json"),"Antigravity hooks.json was not written");
+  require(Resume.plan(record("antigravity"),true,identity).arguments.indexOf("--resume")<0,"An Antigravity terminal with no reported conversation resumed something");
+  var conv="33333333-3333-4333-a333-333333333333";
+  log({conversationId:conv,hookEventName:"SessionStart",cwd:directory});
+  plan=Resume.plan(record("antigravity"),true,identity);
+  require(plan.session==conv && plan.arguments.slice(2).join(" ")=="--resume "+conv,
+   "An Antigravity terminal did not resume its reported conversation: "+plan.arguments.join(" "));
  }
  static function require(value:Bool,message:String):Void { if (!value) throw message; }
  /** Every missing folder of `path`, outermost first. */
@@ -97,6 +108,7 @@ class TerminalAgentTests {
   try {
    reportContract(root);
    for (provider in ["codex","claude","pi"]) providerContract(root,provider);
+   antigravityServerContract(root);
    failedStartRetry(root);
   } catch (failure:Dynamic) { Sys.putEnv("CLAUDE_CONFIG_DIR",oldClaude);throw failure; }
   Sys.putEnv("CLAUDE_CONFIG_DIR",oldClaude);
@@ -112,6 +124,90 @@ class TerminalAgentTests {
   for (index in 0...keys.length) Sys.putEnv(keys[index],values[index]);
   function reset() for (index in 0...keys.length) Sys.putEnv(keys[index],old[index]);
   try runProvider(root,provider,count,input) catch (failure:Dynamic) { reset();throw failure; }
+  reset();
+ }
+ /** Exercises WorkspaceTerminalManager's antigravity binary discovery, --add-dir hook capture, and --resume restart directly over RPC. */
+ static function antigravityServerContract(root:String):Void {
+  var script=Sys.getEnv("FAKE_AGENT_CLI");
+  require(script!=null && sys.FileSystem.exists(script),"FAKE_AGENT_CLI missing");
+  var count=root+"/launch-count-antigravity", input=root+"/input-antigravity";
+  var keys=["EXOSUIT_ANTIGRAVITY_BIN","EXOSUIT_ANTIGRAVITY_SCRIPT","FAKE_AGENT_PROVIDER","FAKE_AGENT_COUNT","FAKE_AGENT_INPUT"];
+  var values=[Sys.systemName()=="Windows"?"python":"/usr/bin/python3",script,"antigravity",count,input];
+  var old=[for (key in keys) Sys.getEnv(key)];
+  for (index in 0...keys.length) Sys.putEnv(keys[index],values[index]);
+  function reset() for (index in 0...keys.length) Sys.putEnv(keys[index],old[index]);
+  try {
+   var directory=root+"/cli-agy";sys.FileSystem.createDirectory(directory);directory=sys.FileSystem.fullPath(directory);
+   var seed:WorkspaceSnapshot={epoch:"agy-terminal",cursor:0,groups:[{id:"work",name:"Work",cwd:directory,revision:1}]};
+   var store=new WorkspaceSqliteStore(root+"/agy-terminal.sqlite","workspace",seed);
+   var manager=TestTerminals.manager("workspace","first",root,16777216,store,function() return seed.groups,"agents-antigravity");
+   require(manager.snapshot().agentProviders.indexOf("antigravity")>=0,"Daemon omitted antigravity terminal provider");
+   var pair=MemoryTransport.pair(),clock=function() return Sys.time()*1000;
+   var client=new RpcConnection(pair.client,new ClockTimeSource(clock)), server=new RpcConnection(pair.server,new ClockTimeSource(clock));
+   manager.bind(server,[WorkspaceTerminalProtocol.READ,WorkspaceTerminalProtocol.CONTROL,WorkspaceTerminalProtocol.CATALOG,WorkspaceProtocol.TREE]);
+   var opened:Null<TerminalInfo>=null;
+   RpcCalls.call(client,WorkspaceTerminalProtocol.OPEN,{workspace:"workspace",instance:"first",id:"agy-term",create:true,
+    columns:200,rows:30,group:"work",agentProvider:"antigravity"},5000,function(i) opened=i,function(e) throw "Antigravity OPEN failed: "+e.code());
+   var step=function() { client.poll();server.poll();manager.poll();client.poll(); };
+   var deadline=Sys.time()+15;
+   while (opened==null) { require(Sys.time()<deadline,"Antigravity OPEN timed out");step();Sys.sleep(0.005); }
+   require(manager.snapshot().terminals[0].name=="Antigravity · Terminal" && manager.snapshot().terminals[0].agentProvider=="antigravity",
+    "Antigravity terminal metadata mismatch");
+   var seq=0;
+   function sendLine(text:String):Void {
+    var done=false;
+    RpcCalls.call(client,WorkspaceTerminalProtocol.INPUT,{workspace:"workspace",instance:"first",id:"agy-term",data:TestShell.line(text),sequence:++seq},
+     5000,function(_) done=true,function(e) throw "INPUT failed: "+e.code());
+    var end=Sys.time()+10;
+    while (!done) { require(Sys.time()<end,"INPUT timed out");step();Sys.sleep(0.005); }
+   }
+   var buf=new StringBuf(), cursor:haxe.Int64=0;
+   function readMore():String {
+    var done=false;
+    RpcCalls.call(client,WorkspaceTerminalProtocol.REPLAY,{workspace:"workspace",instance:"first",id:"agy-term",cursor:cursor},
+     5000,function(r) {
+      for (ev in r.events) if (ev.data!=null) buf.add(ev.data.toString());
+      cursor=r.next;done=true;
+     },function(_) done=true);
+    var end=Sys.time()+5;
+    while (!done) { require(Sys.time()<end,"REPLAY timed out");step();Sys.sleep(0.005); }
+    return buf.toString();
+   }
+   var waitText=function(needle:String,msg:String) {
+    var end=Sys.time()+15;
+    while (readMore().indexOf(needle)<0) { require(Sys.time()<end,msg+"\n"+buf.toString());step();Sys.sleep(0.01); }
+   };
+   waitText("TUI_antigravity:3:","Antigravity terminal did not launch with --add-dir");
+   sendLine("turn");
+   waitText("REPORTED:","Antigravity SessionStart hook did not run and report conversationId");
+   var reportedPattern=~/REPORTED:([0-9a-f-]{36})/;
+   require(reportedPattern.match(buf.toString()),"No conversation UUID reported by antigravity fake CLI");
+   var convId=reportedPattern.matched(1);
+   sendLine("exit");
+   var endExit=Sys.time()+15;
+   while (manager.activeCount()>0) { require(Sys.time()<endExit,"Antigravity fake CLI did not exit");step();Sys.sleep(0.01); }
+   // Restart via RESTART RPC and verify --resume <conversationId>
+   var restarted:Null<TerminalInfo>=null;
+   RpcCalls.call(client,WorkspaceTerminalProtocol.RESTART,{workspace:"workspace",instance:"first",id:"agy-term"},
+    5000,function(i) restarted=i,function(e) throw "Antigravity RESTART failed: "+e.code());
+   var endRestart=Sys.time()+15;
+   while (restarted==null) { require(Sys.time()<endRestart,"Antigravity RESTART timed out");step();Sys.sleep(0.005); }
+   require(manager.snapshot().terminals[0].agentSession==convId,"Antigravity restart did not preserve reported conversationId");
+   // Read resumed output via snapshot
+   var snapData:Null<Bytes>=null;
+   RpcCalls.call(client,WorkspaceTerminalProtocol.SNAPSHOT,{workspace:"workspace",instance:"first",id:"agy-term",history:false},
+    5000,function(s) snapData=s.data,function(e) throw "SNAPSHOT failed: "+e.code());
+   var endSnap=Sys.time()+15;
+   while (snapData==null) { require(Sys.time()<endSnap,"SNAPSHOT timed out");step();Sys.sleep(0.01); }
+   // Wait briefly for restarted CLI output and check replay/count
+   var endCount=Sys.time()+15;
+   while (!sys.FileSystem.exists(count) || sys.io.File.getContent(count)!="2") { require(Sys.time()<endCount,"Restarted Antigravity CLI did not run");step();Sys.sleep(0.01); }
+   seq=0;
+   sendLine("exit");
+   var endExit2=Sys.time()+15;
+   while (manager.activeCount()>0) { require(Sys.time()<endExit2,"Restarted Antigravity CLI did not exit");step();Sys.sleep(0.01); }
+   client.close();server.close();manager.dispose();store.close();
+  } catch (failure:Dynamic) { reset();throw failure; }
   reset();
  }
  /**
@@ -184,13 +280,13 @@ class TerminalAgentTests {
   var until=function(check:Void->Bool,message:String) {
    var deadline=Sys.time()+15;while (!check()) { require(Sys.time()<deadline,message+"\n"+screen(session.emulator));step();Sys.sleep(0.005); }
   };
-  // The reporting arguments come first: Claude `--settings <file>`, Codex `-c notify=[...]`, Pi `--extension <file>`;
-  // Claude and Pi then get the conversation id they begin.
-  var argc=provider=="codex" ? 3 : 5;
-  until(function() return backend.isSynchronized() && screen(session.emulator).indexOf("TUI_"+provider+":"+argc+":"+directory)>=0,"Provider did not start directly in the group's directory");
+  // The reporting arguments come first: Claude `--settings <file>`, Codex `-c notify=[...]`, Pi `--extension <file>`,
+  // Antigravity `--add-dir <folder>`; Claude and Pi then get the conversation id they begin.
+  var argc=provider=="codex" || provider=="antigravity" ? 3 : 5;
+  until(function() return backend.isSynchronized() && flat(session.emulator).indexOf("TUI_"+provider+":"+argc+":"+directory)>=0,"Provider did not start directly in the group's directory");
   require(manager.snapshot().terminals[0].agentProvider==provider && manager.activeCount()==1,"Interactive agent identity was not recorded");
   var conversation=manager.snapshot().terminals[0].agentSession;
-  if (provider=="codex") require(conversation==null,"A Codex terminal was given a conversation id at its first start");
+  if (provider=="codex" || provider=="antigravity") require(conversation==null,"A "+provider+" terminal was given a conversation id at its first start");
   else {
    require(conversation!=null,"A "+provider+" terminal was not given a conversation id");
    until(function() return flat(session.emulator).indexOf("--session-id "+conversation+"]")>=0,"A "+provider+" terminal was not begun under its recorded id");
@@ -199,9 +295,9 @@ class TerminalAgentTests {
   var rejected=false;try backend.configureAgent("claude") catch (_:Dynamic) rejected=true;
   require(rejected,"Existing terminal mode changed after attachment");
   session.write(TestShell.line("hello"));until(function() return screen(session.emulator).indexOf("RECEIVED:hello")>=0,"Interactive agent did not receive terminal input");
-  // A turn (Codex reports its thread after one), then a new conversation in the same program (`/clear`, `/new`).
+  // A turn (Codex and Antigravity report their conversation after one), then a new conversation in the same program (`/clear`, `/new`).
   session.write(TestShell.line("turn"));
-  if (provider=="codex") until(function() return flat(session.emulator).indexOf("REPORTED:")>=0,"Codex did not report its thread after a turn");
+  if (provider=="codex" || provider=="antigravity") until(function() return flat(session.emulator).indexOf("REPORTED:")>=0,provider+" did not report its conversation after a turn");
   session.write(TestShell.line("switch"));
   until(function() {
    var reported=~/REPORTED:([0-9a-f-]{36})/;
@@ -234,6 +330,7 @@ class TerminalAgentTests {
     mkdirs(folder);sys.io.File.saveContent(folder+"/"+conversation+".jsonl","{\"type\":\"user\"}\n");
     "--resume "+conversation+"]";
    case "codex": "resume "+conversation+"]";
+   case "antigravity": "--resume "+conversation+"]";
    default: "--session-id "+conversation+"]";
   }
   var sent=sys.io.File.getContent(inputPath);

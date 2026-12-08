@@ -250,15 +250,19 @@ class AgentProviderTestMain {
 			&& historyPages.resolve("stale",nativeFirst)==null
 			&& historyPages.following(legacyEpoch,nextNative,"native-first")==null,"Native handle ordering, replay, scope or cycle was invalid");
 		var boundedHandle:String=cast nextNative;
-		for(i in 2...128) {
+		for(i in 2...workspace.provider.CodexHistoryPages.MAX_HANDLES) {
 			var previousHandle=boundedHandle, allocated=historyPages.following(legacyEpoch,previousHandle,"native-"+i);
 			require(allocated!=null && oldClientEarlier(cast allocated,previousHandle),"Native handle sequence lost compatibility");
 			boundedHandle=cast allocated;
 		}
+		// Touching nextNative keeps it hot under LRU eviction so the next-oldest untouched handle is evicted instead.
+		require(historyPages.resolve(legacyEpoch,cast nextNative)=="native-next","LRU handle lookup failed before eviction");
 		var pastLimit=historyPages.following(legacyEpoch,boundedHandle,"native-over-limit");
+		var evictedSecond = legacyEpoch + ":" + (workspace.provider.CodexHistoryPages.CURSOR_BASE - 3);
 		require(pastLimit!=null && oldClientEarlier(cast pastLimit,boundedHandle)
-			&& historyPages.resolve(legacyEpoch,cast nextNative)==null
-			&& historyPages.resolve(legacyEpoch,cast nativeFirst)=="native-first", "Native handle expiry did not preserve forward history");
+			&& historyPages.resolve(legacyEpoch,cast nextNative)=="native-next"
+			&& historyPages.resolve(legacyEpoch,evictedSecond)==null
+			&& historyPages.resolve(legacyEpoch,cast nativeFirst)=="native-first", "Native handle LRU eviction did not preserve hot and first cursors");
 		historyPages.reset("fresh");
 		require(historyPages.resolve(legacyEpoch,cast nextNative)==null && historyPages.firstCursor(legacyEpoch)!=null,"History reset retained old handles");
 		var pageCursor=workspace.provider.CodexHistoryPages.cursor("epoch","native cursor:界");
@@ -402,6 +406,7 @@ class AgentProviderTestMain {
 	static function main():Void {
 		AgentImageStagingTest.run();
 		AgentServiceTest.run();
+		AcpProviderTest.run();
 		conversationTests();
 		clientActionPriorityTest();
 		clientCreateCompatibilityTest();

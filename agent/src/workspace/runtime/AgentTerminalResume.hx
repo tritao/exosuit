@@ -28,16 +28,21 @@ class AgentTerminalResume {
  public static function plan(record:TerminalRecord, restart:Bool, ?identity:String):AgentTerminalLaunch {
   var plain:AgentTerminalLaunch = {arguments: [], session: null, note: "── Shell restarted ──"};
   var provider = record.agentProvider;
-  if (provider != "claude" && provider != "codex" && provider != "pi") return plain;
+  if (provider != "claude" && provider != "codex" && provider != "pi" && provider != "antigravity") return plain;
   var told = restart ? AgentTerminalIdentity.reported(identity) : null;
   var id = told != null ? told : record.agentSession;
   if (id != null && !valid(id)) id = null;
   var reporting = AgentTerminalIdentity.reporting(provider, identity, !restart);
-  var name = provider == "claude" ? "Claude Code" : provider == "codex" ? "Codex" : "Pi";
+  var name = switch (provider) {
+   case "claude": "Claude Code";
+   case "codex": "Codex";
+   case "antigravity": "Antigravity";
+   default: "Pi";
+  };
   if (!restart) id = null;
   if (id == null) {
-   if (provider == "codex")
-    return {arguments: reporting, session: null, note: restart ? "── Codex restarted (new conversation) ──" : plain.note};
+   if (provider == "codex" || provider == "antigravity")
+    return {arguments: reporting, session: null, note: restart ? "── " + name + " restarted (new conversation) ──" : plain.note};
    id = newUuid(record.id);
    return {arguments: reporting.concat(["--session-id", id]), session: id,
     note: restart ? "── " + name + " restarted (new conversation) ──" : plain.note};
@@ -49,6 +54,7 @@ class AgentTerminalResume {
     ? {arguments: reporting.concat(["--resume", id]), session: id, note: resumed}
     : {arguments: reporting.concat(["--session-id", id]), session: id, note: "── Claude Code restarted ──"};
    case "codex": {arguments: reporting.concat(["resume", id]), session: id, note: resumed};
+   case "antigravity": {arguments: reporting.concat(["--resume", id]), session: id, note: resumed};
    // Pi opens the session of that id in the folder, or begins it.
    default: {arguments: reporting.concat(["--session-id", id]), session: id, note: resumed};
   }

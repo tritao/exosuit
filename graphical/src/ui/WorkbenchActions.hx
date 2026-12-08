@@ -23,10 +23,10 @@ import haxeon.ui.core.UiEvent;
 @:allow(ui)
 class WorkbenchActions {
 	/** The agent providers New Agent Session offers: the default one at once, the others in its submenu. */
-	public static final PROVIDERS = ["claude", "codex", "pi"];
+	public static final PROVIDERS = ["claude", "codex", "pi", "antigravity"];
 
 	public static function providerLabel(provider:String):String
-		return provider == "claude" ? "Claude" : provider == "pi" ? "Pi" : provider == "codex" ? "Codex" : provider;
+		return provider == "claude" ? "Claude" : provider == "pi" ? "Pi" : provider == "codex" ? "Codex" : provider == "antigravity" ? "Antigravity" : provider;
 
 	/** New Chat With…: a `provider` session in `group` of the open workspace, in the chat view, not a terminal. */
 	public function createChat(provider:String, group:String):Void

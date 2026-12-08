@@ -231,6 +231,7 @@ class PhoneShell implements Shell implements PhoneHost {
 		var items:Array<ChoiceItem> = [
 			{id: "claude", label: "Claude"},
 			{id: "codex", label: "Codex"},
+			{id: "antigravity", label: "Antigravity"},
 			{id: "terminal", label: "Terminal"},
 			{id: "chat", label: "Chat"}
 		];
@@ -281,11 +282,11 @@ class PhoneShell implements Shell implements PhoneHost {
 			}
 			return;
 		}
-		var items:Array<ChoiceItem> = [{id: "claude", label: "Claude"}, {id: "codex", label: "Codex"}, {id: "terminal", label: "Terminal"}];
+		var items:Array<ChoiceItem> = [{id: "claude", label: "Claude"}, {id: "codex", label: "Codex"}, {id: "antigravity", label: "Antigravity"}, {id: "terminal", label: "Terminal"}];
 		showChoices("new-session", "New session", items, function() return [], false, function(ids) {
 			if (ids.length == 0) return;
 			closeSheet(false);
-			phoneCore.create(ids[0] == "terminal" ? SessionKind.Terminal : ids[0] == "codex" ? SessionKind.Codex : SessionKind.Claude);
+			phoneCore.create(ids[0] == "terminal" ? SessionKind.Terminal : ids[0] == "codex" ? SessionKind.Codex : ids[0] == "antigravity" ? SessionKind.Antigravity : SessionKind.Claude);
 			notice("Starting…");
 		}, null, false);
 	}

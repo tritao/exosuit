@@ -22,6 +22,7 @@ class SessionList extends PhoneUi {
 		return switch kind {
 			case Claude: "Claude";
 			case Codex: "Codex";
+			case Antigravity: "Antigravity";
 			case Terminal: "terminal";
 			case Chat: "chat";
 			case Other: "session";

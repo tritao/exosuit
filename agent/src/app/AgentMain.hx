@@ -34,6 +34,8 @@ typedef ProviderPrograms = {
 	var claudeScript:Null<String>;
 	var pi:String;
 	var piScript:Null<String>;
+	var antigravity:String;
+	var antigravityScript:Null<String>;
 }
 
 /**
@@ -178,7 +180,8 @@ class AgentMain {
 		return {
 			codex: program("EXOSUIT_CODEX_BIN", "codex"), codexScript: Sys.getEnv("EXOSUIT_CODEX_SCRIPT"), codexProxy: codexProxy,
 			claude: program("EXOSUIT_CLAUDE_BIN", "claude"), claudeScript: Sys.getEnv("EXOSUIT_CLAUDE_SCRIPT"),
-			pi: program("EXOSUIT_PI_BIN", "pi"), piScript: Sys.getEnv("EXOSUIT_PI_SCRIPT")
+			pi: program("EXOSUIT_PI_BIN", "pi"), piScript: Sys.getEnv("EXOSUIT_PI_SCRIPT"),
+			antigravity: program("EXOSUIT_ANTIGRAVITY_BIN", "agy"), antigravityScript: Sys.getEnv("EXOSUIT_ANTIGRAVITY_SCRIPT")
 		};
 	}
 
@@ -273,7 +276,10 @@ class AgentMain {
 			new workspace.provider.AgentProviderFactory("claude", function() return new workspace.provider.ClaudeProvider(directories, groups,
 				processes, clock, store, program().claude, program().claudeScript)),
 			new workspace.provider.AgentProviderFactory("pi", function() return new workspace.provider.PiProvider(directories, groups, processes,
-				clock, stateDirectory, store, program().pi, program().piScript))
+				clock, stateDirectory, store, program().pi, program().piScript)),
+			new workspace.provider.AgentProviderFactory("antigravity", function() return new workspace.provider.AcpProvider(
+				workspace.provider.AcpProviderSpec.antigravity(), directories, groups, processes, clock, store,
+				program().antigravity, program().antigravityScript))
 		], store, core.LocalFiles.fullPath(database));
 		service.canRemoveGroup = function(group) {
 			for (terminal in terminals.snapshot().terminals) if (terminal.group == group) return false;

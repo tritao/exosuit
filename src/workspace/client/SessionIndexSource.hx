@@ -62,6 +62,7 @@ class SessionIndexSource {
 			var kind = switch session.provider {
 				case null, "codex": SessionKind.Codex;
 				case "claude": SessionKind.Claude;
+				case "antigravity": SessionKind.Antigravity;
 				default: SessionKind.Other;
 			};
 			result.push(entry(machineId, workspaceId, workspaceName, mirror, session.id, session.name, session.group, kind,
@@ -72,6 +73,7 @@ class SessionIndexSource {
 				case null, "": SessionKind.Terminal;
 				case "codex": SessionKind.Codex;
 				case "claude": SessionKind.Claude;
+				case "antigravity": SessionKind.Antigravity;
 				default: SessionKind.Other;
 			};
 			result.push(entry(machineId, workspaceId, workspaceName, mirror, terminal.id, terminal.name, terminal.group, kind,

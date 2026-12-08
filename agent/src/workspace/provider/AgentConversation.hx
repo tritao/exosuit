@@ -18,14 +18,17 @@ class AgentConversation {
  var restoring=true;
  public function archiveError():Null<String> return archive==null ? null : archive.problem;
  final entries:Array<AgentActivityItem> = [];
+ final byKey:Map<String, AgentActivityItem> = [];
  var revision = 0;
  final incarnation:String = AgentHistoryEpoch.create();
  var omitted:Bool = false;
  public function epoch():String return incarnation + "-" + revision;
  public function hasOmitted():Bool return omitted;
+ static inline function entryKey(turn:String, id:String):String return turn.length + ":" + turn + id;
  function cacheKey(turn:String,id:String):String return speaker+"-"+cacheId+":"+turn.length+":"+turn+id;
  public function content(turn:String,id:String,token:String,offset:Int):Null<AgentContentChunk> {
-  for (entry in entries) if (entry.turn == turn && entry.id == id && entry.kind == "agentMessage" && entry.contentToken == token) {
+  var entry = byKey.get(entryKey(turn, id));
+  if (entry != null && entry.kind == "agentMessage" && entry.contentToken == token) {
    var key=cacheKey(turn,id),chunk=AgentContentCache.chunk(key,token,offset);
    if(chunk==null && archive!=null && archive.restore(key,entry,token)!=null) return AgentContentCache.chunk(key,token,offset);
    return chunk;
@@ -40,8 +43,7 @@ class AgentConversation {
   this.speaker=speaker;cacheId=++nextCacheId;this.archive=archive;omitted=partial;
   if (saved != null) for (entry in saved) {
    put(entry.id, entry.turn, entry.kind, entry.title, entry.text, entry.detail, entry.state, !entry.truncated);
-   var restored:Null<AgentActivityItem>=null;
-   for (candidate in entries) if (candidate.id == entry.id && candidate.turn == entry.turn) restored=candidate;
+   var restored = entry.id == null || entry.turn == null ? null : byKey.get(entryKey(entry.turn, entry.id));
    if (restored == null) continue;
    restored.images=entry.images;
    if (whole) continue;
@@ -52,12 +54,12 @@ class AgentConversation {
   restoring=false;
  }
  public function attachImages(turn:String,id:String,ids:Array<String>):Void {
-  for(entry in entries) if(entry.turn==turn && entry.id==id) entry.images=[for(imageId in ids) {id:imageId}];
+  var entry = byKey.get(entryKey(turn, id));
+  if (entry != null) entry.images=[for(imageId in ids) {id:imageId}];
  }
  /** Keeps Pi's tool record and shows a real edit patch it reported as an activity of its own. */
  public function toolPatch(id:String, turn:String, output:Dynamic):Void {
-  var tool:Null<AgentActivityItem> = null;
-  for (entry in entries) if (entry.id == id && entry.turn == turn) tool = entry;
+  var tool = byKey.get(entryKey(turn, id));
   if (tool == null || tool.title != "edit" || tool.state != "completed") return;
   var details = output == null ? null : Reflect.field(output,"details");
   var raw:Dynamic = details == null ? null : Reflect.field(details,"patch");
@@ -74,8 +76,9 @@ class AgentConversation {
   } catch (_:Dynamic) {}
   var patchId = id + ":patch";
   put(patchId,turn,"fileChange","Edit file","",patch,"completed");
-  for (entry in entries) if (entry.id == patchId && entry.turn == turn) {
-   entry.files = path == null ? null : [{path:path,kind:"update",offset:0,length:entry.detail.length,truncated:entry.truncated}];
+  var patchEntry = byKey.get(entryKey(turn, patchId));
+  if (patchEntry != null) {
+   patchEntry.files = path == null ? null : [{path:path,kind:"update",offset:0,length:patchEntry.detail.length,truncated:patchEntry.truncated}];
   }
  }
  static function retainedFiles(entry:AgentActivityItem, limit:Int):Null<Array<AgentFileChange>> {
@@ -91,32 +94,51 @@ class AgentConversation {
   return result.length == 0 ? null : result;
  }
  public function put(id:String, turn:String, kind:String, title:String, text:String, detail:String, state:String, retainContent:Bool = true):Void {
-  if (id == null || id.length == 0 || id.length > 512 || turn.length > 128) return;
-  var entry:Null<AgentActivityItem> = null;
-  for (e in entries) if (e.id == id && e.turn == turn) entry = e;
+  if (id == null || id.length == 0 || id.length > 512 || turn == null || turn.length > 128) return;
+  var key = entryKey(turn, id);
+  var entry = byKey.get(key);
   if (entry == null) {
    // A tool keeps the name it was called with: its result names no tool.
-   entry = {id:id, turn:turn, kind:kind, title:title.substring(0,256), text:"", detail:"", state:state, truncated:false};
+   entry = {id:id, turn:turn, kind:kind, title:title.length > 256 ? title.substring(0,256) : title, text:"", detail:"", state:state, truncated:false};
    entries.push(entry);
+   byKey.set(key, entry);
   }
   if(kind=="agentMessage" && (retainContent || state=="inProgress")) entry.contentDigest=null;
   if (kind == "agentMessage" && retainContent) entry.contentToken = AgentContentCache.replace(cacheKey(turn,id),text);
-  entry.text = text.substring(0,4096);
+  entry.text = text.length > 4096 ? text.substring(0,4096) : text;
   // Tool results carry no input detail; keep the arguments received at tool_use.
-  entry.detail = detail == "" ? entry.detail : detail.substring(0,2048); entry.state = state;
+  if (detail != "") entry.detail = detail.length > 2048 ? detail.substring(0,2048) : detail;
+  entry.state = state;
   entry.truncated = entry.truncated || title.length > 256 || text.length > 4096 || detail.length > 2048;
   if(!restoring && archive!=null) archive.capture(cacheKey(turn,id),entry);
-  if (entries.length > MAX_ENTRIES) { entries.shift(); revision++; omitted=true; }
+  if (entries.length > MAX_ENTRIES) {
+   var evicted = entries.shift();
+   if (evicted != null) {
+    var evictedKey = entryKey(evicted.turn, evicted.id);
+    if (byKey.get(evictedKey) == evicted) byKey.remove(evictedKey);
+   }
+   revision++; omitted=true;
+  }
  }
  /** Appends streamed text to a reply (or, with `kind` "reasoning", to its reasoning). */
  public function delta(id:String, turn:String, text:String, kind:String = "agentMessage"):Void {
-  var previous = "", existing:Null<AgentActivityItem> = null;
-  for (entry in entries) if (entry.id == id && entry.turn == turn) { previous = entry.text; existing=entry; }
+  if (id == null || id.length == 0 || id.length > 512 || turn == null || turn.length > 128) return;
+  var existing = byKey.get(entryKey(turn, id));
   var title = kind == "reasoning" ? "Reasoning" : speaker;
   if (existing == null) { put(id,turn,kind,title,text,"","inProgress"); return; }
-  var token = kind == "agentMessage" && existing.contentToken != null ? AgentContentCache.append(cacheKey(turn,id),text) : null;
-  put(id,turn,kind,title,previous + text,"","inProgress",false);
-  if (kind == "agentMessage") existing.contentToken=token;
+  if (kind == "agentMessage") {
+   existing.contentDigest = null;
+   existing.contentToken = existing.contentToken != null ? AgentContentCache.append(cacheKey(turn,id),text) : null;
+  }
+  if (text.length > 0) {
+   var remaining = 4096 - existing.text.length;
+   if (remaining > 0) {
+    if (text.length <= remaining) existing.text += text;
+    else { existing.text += text.substring(0, remaining); existing.truncated = true; }
+   } else existing.truncated = true;
+  }
+  if (title.length > 256) existing.truncated = true;
+  existing.state = "inProgress";
  }
  public function finish(turn:String, state:String):Void {
   for (entry in entries) if (entry.turn == turn && entry.state == "inProgress") {

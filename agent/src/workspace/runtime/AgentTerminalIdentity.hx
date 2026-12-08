@@ -16,6 +16,9 @@ import sys.FileSystem;
  *   in this terminal.
  * - Pi: `--extension <folder>/pi-identity.mjs`, whose `session_start` handler appends `session_id` (Pi runs it at
  *   startup and after `/new`, `/resume` and `/fork`).
+ * - Antigravity: `--add-dir <folder>`, whose `<folder>/.agents/hooks.json` `SessionStart` and `Stop` hooks append
+ *   the hook input (with camelCase `conversationId`) to `sessions.log` and emit `{}` on stdout, without touching
+ *   `~/.gemini/` or the user's `statusLine`.
  *
  * The last id in the log is the terminal's conversation, and a restart resumes it: a conversation is never taken by its
  * folder and time, and the providers' own files are not searched for it.
@@ -79,6 +82,20 @@ class AgentTerminalIdentity {
       + ', JSON.stringify({ session_id: ctx.sessionManager.getSessionId() }) + "\\n"); } catch {}\n'
       + " });\n}\n");
      return ["--extension", extension];
+    case "antigravity":
+     var agentsDir = Path.join([full, ".agents"]);
+     if (!FileSystem.exists(agentsDir)) FileSystem.createDirectory(agentsDir);
+     var script = Path.join([full, windows ? "agy-identity.ps1" : "agy-identity.sh"]);
+     sys.io.File.saveContent(script, windows
+      ? "$t=[Console]::In.ReadToEnd()\r\nAdd-Content -LiteralPath '" + log + "' -Value $t\r\nWrite-Output '{}'\r\n"
+      : "cat >> '" + log + "'\necho >> '" + log + "'\nprintf '{}\\n'\n");
+     var command = windows
+      ? "powershell -NoProfile -ExecutionPolicy Bypass -File \"" + script + "\""
+      : "sh '" + script + "'";
+     var handler:Dynamic = {type: "command", command: command, timeout: 10};
+     var hooks = Path.join([agentsDir, "hooks.json"]);
+     sys.io.File.saveContent(hooks, haxe.Json.stringify({"exosuit-identity": {SessionStart: [handler], Stop: [handler]}}, null, " "));
+     return ["--add-dir", full];
     default:
    }
   } catch (_:Dynamic) {}
@@ -97,12 +114,15 @@ class AgentTerminalIdentity {
    var bytes = sys.io.File.getBytes(log);
    var from = bytes.length > READ_BYTES ? bytes.length - READ_BYTES : 0;
    var text = bytes.getString(from, bytes.length - from);
-   // Claude and Pi report `session_id`, Codex `thread-id`.
-   var pattern = ~/"(session_id|thread-id)"\s*:\s*"([0-9A-Za-z][0-9A-Za-z._-]{0,127})"/;
+   // Claude and Pi report `session_id`, Codex `thread-id`, Antigravity `conversationId`.
+   var pattern = ~/"(session_id|thread-id|conversationId)"\s*:\s*"([0-9A-Za-z][0-9A-Za-z._-]{0,127})"/;
    var last:Null<String> = null;
-   while (pattern.match(text)) {
+   var pos = 0;
+   var len = text.length;
+   while (pos < len && pattern.matchSub(text, pos)) {
     last = pattern.matched(2);
-    text = pattern.matchedRight();
+    var m = pattern.matchedPos();
+    pos = m.pos + m.len;
    }
    return last;
   } catch (_:Dynamic) {}
@@ -114,8 +134,14 @@ class AgentTerminalIdentity {
   if (folder == null) return;
   try {
    if (!FileSystem.exists(folder)) return;
-   // Every file it can, then the folder: a file another process holds does not keep the rest.
-   for (name in FileSystem.readDirectory(folder)) try FileSystem.deleteFile(Path.join([folder, name])) catch (_:Dynamic) {}
+   // Every entry it can (including nested hook folders such as `.agents`), then the folder.
+   for (name in FileSystem.readDirectory(folder)) {
+    var child = Path.join([folder, name]);
+    try {
+     if (FileSystem.isDirectory(child)) remove(child);
+     else FileSystem.deleteFile(child);
+    } catch (_:Dynamic) {}
+   }
    FileSystem.deleteDirectory(folder);
   } catch (_:Dynamic) {}
  }

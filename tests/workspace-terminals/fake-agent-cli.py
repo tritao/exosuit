@@ -55,6 +55,17 @@ def report(conversation):
                    'm.default({ on: (event, handler) => { if (event === "session_start")'
                    ' handler({ type: "session_start", reason: "startup" }, { sessionManager: { getSessionId: () => process.argv[2] } }); } });')
         subprocess.run(['node', '--input-type=module', '-e', harness, extension, conversation], check=True)
+    elif PROVIDER == 'antigravity':
+        add_dir = after('--add-dir')
+        if add_dir is None:
+            return
+        hooks_path = os.path.join(add_dir, '.agents', 'hooks.json')
+        with open(hooks_path, encoding='utf-8') as handle:
+            hook = json.load(handle)['exosuit-identity']['SessionStart'][0]
+        res = subprocess.run(hook['command'], shell=True, input=json.dumps({'conversationId': conversation,
+                             'hookEventName': 'SessionStart', 'cwd': os.getcwd()}), text=True, capture_output=True, check=True)
+        # Verify Antigravity hook emits valid JSON on stdout (strict protojson contract).
+        json.loads(res.stdout)
     print('REPORTED:' + conversation, flush=True)
 
 
@@ -69,7 +80,7 @@ if PROVIDER == 'codex':
     current = after('resume')
 else:
     current = after('--session-id') or after('--resume')
-if PROVIDER != 'codex' and current:
+if PROVIDER not in ('codex', 'antigravity') and current:
     report(current)
 for line in sys.stdin:
     line = line.strip()
@@ -78,7 +89,7 @@ for line in sys.stdin:
     if line == 'turn':
         if current is None:
             current = str(uuid.uuid4())
-        if PROVIDER == 'codex':
+        if PROVIDER in ('codex', 'antigravity'):
             report(current)
     elif line == 'switch':
         current = str(uuid.uuid4())

@@ -86,6 +86,12 @@ class WorkspaceAgentService implements WorkspaceAgents {
    codex.imageUploadAvailable = available;
    codex.imageIdentity = function(session,turn,item,path) return images().archive(session,turn,item,path);
   }
+  if(Std.isOfType(provider,AgentImageConsumer)) {
+   var consumer:AgentImageConsumer=cast provider;
+   consumer.imageUploadAvailable=available;
+   consumer.imagePrepare=function(session,ids,turn,item) return images().piImages(session,ids,turn,item);
+   consumer.imageHold=function(session,thread,turn,item,ids) return images().holdInput(session,thread,turn,item,ids);
+  }
   if(Std.isOfType(provider,PiProvider)) {
    var pi:PiProvider=cast provider;
    pi.imageUploadAvailable=available;
@@ -162,10 +168,14 @@ class WorkspaceAgentService implements WorkspaceAgents {
      if(q.action!="prompt" && q.action!="queue" && q.action!="steer") {ctx.fail(Remote("unsupported_operation", "This Pi action cannot attach images", false));return;}
      provider.action(q,ctx);return;
     }
+    if(Std.isOfType(provider,AgentImageConsumer)) {
+     if(q.action!="prompt") {ctx.fail(Remote("unsupported_operation", "This agent action cannot attach images", false));return;}
+     provider.action(q,ctx);return;
+    }
     if (q.action != "prompt" || !Std.isOfType(provider, CodexProvider)) {ctx.fail(Remote("unsupported_operation", "This provider does not support image attachments", false));return;}
     var paths = images().resolve(q.id, q.imageIds);
     if (paths == null) {ctx.fail(Remote("image_unavailable", "An image expired or is unavailable. Remove it and upload it again.", false));return;}
-    (cast provider:CodexProvider).actionWithImages(q,ctx,paths,function(thread) return images().pin(q.id,thread,q.imageIds)); return;
+    (cast provider:CodexProvider).actionWithImages(q,ctx,paths,function(thread) return images().pin(q.id,thread,q.imageIds),function() images().unpin(q.id,q.imageIds)); return;
    }
    provider.action(q,ctx);
   }
@@ -174,7 +184,7 @@ class WorkspaceAgentService implements WorkspaceAgents {
   // is served with a response encoder that fits the view first. Without a bound, it is RpcConnection's default (4 MiB).
   var replyBytes=(maxMessageBytes == null ? 4 * 1024 * 1024 : maxMessageBytes) - 1024, protocol=WorkspaceAgentProtocol.ACTION;
   var fittedAction=new RpcMethod<AgentAction, AgentView>(protocol.id,protocol.encodeRequest,protocol.decodeRequest,
-   function(view) return protocol.encodeResponse(fitted(view,replyBytes)),protocol.decodeResponse);
+   function(view) return encodeFitted(view,replyBytes),protocol.decodeResponse);
   connection.register(fittedAction,function(q,ctx) action(q,ctx));
   connection.register(WorkspaceAgentProtocol.MESSAGE_CONTENT,function(q,ctx) {
    if (!allowed(q.workspace,q.instance,false)) {ctx.fail(Remote("unauthorized", "Message content denied", false));return;}
@@ -194,7 +204,7 @@ class WorkspaceAgentService implements WorkspaceAgents {
   connection.register(WorkspaceAgentProtocol.IMAGE_UPLOAD,function(q,ctx) {
    if(!allowed(q.workspace,q.instance,true)) {ctx.fail(Remote("unauthorized", "Image upload denied", false));return;}
    var provider = owner(q.session);
-   if (provider == null || (!Std.isOfType(provider,CodexProvider) && !Std.isOfType(provider,PiProvider) && !Std.isOfType(provider,ClaudeProvider))) {ctx.fail(Remote("unsupported_operation", "Image upload is unavailable for this session", false));return;}
+   if (provider == null || (!Std.isOfType(provider,CodexProvider) && !Std.isOfType(provider,PiProvider) && !Std.isOfType(provider,ClaudeProvider) && !Std.isOfType(provider,AgentImageConsumer))) {ctx.fail(Remote("unsupported_operation", "Image upload is unavailable for this session", false));return;}
    try ctx.respond(images().process(q)) catch (error:Dynamic) {
     var message = Std.string(error);
     var safe = ["Image staging requires recovery; check the workspace service", "Invalid session", "Image must be at most 2 MiB",
@@ -228,12 +238,14 @@ class WorkspaceAgentService implements WorkspaceAgents {
   });
  }
  /**
-  `view` with its items' texts cut (halving their length each round) until its reply fits in `bytes`; a cut item is
-  marked truncated, and MESSAGE_CONTENT reads it whole. The provider's own items are not changed.
+  Encodes `view`, cutting its items' texts (halving their length each round) until the encoded reply fits in `bytes`;
+  a cut item is marked truncated, and MESSAGE_CONTENT reads it whole. Returns the already-encoded bytes directly so
+  ACTION replies never encode twice.
  */
- static function fitted(view:AgentView,bytes:Int):AgentView {
+ static function encodeFitted(view:AgentView,bytes:Int):haxe.io.Bytes {
+  var encoded=WorkspaceAgentProtocol.ACTION.encodeResponse(view);
   var items=view.items;
-  if(items == null || WorkspaceAgentProtocol.ACTION.encodeResponse(view).length <= bytes) return view;
+  if(items == null || encoded.length <= bytes) return encoded;
   var limit=2048;
   while(limit >= 32) {
    view.items=[for(item in items) item.text.length <= limit && item.detail.length <= limit ? item : {
@@ -241,10 +253,11 @@ class WorkspaceAgentService implements WorkspaceAgents {
     state:item.state,truncated:true,files:item.files,contentToken:item.contentToken,images:item.images,imagePath:item.imagePath,
     contentDigest:item.contentDigest
    }];
-   if(WorkspaceAgentProtocol.ACTION.encodeResponse(view).length <= bytes) return view;
+   encoded=WorkspaceAgentProtocol.ACTION.encodeResponse(view);
+   if(encoded.length <= bytes) return encoded;
    limit=Std.int(limit/2);
   }
-  return view;
+  return encoded;
  }
  public function poll():Void {
   for(p in providers) p.poll();

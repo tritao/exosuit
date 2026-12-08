@@ -356,13 +356,14 @@ class AgentTabs {
    if (branch.length == 0 || branch.length > 128 || branch.charAt(0) == "-" || ~/[\x00-\x20\x7f]/.match(branch)) {
     app.application.reportError("agent", "Enter a valid branch name of at most 128 characters"); return;
    }
-   app.host.openCommandView(new commandview.CommandViewProvider("New worktree folder name inside repository: ", [], function(_) {}, function(_, directory, _) {
+   app.host.openCommandView(new commandview.CommandViewProvider("New worktree folder name: ", [], function(_) {}, function(_, directory, _) {
     app.host.closeCommandView(); directory = StringTools.trim(directory);
     if (!valid()) { app.application.reportError("agent", "Workspace changed before worktree creation"); return; }
     var current = source.snapshot(repository.id);
     var selected = sessionWorktreeRepository(resource, root);
     if (current == null || selected == null || selected.id != repository.id) { app.application.reportError("agent", "Repository is unavailable or changed"); return; }
-    var destination = repository.root + "/" + directory;
+    var destination = scm.git.GitScmRepositoryHandle.worktreePath(repository.root, directory);
+    if (destination == null) { app.application.reportError("agent", "Enter a valid worktree folder name"); return; }
     source.apply(repository.id, workspace.client.WorkspaceIds.create("worktree"), current.revision,
       scm.ScmOperation.CreateWorktree(directory, branch), function(result) {
        if (result.error != null) { app.application.reportError("agent", result.error.message); app.requestFrame(); return; }
@@ -571,7 +572,7 @@ class AgentTabs {
    return;
   }
   var defaults:workspace.client.AgentSessionDefaults={provider:provider,model:null,effort:null,
-   permissionProfile:provider == "claude" ? "default" : "supervised",directory:directory};
+   permissionProfile:(provider == "claude" || provider == "antigravity") ? "default" : "supervised",directory:directory};
   if(provider == "codex") {
    var settings=app.application.settings.current,model=StringTools.trim(settings.codexDefaultModel);
    defaults.model=model == "" ? null : model;
@@ -600,7 +601,7 @@ class AgentTabs {
   var client=app.workbenchClient,catalog=client == null ? null : client.terminalCatalog();
   return catalog == null ? "" : catalog.workspaceRoot;
  }
- static function providerLabel(provider:String):String return provider == "claude" ? "Claude" : provider == "pi" ? "Pi" : "Codex";
+ static function providerLabel(provider:String):String return provider == "claude" ? "Claude" : provider == "pi" ? "Pi" : provider == "antigravity" ? "Antigravity" : "Codex";
  function createAgentTerminal(provider:String, group:String, ?directory:String):Void {
   var client = app.workbenchClient, catalog = client == null ? null : client.terminalCatalog();
   if (catalog == null || catalog.agentProviders == null || catalog.agentProviders.indexOf(provider) < 0) {

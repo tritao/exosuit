@@ -3,6 +3,7 @@ package workspace.sessions;
 enum abstract SessionKind(String) to String {
 	var Claude = "claude";
 	var Codex = "codex";
+	var Antigravity = "antigravity";
 	var Terminal = "terminal";
 	var Chat = "chat";
 	var Other = "other";
@@ -301,6 +302,7 @@ class SessionIndex {
 		return switch text(value) {
 			case "claude": SessionKind.Claude;
 			case "codex": SessionKind.Codex;
+			case "antigravity": SessionKind.Antigravity;
 			case "terminal": SessionKind.Terminal;
 			case "chat": SessionKind.Chat;
 			default: SessionKind.Other;

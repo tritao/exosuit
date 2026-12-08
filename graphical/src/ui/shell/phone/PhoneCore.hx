@@ -225,6 +225,7 @@ class PhoneCore {
 		switch kind {
 			case Terminal: app.terminalTabs.newTerminal();
 			case Codex: app.agentTabs.createProviderAgent("codex", "");
+			case Antigravity: app.agentTabs.createProviderAgent("antigravity", "");
 			default: app.agentTabs.createProviderAgent("claude", "");
 		}
 	}
