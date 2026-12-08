@@ -534,13 +534,13 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		});
 	}
 
-	function call(method:String, params:Dynamic, done:JsonRpcResponse->Void):Void {
+	function call(method:String, params:Dynamic, done:JsonRpcResponse->Void, ?onReject:String->Void):Void {
 		var c = transport;
 		if (c == null || phase != "ready") {
 			done(new JsonRpcResponse(null, status));
 			return;
 		}
-		c.request(method, params, clock(), done);
+		c.request(method, params, clock(), done, onReject);
 	}
 
 	static function string(v:Dynamic, key:String):String {
@@ -1309,6 +1309,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			if (imagePaths.length > 0 && (pinImages == null || !pinImages(s.record.thread))) {
 				ctx.fail(Remote("image_unavailable", "An image expired or is unavailable. Remove it and upload it again.", false)); return;
 			}
+			var previousState = s.record.state;
 			s.busy = true;
 			s.record.state = "working";
 			s.error = null;
@@ -1322,10 +1323,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
                 call("turn/start", params, function(r) {
 				s.busy = false;
 				if (r.error != null) {
-					if (imagePaths.length > 0) {
-						if (unpinImages != null) unpinImages();
-						else AgentImageStaging.unpinPaths(s.record.id, imagePaths);
-					}
+					// Transport/timeout error: turn/start may have been accepted server-side, so keep staged images pinned.
 					var message = r.error;
 					for (path in imagePaths) message = StringTools.replace(message, path, "[attached image]");
 					s.error = message;
@@ -1341,6 +1339,18 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				} else if (effectiveEffort != null) s.currentEffort = effectiveEffort;
 				save(s);
 				ctx.respond(view(s));
+			}, function(reason) {
+				// Definitive JSON-RPC rejection: turn did not start, so release staged image pins.
+				s.busy = false;
+				if (imagePaths.length > 0) {
+					if (unpinImages != null) unpinImages();
+					else AgentImageStaging.unpinPaths(s.record.id, imagePaths);
+				}
+				var message = reason;
+				for (path in imagePaths) message = StringTools.replace(message, path, "[attached image]");
+				s.error = message;
+				s.record.state = previousState;
+				ctx.fail(Remote("provider_error", message, false));
 			});
 			return;
 		}

@@ -432,8 +432,15 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       return;
     }
     agentsError=null;creationError=null;
+    var providerName = switch (defaults == null ? null : defaults.provider) {
+      case "claude": "Claude";
+      case "pi": "Pi";
+      case "antigravity": "Antigravity";
+      case "opencode": "OpenCode";
+      default: "Codex";
+    };
     var query:AgentCreate={workspace:"workspace",instance:instance(),id:WorkspaceIds.create("agent"),group:group,
-      name:defaults != null && defaults.provider == "claude" ? "Claude" : defaults != null && defaults.provider == "pi" ? "Pi" : "Codex",
+      name:providerName,
       provider:defaults == null ? null : defaults.provider,thread:thread,
       defaultModel:thread == null && defaults != null ? defaults.model : null,
       defaultEffort:thread == null && defaults != null ? defaults.effort : null,
@@ -832,7 +839,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       || a.supportsImageUpload != b.supportsImageUpload || a.supportsMessageContent != b.supportsMessageContent
       || a.itemsOmitted != b.itemsOmitted || a.requestsOmitted != b.requestsOmitted
       || a.historyOmitted != b.historyOmitted || a.promptResumes != b.promptResumes) return false;
-    if (a.activity.length != b.activity.length || a.activity != b.activity) return false;
+    if (a.activity != b.activity) return false;
     if (!sameAgentRecord(a.record, b.record)) return false;
     if (!sameActivityItems(a.items, b.items)) return false;
     if (!sameRequests(a.requests, b.requests)) return false;
@@ -849,8 +856,11 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     if (a.instance != b.instance || a.root != b.root || a.status != b.status || a.next != b.next
       || a.canMove != b.canMove || a.canRename != b.canRename) return false;
     if (!sameStrings(a.providers, b.providers) || !sameStrings(a.nativeRenameProviders, b.nativeRenameProviders)) return false;
-    if (a.records.length != b.records.length) return false;
-    for (i in 0...a.records.length) if (!sameAgentRecord(a.records[i], b.records[i])) return false;
+    var ra = a.records, rb = b.records;
+    if (ra != rb) {
+      if (ra == null || rb == null || ra.length != rb.length) return false;
+      for (i in 0...ra.length) if (!sameAgentRecord(ra[i], rb[i])) return false;
+    }
     return true;
   }
 
@@ -904,8 +914,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     if (a == null || b == null) return false;
     if (a.id != b.id || a.turn != b.turn || a.kind != b.kind || a.state != b.state || a.truncated != b.truncated
       || a.contentToken != b.contentToken || a.contentDigest != b.contentDigest || a.imagePath != b.imagePath
-      || a.title != b.title || a.text.length != b.text.length || a.detail.length != b.detail.length
-      || a.text != b.text || a.detail != b.detail) return false;
+      || a.title != b.title || a.text != b.text || a.detail != b.detail) return false;
     var fa = a.files, fb = b.files;
     if (fa != fb) {
       if (fa == null || fb == null || fa.length != fb.length) return false;
@@ -936,11 +945,15 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
         for (j in 0...qa.length) {
           var q1 = qa[j], q2 = qb[j];
           if (q1 == q2) continue;
+          if (q1 == null || q2 == null) return false;
           if (q1.id != q2.id || q1.header != q2.header || q1.question != q2.question
-            || q1.multiple != q2.multiple || q1.secret != q2.secret || q1.allowOther != q2.allowOther
-            || q1.options.length != q2.options.length) return false;
-          for (k in 0...q1.options.length)
-            if (q1.options[k].label != q2.options[k].label || q1.options[k].description != q2.options[k].description) return false;
+            || q1.multiple != q2.multiple || q1.secret != q2.secret || q1.allowOther != q2.allowOther) return false;
+          var oa = q1.options, ob = q2.options;
+          if (oa != ob) {
+            if (oa == null || ob == null || oa.length != ob.length) return false;
+            for (k in 0...oa.length)
+              if (oa[k].label != ob[k].label || oa[k].description != ob[k].description) return false;
+          }
         }
       }
     }

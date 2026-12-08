@@ -67,6 +67,7 @@ class ScmPanelController {
 	var panelScopeContextRoots:Array<String> = [];
 	var panelScopeValue:Null<ScmSource> = null;
 	var panelScopeCheckedAt:Float = 0.0;
+	var panelScopeHasMissingRoots:Bool = false;
 	/** Cached editor SCM resolution (unnarrowed) derived alongside panel scope. */
 	var editorScopeCached:Bool = false;
 	var editorScopePanel:Null<ScmSource> = null;
@@ -74,11 +75,14 @@ class ScmPanelController {
 	var editorScopeContextRoots:Array<String> = [];
 	var editorScopeActiveRoots:Array<String> = [];
 	var editorScopeValue:Null<ScmSource> = null;
+	var editorScopeCheckedAt:Float = 0.0;
+	var editorScopeHasMissingRoots:Bool = false;
 	/** Cached session SCM sources per raw session `cwd`, avoiding repeated path normalization and folder stats per frame. */
 	var sessionCacheActiveRoots:Array<String> = [];
 	var sessionCacheAvailableRoots:Array<String> = [];
 	var sessionCacheRootsValid:Bool = false;
 	var sessionCacheRootsCheckedAt:Float = 0.0;
+	var sessionCacheHasMissingRoots:Bool = false;
 	final sessionSourceCache:Map<String, SessionSourceCacheEntry> = [];
 	var sessionSourceCacheCount:Int = 0;
 
@@ -92,9 +96,12 @@ class ScmPanelController {
 	function invalidateScopeCaches():Void {
 		panelScopeCached = false;
 		panelScopeValue = null;
+		panelScopeHasMissingRoots = false;
 		editorScopeCached = false;
 		editorScopeValue = null;
+		editorScopeHasMissingRoots = false;
 		sessionCacheRootsValid = false;
+		sessionCacheHasMissingRoots = false;
 		sessionSourceCache.clear();
 		sessionSourceCacheCount = 0;
 	}
@@ -118,8 +125,10 @@ class ScmPanelController {
 		if (panelScopeCached && panelScopeExplorerRoot == app.explorerRoot && panelScopeAgentScope == scope
 			&& sameFolderList(panelScopeContextRoots, contextRoots)) {
 			var cached = panelScopeValue;
-			if (cached != null && cached.connected()) return cached;
-			if (cached == null && Sys.time() - panelScopeCheckedAt < MISSING_FOLDER_RECHECK_SECONDS) return null;
+			if (!panelScopeHasMissingRoots || Sys.time() - panelScopeCheckedAt < MISSING_FOLDER_RECHECK_SECONDS) {
+				if (cached != null && cached.connected()) return cached;
+				if (cached == null) return null;
+			}
 		}
 		// A group's folder narrows to itself; the workspace's scope covers its folders whole.
 		var narrow = scope != null && !scope.isWorkspace();
@@ -128,10 +137,12 @@ class ScmPanelController {
 		panelScopeAgentScope = scope;
 		panelScopeContextRoots = contextRoots.copy();
 		panelScopeCheckedAt = Sys.time();
+		panelScopeHasMissingRoots = roots.length < contextRoots.length;
 		if (roots.length == 0) {
 			clearLocalScmSource();
 			panelScopeCached = true;
 			panelScopeValue = null;
+			panelScopeHasMissingRoots = contextRoots.length > 0;
 			return null;
 		}
 		var resolved = panelScm.get(app.application.scm, roots, narrow, function(_) {
@@ -174,9 +185,11 @@ class ScmPanelController {
 		if (editorScopeCached && editorScopePanel == panel && editorScopeAgentScope == scope
 			&& sameFolderList(editorScopeContextRoots, contextRoots) && sameFolderList(editorScopeActiveRoots, activeRoots)) {
 			var cached = editorScopeValue;
-			if (cached == null || cached.connected()) return cached;
+			if ((!editorScopeHasMissingRoots || Sys.time() - editorScopeCheckedAt < MISSING_FOLDER_RECHECK_SECONDS)
+				&& (cached == null || cached.connected())) return cached;
 		}
 		var roots = [for (root in activeRoots) if (controller.SavedWorkspaceController.available(root)) root];
+		var hasMissingActiveRoots = roots.length < activeRoots.length;
 		for (folder in contextRoots)
 			if (!Lambda.exists(roots, function(root) return PathKey.within(root, folder))) roots.push(folder);
 		var resolved = editorScm.get(app.application.scm, roots, false);
@@ -186,6 +199,8 @@ class ScmPanelController {
 		editorScopeContextRoots = contextRoots.copy();
 		editorScopeActiveRoots = activeRoots.copy();
 		editorScopeValue = resolved;
+		editorScopeCheckedAt = Sys.time();
+		editorScopeHasMissingRoots = hasMissingActiveRoots;
 		return resolved;
 	}
 	/**
@@ -200,6 +215,7 @@ class ScmPanelController {
 			sessionSourceCache.clear();
 			sessionSourceCacheCount = 0;
 			sessionCacheRootsValid = false;
+			sessionCacheHasMissingRoots = false;
 			return app.workspaceAttachment.sourceControlSource();
 		}
 		if (!app.capabilities.supports(HostCapability.SourceControl)) {
@@ -207,33 +223,38 @@ class ScmPanelController {
 			sessionSourceCache.clear();
 			sessionSourceCacheCount = 0;
 			sessionCacheRootsValid = false;
+			sessionCacheHasMissingRoots = false;
 			return null;
 		}
 		var now = Sys.time();
 		var activeRoots = app.application.activeContext.roots;
 		if (!sessionCacheRootsValid || !sameFolderList(sessionCacheActiveRoots, activeRoots)
-			|| (sessionCacheAvailableRoots.length == 0 && activeRoots.length > 0 && now - sessionCacheRootsCheckedAt >= MISSING_FOLDER_RECHECK_SECONDS)) {
+			|| (sessionCacheHasMissingRoots && now - sessionCacheRootsCheckedAt >= MISSING_FOLDER_RECHECK_SECONDS)) {
 			sessionCacheActiveRoots = activeRoots.copy();
 			sessionCacheAvailableRoots = [for (root in activeRoots) if (controller.SavedWorkspaceController.available(root)) root];
 			sessionCacheRootsValid = true;
 			sessionCacheRootsCheckedAt = now;
+			sessionCacheHasMissingRoots = sessionCacheAvailableRoots.length < activeRoots.length;
 			sessionSourceCache.clear();
 			sessionSourceCacheCount = 0;
 		}
 		var key = cwd == null ? "" : cwd;
 		var cached = sessionSourceCache.get(key);
 		if (cached != null) {
-			if (cached.source != null && cached.source.connected()) {
-				if (now - cached.touchedAt >= 1.0) {
-					cached.touchedAt = now;
-					sessionScm.touch(cached.folder, now);
+			if (!cached.hasMissingFolder || now - cached.checkedAt < MISSING_FOLDER_RECHECK_SECONDS) {
+				if (cached.source != null && cached.source.connected()) {
+					if (now - cached.touchedAt >= 1.0) {
+						cached.touchedAt = now;
+						sessionScm.touch(cached.folder, now);
+					}
+					return cached.source;
 				}
-				return cached.source;
+				if (cached.source == null && now - cached.checkedAt < MISSING_FOLDER_RECHECK_SECONDS) return null;
 			}
-			if (cached.source == null && now - cached.checkedAt < MISSING_FOLDER_RECHECK_SECONDS) return null;
 		}
 		var folder = app.normalizedPath(key);
-		if (!controller.SavedWorkspaceController.available(folder)) folder = "";
+		var hasMissingFolder = folder != "" && !controller.SavedWorkspaceController.available(folder);
+		if (hasMissingFolder) folder = "";
 		var resolved = sessionScm.get(app.application.scm, sessionCacheAvailableRoots, folder, now, function(_) {
 			// A group folder may be any folder; discover it unless a discovered root already covers it.
 			if (folder != "" && app.application.scm.repositories(folder).length == 0) app.application.scm.discover(folder, discovered);
@@ -243,7 +264,7 @@ class ScmPanelController {
 			sessionSourceCacheCount = 0;
 		}
 		if (!sessionSourceCache.exists(key)) sessionSourceCacheCount++;
-		sessionSourceCache.set(key, {folder: folder, source: resolved, touchedAt: now, checkedAt: now});
+		sessionSourceCache.set(key, {folder: folder, hasMissingFolder: hasMissingFolder, source: resolved, touchedAt: now, checkedAt: now});
 		return resolved;
 	}
 	/** The session's source (see sessionSourceControlSource); null without a session record. */
@@ -274,6 +295,7 @@ class ScmPanelController {
 		var source = sourceControlSource();
 		if (source == null) {
 			clearSourceControlPanel();
+			suppressNextCommitFocus = false;
 			return new Text(app.explorerRoot == null && app.contextScope() == null ? "Open a folder to view source control" : "Source control access is unavailable",
 				null, app.theme.tokens.textSecondary, new TextStyleOverride(null, 13.0, null, haxeon.ui.TextStyle.TextWrap.WordCharacter));
 		}
@@ -1247,6 +1269,7 @@ class ScmPanelController {
 /** Cached session source lookup per raw session `cwd`. */
 private typedef SessionSourceCacheEntry = {
 	var folder:String;
+	var hasMissingFolder:Bool;
 	var source:Null<ScmSource>;
 	var touchedAt:Float;
 	var checkedAt:Float;

@@ -180,8 +180,17 @@ class AgentImageStaging {
         toDiscard.push(item);
       }
     }
-    if (toDiscard != null) for (item in toDiscard) discard(item);
-    else if (changed && available()) try persist() catch (_:Dynamic) { failed = true; }
+    var persisted = false;
+    if (toDiscard != null) {
+      for (item in toDiscard) {
+        var hadPath = item.path != null;
+        try {
+          discard(item);
+          if (hadPath && !entries.exists(item.id) && !failed) persisted = true;
+        } catch (_:Dynamic) {}
+      }
+    }
+    if (changed && !persisted && available()) try persist() catch (_:Dynamic) { failed = true; }
   }
   /** Releases pinned unarchived entries matching staged `paths` for `session`. */
   public function unpinMatchingPaths(session:String, paths:Array<String>):Void {

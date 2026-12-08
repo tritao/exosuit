@@ -1675,7 +1675,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	function hasPolledWork(now:Float):Bool {
 		var app = application;
 		return app.build.active != null || app.workspace.jobs.activeCount() > 0 || !app.workspaceSearch.complete || app.language.busy(now)
-			|| app.documents.loadingInBackground() || syntax.Highlighter.hasPendingValidation();
+			|| app.documents.loadingInBackground() || syntax.Highlighter.hasPendingValidation() || SessionClipboardImage.hasPending();
 	}
 
 	/** Drain services without requesting a render merely because they are running. */
@@ -1702,6 +1702,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		// A fast-path transport (terminal or exohost) stopped on its read budget: keep the active cadence without forcing
 		// the full background poll on every frame.
 		var fastTransportMore = workspace.transport.NativeRpcTransport.takeMore();
+		if (SessionClipboardImage.hasPending()) SessionClipboardImage.poll();
 		// Syntax lines answered before their validated state reached them (a large paste's end) are validated here, a few
 		// milliseconds per turn, and their views redrawn once done; with nothing pending this is one length check.
 		if (syntax.Highlighter.hasPendingValidation()) {
@@ -1991,6 +1992,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		if (scopedSearch != null) scopedSearch.dispose();
 		if (notificationPanel != null) notificationPanel.close();
 		scmBranches.cancel();
+		SessionClipboardImage.cancel();
 		if (hostContext != null) hostContext.onPoll = null;
 		application.onScmWatchPathsChanged = null;
 		if (scmFocusSubscription != null) scmFocusSubscription.dispose();
@@ -2551,7 +2553,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
    var agent=UiEditorTabs.agent(item);
    if(agent!=null) {
     var key=UiEditorTabs.key(item), tab=new TabItem(key,agent.title,agent.panel,true,IconName.Terminal,
-     onClose: function() host.closeTab(item,paneId,true));
+     onClose: function() { agent.panel.cancelPendingPaste(); host.closeTab(item,paneId,true); });
     tooltips.set(key, SessionFolderChooser.tooltip(agent.title, sessionFolder(agent.resource, agent.workspaceRoot, false)));
     items.push(tab);continue;
    }

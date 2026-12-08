@@ -116,9 +116,16 @@ class CodexSessionPanel implements View {
   var contextRevision = 0;
   /** Matches `AgentImageStaging.TTL`: staged draft images expire on the host after 10 minutes. */
   public static inline final IMAGE_DRAFT_TTL_SECONDS:Float = 600.0;
+  /** Safety margin before host TTL so drafts near expiry are not pruned mid-send. */
+  static inline final IMAGE_DRAFT_EXPIRY_MARGIN_SECONDS:Float = 5.0;
   var clock:Void->Float = Sys.time;
+  var hasClipboardImage:Null<Void->Bool> = null;
   var textContext:Array<SessionTextContext> = [];
   var imageDrafts:Array<SessionImageDraft> = [];
+  var submittingImageIds:Map<String, Bool> = [];
+  var submittingClient:Null<WorkspaceAgentClient> = null;
+  var submittingThread:Null<String> = null;
+  var submittingObservedBusy = false;
   var imageUploading = false;
   var pendingPasteCancel:Null<Void->Void> = null;
   var imageError:Null<String> = null;
@@ -128,12 +135,40 @@ class CodexSessionPanel implements View {
   var contentErrors:Map<String,String> = [];
   var contentErrorTokens:Map<String,String> = [];
   var contentLoading:Null<String> = null;
+  /** Cancels any in-flight async clipboard bitmap encode owned by this panel (e.g. on tab close or unmount). */
+  public function cancelPendingPaste():Void {
+    if (pendingPasteCancel != null) {
+      imageGeneration++;
+      imageUploading = false;
+      var cancel = pendingPasteCancel;
+      pendingPasteCancel = null;
+      cancel();
+    }
+  }
+  function syncSubmittingImages(client:WorkspaceAgentClient, thread:String):Void {
+    if (!submittingImageIds.keys().hasNext()) return;
+    if (submittingClient != client || submittingThread != thread) {
+      submittingImageIds.clear();
+      submittingClient = null;
+      submittingThread = null;
+      submittingObservedBusy = false;
+      return;
+    }
+    if (client.agentBusy()) {
+      submittingObservedBusy = true;
+    } else if (submittingObservedBusy || client.agentError() != null) {
+      submittingImageIds.clear();
+      submittingClient = null;
+      submittingThread = null;
+      submittingObservedBusy = false;
+    }
+  }
   function pruneExpiredImageDrafts(client:WorkspaceAgentClient, id:String):Int {
     if (imageDrafts.length == 0) return 0;
     var now = clock(), expired = 0, index = imageDrafts.length - 1;
     while (index >= 0) {
       var draft = imageDrafts[index];
-      if (now - draft.uploadedAt >= IMAGE_DRAFT_TTL_SECONDS) {
+      if (!submittingImageIds.exists(draft.id) && now - draft.uploadedAt >= IMAGE_DRAFT_TTL_SECONDS - IMAGE_DRAFT_EXPIRY_MARGIN_SECONDS) {
         imageDrafts.splice(index, 1);
         contextRevision++;
         client.removeAgentImage(id, draft.id);
@@ -155,6 +190,7 @@ class CodexSessionPanel implements View {
     return catalog != null && catalog.root == root && view != null && view.record.thread == thread;
   }
   function uploadImage(client:WorkspaceAgentClient,id:String,thread:String,name:String,bytes:haxe.io.Bytes,generation:Int):Void {
+    var startedAt = clock();
     client.uploadAgentImage(id,bytes,function(upload,problem) {
       if (generation != imageGeneration || !imageSessionCurrent(client,id,thread)) {
         if (upload != null) client.removeAgentImage(id,upload);
@@ -163,7 +199,7 @@ class CodexSessionPanel implements View {
       }
       imageUploading=false;
       if (problem != null || upload == null) imageError=problem == null ? "Image upload failed" : problem;
-      else {imageDrafts.push({name:name,id:upload,bytes:bytes,key:generation,uploadedAt:clock()});contextRevision++;imageError=null;}
+      else {imageDrafts.push({name:name,id:upload,bytes:bytes,key:generation,uploadedAt:startedAt});contextRevision++;imageError=null;}
       frame();
     });
   }
@@ -292,8 +328,19 @@ class CodexSessionPanel implements View {
     return provider == "pi";
   }
 
+  /** ACP v1 providers use ACP session permission modes instead of Codex permission profiles. */
+  static function isAcpProvider(provider:Null<String>):Bool {
+    return provider == "antigravity" || provider == "opencode";
+  }
+
   static function providerName(provider:Null<String>):String {
-    return provider == "claude" ? "Claude" : provider == "pi" ? "Pi" : "Codex";
+    return switch (provider) {
+      case "claude": "Claude";
+      case "pi": "Pi";
+      case "antigravity": "Antigravity";
+      case "opencode": "OpenCode";
+      default: "Codex";
+    };
   }
 
   static function piPermissionLabel(mode:String):String {
@@ -302,6 +349,25 @@ class CodexSessionPanel implements View {
       case "acceptEdits": "Auto-accept edits";
       case "fullAccess": "Full access";
       default: "Supervised";
+    };
+  }
+
+  static function acpPermissionModes(current:Null<String>):Array<String> {
+    var modes = ["default", "accept-edits", "auto", "plan"];
+    if (current != null && current != "" && modes.indexOf(current) < 0) modes.push(current);
+    return modes;
+  }
+
+  static function acpPermissionLabel(mode:Null<String>):String {
+    return switch (mode) {
+      case null, "", "default": "Default";
+      case "accept-edits", "acceptEdits": "Accept edits";
+      case "auto": "Auto";
+      case "plan": "Plan";
+      default:
+        var words = StringTools.replace(StringTools.replace(mode, "_", " "), "-", " ").split(" ");
+        var formatted = [for (w in words) if (w.length > 0) w.substr(0, 1).toUpperCase() + w.substr(1)];
+        formatted.length == 0 ? mode : formatted.join(" ");
     };
   }
 
@@ -319,6 +385,29 @@ class CodexSessionPanel implements View {
   function openPermissionsMenu(client:WorkspaceAgentClient, id:String, thread:String, event:UiEvent):Void {
     var initial = client.agentView(id);
     if (initial == null) return;
+    var validMenu = function() {
+      var currentClient = getClient();
+      if (currentClient == null || currentClient != client || !currentClient.canControlAgents()
+          || currentClient.agentBusy())
+        return false;
+      var currentCatalog = currentClient.agents();
+      if (currentCatalog == null || currentCatalog.root != root) return false;
+      var current = currentClient.agentView(id);
+      return current != null && current.record.thread == thread && current.record.state != "working"
+        && current.record.state != "needs-attention" && current.requests.length == 0;
+    };
+    if (isAcpProvider(initial.record.provider)) {
+      var currentMode = initial.record.permissionMode == null || initial.record.permissionMode == "" ? "default" : initial.record.permissionMode;
+      var choices:Array<MenuItem> = [];
+      for (mode in acpPermissionModes(currentMode)) {
+        var selectedMode = mode;
+        choices.push(new MenuItem(mode, acpPermissionLabel(mode) + (currentMode == mode ? "  ✓" : ""), function() {
+          if (validMenu()) client.agentAction(id, "permissions", selectedMode, null);
+        }));
+      }
+      showMenu(choices, event, validMenu);
+      return;
+    }
     if (initial.record.provider == "claude" || usesSupervisedModes(initial.record.provider)) {
       var choices:Array<MenuItem> = [];
       for (mode in (usesSupervisedModes(initial.record.provider) ? ["supervised", "acceptEdits", "fullAccess"] : ["default", "acceptEdits", "plan"])) {
@@ -342,17 +431,7 @@ class CodexSessionPanel implements View {
           currentClient.agentAction(id, "permissions", choice.id, null);
       }));
     }
-    showMenu(items, event, function() {
-      var currentClient = getClient();
-      if (currentClient == null || currentClient != client || !currentClient.canControlAgents()
-          || currentClient.agentBusy())
-        return false;
-      var currentCatalog = currentClient.agents();
-      if (currentCatalog == null || currentCatalog.root != root) return false;
-      var current = currentClient.agentView(id);
-      return current != null && current.record.thread == thread && current.record.state != "working"
-        && current.record.state != "needs-attention" && current.requests.length == 0;
-    });
+    showMenu(items, event, validMenu);
   }
 
   /** What the transcript holds, one "kind: text" line per item, and the session's state, for a test driver (automation only). */
@@ -382,6 +461,7 @@ class CodexSessionPanel implements View {
     agent revision moves). Between window builds `invalidate` re-runs the scope alone.
   **/
   public function body(context:BuildContext):ViewRoot {
+    context.resourceState(context.id("session-panel-lifecycle-" + resource), function() return this, function(panel) panel.cancelPendingPaste());
     var sessionBody = this.sessionBody, changes = this.changes;
     return new TrackedScope("codex-session", function():View {
       changes.value;
@@ -415,6 +495,7 @@ class CodexSessionPanel implements View {
       == null ? "Loading Codex session…" : client.agentError()).build(context);
     var id = view.record.id;
     var imageThread = view.record.thread;
+    syncSubmittingImages(client, imageThread);
     pruneExpiredImageDrafts(client, id);
     // The service record is authoritative, including after rejection or an
     // external settings change. Do not present an unaccepted selection.
@@ -445,6 +526,7 @@ class CodexSessionPanel implements View {
     var submitLimit = piActive ? 4096 : 8192;
     var imagesSupported = imageDrafts.length == 0 || view.supportsImageUpload == true;
     var submitAction = function(action:String) {
+      syncSubmittingImages(client, imageThread);
       if (pruneExpiredImageDrafts(client, id) > 0) {
         invalidate();
         return;
@@ -455,7 +537,21 @@ class CodexSessionPanel implements View {
         var sent = composedPrompt, draft = prompt;
         var submittedText = textContext.copy(), submittedImageDrafts = imageDrafts.copy();
         var submittedImages = [for (image in submittedImageDrafts) image.id];
+        var settled = false;
+        if (submittedImages.length > 0) {
+          for (imageId in submittedImages) submittingImageIds.set(imageId, true);
+          submittingClient = client;
+          submittingThread = imageThread;
+          submittingObservedBusy = false;
+        }
         client.agentAction(id,action,sent,null,null,null,function() {
+          settled = true;
+          for (imageId in submittedImages) submittingImageIds.remove(imageId);
+          if (!submittingImageIds.keys().hasNext()) {
+            submittingClient = null;
+            submittingThread = null;
+            submittingObservedBusy = false;
+          }
           if (prompt == draft) prompt = "";
           for (file in submittedText) if (textContext.remove(file)) contextRevision++;
           for (image in submittedImageDrafts) if (imageDrafts.remove(image)) {
@@ -463,6 +559,7 @@ class CodexSessionPanel implements View {
           }
           frame();
         }, null, submittedImages.length == 0 ? null : submittedImages);
+        if (!settled && submittedImages.length > 0 && client.agentBusy()) submittingObservedBusy = true;
       }
     };
     var submit = function() {if (view.requests.length == 0) submitAction(piActive ? "queue" : "prompt");};
@@ -496,9 +593,12 @@ class CodexSessionPanel implements View {
         working ? tokens.accent : tokens.textSecondary, TextStyleOverride.text(12)))
     ], titleStyle);
     var header:Array<KeyedView> = [new KeyedView("title", heading)];
-    if (working || ((view.record.provider == "claude" || usesSupervisedModes(view.record.provider)) && view.requests.length > 0)) header.push(new KeyedView("stop", stop));
-    var permissionLabel = usesSupervisedModes(view.record.provider) ? piPermissionLabel(view.record.permissionMode) : view.record.provider == "claude" ? view.record.permissionMode : CodexPermissions.labelForRecord(view.record.permissionProfile,
-      view.record.sandboxPolicy, view.record.approvalPolicy);
+    var canStopAttention = view.record.provider == "claude" || usesSupervisedModes(view.record.provider) || isAcpProvider(view.record.provider);
+    if (working || (canStopAttention && (view.record.state == "needs-attention" || view.requests.length > 0))) header.push(new KeyedView("stop", stop));
+    var permissionLabel = usesSupervisedModes(view.record.provider) ? piPermissionLabel(view.record.permissionMode)
+      : isAcpProvider(view.record.provider) ? acpPermissionLabel(view.record.permissionMode)
+      : view.record.provider == "claude" ? (view.record.permissionMode == null ? "default" : view.record.permissionMode)
+      : CodexPermissions.labelForRecord(view.record.permissionProfile, view.record.sandboxPolicy, view.record.approvalPolicy);
     var permissionsEnabled = control && !working && view.requests.length == 0;
     var permissions = new Button("Permissions · " + permissionLabel + "  ▾", headerButtonStyle, null, "codex-permissions", permissionsEnabled,
       ButtonVariant.Navigation, null, ["chrome-action"], null, null, new SessionLineIcon("lock", tokens.textSecondary), null, null, null, null,
@@ -517,7 +617,7 @@ class CodexSessionPanel implements View {
     rows.push(new KeyedView("workspace", new Row("agent-workspace-actions", workspaceControls, workspaceStyle)));
     if (details) {
       rows.push(new KeyedView("directory", paragraph(view.record.cwd)));
-      rows.push(new KeyedView("thread", paragraph((view.record.provider == "claude" ? "Claude session: " : "Thread: ") + view.record.thread)));
+      rows.push(new KeyedView("thread", paragraph((view.record.provider == "claude" ? "Claude session: " : isAcpProvider(view.record.provider) ? providerName(view.record.provider) + " session: " : "Thread: ") + view.record.thread)));
       rows.push(new KeyedView("connection", paragraph("Connection: " + connectionState)));
       rows.push(new KeyedView("diagnostics-toggle", new Button(diagnostics ? "Hide diagnostics" : "Show diagnostics", null, function() {
         diagnostics = !diagnostics;
@@ -697,19 +797,22 @@ class CodexSessionPanel implements View {
         if (event.key == UiKey.V && !(event.modifiers & (UiModifier.Control | UiModifier.Super)).isEmpty()
             && !event.modifiers.contains(UiModifier.Alt) && workspaceActions != null && workspaceActions.pasteImage != null
             && view.supportsImageUpload == true && control && connectionReady) {
+          if (imageUploading || imageDrafts.length >= 2) {
+            var clipboardHasImg = hasClipboardImage != null ? hasClipboardImage() : SessionClipboardImage.hasImage();
+            if (clipboardHasImg) {
+              event.preventDefault(); event.stopImmediatePropagation();
+              imageError = imageUploading ? "Wait for the current image upload" : "Remove an image before pasting another";
+              invalidate();
+            }
+            return;
+          }
           var readClipboard:Void->{bytes:Null<haxe.io.Bytes>, error:Null<String>, ?pending:Null<((Null<haxe.io.Bytes>, Null<String>)->Void)->Void>, ?cancel:Null<Void->Void>} = cast workspaceActions.pasteImage;
           var pasted = readClipboard();
           var pendingPaste:Null<((Null<haxe.io.Bytes>, Null<String>)->Void)->Void> = pasted.pending;
           var cancelPaste:Null<Void->Void> = pasted.cancel;
           if (pasted.bytes != null || pasted.error != null || pendingPaste != null) {
             event.preventDefault(); event.stopImmediatePropagation();
-            if (imageUploading) {
-              if (cancelPaste != null) cancelPaste();
-              imageError = "Wait for the current image upload";
-            } else if (imageDrafts.length >= 2) {
-              if (cancelPaste != null) cancelPaste();
-              imageError = "Remove an image before pasting another";
-            } else if (pasted.error != null) imageError = pasted.error;
+            if (pasted.error != null) imageError = pasted.error;
             else if (pendingPaste != null) {
               var generation = ++imageGeneration;
               imageUploading = true; imageError = null;
@@ -1395,6 +1498,7 @@ class CodexSessionPanel implements View {
       var imageLabel = new MiddleEllipsisText("image-label-" + index, image.name + " · image attached", true,
         TextStyleOverride.text(12, null, tokens.textSecondary));
       var removeImage = quietButton("", function() {
+        submittingImageIds.remove(image.id);
         imageDrafts.splice(imageIndex, 1); contextRevision++; client.removeAgentImage(id, image.id); frame();
       }, "agent-remove-image-" + index, null, IconName.Close, 14, "Remove image", width: LayoutAxis.fixed(30));
       contextRows.push(new KeyedView("image-" + image.key, new Row("agent-image-" + image.key, [

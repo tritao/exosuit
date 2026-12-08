@@ -10,6 +10,23 @@ class SessionClipboardImage {
   static var pendingGeneration:Int = 0;
   static var pollBuffer:Null<Bytes> = null;
 
+  /** Fast check without allocating or disturbing any in-flight encode. */
+  public static function hasImage():Bool return clipboardHasImage() != 0;
+
+  /** True while a background bitmap PNG encode is waiting to deliver its result. */
+  public static function hasPending():Bool return pendingCallback != null;
+
+  /** Cancels any pending background bitmap encode and notifies its caller so it never wedges. */
+  public static function cancel():Void {
+    var prev = pendingCallback;
+    if (prev == null && pollBuffer == null) return;
+    pendingGeneration++;
+    pendingCallback = null;
+    pollBuffer = null;
+    clipboardImageCancel();
+    if (prev != null) prev(null, null);
+  }
+
   public static function read():{bytes:Null<Bytes>, error:Null<String>, ?pending:Null<((Null<Bytes>, Null<String>)->Void)->Void>, ?cancel:Null<Void->Void>} {
     // Fast check before allocating a 2 MiB buffer: plain-text Ctrl+V allocates nothing.
     if (clipboardHasImage() == 0) return {bytes:null, error:null};
@@ -17,21 +34,31 @@ class SessionClipboardImage {
     var count = clipboardImageBegin(ClipboardBytes.data(buffer), buffer.length);
     if (count == 0) return {bytes:null, error:null};
     if (count == STATUS_PENDING) {
+      var prev = pendingCallback;
       var generation = ++pendingGeneration;
       pendingCallback = null;
       pollBuffer = buffer;
+      if (prev != null) prev(null, null);
       return {
         bytes: null,
         error: null,
         pending: function(done) {
-          if (generation == pendingGeneration) pendingCallback = done;
+          if (generation == pendingGeneration) {
+            var displaced = pendingCallback;
+            pendingCallback = done;
+            if (displaced != null) displaced(null, null);
+          } else if (done != null) {
+            done(null, null);
+          }
         },
         cancel: function() {
           if (generation == pendingGeneration) {
             pendingGeneration++;
+            var displaced = pendingCallback;
             pendingCallback = null;
             pollBuffer = null;
             clipboardImageCancel();
+            if (displaced != null) displaced(null, null);
           }
         }
       };

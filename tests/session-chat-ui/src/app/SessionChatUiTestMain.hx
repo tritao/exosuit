@@ -768,7 +768,7 @@ class SessionChatUiTestMain {
         require(unmountedThumbnail != null && !unmountedThumbnail.isDisposed(), "Unmount test thumbnail missing");
         draftContext.dispose();
         require(unmountedThumbnail.isDisposed(), "Unmounted thumbnail was not disposed");
-        // Async clipboard paste + draft image 10-minute expiry pruning.
+        // Async clipboard paste, double-paste guard, in-flight submit protection, unmount cancel, and draft image 10-minute expiry pruning.
         {
           var asyncClient = new FakeAgent();
           asyncClient.view.supportsImageUpload = true;
@@ -776,39 +776,97 @@ class SessionChatUiTestMain {
           var asyncNow = 1000.0;
           var pendingDeliver:Null<(Null<haxe.io.Bytes>, Null<String>)->Void> = null;
           var cancelled = 0;
+          var pasteCalls = 0;
+          var clipboardHasImg = true;
           var asyncContext = new UiContext(null, fonts, ui.ExosuitPalette.theme(true));
           var asyncPanel = new CodexSessionPanel(function() return asyncClient, "session", "/repo", function() {},
             new style.Theme(), new syntax.SyntaxRegistry(), function(_, _, _) {}, function(_) {}, null,
             {context:function() return "Project", explore:function() {}, reviewChanges:function() {},
-             pasteImage:function() return {
-               bytes: null, error: null,
-               pending: function(done) pendingDeliver = done,
-               cancel: function() cancelled++
+             pasteImage:function() {
+               pasteCalls++;
+               return {
+                 bytes: null, error: null,
+                 pending: function(done) pendingDeliver = done,
+                 cancel: function() cancelled++
+               };
              }});
           asyncPanel.clock = function() return asyncNow;
+          asyncPanel.hasClipboardImage = function() return clipboardHasImg;
           function asyncBuild():RenderNode return asyncContext.submit(asyncPanel, new LayoutFrame(1000, 1000));
           var asyncRoot = asyncBuild();
           require(asyncContext.focusWidget(find(asyncRoot, "Codex prompt").id), "Cannot focus async paste prompt");
           asyncContext.key(UiEventKind.KeyDown, UiKey.V, UiModifier.Control);
-          require(asyncPanel.imageUploading && pendingDeliver != null && asyncPanel.imageDrafts.length == 0,
+          require(pasteCalls == 1 && asyncPanel.imageUploading && pendingDeliver != null && asyncPanel.imageDrafts.length == 0,
             "Async clipboard paste did not enter pending state");
+          // Double Ctrl+V while encoding must not clobber the in-flight paste or call pasteImage again.
+          asyncContext.key(UiEventKind.KeyDown, UiKey.V, UiModifier.Control);
+          require(pasteCalls == 1 && cancelled == 0 && asyncPanel.imageUploading && asyncPanel.imageError == "Wait for the current image upload",
+            "Double Ctrl+V clobbered an in-flight async paste");
           var deliver:(Null<haxe.io.Bytes>, Null<String>)->Void = cast pendingDeliver;
           deliver(fixtureImage, null);
           require(!asyncPanel.imageUploading && asyncPanel.imageDrafts.length == 1,
             "Completed async clipboard paste did not attach draft");
           asyncRoot = asyncBuild();
-          // Advance past the 10-minute staging TTL: expired drafts are pruned and reported cleanly.
+          // An in-flight submitted image draft must not be pruned mid-send even if TTL elapses.
+          asyncClient.deferAcceptance = true;
+          click(asyncContext, find(asyncRoot, "Send"), 1000, 1000);
+          asyncNow += CodexSessionPanel.IMAGE_DRAFT_TTL_SECONDS + 1;
+          asyncRoot = asyncBuild();
+          require(asyncPanel.imageDrafts.length == 1 && asyncClient.removedImages.length == 0,
+            "In-flight submitted image draft was pruned before RPC settled");
+          var asyncAccepted:Void->Void = cast asyncClient.pendingAcceptance;
+          asyncAccepted();
+          asyncClient.deferAcceptance = false;
+          require(asyncPanel.imageDrafts.length == 0, "Settled submit did not clear image draft");
+          // Re-attach and verify unsubmitted drafts still prune after TTL.
+          asyncRoot = asyncBuild();
+          require(asyncContext.focusWidget(find(asyncRoot, "Codex prompt").id), "Cannot refocus async paste prompt");
+          asyncContext.key(UiEventKind.KeyDown, UiKey.V, UiModifier.Control);
+          deliver = cast pendingDeliver;
+          deliver(fixtureImage, null);
+          require(asyncPanel.imageDrafts.length == 1, "Second async paste did not attach draft");
+          asyncRoot = asyncBuild();
           asyncNow += CodexSessionPanel.IMAGE_DRAFT_TTL_SECONDS + 1;
           asyncRoot = asyncBuild();
           require(asyncPanel.imageDrafts.length == 0 && asyncPanel.imageError != null
             && asyncClient.removedImages.indexOf("opaque-image") >= 0,
             "Expired draft image was not pruned from composer");
+          // Unmounting/disposing the panel cancels an in-flight async clipboard paste.
+          require(asyncContext.focusWidget(find(asyncRoot, "Codex prompt").id), "Cannot refocus for unmount cancel");
+          asyncContext.key(UiEventKind.KeyDown, UiKey.V, UiModifier.Control);
+          require(asyncPanel.imageUploading, "Unmount cancel fixture did not start async paste");
+          asyncContext.dispose();
+          require(cancelled == 1 && !asyncPanel.imageUploading, "Disposing panel did not cancel pending clipboard paste");
           // Pathological markdown image syntax stays strictly linear.
           var bomb = StringTools.rpad("", "![", 4000) + "](https://example.com/a.png)";
           var t0 = Sys.time();
           var parsed = workspace.client.CodexMarkdown.parse(bomb);
           require(Sys.time() - t0 < 1.0 && parsed.length >= 1, "Pathological CodexMarkdown image line was too slow");
-          asyncContext.dispose();
+        }
+        // Antigravity and OpenCode ACP provider labels, permissions menu, and Stop during needs-attention.
+        for (acp in [{provider:"antigravity", label:"Antigravity"}, {provider:"opencode", label:"OpenCode"}]) {
+          var acpClient = new FakeAgent();
+          acpClient.record.provider = acp.provider;
+          acpClient.record.permissionMode = "accept-edits";
+          var acpMenu:Array<haxeon.ui.widgets.overlays.Menu.MenuItem> = null;
+          var acpContext = new UiContext(null, fonts, ui.ExosuitPalette.theme(true));
+          acpContext.setStyleSheet(ui.ExosuitPalette.styleSheet(acpContext.buildContext.theme, true));
+          var acpPanel = new CodexSessionPanel(function() return acpClient, "session", "/repo", function() {},
+            new style.Theme(), new syntax.SyntaxRegistry(), function(items, _, _) acpMenu = items, function(_) {});
+          function acpBuild():RenderNode return acpContext.submit(acpPanel, new LayoutFrame(1000, 900));
+          var acpRoot = acpBuild();
+          find(acpRoot, acp.label + " prompt");
+          find(acpRoot, acp.label);
+          settingValue(acpRoot, "Permissions · Accept edits  ▾", "Accept edits");
+          activate(acpContext, find(acpRoot, "Permissions · Accept edits  ▾"));
+          require(acpMenu != null && acpMenu.length >= 4, "ACP permissions menu did not open for " + acp.provider);
+          selectMenu(acpMenu, "Plan");
+          require(acpClient.actions.indexOf("permissions:plan:null") >= 0, "ACP permissions choice did not send ACP mode for " + acp.provider);
+          acpClient.record.state = "needs-attention";
+          acpRoot = acpBuild();
+          click(acpContext, find(acpRoot, "Stop"), 1000, 900);
+          require(acpClient.actions.indexOf("stop::null") >= 0, "Stop was not shown or wired during needs-attention for " + acp.provider);
+          acpContext.dispose();
         }
         var planClient=new FakeAgent(),planContext=new UiContext(null,fonts,ui.ExosuitPalette.theme(true));
         planClient.view.supportsMessageContent=true;
