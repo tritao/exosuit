@@ -52,8 +52,8 @@ class RpcTerminalBackend implements TerminalBackend {
   var position:Int64 = 0;
   var sequence:Int = 0;
   final writes:Array<Bytes> = [];
-  /** The most one INPUT call carries (the service refuses more), and the most input queued (TerminalSession.input). **/
-  static inline final INPUT_PART = 65536;
+  /** The most one INPUT call carries (48 KiB stays under MachineStreamFrame.MAX_PAYLOAD with RPC framing), and the most input queued (TerminalSession.input). **/
+  static inline final INPUT_PART = 49152;
   static inline final INPUT_QUEUE_LIMIT = 2 * 1024 * 1024;
   static inline final UNSENT_INPUT_LIMIT = 65536;
   var writeBytes:Int = 0;
@@ -112,6 +112,52 @@ class RpcTerminalBackend implements TerminalBackend {
   // without rewriting the service's record for other viewers.
   var viewColumns:Int = 0;
   var viewRows:Int = 0;
+
+  /** Fired whenever control ownership, notice visibility, or connection/action state changes (e.g. SET_CONTROL, replay, disconnect). */
+  public var onControlChanged:Null<Void->Void> = null;
+  var disconnectedSince:Float = -1.0;
+
+  function notifyControlChanged():Void {
+    var listener = onControlChanged;
+    if (listener != null) listener();
+  }
+
+  function isRemoteEndpoint():Bool {
+    if (recentHistoryBytes != null) return true;
+    var endpoint = provider();
+    return endpoint != null && Std.isOfType(endpoint, WorkspaceAttachment)
+      && !(cast endpoint : WorkspaceAttachment).hasLocalFileAccess();
+  }
+
+  function rpcTimeout(localMs:Int = 2000, remoteMs:Int = 12000):Int
+    return isRemoteEndpoint() ? remoteMs : localMs;
+
+  /** True when the backend has been disconnected/attaching for at least 3 s so the UI can offer a 1-tap Reconnect. */
+  public function canManualReconnect():Bool
+    return !closed && !attached && failure == null && disconnectedSince > 0.0 && Sys.time() - disconnectedSince >= 3.0;
+
+  /** Forces an immediate re-attach attempt when disconnected. */
+  public function reconnectNow():Void {
+    if (closed) return;
+    if (failure != null) {
+      retry();
+      return;
+    }
+    if (releaseEvents != null) { releaseEvents(); releaseEvents = null; }
+    connection = null;
+    attachEpoch++;
+    resumePages = null;
+    writing = false;
+    pending = false;
+    attached = false;
+    synchronized = false;
+    synchronizationPending = false;
+    snapshotRetryAt = 0;
+    snapshotExpiries = 0;
+    nextRead = 0;
+    disconnectedSince = Sys.time();
+    notifyControlChanged();
+  }
 
   public function new(provider:Void -> Null<WorkspaceRpcEndpoint>, terminalId:String, root:String, create:Bool, ?group:String, ?directory:String, autoClaimControl:Bool = false, requireGeometry:Bool = false) {
     this.provider = provider;
@@ -211,7 +257,7 @@ class RpcTerminalBackend implements TerminalBackend {
     if (controlled) return "Read only · another client controls this terminal";
     return "Read only · no client is controlling this terminal";
   }
-  public function controlAction():String return failure != null ? (closed ? "" : "Retry") : unsentInput != null && attached && synchronized ? "Dismiss" : !attached || !synchronized || controlUnavailable || !hasControlGrant() || controlPending || terminalState == "starting" ? "" : terminalState != "running" ? (restartable ? "Restart Terminal" : "") : controller ? "Release" : "Take control";
+  public function controlAction():String return failure != null ? (closed ? "" : "Retry") : unsentInput != null && attached && synchronized ? "Dismiss" : !attached ? (canManualReconnect() ? "Reconnect" : "") : !synchronized || controlUnavailable || !hasControlGrant() || controlPending || terminalState == "starting" ? "" : terminalState != "running" ? (restartable ? "Restart Terminal" : "") : controller ? "Release" : "Take control";
   /** This view holds the terminal's control lease. */
   public function isController():Bool return attached && controller;
   /** For a host that held control before its process was killed and reopens the terminal by itself (the phone): another
@@ -219,7 +265,10 @@ class RpcTerminalBackend implements TerminalBackend {
       back. Call right after opening. While the question is open the notice reads "Take control back?" with Take control
       (activateControl, the usual takeover) and Not now (declineControl), and the view does not claim a lease that falls
       free by itself. A view the service puts in control when it opens (nobody else held the lease) has nothing to ask. */
-  public function offerControlBack():Void controlOffered = true;
+  public function offerControlBack():Void {
+    controlOffered = true;
+    notifyControlChanged();
+  }
   /** The offer was made and is not answered yet (it may not be on screen yet: the view is still attaching). */
   public function controlOfferOpen():Bool return controlOffered;
   /** Label of the action that answers the offer with no; "" while no question is on screen. */
@@ -229,6 +278,7 @@ class RpcTerminalBackend implements TerminalBackend {
     if (!controlOffered) return;
     controlOffered = false;
     controlReleased = true;
+    notifyControlChanged();
   }
   function asking():Bool
     return controlOffered && failure == null && attached && synchronized && terminalState == "running" && !controlUnavailable && hasControlGrant() && !controlPending && !controller;
@@ -247,6 +297,8 @@ class RpcTerminalBackend implements TerminalBackend {
     pending = false;
     snapshotRetryAt = 0;
     snapshotExpiries = 0;
+    disconnectedSince = Sys.time();
+    notifyControlChanged();
   }
   /** The unsent text as one quoted line: line ends shown as ⏎, other control characters dropped, long text shortened. */
   function unsentPreview():String {
@@ -262,7 +314,8 @@ class RpcTerminalBackend implements TerminalBackend {
   }
   public function activateControl():Void {
     if (failure != null) { retry(); return; }
-    if (unsentInput != null) { unsentInput = null; return; }
+    if (!attached) { reconnectNow(); return; }
+    if (unsentInput != null) { unsentInput = null; notifyControlChanged(); return; }
     if (terminalState != "running") { restartShell(); return; }
     controlReleased = controller;
     setControl(!controller, true);
@@ -286,6 +339,7 @@ class RpcTerminalBackend implements TerminalBackend {
       replayDirty = true; nextRead = 0;
       if (error.code() != "terminal_running") restartError = WorkspaceTerminalRestart.message(error);
       if (error.code() == "unknown_method" || error.code() == "unsupported") restartable = false;
+      notifyControlChanged();
     });
   }
   function setControl(claim:Bool, takeover:Bool = false):Void {
@@ -293,10 +347,11 @@ class RpcTerminalBackend implements TerminalBackend {
     var epoch = attachEpoch;
     if (closed || !attached || controlUnavailable || c == null || !c.isOpen() || !hasControlGrant() || controlPending) return;
     controlPending = true;
+    notifyControlChanged();
     RpcCalls.call(c, WorkspaceTerminalProtocol.SET_CONTROL, {
       workspace: "workspace", instance: instance, id: terminalId,
       claim: claim, takeover: claim && takeover, clientKey: clientKey()
-    }, 2000, function(info) {
+    }, rpcTimeout(), function(info) {
       if (closed || !current(c, epoch)) {
         if (info.controller == true && c.isOpen()) RpcCalls.call(c, WorkspaceTerminalProtocol.SET_CONTROL, {
           workspace: "workspace", instance: instance, id: terminalId,
@@ -306,11 +361,13 @@ class RpcTerminalBackend implements TerminalBackend {
       }
       controlPending = false;
       if (!observe(info)) return;
+      notifyControlChanged();
     }, function(error) {
       if (current(c, epoch)) controlPending = false;
       if (!closed && current(c, epoch)) {
         if (error.code() == "unknown_method") controlUnavailable = true;
         else if (error.code() != "disconnected" && error.code() != "timeout") fail(error.code());
+        notifyControlChanged();
       }
     });
   }
@@ -319,6 +376,11 @@ class RpcTerminalBackend implements TerminalBackend {
       fail("Invalid terminal geometry");
       return false;
     }
+    var prevController = controller;
+    var prevControlled = controlled;
+    var prevState = terminalState;
+    var prevRestartable = restartable;
+    var prevOffered = controlOffered;
     observedColumns = info.columns;
     if (info.name != null && StringTools.trim(info.name) != "") name = info.name;
     observedRows = info.rows;
@@ -343,6 +405,10 @@ class RpcTerminalBackend implements TerminalBackend {
     if (attached && !controller) {
       writes.truncate(0);
       writeBytes = 0;
+    }
+    if (prevController != controller || prevControlled != controlled || prevState != terminalState
+        || prevRestartable != restartable || prevOffered != controlOffered) {
+      notifyControlChanged();
     }
     if (autoClaimControl && !controlReleased && !controlOffered && attached && !controlled && info.state == "running")
       setControl(true);
@@ -404,6 +470,7 @@ class RpcTerminalBackend implements TerminalBackend {
     }
     writes.truncate(0);
     writeBytes = 0;
+    notifyControlChanged();
   }
   public function write(bytes:Bytes):Void {
     if (closed) throw "Terminal is unavailable";
@@ -461,7 +528,7 @@ class RpcTerminalBackend implements TerminalBackend {
       id: terminalId,
       sequence: sequence,
       data: bytes
-    }, 2000, function(_) {
+    }, rpcTimeout(), function(_) {
       if (current(c, epoch)) {
         writing = false;
         terminalsession.TerminalLatencyTrace.mark("terminal.input.acknowledged");
@@ -527,7 +594,7 @@ class RpcTerminalBackend implements TerminalBackend {
     if (c == null || !c.isOpen() || instance.length == 0) throw "Terminal is not connected";
     var epoch = attachEpoch;
     RpcCalls.call(c, WorkspaceTerminalProtocol.TERMINATE,
-      {workspace: "workspace", instance: instance, id: terminalId}, 2000, function(_) {
+      {workspace: "workspace", instance: instance, id: terminalId}, rpcTimeout(), function(_) {
     }, function(e) {
       if (!closed && current(c, epoch)) {
         if (e.code() == "terminal_controlled") loseControl();
@@ -543,6 +610,7 @@ class RpcTerminalBackend implements TerminalBackend {
     writes.truncate(0);
     writeBytes = 0;
     resizePending = false;
+    notifyControlChanged();
   }
   public function close():Void {
     if (closed) return;
@@ -562,6 +630,7 @@ class RpcTerminalBackend implements TerminalBackend {
     output.truncate(0);
     writes.truncate(0);
     writeBytes = 0;
+    onControlChanged = null;
   }
   public function pollEvents(emit:TerminalEvent -> Void):Void {
     if (closed || !geometryReady) return;
@@ -607,7 +676,10 @@ class RpcTerminalBackend implements TerminalBackend {
       controlPending = false;
       controlUnavailable = false;
       restartError = null;
+      if (disconnectedSince < 0.0) disconnectedSince = Sys.time();
+      notifyControlChanged();
     }
+    if (!attached && failure == null && disconnectedSince < 0.0) disconnectedSince = Sys.time();
     if (c != null && attached) flushInput(c);
     if (resumePages != null) { var resume = resumePages; resumePages = null; resume(); }
     if (c != null && !pending) {
@@ -639,7 +711,7 @@ class RpcTerminalBackend implements TerminalBackend {
           rows: rows,
           group: group, directory: directory, watch: true, paced: true, theme: theme, agentProvider: agentProvider,
           clientKey: autoClaimControl ? clientKey() : null
-        }, 2000, function(info) {
+        }, rpcTimeout(), function(info) {
           // The daemon owns the resource even if its view closed before the reply.
           // Keep this on the captured connection's router across reconnects.
           if (creating && router != null && info.id == terminalId) router.invalidateCatalog();
@@ -655,6 +727,7 @@ class RpcTerminalBackend implements TerminalBackend {
           }
           pending = false;
           attached = true;
+          disconnectedSince = -1.0;
           ConnectTimeline.mark("terminal-attached", root, terminalId);
           eventDriven = info.notifications == true && releaseEvents != null;
           create = false;
@@ -668,6 +741,7 @@ class RpcTerminalBackend implements TerminalBackend {
             nextRead = 0;
           }
           if (!observe(info)) return;
+          notifyControlChanged();
           // Lifecycle follows the applied snapshot, including when attaching after exit.
         }, function(e) {
           if (!closed && current(c, epoch)) {
@@ -693,7 +767,7 @@ class RpcTerminalBackend implements TerminalBackend {
           columns: columns,
           rows: rows,
           theme: theme
-        }, 2000, function(info) {
+        }, rpcTimeout(), function(info) {
           if (current(c, epoch)) {
             pending = false;
             if (!observe(info)) return;
@@ -726,6 +800,7 @@ class RpcTerminalBackend implements TerminalBackend {
     if (synchronizationPending) {
       synchronizationPending = false;
       synchronized = true;
+      notifyControlChanged();
       // Opening a Claude, Codex or Pi terminal whose program had ended continues its conversation, as Restart does. It
       // sends no text. A program that ends while the view is open stays ended until asked.
       if (!openedOnce) {
@@ -759,7 +834,7 @@ class RpcTerminalBackend implements TerminalBackend {
     if (echoAwaited) ConnectTimeline.mark("terminal-replay-requested", root, terminalId);
     RpcCalls.call(c, WorkspaceTerminalProtocol.REPLAY, {
       workspace:"workspace", instance:instance, id:terminalId, cursor:requested
-    }, 2000, function(value) {
+    }, rpcTimeout(), function(value) {
       TerminalReplyBudget.release(c, REPLAY_RESERVE);
       if (closed || !current(c, epoch)) return;
       pending = false;
@@ -837,7 +912,7 @@ class RpcTerminalBackend implements TerminalBackend {
       workspace: "workspace", instance: instance, id: terminalId, token: token, offset: offset,
       history: head == null && historyWanted ? true : null,
       historyLimit: head == null && historyWanted ? recentHistoryBytes : null
-    }, 3000, function(value) {
+    }, rpcTimeout(3000, 15000), function(value) {
       if (head == null) TerminalReplyBudget.release(c, SNAPSHOT_RESERVE);
       if (closed || !current(c, epoch)) return;
       if (value.total == null) {
@@ -910,7 +985,7 @@ class RpcTerminalBackend implements TerminalBackend {
       offset += length;
       RpcCalls.call(c, WorkspaceTerminalProtocol.SNAPSHOT, {
         workspace: "workspace", instance: instance, id: terminalId, token: first.token, offset: at, history: null
-      }, 3000, function(value) {
+      }, rpcTimeout(3000, 15000), function(value) {
         TerminalReplyBudget.release(c, reserved);
         if (failed || closed || !current(c, epoch)) return;
         if (value.data == null || value.token != first.token || value.offset != at || value.total != total

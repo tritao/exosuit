@@ -25,11 +25,13 @@ class TransportTestMain {
 		}
 		if (args.length == 1 && args[0] == "--noise-only") {
 			NoiseTransportTests.run();
+			StreamMultiplexerTests.run();
 			WorkspacePairingTests.run();
 			return;
 		}
 		RelayProtocolTests.run();
 		NoiseTransportTests.run();
+		StreamMultiplexerTests.run();
 		WorkspacePairingTests.run();
 		if (args.length != 2)
 			throw "Expected a private socket and a private relay config";

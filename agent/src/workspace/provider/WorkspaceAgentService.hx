@@ -244,6 +244,16 @@ class WorkspaceAgentService implements WorkspaceAgents {
     if(encoded.length <= bytes) return encoded;
     limit=Std.int(limit/2);
    }
+   // Strip per-item file lists and long titles if still over budget.
+   view.items=[for(item in view.items) {
+    id:item.id,turn:item.turn,kind:item.kind,
+    title:item.title != null && item.title.length > 128 ? item.title.substr(0,128) : item.title,
+    text:item.text,detail:item.detail,state:item.state,
+    truncated:item.truncated || (item.files != null && item.files.length > 0),
+    files:null,contentToken:item.contentToken,images:item.images,imagePath:item.imagePath,contentDigest:item.contentDigest
+   }];
+   encoded=WorkspaceAgentProtocol.ACTION.encodeResponse(view);
+   if(encoded.length <= bytes) return encoded;
   }
   if(view.commands != null && view.commands.length > 0) {
    view.commands=[];
@@ -254,6 +264,45 @@ class WorkspaceAgentService implements WorkspaceAgents {
    view.models=[];
    encoded=WorkspaceAgentProtocol.ACTION.encodeResponse(view);
    if(encoded.length <= bytes) return encoded;
+  }
+  // Drop oldest items (keeping newest tail) until the view fits.
+  if(view.items != null && view.items.length > 0) {
+   var current=view.items;
+   while(current.length > 0 && encoded.length > bytes) {
+    var drop=Std.int(Math.max(1, Math.ceil(current.length / 2)));
+    current=current.slice(drop);
+    view.items=current;
+    view.itemsOmitted=true;
+    encoded=WorkspaceAgentProtocol.ACTION.encodeResponse(view);
+   }
+   if(encoded.length <= bytes) return encoded;
+  }
+  // Final fallback: trim auxiliary lists and record replay so the response always fits <= bytes.
+  if(view.pendingInputs != null && view.pendingInputs.length > 0) {
+   view.pendingInputs=[];
+   encoded=WorkspaceAgentProtocol.ACTION.encodeResponse(view);
+   if(encoded.length <= bytes) return encoded;
+  }
+  if(view.nativePending != null && view.nativePending.length > 0) {
+   view.nativePending=[];
+   encoded=WorkspaceAgentProtocol.ACTION.encodeResponse(view);
+   if(encoded.length <= bytes) return encoded;
+  }
+  if(view.requests != null && view.requests.length > 0) {
+   view.requestsOmitted=(view.requestsOmitted == null ? 0 : view.requestsOmitted) + view.requests.length;
+   view.requests=[];
+   encoded=WorkspaceAgentProtocol.ACTION.encodeResponse(view);
+   if(encoded.length <= bytes) return encoded;
+  }
+  if(view.record != null && (view.record.replay != null || view.record.inputMessages != null)) {
+   var r=view.record;
+   view.record={id:r.id,name:r.name,group:r.group,cwd:r.cwd,thread:r.thread,state:r.state,turn:r.turn,
+    workspaceRoot:r.workspaceRoot,sandboxPolicy:r.sandboxPolicy,approvalPolicy:r.approvalPolicy,
+    permissionProfile:r.permissionProfile,preferredModel:r.preferredModel,preferredEffort:r.preferredEffort,
+    provider:r.provider,permissionMode:r.permissionMode,nativeSessionRequired:r.nativeSessionRequired,
+    inputSerial:r.inputSerial,queuePaused:r.queuePaused,order:r.order,nameMetadata:r.nameMetadata,
+    inputMessages:null,replay:null};
+   encoded=WorkspaceAgentProtocol.ACTION.encodeResponse(view);
   }
   return encoded;
  }

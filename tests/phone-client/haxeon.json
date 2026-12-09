@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "package": {"name": "exosuit-phone-client-test"},
+  "entry": "app.PhoneClientTestMain",
+  "sourceRoots": ["src", "../../android/haxe/src"],
+  "scopeSourceRoots": false,
+  "dependencies": {
+    "exosuit-graphical": {"path": "../../graphical"},
+    "exosuit-model-tests": {"path": "../support"},
+    "noisekit": {"path": "../../native-packages/noise"}
+  },
+  "target": "host",
+  "outputDir": "build"
+}

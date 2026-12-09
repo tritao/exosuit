@@ -27,6 +27,8 @@ class MachineDeviceStore implements WorkspaceDevicePersistence {
 	var names:Map<String, String> = [];
 	/** When each device was paired (ms since the epoch), for exohost's device list; absent for devices paired before it was kept. */
 	var pairedAt:Map<String, Float> = [];
+	/** Device ids revoked locally whose DELETE on the relay has not yet succeeded (persisted across restarts). */
+	var revokedPendingRelay:Array<String> = [];
 
 	/** True when the file could not be read: the store is then empty and never writes, so the file stays as it is. */
 	public final unreadable:Bool;
@@ -71,6 +73,14 @@ class MachineDeviceStore implements WorkspaceDevicePersistence {
 				for (workspace in Reflect.fields(entries))
 					grants.push({device: device, workspace: workspace, grants: strings(Reflect.field(entries, workspace))});
 			}
+		var pendingRelay:Dynamic = Reflect.field(value, "revokedPendingRelay");
+		if (Std.isOfType(pendingRelay, Array))
+			for (item in (pendingRelay : Array<Dynamic>))
+				if (Std.isOfType(item, String)) {
+					var id:String = item;
+					if (id.length > 0 && revokedPendingRelay.indexOf(id) < 0)
+						revokedPendingRelay.push(id);
+				}
 	}
 
 	static function toHex(bytes:Bytes):String {
@@ -114,7 +124,35 @@ class MachineDeviceStore implements WorkspaceDevicePersistence {
 			}
 			Reflect.setField(entries, entry.workspace, entry.grants);
 		}
-		core.LocalFiles.writeAtomic(path, Json.stringify({version: VERSION, devices: listed, workspaces: granted}) + "\n");
+		var payload:Dynamic = {version: VERSION, devices: listed, workspaces: granted};
+		if (revokedPendingRelay.length > 0)
+			Reflect.setField(payload, "revokedPendingRelay", revokedPendingRelay);
+		core.LocalFiles.writeAtomic(path, Json.stringify(payload) + "\n");
+	}
+
+	/** Device ids awaiting relay-side revocation retry after a restart. */
+	public function loadPendingRelayRevocations():Array<String>
+		return revokedPendingRelay.copy();
+
+	/** Persists the current set of device ids awaiting relay-side revocation. */
+	public function savePendingRelayRevocations(ids:Array<String>):Void {
+		var next:Array<String> = [];
+		if (ids != null)
+			for (id in ids)
+				if (id != null && id.length > 0 && next.indexOf(id) < 0)
+					next.push(id);
+		if (next.length == revokedPendingRelay.length) {
+			var same = true;
+			for (index in 0...next.length)
+				if (next[index] != revokedPendingRelay[index]) {
+					same = false;
+					break;
+				}
+			if (same)
+				return;
+		}
+		revokedPendingRelay = next;
+		save();
 	}
 
 	public function loadDevices():Array<WorkspaceDeviceRecord> {

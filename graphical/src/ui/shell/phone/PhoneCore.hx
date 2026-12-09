@@ -26,12 +26,21 @@ class PhoneCore {
 	var failure:Null<String>;
 	var knownIds:Null<Map<String, Bool>>;
 	var knownSince = 0.0;
-	/** The kind `create` started, so `pollNew` only takes a tab of that kind. */
+	/** The kind `create` started. */
 	var createdKind:Null<SessionKind>;
+	final fixturePath:Null<String>;
+	var cachedIndex:Null<SessionIndex> = null;
+	var cachedMachineObj:Null<ui.WorkbenchMachine> = null;
+	var cachedMachineRev:Int = -1;
+	var cachedClientTermRev:Int = -1;
+	var cachedClientAgentRev:Int = -1;
 	static inline final WAIT_SECONDS = 20.0;
 
 	public function new(app:ExosuitApp) {
 		this.app = app;
+		var env:Null<String> = null;
+		try env = Sys.getEnv("EXOSUIT_PHONE_SESSIONS") catch (_:Dynamic) {}
+		fixturePath = (env != null && env != "") ? env : null;
 	}
 
 	// ---- machine and index
@@ -75,28 +84,72 @@ class PhoneCore {
 		return state != null && state.running;
 	}
 
-	/** Track D's index; cheap to call every frame (it rebuilds only when a catalog changed). */
+	/** Track D's index; cached per revision so multiple calls within a single build do not recompute or call Sys.getEnv. */
 	var fixtureIndex:Null<SessionIndex> = null;
+	final emptyIndex:SessionIndex = new SessionIndex();
 
 	public function index():SessionIndex {
 		// Layout work: EXOSUIT_PHONE_SESSIONS names a JSON file shaped like exohost's `sessions` reply, drawn instead of
 		// the machine's sessions (for states the machine does not have, such as nested groups).
-		var fixture = Sys.getEnv("EXOSUIT_PHONE_SESSIONS");
-		if (fixture != null && fixture != "" && sys.FileSystem.exists(fixture)) {
-			if (fixtureIndex == null) {
+		if (fixturePath != null) {
+			if (fixtureIndex == null && sys.FileSystem.exists(fixturePath)) {
 				fixtureIndex = new SessionIndex();
-				fixtureIndex.replace(SessionIndex.fromJson(haxe.Json.parse(sys.io.File.getContent(fixture))));
+				fixtureIndex.replace(SessionIndex.fromJson(haxe.Json.parse(sys.io.File.getContent(fixturePath))));
 			}
-			return fixtureIndex;
+			if (fixtureIndex != null) return fixtureIndex;
 		}
 		var machine = app.workbenchMachine();
-		return machine == null ? new SessionIndex() : machine.sessionIndex();
+		if (machine == null) return emptyIndex;
+		var view = machine.view();
+		var client = app.workbenchClient;
+		var termRev = client == null ? -1 : client.terminalCatalogRevision();
+		var agentRev = client == null ? -1 : client.agentService().agentRevision();
+		if (cachedIndex != null && cachedMachineObj == machine && cachedMachineRev == view.revision
+			&& cachedClientTermRev == termRev && cachedClientAgentRev == agentRev) {
+			return cachedIndex;
+		}
+		cachedMachineObj = machine;
+		cachedMachineRev = view.revision;
+		cachedClientTermRev = termRev;
+		cachedClientAgentRev = agentRev;
+		cachedIndex = machine.sessionIndex();
+		return cachedIndex;
 	}
 
 	public function sessionCount(workspace:Null<String>):Int {
-		var count = 0;
-		for (entry in index().entries) if (workspace == null || entry.workspaceId == workspace) count++;
-		return count;
+		var idx = index();
+		if (cachedCountIndex != idx || cachedCountRev != idx.revision) rebuildCounts(idx);
+		if (workspace == null) return cachedTotalSessions;
+		var n = cachedWorkspaceSessions.get(workspace);
+		return n == null ? 0 : n;
+	}
+
+	public function attentionCount():Int {
+		var idx = index();
+		if (cachedCountIndex != idx || cachedCountRev != idx.revision) rebuildCounts(idx);
+		return cachedAttentionSessions;
+	}
+
+	var cachedCountIndex:Null<SessionIndex> = null;
+	var cachedCountRev:Int = -1;
+	var cachedTotalSessions:Int = 0;
+	var cachedAttentionSessions:Int = 0;
+	final cachedWorkspaceSessions:Map<String, Int> = [];
+
+	function rebuildCounts(idx:SessionIndex):Void {
+		cachedCountIndex = idx;
+		cachedCountRev = idx.revision;
+		cachedWorkspaceSessions.clear();
+		var total = 0;
+		var attention = 0;
+		for (entry in idx.entries) {
+			total++;
+			if (entry.state == workspace.sessions.SessionIndex.SessionState.Attention) attention++;
+			var prev = cachedWorkspaceSessions.get(entry.workspaceId);
+			cachedWorkspaceSessions.set(entry.workspaceId, prev == null ? 1 : prev + 1);
+		}
+		cachedTotalSessions = total;
+		cachedAttentionSessions = attention;
 	}
 
 	/** Opens a workspace in the window (its link is made behind it). */
@@ -158,6 +211,19 @@ class PhoneCore {
 		return why;
 	}
 
+	public function hasPending():Bool return pending != null || knownIds != null;
+
+	/** Earliest timeout deadline (in Sys.time() seconds) for pending opens/creations, or 0.0 when none. */
+	public function nextDeadline():Float {
+		var earliest = 0.0;
+		if (pending != null) earliest = pendingSince + WAIT_SECONDS + 0.05;
+		if (knownIds != null) {
+			var d = knownSince + WAIT_SECONDS + 0.05;
+			if (earliest == 0.0 || d < earliest) earliest = d;
+		}
+		return earliest;
+	}
+
 	public function cancelPending():Void pending = null;
 
 	/** The session's view, opening its tab when its workspace has it; null while it is not there yet. Sets `failure` when it cannot be opened. */
@@ -174,17 +240,26 @@ class PhoneCore {
 		}
 		var agents = client.agentService().agents();
 		if (agents != null) for (agent in agents.records) if (agent.id == entry.id) {
-			app.agentTabs.openCodexAgent(entry.id);
+			app.agentTabs.openCodexAgent(entry.id, client);
 			return existingPanel(entry.id);
 		}
 		return null;
 	}
 
-	function existingPanel(id:String):Null<View> {
+	public function existingPanel(id:String):Null<View> {
 		for (tab in app.host.allTerminalTabs()) if (tab.remote && !tab.disposed && tab.resourceId == id) return tab.panel;
 		for (pane in app.host.panes) for (item in pane.items) {
 			var agent = UiEditorTabs.agent(item);
 			if (agent != null && agent.resource == id) return agent.panel;
+		}
+		return null;
+	}
+
+	public function existingTitle(id:String):Null<String> {
+		for (tab in app.host.allTerminalTabs()) if (tab.remote && !tab.disposed && tab.resourceId == id) return tab.title;
+		for (pane in app.host.panes) for (item in pane.items) {
+			var agent = UiEditorTabs.agent(item);
+			if (agent != null && agent.resource == id) return agent.title;
 		}
 		return null;
 	}
@@ -217,39 +292,59 @@ class PhoneCore {
 		return ids;
 	}
 
-	/** Starts a session of `kind` in the open workspace; `pollNew` returns its view once it exists. */
-	public function create(kind:SessionKind):Void {
+	/** Starts a session of `kind` in the open workspace; `pollNew` returns its view once it exists. Returns false on immediate failure. */
+	public function create(kind:SessionKind):Bool {
+		failure = null;
 		knownIds = openIds();
 		knownSince = Sys.time();
 		createdKind = kind;
+		app.agentTabs.lastCreateError = null;
 		switch kind {
-			case Terminal: app.terminalTabs.newTerminal();
+			case Terminal:
+				if (!app.terminalTabs.canCreateTerminal()) {
+					knownIds = null;
+					failure = "Cannot start a terminal while the workspace is disconnected.";
+					return false;
+				}
+				app.terminalTabs.newTerminal();
 			case Codex: app.agentTabs.createProviderAgent("codex", "");
 			case Antigravity: app.agentTabs.createProviderAgent("antigravity", "");
 			case OpenCode: app.agentTabs.createProviderAgent("opencode", "");
 			default: app.agentTabs.createProviderAgent("claude", "");
 		}
+		if (app.agentTabs.lastCreateError != null) {
+			failure = app.agentTabs.lastCreateError;
+			app.agentTabs.lastCreateError = null;
+			knownIds = null;
+			return false;
+		}
+		return true;
 	}
 
 	/**
-		The session `create` started, as soon as its tab exists (title and view), else null. Only a new tab of the kind
-		created counts, and not the tab of a session `open` is waiting for.
+		The session `create` started, as soon as its tab exists (title and view), else null.
+		Scans BOTH terminal tabs and integrated agent tabs regardless of `createdKind`, since default
+		`agentSessionMode = "terminal"` spawns agent sessions as terminal tabs (P0-9).
 	**/
 	public function pollNew():Null<{id:String, title:String, view:View}> {
 		var known = knownIds;
 		if (known == null) return null;
+		if (app.agentTabs.lastCreateError != null) {
+			failure = app.agentTabs.lastCreateError;
+			app.agentTabs.lastCreateError = null;
+			knownIds = null;
+			return null;
+		}
 		if (Sys.time() - knownSince > WAIT_SECONDS) {
 			knownIds = null;
+			failure = "Timed out starting new session.";
 			return null;
 		}
 		var waiting = pending;
 		var skip = waiting == null ? null : waiting.id;
-		if (createdKind == SessionKind.Terminal) {
-			for (tab in app.host.allTerminalTabs()) if (!tab.disposed && !known.exists(tab.resourceId) && tab.resourceId != skip) {
-				knownIds = null;
-				return {id: tab.resourceId, title: tab.title, view: tab.panel};
-			}
-			return null;
+		for (tab in app.host.allTerminalTabs()) if (!tab.disposed && !known.exists(tab.resourceId) && tab.resourceId != skip) {
+			knownIds = null;
+			return {id: tab.resourceId, title: tab.title, view: tab.panel};
 		}
 		for (pane in app.host.panes) for (item in pane.items) {
 			var agent = UiEditorTabs.agent(item);

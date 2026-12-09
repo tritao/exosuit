@@ -45,27 +45,55 @@ class DesktopShell implements Shell {
 		return null;
 	}
 
-	/** A sidebar destination (files, search, workbench...) shows in the sidebar; any other id is an open tab. */
+	function findPanelTerminal(id:String):Null<ui.UiTerminalTab> {
+		for (terminal in app.host.panelTerminals)
+			if (!terminal.disposed && (terminal.resourceId == id || terminal.id == id)) return terminal;
+		return null;
+	}
+
+	/** A sidebar destination (files, search, workbench...) shows in the sidebar; any other id is an open tab or panel terminal. */
 	public function open(view:ShellView):Void
 		focus(view.id);
 
 	public function focus(id:String):Void {
-		if (app.sidebar.find(id) != null) {
-			app.showSidebarMode(id);
+		var target = id == "machines" && app.sidebar.find("remote-access") != null ? "remote-access"
+			: id == "sessions" && app.sidebar.find("workbench") != null ? "workbench" : id;
+		if (app.sidebar.find(target) != null) {
+			app.showSidebarMode(target);
 			return;
 		}
 		var found = find(id);
-		if (found != null) app.host.activateEditorTab(UiEditorTabs.key(found.item), found.pane.id);
+		if (found != null) {
+			app.host.activateEditorTab(UiEditorTabs.key(found.item), found.pane.id);
+			app.requestFrame();
+			return;
+		}
+		var panelTerminal = findPanelTerminal(id);
+		if (panelTerminal != null) {
+			var idx = app.host.panelTerminals.indexOf(panelTerminal);
+			if (idx >= 0) {
+				app.host.activePanelTerminalIndex = idx;
+				app.dock.open("terminal");
+				app.dock.activate("terminal");
+				app.pendingTerminalFocus = true;
+			}
+		}
 		app.requestFrame();
 	}
 
 	public function close(id:String):Void {
 		var found = find(id);
-		if (found != null) app.host.closeTab(found.item, found.pane.id, false);
+		if (found != null) {
+			app.host.closeTab(found.item, found.pane.id, false);
+			app.requestFrame();
+			return;
+		}
+		var panelTerminal = findPanelTerminal(id);
+		if (panelTerminal != null) app.terminalTabs.closeTerminalView(panelTerminal);
 		app.requestFrame();
 	}
 
-	/** The active tab of the active editor group; with none, the sidebar destination shown. */
+	/** The active tab of the active editor group; with none, the active panel terminal or sidebar destination shown. */
 	public function focusedView():Null<String> {
 		var tab = app.host.activeTab();
 		if (tab != null) {
@@ -74,8 +102,12 @@ class DesktopShell implements Shell {
 			var terminal = UiEditorTabs.terminal(tab);
 			return terminal != null ? terminal.resourceId : UiEditorTabs.key(tab);
 		}
+		var panelTerminal = app.dock.isOpen("terminal") ? app.host.activePanelTerminal() : null;
+		if (panelTerminal != null && !panelTerminal.disposed) return panelTerminal.resourceId;
 		return app.sidebar.visible && app.sidebar.activeId != "" ? app.sidebar.activeId : null;
 	}
+
+	public function poll():Void {}
 
 	/** The status bar shows the notice; it has no action there. */
 	public function notice(text:String, ?actionLabel:String, ?action:Void->Void):Void {
@@ -123,6 +155,15 @@ class DesktopShell implements Shell {
 
 	/** The dock, rail, title bar and status bar (this was the first half of ExosuitApp.view). */
 	public function build():View {
+		// Unfolding a foldable or resizing a touch device into DesktopShell must preserve terminal touch keys.
+		if (app.touchPrimary()) {
+			for (tab in app.host.allTerminalTabs()) {
+				if (!tab.disposed) {
+					var pane = Std.downcast(tab.panel, ui.TerminalPane);
+					if (pane != null && !pane.touchKeys) pane.touchKeys = true;
+				}
+			}
+		}
 		for (pane in app.host.panes) {
 			var found = false;
 			for (content in app.dockPanelContents) if (content.panelId == pane.id) { found = true; break; }

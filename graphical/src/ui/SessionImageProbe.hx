@@ -24,26 +24,52 @@ class SessionImageProbe {
   if (header == "data:image/gif;base64" && bytes.get(0) != 71) return null;
   return bytes;
  }
- /** Decode bounded raster bytes in memory; never creates a client-side file. */
+ /** Decode bounded raster bytes in memory; falls back to UIKit's bundled decoder if libexosuit_clipboard is absent (e.g. Android). */
  public static function decode(bytes:Bytes):Null<Image> {
   if (dimensions(bytes) == null) return null;
   try {
    var pixels=Bytes.alloc(512*512*4);
    var size=decodeSessionPreview(SessionImageBytes.data(bytes),bytes.length,SessionImageBytes.data(pixels),pixels.length);
    var width=size >>> 16, height=size & 65535;
-   if (width <= 0 || height <= 0 || width > 512 || height > 512) return null;
-   return Image.create(width,height,ImageFormat.Rgba8,pixels.sub(0,width*height*4));
-  } catch (_:Dynamic) return null;
+   if (width > 0 && height > 0 && width <= 512 && height <= 512)
+    return Image.create(width,height,ImageFormat.Rgba8,pixels.sub(0,width*height*4));
+  } catch (_:Dynamic) {}
+  return decodeViaUiKit(bytes);
  }
- /** Decode an original-resolution bounded image for the workspace editor. */
+ /** Decode an original-resolution bounded image for the workspace editor; falls back to UIKit's bundled decoder if needed. */
  public static function decodeFull(bytes:Bytes):Null<Image> {
   var size=dimensions(bytes); if (size == null) return null;
   try {
    var pixels=Bytes.alloc(size.width*size.height*4);
    var actual=decodeSessionFull(SessionImageBytes.data(bytes),bytes.length,SessionImageBytes.data(pixels),pixels.length);
-   if ((actual >>> 16) != size.width || (actual & 65535) != size.height) return null;
-   return Image.create(size.width,size.height,ImageFormat.Rgba8,pixels);
-  } catch (_:Dynamic) return null;
+   if ((actual >>> 16) == size.width && (actual & 65535) == size.height)
+    return Image.create(size.width,size.height,ImageFormat.Rgba8,pixels);
+  } catch (_:Dynamic) {}
+  return decodeViaUiKit(bytes);
+ }
+ static var fallbackSequence = 0;
+ /** Fallback using UIKit's bundled stb_image decoder via a short-lived private temp file when libexosuit_clipboard is unavailable. */
+ static function decodeViaUiKit(bytes:Bytes):Null<Image> {
+  var size = dimensions(bytes);
+  if (size == null) return null;
+  var dir = Sys.getEnv("PRAGTICAL_PORTABLE");
+  if (dir == null || dir == "") dir = Sys.getEnv("TEMP");
+  if (dir == null || dir == "") dir = Sys.getEnv("TMPDIR");
+  if (dir == null || dir == "") dir = "/tmp";
+  var path = dir + "/exosuit-img-decode-" + Sys.getPid() + "-" + (++fallbackSequence) + ".bin";
+  var loaded:Null<Image> = null;
+  try {
+   sys.io.File.saveBytes(path, bytes);
+   loaded = Image.loadFile(path);
+   if (loaded != null && (loaded.width <= 0 || loaded.height <= 0 || loaded.width > MAX_DIMENSION || loaded.height > MAX_DIMENSION)) {
+    loaded.dispose();
+    loaded = null;
+   }
+  } catch (_:Dynamic) {
+   if (loaded != null) { loaded.dispose(); loaded = null; }
+  }
+  try { if (sys.FileSystem.exists(path)) sys.FileSystem.deleteFile(path); } catch (_:Dynamic) {}
+  return loaded;
  }
  public static function readBounded(path:String):Null<Bytes> {
   var metadata = core.LocalFiles.metadata(path);

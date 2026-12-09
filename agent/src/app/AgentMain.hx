@@ -330,15 +330,15 @@ class AgentMain {
 					break;
 				hotUntil = clock() + 500;
 			}
-			report.poll();
-			server.poll();
-			catalog.poll();
-			catalogSnapshot.poll();
-			files.poll();
-			scm.poll();
+			try report.poll() catch (error:Dynamic) ServiceLog.note("report.poll failed: " + Std.string(error));
+			try server.poll() catch (error:Dynamic) ServiceLog.note("server.poll failed: " + Std.string(error));
+			try catalog.poll() catch (error:Dynamic) ServiceLog.note("catalog.poll failed: " + Std.string(error));
+			try catalogSnapshot.poll() catch (error:Dynamic) ServiceLog.note("catalogSnapshot.poll failed: " + Std.string(error));
+			try files.poll() catch (error:Dynamic) ServiceLog.note("files.poll failed: " + Std.string(error));
+			try scm.poll() catch (error:Dynamic) ServiceLog.note("scm.poll failed: " + Std.string(error));
 			// Runtime ownership survives client disconnects.
-			terminals.poll();
-			agents.poll();
+			try terminals.poll() catch (error:Dynamic) ServiceLog.note("terminals.poll failed: " + Std.string(error));
+			try agents.poll() catch (error:Dynamic) ServiceLog.note("agents.poll failed: " + Std.string(error));
 			memoryStats.poll(Sys.time());
 			// exohost asked: at once, or (a restart onto another build) once no agent turn runs.
 			var asked = report.stopRequest;

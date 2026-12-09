@@ -568,8 +568,8 @@ private class WorkspaceScmBinding {
 					fail(context, "too_many_repositories", "Repository list exceeds the response limit");
 					return;
 				}
-				var repositories = service.repositories(request.root);
-				context.respond({workspace: service.workspace, root: request.root, repositories: repositories});
+				var repositories = fitRepositories(service.repositories(request.root), request.root);
+				respondSafely(context, {workspace: service.workspace, root: request.root, repositories: repositories});
 			});
 			cancel = track(job);
 		});
@@ -589,7 +589,9 @@ private class WorkspaceScmBinding {
 				service.refreshNow(request.repository);
 				error = {code: "pending", message: "Repository status is still loading", retryable: true};
 			}
-			context.respond({workspace: service.workspace, repository: request.repository, snapshot: snapshot, error: error});
+			if (snapshot != null)
+				snapshot = fitSnapshot(request.repository, snapshot, error);
+			respondSafely(context, {workspace: service.workspace, repository: request.repository, snapshot: snapshot, error: error});
 		});
 
 		connection.register(WorkspaceScmProtocol.BRANCHES, function(request, context) {
@@ -612,8 +614,8 @@ private class WorkspaceScmBinding {
 					fail(context, "too_many_branches", "Branch list exceeds the response limit");
 					return;
 				}
-				context.respond({workspace: service.workspace, repository: request.repository,
-					branches: [for (branch in result.value) WorkspaceScmService.branchRecord(branch)]});
+				var branches = fitBranches(request.repository, [for (branch in result.value) WorkspaceScmService.branchRecord(branch)]);
+				respondSafely(context, {workspace: service.workspace, repository: request.repository, branches: branches});
 			});
 			cancel = track(job);
 		});
@@ -631,7 +633,7 @@ private class WorkspaceScmBinding {
 					var error = result.error;
 					fail(context, error == null ? "not_found" : error.code, error == null ? "Origin is unavailable" : error.message); return;
 				}
-				context.respond({workspace:service.workspace, repository:request.repository, origin:result.value});
+				respondSafely(context, {workspace:service.workspace, repository:request.repository, origin:result.value});
 			});
 			cancel = track(job);
 		});
@@ -691,7 +693,7 @@ private class WorkspaceScmBinding {
 					fail(context, "too_large", "Original content exceeds the RPC response limit");
 					return;
 				}
-				context.respond({workspace: service.workspace, repository: request.repository,
+				respondSafely(context, {workspace: service.workspace, repository: request.repository,
 					bytes: result.value.bytes, binary: result.value.binary});
 			});
 			cancel = track(job);
@@ -717,8 +719,11 @@ private class WorkspaceScmBinding {
 						error == null ? "SCM operation returned no result" : error.message, error != null && error.retryable);
 					return;
 				}
-				context.respond(WorkspaceScmService.applyRecord(service.workspace, request.repository,
-					request.operationId, result.value));
+				var record = WorkspaceScmService.applyRecord(service.workspace, request.repository,
+					request.operationId, result.value);
+				if (record.snapshot != null)
+					record.snapshot = fitSnapshot(request.repository, record.snapshot, null);
+				respondSafely(context, record);
 			});
 			cancel = track(job);
 		});
@@ -768,6 +773,80 @@ private class WorkspaceScmBinding {
 	}
 
 	function has(capability:String):Bool return grants.indexOf(capability) >= 0;
+
+	/** Remote relay streams cap RPC frames at 65487 B; local pipes allow 262144 B. Leave 1 KiB headroom for RPC envelope. */
+	function maxResponseBytes():Int
+		return localOrigin ? 261120 : 64463;
+
+	function respondSafely<T>(context:haxeon.rpc.RpcContext<T>, value:T):Void {
+		try {
+			context.respond(value);
+		} catch (_:Dynamic) {
+			try fail(context, "response_too_large", "SCM response exceeds the RPC response limit") catch (_:Dynamic) {}
+		}
+	}
+
+	function fitRepositories(repositories:Array<WorkspaceScmProtocol.WorkspaceScmRepository>, root:String):Array<WorkspaceScmProtocol.WorkspaceScmRepository> {
+		var budget = maxResponseBytes();
+		if (WorkspaceScmProtocol.REPOSITORIES.encodeResponse({workspace: service.workspace, root: root, repositories: repositories}).length <= budget)
+			return repositories;
+		var low = 0, high = repositories.length;
+		while (low < high) {
+			var mid = Std.int((low + high + 1) / 2);
+			if (WorkspaceScmProtocol.REPOSITORIES.encodeResponse({workspace: service.workspace, root: root, repositories: repositories.slice(0, mid)}).length <= budget)
+				low = mid;
+			else
+				high = mid - 1;
+		}
+		return repositories.slice(0, low);
+	}
+
+	function fitSnapshot(repository:String, snapshot:WorkspaceScmProtocol.WorkspaceScmSnapshot,
+			error:Null<WorkspaceScmProtocol.WorkspaceScmError>):WorkspaceScmProtocol.WorkspaceScmSnapshot {
+		var budget = maxResponseBytes();
+		if (WorkspaceScmProtocol.SNAPSHOT.encodeResponse({workspace: service.workspace, repository: repository, snapshot: snapshot, error: error}).length <= budget)
+			return snapshot;
+		var total = 0;
+		for (group in snapshot.groups) total += group.resources.length;
+		function sliceSnapshot(limit:Int):WorkspaceScmProtocol.WorkspaceScmSnapshot {
+			var remaining = limit;
+			var groups:Array<WorkspaceScmProtocol.WorkspaceScmGroup> = [];
+			for (group in snapshot.groups) {
+				var take = remaining <= 0 ? 0 : (group.resources.length <= remaining ? group.resources.length : remaining);
+				remaining -= take;
+				groups.push({id: group.id, resources: take == 0 ? [] : group.resources.slice(0, take)});
+			}
+			return {revision: snapshot.revision, head: snapshot.head, groups: groups, truncated: true};
+		}
+		var low = 0, high = total;
+		while (low < high) {
+			var mid = Std.int((low + high + 1) / 2);
+			if (WorkspaceScmProtocol.SNAPSHOT.encodeResponse({workspace: service.workspace, repository: repository, snapshot: sliceSnapshot(mid), error: error}).length <= budget)
+				low = mid;
+			else
+				high = mid - 1;
+		}
+		return sliceSnapshot(low);
+	}
+
+	function fitBranches(repository:String, branches:Array<WorkspaceScmProtocol.WorkspaceScmBranch>):Array<WorkspaceScmProtocol.WorkspaceScmBranch> {
+		var budget = maxResponseBytes();
+		if (WorkspaceScmProtocol.BRANCHES.encodeResponse({workspace: service.workspace, repository: repository, branches: branches}).length <= budget)
+			return branches;
+		// Keep the current branch first when truncating.
+		var ordered:Array<WorkspaceScmProtocol.WorkspaceScmBranch> = [];
+		for (branch in branches) if (branch.current) ordered.push(branch);
+		for (branch in branches) if (!branch.current) ordered.push(branch);
+		var low = 0, high = ordered.length;
+		while (low < high) {
+			var mid = Std.int((low + high + 1) / 2);
+			if (WorkspaceScmProtocol.BRANCHES.encodeResponse({workspace: service.workspace, repository: repository, branches: ordered.slice(0, mid)}).length <= budget)
+				low = mid;
+			else
+				high = mid - 1;
+		}
+		return ordered.slice(0, low);
+	}
 
 	function track<T>(job:ScmJob<T>):Void->Void {
 		if (job.complete || job.cancelled) return function() {};

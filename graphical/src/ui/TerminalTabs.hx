@@ -49,7 +49,7 @@ class TerminalTabs {
 			return "Connect to a workspace with terminal control permission";
 		return app.capabilities.supports(Processes) && terminalUiAvailable() ? null : "Connect to a workspace to create a terminal";
 	}
-	function canCreateTerminal():Bool return terminalCreationFailure() == null;
+	public function canCreateTerminal():Bool return terminalCreationFailure() == null;
 	function canShowTerminal():Bool return app.host.activePanelTerminal() != null || canCreateTerminal();
 	function activeTerminal():Null<UiTerminalTab> {
 		var active = app.host.activeTab(), terminal = active == null ? null : UiEditorTabs.terminal(active);
@@ -352,7 +352,7 @@ class TerminalTabs {
 		}
 		app.requestFrame();
 	}
-	function closeTerminalView(terminal:UiTerminalTab):Void {
+	public function closeTerminalView(terminal:UiTerminalTab):Void {
 		var pane = app.host.terminalPaneFor(terminal);
 		if (pane != null) {
 			for (item in pane.items) if (UiEditorTabs.terminal(item) == terminal) { app.host.closeTab(item, pane.id, true); break; }

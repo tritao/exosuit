@@ -35,9 +35,24 @@ class ExplorerPanelController {
 	public function new(app:ExosuitApp)
 		this.app = app;
 
+	/** Whether the Explorer currently has a root that can be refreshed or collapsed. */
+	public function canRefresh():Bool return app.explorerRoot != null;
+
+	/** Refreshes the active Explorer tree model and schedules a frame. */
+	public function refreshExplorer():Void {
+		if (app.explorerModel != null) app.explorerModel.refreshAll();
+		app.requestFrame();
+	}
+
+	/** Collapses all expanded folders in the active Explorer tree (keeping roots open). */
+	public function collapseAllExplorer():Void {
+		if (app.explorerTree != null) app.explorerTree.collapseAll(true);
+		app.requestFrame();
+	}
+
 	function explorerHeaderActions():View {
 		var remote = app.workspaceAttachment != null && !app.workspaceAttachment.hasLocalFileAccess();
-		var available = app.explorerRoot != null;
+		var available = canRefresh();
 		var style = new LayoutStyle();
 		style.childAlignY = LayoutAlignmentY.Center;
 		style.childGap = 2;
@@ -49,26 +64,22 @@ class ExplorerPanelController {
 				function() createExplorerEntry(false), available && !remote, remote)),
 			new KeyedView("new-folder", explorerHeaderButton("New Folder", IconName.NewFolder,
 				function() createExplorerEntry(true), available && !remote, remote)),
-			new KeyedView("refresh", explorerHeaderButton("Refresh", IconName.Reset, function() {
-				if (app.explorerModel != null) app.explorerModel.refreshAll();
-				app.requestFrame();
-			}, available)),
-			new KeyedView("collapse", explorerHeaderButton("Collapse All", IconName.CollapseAll, function() {
-				if (app.explorerTree != null) app.explorerTree.collapseAll(true);
-				app.requestFrame();
-			}, available))
+			new KeyedView("refresh", explorerHeaderButton("Refresh", IconName.Reset, refreshExplorer, available)),
+			new KeyedView("collapse", explorerHeaderButton("Collapse All", IconName.CollapseAll, collapseAllExplorer, available))
 		], style);
 	}
 	function explorerHeaderButton(label:String, icon:IconName, action:Void->Void, enabled:Bool, readOnly:Bool = false,
 			?onEvent:UiEvent->Void):View {
+		var touch = app.touchPrimary();
+		var size = touch ? 44.0 : 24.0;
 		var style = new LayoutStyle();
-		style.width = LayoutAxis.fixed(24);
-		style.height = LayoutAxis.fixed(24);
+		style.width = LayoutAxis.fixed(size);
+		style.height = LayoutAxis.fixed(size);
 		style.padding = new Insets(4, 4, 4, 4);
 		style.childDistribution = haxeon.ui.LayoutStyle.LayoutDistribution.Center;
 		style.childAlignY = LayoutAlignmentY.Center;
 		var button = new Button("", style, action, "explorer-action:" + label, enabled, ButtonVariant.Navigation, null, null,
-			icon, null, null, null, null, null, 16, label, onEvent);
+			icon, null, null, null, null, null, touch ? 20 : 16, label, onEvent);
 		return new TabTooltip("explorer-action-tooltip:" + label, button,
 			new Text(readOnly ? label + " (remote files are read-only)" : label),
 			function() return new Rect(0, 0, app.viewportWidth, app.viewportHeight), app.application.settings.current.tabTooltipDelay);
@@ -180,8 +191,15 @@ class ExplorerPanelController {
 			? cast app.explorerModel : null;
 		var localModel:Null<DirectoryTreeModel> = Std.isOfType(app.explorerModel, DirectoryTreeModel)
 			? cast app.explorerModel : null;
-		if (remoteModel != null) remoteModel.fontSize = app.application.settings.current.explorerFontSize;
-		if (localModel != null) localModel.fontSize = app.application.settings.current.explorerFontSize;
+		var touch = app.touchPrimary();
+		if (remoteModel != null) {
+			remoteModel.fontSize = app.application.settings.current.explorerFontSize;
+			remoteModel.touchPrimary = touch;
+		}
+		if (localModel != null) {
+			localModel.fontSize = app.application.settings.current.explorerFontSize;
+			localModel.touchPrimary = touch;
+		}
 		if (app.explorerTree != null) {
 			return new ExplorerTreeView(app.explorerTree, app.explorerItems, app.explorerModel, app.darkPalette, app.hostContext == null ? null : app.hostContext.events, app.explorerRename,
 			app.host.focusExplorer, function(command) app.application.commands.perform(command, app.application.context));

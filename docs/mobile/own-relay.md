@@ -10,7 +10,7 @@ Nothing in the Worker is tied to an account. The account comes from your login.
 Log in to Cloudflare. This opens a browser, so only you can do it:
 
 ```
-node C:\Users\corbi\projects\exosuit-wt\mobile\mobile-relay\relay\worker\node_modules\wrangler\bin\wrangler.js login
+node relay/worker/node_modules/wrangler/bin/wrangler.js login
 ```
 
 If you have never used Workers, also open https://dash.cloudflare.com, go to Workers and Pages, and pick a

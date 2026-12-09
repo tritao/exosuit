@@ -51,6 +51,7 @@ class WorkspaceFileTreeModel implements ExplorerTreeModel {
 	final scope:String;
 	final theme:Theme;
 	public var fontSize(default, set):Float = 15.0;
+	public var touchPrimary(default, set):Bool = false;
 
 	function set_fontSize(value:Float):Float {
 		value = Math.max(6.0, Math.min(96.0, value));
@@ -61,7 +62,18 @@ class WorkspaceFileTreeModel implements ExplorerTreeModel {
 		return fontSize;
 	}
 
-	function rowHeight():Float return Math.max(26.0, Math.ceil(fontSize * 1.4 + 4.0));
+	function set_touchPrimary(value:Bool):Bool {
+		if (touchPrimary != value) {
+			touchPrimary = value;
+			noteChangeBeforeReads();
+		}
+		return touchPrimary;
+	}
+
+	function rowHeight():Float {
+		var base = Math.max(26.0, Math.ceil(fontSize * 1.4 + 4.0));
+		return touchPrimary ? Math.max(48.0, base) : base;
+	}
 
 	final changed:Void->Void;
 	final fileChanged:Null<String->Void>;
@@ -136,7 +148,7 @@ class WorkspaceFileTreeModel implements ExplorerTreeModel {
 	}
 	public function estimatedExtent():Float {
 		track();
-		return 20.0;
+		return rowHeight();
 	}
 	public function extentIsUniform():Bool {
 		track();
@@ -144,7 +156,7 @@ class WorkspaceFileTreeModel implements ExplorerTreeModel {
 	}
 	public function extentAt(key:String):Float {
 		track();
-		return 20.0;
+		return rowHeight();
 	}
 	public function revision():Int return revisionValue;
 
@@ -319,16 +331,27 @@ class WorkspaceFileTreeModel implements ExplorerTreeModel {
 
 	public function buildItemWithIcons(key:String, expanded:Bool, atlas:SetiIconAtlas, dark:Bool):View {
 		track();
+		var height = rowHeight();
 		var special = specialLabels.get(key);
-		if (special != null)
+		if (special != null) {
+			if (touchPrimary) {
+				var specialStyle = new LayoutStyle();
+				specialStyle.width = LayoutAxis.grow();
+				specialStyle.height = LayoutAxis.fixed(height);
+				specialStyle.childAlignY = LayoutAlignmentY.Center;
+				return new Row("workspace-file-special", [
+					new KeyedView("label", new Text(special, null, theme.tokens.textSecondary, TextStyleOverride.text(fontSize)))
+				], specialStyle);
+			}
 			return new Text(special, null, theme.tokens.textSecondary, TextStyleOverride.text(fontSize));
+		}
 		var label = displayName(key), directory = isDirectory(key);
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.fixed(20.0);
+		style.height = LayoutAxis.fixed(height);
 		style.padding = new Insets(0.0, 0.0, 16.0, 0.0);
 		style.childAlignY = LayoutAlignmentY.Center;
-		style.childGap = 2.0;
+		style.childGap = touchPrimary ? 6.0 : 2.0;
 		var children:Array<KeyedView> = [];
 		if (directory) children.push(new KeyedView("icon", new haxeon.ui.widgets.Icon("folder-icon",
 			expanded ? haxeon.ui.icons.IconName.FolderOpen : haxeon.ui.icons.IconName.FolderClosed, 16, theme.tokens.textSecondary)));

@@ -1,9 +1,11 @@
 package ui;
 
+import haxeon.platform.PlatformClock;
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
 import haxeon.ui.FontCollection;
 import haxeon.ui.FontCollection.FontFamily;
+import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextStyle.ParagraphStyle;
@@ -12,6 +14,11 @@ import haxeon.ui.TextLayout;
 import haxeon.ui.TextStyle.TextColorRange;
 import haxeon.ui.TextStyle;
 import haxeon.ui.TextStyle.TextWrap;
+import haxeon.ui.Transform2D;
+import haxeon.ui.animation.Animation;
+import haxeon.ui.animation.Animation.DelayedAnimation;
+import haxeon.ui.animation.AnimationScheduler.AnimationHandle;
+import haxeon.ui.gestures.GestureRecognizer.VelocityTracker;
 import haxe.io.Bytes;
 import std.reactive.Signal;
 import haxeon.ui.component.TrackedScope;
@@ -28,8 +35,15 @@ import haxeon.ui.core.UiKey;
 import haxeon.ui.core.UiEvent.UiModifier;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.CanvasView;
+import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.controls.Button.ButtonVariant;
+import haxeon.ui.widgets.layout.Column;
+import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.layout.Stack;
 import haxeon.ui.widgets.layout.Stack.StackChild;
+import haxeon.ui.widgets.scroll.ScrollView;
+import haxeon.ui.widgets.scroll.ScrollView.ScrollAxis;
+import haxeon.ui.widgets.text.Text;
 import sys.FileSystem;
 import terminalsession.TerminalSession;
 import terminalkit.CellRow;
@@ -44,28 +58,70 @@ private typedef TerminalRow = {
 /** Retained terminal rows; each row reuses a display list and shaped text. */
 class TerminalPane implements AgentTerminalPanel {
 	static inline final CONTROL_BAR_HEIGHT:Float = 26.0;
-	/** Height of the extra-keys row a touch host adds under the grid. */
-	static inline final TOUCH_KEYS_HEIGHT:Float = 40.0;
+	static inline final TOUCH_CONTROL_BAR_HEIGHT:Float = 48.0;
+	/** Height of the primary pinned touch-keys row (1dp top border + 50dp bar). */
+	static inline final TOUCH_KEYS_BAR_HEIGHT:Float = 50.0;
+	/** Height of the collapsible secondary touch-keys tray (1dp top border + 44dp tray). */
+	static inline final TOUCH_KEYS_TRAY_HEIGHT:Float = 44.0;
 	/** A finger moving this far (logical pixels) is a scroll, not a tap. */
 	static inline final TOUCH_SLOP:Float = 10.0;
+	static inline final CTRL_DOUBLE_TAP_SECONDS:Float = 0.40;
+	static inline final LONG_PRESS_SECONDS:Float = 0.50;
+	static inline final MIN_PINCH_FONT_SIZE:Float = 8.0;
+	static inline final MAX_PINCH_FONT_SIZE:Float = 22.0;
 	/**
-		A touch host (a phone) has no Esc, Tab, Ctrl or arrows on its keyboard: this adds a row of them under the grid, makes a
-		finger drag scroll the history (or send wheel events to a program that asked for the mouse), and a tap bring the keyboard up.
+		A touch host (a phone) has no Esc, Tab, Ctrl or arrows on its keyboard: this adds a 2-tier extra-keys bar
+		under the grid, inertial touch scrolling, pinch-to-zoom, long-press selection, and tap-to-keyboard.
 		Desktop panes leave it off and are unchanged.
 	**/
 	public var touchKeys:Bool = false;
+	/** When true, an enclosing screen (such as TerminalScreen) renders the control notice externally. */
+	public var externalControlStrip:Bool = false;
+	/** Optional callback invoked when the touch bar's Hide KB button is pressed (e.g. to clear UI focus). */
+	public var onHideKeyboard:Null<Void->Void> = null;
 	/** The touch row's Enter key label (PhoneShell shows "Send"). */
 	public var enterLabel:String = "\u23CE";
 	/** Draw stand-ins for symbols the host's fonts lack (Android); see TerminalGlyphs. */
 	public var substituteGlyphs:Bool = false;
-	var ctrlSticky:Bool = false;
+	/** 0 = off, 1 = sticky one-shot, 2 = locked via double-tap. */
+	var ctrlState:Int = 0;
+	var lastCtrlTapAt:Float = 0.0;
+	var altSticky:Bool = false;
+	var touchKeysExpanded:Bool = false;
+	/** Local signal for the touch-keys TrackedScope so toggling Ctrl/Alt/⋯ never calls requestFrame(). */
+	final touchKeysRevision = new Signal<Int>(0);
+	final touchKeysBody:TerminalTouchKeysBody;
+	var composingText:String = "";
+	var suppressedCommit:Null<String> = null;
 	/** Touch pointer ids are negative (the platform's own), so a separate flag says a finger is down. */
 	var touchActive:Bool = false;
 	var touchPointer:Int = 0;
+	var touchStartX:Float = 0.0;
 	var touchStartY:Float = 0.0;
 	var touchLastY:Float = 0.0;
 	var touchRemainder:Float = 0.0;
 	var touchMoved:Bool = false;
+	var touchStoppedFling:Bool = false;
+	final touchVelocity = new VelocityTracker();
+	final flingAnimation:TerminalFlingAnimation;
+	var flingHandle:Null<AnimationHandle> = null;
+	/** Active touch pointers for 2-finger pinch-to-zoom. */
+	final activeTouches:Map<Int, {x:Float, y:Float}> = [];
+	var pinchActive:Bool = false;
+	var pinchStartDist:Float = 0.0;
+	var pinchStartFontSize:Float = 14.0;
+	var pinchScale:Float = 1.0;
+	var pinchPreviewFontSize:Int = 14;
+	/** Long-press touch selection state. */
+	final longPressAnimation:TerminalLongPressAnimation;
+	var longPressHandle:Null<AnimationHandle> = null;
+	var longPressLocalX:Float = 0.0;
+	var longPressLocalY:Float = 0.0;
+	var longPressTriggered:Bool = false;
+	var touchSelectionActive:Bool = false;
+	var touchSelectionAnchorCol:Int = 0;
+	var touchSelectionAnchorRow:Int = 0;
+	var touchSelectionExpandLevel:Int = 0;
 	var paneNode:Null<RenderNode> = null;
 	/** Which commands a key chord still runs while the terminal has focus; null: TerminalShortcutPolicy's defaults. */
 	public var commandFilter:Null<String->Bool> = null;
@@ -93,6 +149,7 @@ class TerminalPane implements AgentTerminalPanel {
 	final rowText = new TerminalRowText();
 	final palette:TerminalPalette;
 	final remoteBackend:Null<workspace.client.RpcTerminalBackend>;
+	var showingControlNotice:Bool = false;
 	var controlStatusText:String = "";
 	var controlActionText:String = "";
 	var controlDeclineText:String = "";
@@ -225,6 +282,46 @@ class TerminalPane implements AgentTerminalPanel {
 	public function offerControlBack():Void if (remoteBackend != null) remoteBackend.offerControlBack();
 	/** The offer was made and the person has not answered it yet. */
 	public function controlOfferOpen():Bool return remoteBackend != null && remoteBackend.controlOfferOpen();
+	/** True when a remote terminal has been disconnected long enough to offer a 1-tap Reconnect. */
+	public function canManualReconnect():Bool return remoteBackend != null && remoteBackend.canManualReconnect();
+	/** Forces an immediate reconnect attempt on a remote terminal. */
+	public function reconnectNow():Void {
+		if (remoteBackend == null) return;
+		remoteBackend.reconnectNow();
+		syncControlLayout();
+	}
+	/** True when the remote terminal currently has a control/reconnect notice to surface. */
+	public function needsControlNotice():Bool return showingControlNotice;
+	/** Display label of the primary control action ("Take control", "Resume", "Restart", "Reconnect"), or "". */
+	public function controlActionLabel():String {
+		if (controlActionText.length == 0) return "";
+		return controlActionText == "Restart Terminal" && remoteBackend != null
+			? (remoteBackend.resumesConversation() ? "Resume" : "Restart") : controlActionText;
+	}
+	/** Display label of the secondary decline action ("Not now"), or "". */
+	public function controlDeclineLabel():String return controlDeclineText;
+	/** Triggers the primary control action (Take control / Resume / Restart / Reconnect) from an external header strip. */
+	public function activateControl():Void {
+		if (remoteBackend == null) return;
+		remoteBackend.activateControl();
+		syncControlLayout();
+		if (pasteContext != null && paneNode != null) pasteContext.requestFocusAfterLayout(paneNode.id);
+		requestFrame();
+	}
+	/** Triggers the secondary decline action ("Not now") from an external header strip. */
+	public function declineControl():Void {
+		if (remoteBackend == null) return;
+		remoteBackend.declineControl();
+		syncControlLayout();
+		requestFrame();
+	}
+	/** The visible rows of the terminal as plain text, with trailing blank lines trimmed. */
+	public function visibleText():String {
+		var end = renderedRows.length;
+		while (end > 0 && StringTools.rtrim(renderedRows[end - 1].text).length == 0) end--;
+		var lines = [for (i in 0...end) StringTools.rtrim(renderedRows[i].text)];
+		return lines.join("\n");
+	}
 
 	public function status():String
 		return session.status;
@@ -257,13 +354,24 @@ class TerminalPane implements AgentTerminalPanel {
 		this.palette = palette;
 		this.remoteBackend = remoteBackend;
 		rowsBody = new TerminalRowsBody(this);
+		touchKeysBody = new TerminalTouchKeysBody(this);
+		flingAnimation = new TerminalFlingAnimation(this);
+		longPressAnimation = new TerminalLongPressAnimation(this);
 		foreground = palette.foreground;
 		background = palette.background;
 		cursorOutlineColor = foreground;
 		syncDefaultColors();
 		fonts = providedFonts == null ? terminalFonts() : providedFonts;
 		updateFontSize();
-		if (remoteBackend != null) syncControlLayout();
+		if (remoteBackend != null) {
+			remoteBackend.onControlChanged = function() {
+				if (!closed) {
+					syncControlLayout();
+					requestFrame();
+				}
+			};
+			syncControlLayout();
+		}
 		refreshRows(true);
 	}
 
@@ -321,26 +429,44 @@ class TerminalPane implements AgentTerminalPanel {
 		if (refreshRows(false)) invalidate();
 	}
 
-	/** Keep the normal writable terminal quiet; show states that need attention. */
+	inline function controlBarHeight():Float
+		return touchKeys ? TOUCH_CONTROL_BAR_HEIGHT : CONTROL_BAR_HEIGHT;
+
+	/** Keep the normal writable terminal quiet; show states that need attention. Cached atomically with its strings. */
 	function showControlNotice():Bool
-		return remoteBackend != null && remoteBackend.needsControlNotice();
+		return showingControlNotice && !externalControlStrip;
+
+	function bumpTouchKeys():Void
+		touchKeysRevision.value = touchKeysRevision.value + 1;
 
 	/** The strip is built outside the rows' scope, so its changes rebuild the view. */
 	function syncControlLayout():Void {
 		if (remoteBackend == null) return;
-		var status = remoteBackend.controlStatus(), action = remoteBackend.controlAction();
-		if (status != controlStatusText) {
+		var showing = remoteBackend.needsControlNotice();
+		var status = remoteBackend.controlStatus();
+		var action = remoteBackend.controlAction();
+		var decline = remoteBackend.controlDeclineAction();
+		var changed = false;
+		if (showing != showingControlNotice) {
+			showingControlNotice = showing;
 			viewportHeight = -1; // The notice can appear or disappear without a viewport resize.
+			changed = true;
+		}
+		if (status != controlStatusText) {
+			viewportHeight = -1;
 			controlStatusText = status;
-			requestFrame();
+			changed = true;
 		}
 		if (action != controlActionText) {
 			controlActionText = action;
-			requestFrame();
+			changed = true;
 		}
-		var decline = remoteBackend.controlDeclineAction();
 		if (decline != controlDeclineText) {
 			controlDeclineText = decline;
+			changed = true;
+		}
+		if (changed) {
+			if (touchKeys) bumpTouchKeys();
 			requestFrame();
 		}
 	}
@@ -573,23 +699,66 @@ class TerminalPane implements AgentTerminalPanel {
 			|| message == "PTY input queue is full";
 	}
 
-	/** Typed text; with the sticky Ctrl of the extra-keys row set, one letter becomes its control character. */
+	/** Maps one character (with Ctrl) to its ASCII control byte, or -1 if unmapped. */
+	static function ctrlCharCode(ch:Int):Int {
+		if (ch >= 65 && ch <= 90) return ch - 64; // A-Z
+		if (ch >= 97 && ch <= 122) return ch - 96; // a-z
+		return switch ch {
+			case 32, 64, 50: 0;  // Space, @, 2 -> NUL
+			case 91: 27;         // [ -> ESC
+			case 92: 28;         // \ -> FS
+			case 93: 29;         // ] -> GS
+			case 94, 126, 54: 30; // ^, ~, 6 -> RS
+			case 95, 47, 63: 31;  // _, /, ? -> US
+			default: -1;
+		};
+	}
+
+	/** Typed text; with sticky/locked Ctrl or sticky Alt of the extra-keys bar set, letters become control/Meta bytes. */
 	function sendTyped(text:String):Void {
-		if (ctrlSticky) {
-			ctrlSticky = false;
-			requestFrame(); // the touch keys' Ctrl, outside the rows
-			var code = text.length == 1 ? text.toUpperCase().charCodeAt(0) : 0;
-			if (code >= 65 && code <= 90) {
-				writeInput(Bytes.ofString(String.fromCharCode(code - 64)));
+		if (ctrlState > 0) {
+			if (ctrlState == 1) {
+				ctrlState = 0;
+				bumpTouchKeys();
+			}
+			// Mobile keyboards (Gboard) sometimes commit a letter with a trailing space ("c ").
+			var trimmed = text.length == 2 && text.charCodeAt(1) == 32 ? text.substr(0, 1) : text;
+			var mapped = trimmed.length == 1 ? ctrlCharCode(trimmed.charCodeAt(0)) : -1;
+			if (mapped >= 0) {
+				writeInput(Bytes.ofString(String.fromCharCode(mapped)));
 				return;
 			}
+		} else if (altSticky) {
+			altSticky = false;
+			bumpTouchKeys();
+			writeInput(Bytes.ofString("\x1b" + text));
+			return;
 		}
 		try session.input(Bytes.ofString(text), false) catch (error:Dynamic) recordInputError(error);
 	}
 
+	/** Flushes any active IME composition to the PTY before sending a touch key (Enter, Tab, Esc, arrows, ^C). */
+	function flushComposition():Void {
+		if (composingText.length == 0) return;
+		var pending = composingText;
+		composingText = "";
+		if (!canSendInput()) return;
+		suppressedCommit = pending;
+		prepareInput();
+		sendTyped(pending);
+		deliverInput(session.flushInput);
+		if (pasteContext != null) pasteContext.textInput.resetPublished();
+		var sync = textInputSync;
+		if (sync != null) sync();
+	}
+
 	static function isTouch(event:UiEvent):Bool return Std.isOfType(event.data, haxeon.ui.core.UiEvent.UiTouchData);
 
-	function bottomInset():Float return touchKeys ? TOUCH_KEYS_HEIGHT + 4.0 : 0.0;
+	function bottomInset():Float {
+		if (!touchKeys) return 0.0;
+		var base = TOUCH_KEYS_BAR_HEIGHT + 1.0;
+		return touchKeysExpanded ? base + TOUCH_KEYS_TRAY_HEIGHT + 1.0 : base;
+	}
 
 	/** A finger moved `lines` rows down (positive) or up: older output comes into view, or a wheel event goes to the program. */
 	function touchScroll(lines:Int, event:UiEvent):Void {
@@ -603,58 +772,265 @@ class TerminalPane implements AgentTerminalPanel {
 		invalidate();
 	}
 
-	function touchKeysStyle():LayoutStyle {
-		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.fixed(TOUCH_KEYS_HEIGHT);
-		style.direction = haxeon.ui.LayoutStyle.LayoutDirection.LeftToRight;
-		style.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
-		style.childGap = 3;
-		style.padding = new haxeon.ui.Insets(3, 2, 3, 2);
-		style.background = Color.rgba(palette.foreground.red, palette.foreground.green, palette.foreground.blue, 0.10);
-		return style;
+	function stopFling():Void {
+		flingAnimation.stop();
+		if (flingHandle != null) {
+			flingHandle.cancel();
+			flingHandle = null;
+		}
 	}
 
-	/** Esc, Tab, Shift+Tab, a sticky Ctrl, arrows, Enter and Paste: what a phone keyboard lacks for shells and Claude Code. */
-	function touchKeyButtons():Array<haxeon.ui.widgets.KeyedView> {
-		var keys = [
-			{id: "esc", label: "Esc"}, {id: "tab", label: "Tab"}, {id: "shift-tab", label: "S-Tab"}, {id: "ctrl", label: "Ctrl"},
-			{id: "left", label: "\u2190"}, {id: "down", label: "\u2193"}, {id: "up", label: "\u2191"}, {id: "right", label: "\u2192"},
-			{id: "paste", label: "Paste"}, {id: "enter", label: enterLabel}
-		];
-		var result:Array<haxeon.ui.widgets.KeyedView> = [];
-		for (key in keys) {
-			var style = new LayoutStyle();
-			style.width = LayoutAxis.grow();
-			style.height = LayoutAxis.fixed(TOUCH_KEYS_HEIGHT - 6.0);
-			style.padding = new haxeon.ui.Insets(0, 0, 0, 0);
-			var id = key.id;
-			var labelView = new haxeon.ui.widgets.text.Text(key.label, null, null, new haxeon.ui.core.TextStyleOverride(null, 12, null, TextWrap.None, haxeon.ui.TextStyle.TextAlignment.Center, null, null, null));
-			var button = new TouchKeyButton(key.label, style, function() touchKey(id), "touch-key-" + id, id == "ctrl" && ctrlSticky, labelView,
-				id == "shift-tab" ? "Shift Tab" : key.label);
-			result.push(new haxeon.ui.widgets.KeyedView(id, button));
+	function cancelLongPress():Void {
+		longPressAnimation.stop();
+		if (longPressHandle != null) {
+			longPressHandle.cancel();
+			longPressHandle = null;
 		}
-		return result;
+	}
+
+	function clearTouchSelection():Void {
+		touchSelectionActive = false;
+		touchSelectionExpandLevel = 0;
+		clearSelection();
+		invalidate();
+	}
+
+	function triggerLongPressSelection():Void {
+		if (closed || !touchActive || touchMoved || pinchActive) return;
+		longPressTriggered = true;
+		touchSelectionActive = true;
+		var cell = cellAt(longPressLocalX, longPressLocalY);
+		touchSelectionAnchorCol = cell.column;
+		touchSelectionAnchorRow = cell.row;
+		touchSelectionExpandLevel = 0;
+		session.emulator.selectionWord(cell.column, cell.row);
+		hasSelection = true;
+		if (pasteContext != null) pasteContext.textInput.deactivate();
+		setFocused(false);
+		refreshRows(false);
+		invalidate();
+	}
+
+	function expandTouchSelection():Void {
+		if (closed || !touchSelectionActive) return;
+		touchSelectionExpandLevel++;
+		if (touchSelectionExpandLevel == 1) {
+			session.emulator.selectionLine(touchSelectionAnchorCol, touchSelectionAnchorRow);
+		} else {
+			var span = touchSelectionExpandLevel - 1;
+			var topRow = Std.int(Math.max(0, touchSelectionAnchorRow - span));
+			var bottomRow = Std.int(Math.min(session.emulator.rows() - 1, touchSelectionAnchorRow + span));
+			session.emulator.selectionStart(0, topRow);
+			session.emulator.selectionTarget(Std.int(Math.max(0, session.emulator.columns() - 1)), bottomRow);
+		}
+		hasSelection = true;
+		refreshRows(false);
+		invalidate();
+	}
+
+	function copyTouchLine(clipboard:haxeon.ui.core.ClipboardService):Void {
+		if (closed) return;
+		session.emulator.selectionLine(touchSelectionAnchorCol, touchSelectionAnchorRow);
+		hasSelection = true;
+		copySelection(clipboard);
+		clearTouchSelection();
+	}
+
+	function makeTouchKey(context:BuildContext, id:String, label:String, accessibilityLabel:String,
+			active:Bool = false, primary:Bool = false, repeatable:Bool = false, ?onLongPress:Void->Void,
+			enabled:Bool = true, minWidth:Float = 44.0):KeyedView {
+		var tokens = context.theme.tokens;
+		var style = new LayoutStyle();
+		style.width = LayoutAxis.fit(minWidth);
+		style.height = LayoutAxis.fixed(44.0);
+		style.padding = new Insets(10.0, 0.0, 10.0, 0.0);
+		style.radiusTopLeft = style.radiusTopRight = style.radiusBottomLeft = style.radiusBottomRight = 8.0;
+		var usePrimary = primary || active;
+		var textColor = !enabled ? tokens.textDisabled : (usePrimary ? tokens.textOnAccent : tokens.textPrimary);
+		var labelView = new Text(label, null, textColor,
+			new haxeon.ui.core.TextStyleOverride(null, 13, null, TextWrap.None, haxeon.ui.TextStyle.TextAlignment.Center, null, null, textColor));
+		var keyId = id;
+		var button = new TouchKeyButton(label, style, function() touchKey(keyId), "touch-key-" + keyId, active, labelView,
+			accessibilityLabel, repeatable, onLongPress, usePrimary ? ButtonVariant.Primary : ButtonVariant.Secondary, enabled);
+		return new KeyedView(keyId, button);
+	}
+
+	/** 2-tier touch-keys bar built inside its own TrackedScope so toggles never trigger requestFrame(). */
+	function buildTouchKeys(context:BuildContext):ViewRoot {
+		var tokens = context.theme.tokens;
+		var borderColor = tokens.border;
+		var barBg = tokens.surface;
+		var trayBg = tokens.surfaceSunken;
+		var writable = canSendInput();
+		var rows:Array<KeyedView> = [];
+
+		if (touchKeysExpanded) {
+			var topRule = new LayoutStyle();
+			topRule.width = LayoutAxis.stretch();
+			topRule.height = LayoutAxis.fixed(1.0);
+			topRule.background = borderColor;
+			rows.push(new KeyedView("tray-rule", new Column("touch-keys-tray-rule", [], topRule)));
+
+			var trayKeys:Array<KeyedView> = [
+				makeTouchKey(context, "shift-tab", "S-Tab", "Shift Tab"),
+				makeTouchKey(context, "paste", "Paste", "Paste"),
+				makeTouchKey(context, "left", "\u2190", "\u2190", false, false, true),
+				makeTouchKey(context, "right", "\u2192", "\u2192", false, false, true),
+				makeTouchKey(context, "alt", "Alt", "Alt", altSticky),
+				makeTouchKey(context, "ctrl-d", "^D", "Ctrl D"),
+				makeTouchKey(context, "ctrl-l", "^L", "Ctrl L"),
+				makeTouchKey(context, "slash", "/", "/"),
+				makeTouchKey(context, "pipe", "|", "|"),
+				makeTouchKey(context, "dash", "-", "-"),
+				makeTouchKey(context, "tilde", "~", "~"),
+				makeTouchKey(context, "hide-kb", "Hide KB", "Hide keyboard")
+			];
+			var trayRowStyle = new LayoutStyle();
+			trayRowStyle.width = LayoutAxis.fit();
+			trayRowStyle.height = LayoutAxis.fixed(TOUCH_KEYS_TRAY_HEIGHT);
+			trayRowStyle.direction = haxeon.ui.LayoutStyle.LayoutDirection.LeftToRight;
+			trayRowStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
+			trayRowStyle.childGap = 5.0;
+			trayRowStyle.padding = new Insets(6.0, 0.0, 6.0, 0.0);
+			var trayScrollStyle = new LayoutStyle();
+			trayScrollStyle.width = LayoutAxis.stretch();
+			trayScrollStyle.height = LayoutAxis.fixed(TOUCH_KEYS_TRAY_HEIGHT);
+			trayScrollStyle.background = trayBg;
+			rows.push(new KeyedView("tray", new ScrollView("terminal-touch-keys-tray",
+				new Row("terminal-touch-keys-tray-row", trayKeys, trayRowStyle), trayScrollStyle, ScrollAxis.Horizontal, null, null, false)));
+		}
+
+		var barRule = new LayoutStyle();
+		barRule.width = LayoutAxis.stretch();
+		barRule.height = LayoutAxis.fixed(1.0);
+		barRule.background = borderColor;
+		rows.push(new KeyedView("bar-rule", new Column("touch-keys-bar-rule", [], barRule)));
+
+		var ctrlLabel = ctrlState == 2 ? "Ctrl \u2022" : "Ctrl";
+		var leftKeys:Array<KeyedView> = [
+			makeTouchKey(context, "esc", "Esc", "Esc"),
+			makeTouchKey(context, "tab", "Tab", "Tab", false, false, false, function() touchKey("shift-tab")),
+			makeTouchKey(context, "ctrl", ctrlLabel, "Ctrl", ctrlState > 0),
+			makeTouchKey(context, "ctrl-c", "^C", "Ctrl C"),
+			makeTouchKey(context, "up", "\u2191", "\u2191", false, false, true),
+			makeTouchKey(context, "down", "\u2193", "\u2193", false, false, true),
+			makeTouchKey(context, "more", "\u22EF", "More keys", touchKeysExpanded)
+		];
+		var leftRowStyle = new LayoutStyle();
+		leftRowStyle.width = LayoutAxis.fit();
+		leftRowStyle.height = LayoutAxis.fixed(44.0);
+		leftRowStyle.direction = haxeon.ui.LayoutStyle.LayoutDirection.LeftToRight;
+		leftRowStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
+		leftRowStyle.childGap = 5.0;
+		var leftScrollStyle = new LayoutStyle();
+		leftScrollStyle.width = LayoutAxis.grow();
+		leftScrollStyle.height = LayoutAxis.fixed(44.0);
+		var leftScroll = new ScrollView("terminal-touch-keys-scroll",
+			new Row("terminal-touch-keys", leftKeys, leftRowStyle), leftScrollStyle, ScrollAxis.Horizontal, null, null, false);
+
+		var sendKey = makeTouchKey(context, "enter", enterLabel, enterLabel, false, true, false, null, writable, 56.0);
+		var barStyle = new LayoutStyle();
+		barStyle.width = LayoutAxis.stretch();
+		barStyle.height = LayoutAxis.fixed(TOUCH_KEYS_BAR_HEIGHT);
+		barStyle.direction = haxeon.ui.LayoutStyle.LayoutDirection.LeftToRight;
+		barStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
+		barStyle.childGap = 5.0;
+		barStyle.padding = new Insets(6.0, 3.0, 6.0, 3.0);
+		barStyle.background = barBg;
+		rows.push(new KeyedView("bar", new Row("terminal-touch-keys-bar", [
+			new KeyedView("left-keys", leftScroll),
+			sendKey
+		], barStyle)));
+
+		var wrapperStyle = new LayoutStyle();
+		wrapperStyle.width = LayoutAxis.stretch();
+		wrapperStyle.height = LayoutAxis.fit();
+		return new Column("terminal-touch-keys-root", rows, wrapperStyle).build(context);
+	}
+
+	function touchKeysScope():TrackedScope {
+		var body = touchKeysBody, rev = touchKeysRevision;
+		return new TrackedScope("terminal-touch-keys-scope", function():View {
+			rev.value;
+			return body;
+		});
 	}
 
 	function touchKey(id:String):Void {
 		if (id == "ctrl") {
-			ctrlSticky = !ctrlSticky;
-			requestFrame(); // the touch keys' Ctrl, outside the rows
+			var now = Sys.time();
+			if (ctrlState == 0) {
+				ctrlState = 1;
+				lastCtrlTapAt = now;
+			} else if (ctrlState == 1) {
+				ctrlState = (now - lastCtrlTapAt <= CTRL_DOUBLE_TAP_SECONDS) ? 2 : 0;
+			} else {
+				ctrlState = 0;
+			}
+			bumpTouchKeys();
 			return;
 		}
+		if (id == "alt") {
+			altSticky = !altSticky;
+			bumpTouchKeys();
+			return;
+		}
+		if (id == "more") {
+			touchKeysExpanded = !touchKeysExpanded;
+			viewportHeight = -1;
+			resizeToViewport(resolvedWidth, resolvedHeight);
+			bumpTouchKeys();
+			invalidate();
+			return;
+		}
+		if (id == "hide-kb") {
+			if (pasteContext != null) pasteContext.textInput.deactivate();
+			setFocused(false);
+			if (onHideKeyboard != null) onHideKeyboard();
+			return;
+		}
+		flushComposition();
 		if (id == "paste") {
 			pasteClipboard(false);
 			return;
 		}
-		if (!canSendInput() || paneNode == null) return;
-		var modifiers = ctrlSticky ? UiModifier.Control : UiModifier.empty();
-		if (ctrlSticky) requestFrame(); // the touch keys' Ctrl, outside the rows
-		ctrlSticky = false;
+		var targetNode = paneNode;
+		if (!canSendInput() || targetNode == null) return;
+		if (id == "ctrl-c" || id == "ctrl-d" || id == "ctrl-l") {
+			if (ctrlState == 1) { ctrlState = 0; bumpTouchKeys(); }
+			if (altSticky) { altSticky = false; bumpTouchKeys(); }
+			prepareInput();
+			var byte = id == "ctrl-c" ? "\x03" : id == "ctrl-d" ? "\x04" : "\x0c";
+			writeInput(Bytes.ofString(byte));
+			deliverInput(session.flushInput);
+			invalidate();
+			return;
+		}
+		if (id == "slash" || id == "pipe" || id == "dash" || id == "tilde") {
+			var ch = switch id {
+				case "slash": "/";
+				case "pipe": "|";
+				case "dash": "-";
+				default: "~";
+			};
+			prepareInput();
+			sendTyped(ch);
+			deliverInput(session.flushInput);
+			invalidate();
+			return;
+		}
+		var modifiers = UiModifier.empty();
+		if (ctrlState > 0) modifiers |= UiModifier.Control;
+		if (altSticky) modifiers |= UiModifier.Alt;
+		var stateChanged = false;
+		if (ctrlState == 1) { ctrlState = 0; stateChanged = true; }
+		if (altSticky) { altSticky = false; stateChanged = true; }
+		if (stateChanged) bumpTouchKeys();
 		if (id == "shift-tab") {
 			// The terminfo back-tab, sent as is so no emulator mapping can turn it into a plain Tab.
 			prepareInput();
 			writeInput(Bytes.ofString("\x1b[Z"));
+			deliverInput(session.flushInput);
 			invalidate();
 			return;
 		}
@@ -667,7 +1043,7 @@ class TerminalPane implements AgentTerminalPanel {
 			case "right": UiKey.Right;
 			default: UiKey.Enter;
 		};
-		handleKey(new UiEvent(UiEventKind.KeyDown, paneNode.id, 0.0, 0.0, 0.0, 0.0, 0, key, modifiers));
+		handleKey(new UiEvent(UiEventKind.KeyDown, targetNode.id, 0.0, 0.0, 0.0, 0.0, 0, key, modifiers));
 		deliverInput(session.flushInput);
 		invalidate();
 	}
@@ -728,7 +1104,7 @@ class TerminalPane implements AgentTerminalPanel {
 	function buildRows(context:BuildContext):ViewRoot {
 		var highlight = focused ? context.theme.textSelection : context.theme.textSelectionInactive;
 		if (selectionColor != highlight) { selectionColor = highlight; selectionPaintChanged = true; refreshRows(false); }
-		var terminalTop = showControlNotice() ? CONTROL_BAR_HEIGHT + 4.0 : 4.0;
+		var terminalTop = showControlNotice() ? controlBarHeight() + 4.0 : 4.0;
 		var rows:Array<StackChild> = [];
 		// Remote observers retain the sender's grid; build only rows intersecting our viewport.
 		var visibleRows = resolvedHeight > 0 && (remoteBackend == null || remoteBackend.isSynchronized())
@@ -787,6 +1163,108 @@ class TerminalPane implements AgentTerminalPanel {
 			rows.push(new StackChild('row-$serial', view, 0.0, index * rowHeight,
 				0, LayoutAxis.grow(), LayoutAxis.fixed(rowHeight)));
 		}
+		var gridStyle = new LayoutStyle();
+		gridStyle.width = LayoutAxis.grow();
+		gridStyle.height = LayoutAxis.grow();
+		if (pinchActive && pinchScale != 1.0) {
+			gridStyle.transform = Transform2D.scale(pinchScale, pinchScale);
+			gridStyle.transformOriginX = 0.0;
+			gridStyle.transformOriginY = 0.0;
+		}
+		var layers:Array<StackChild> = [
+			new StackChild("grid", new Stack("terminal-rows-grid", rows, gridStyle), 0.0, 0.0, 0, LayoutAxis.grow(), LayoutAxis.grow())
+		];
+		var tokens = context.theme.tokens;
+		// Floating Jump-to-Bottom FAB whenever scrolled up in scrollback (rows scope only, zero requestFrame).
+		if (!closed && session.emulator.scrollback(-1).current > 0) {
+			var fabStyle = new LayoutStyle();
+			fabStyle.width = LayoutAxis.fit(88.0);
+			fabStyle.height = LayoutAxis.fixed(44.0);
+			fabStyle.padding = new Insets(14.0, 0.0, 14.0, 0.0);
+			fabStyle.radiusTopLeft = fabStyle.radiusTopRight = fabStyle.radiusBottomLeft = fabStyle.radiusBottomRight = 22.0;
+			var fabLabel = new Text("\u2193 Latest", null, tokens.textOnAccent,
+				new haxeon.ui.core.TextStyleOverride(null, 13, null, TextWrap.None, haxeon.ui.TextStyle.TextAlignment.Center, null, null, tokens.textOnAccent));
+			var fab = new TouchKeyButton("\u2193 Latest", fabStyle, function() {
+				stopFling();
+				session.emulator.scrollback(0);
+				refreshRows(false);
+				invalidate();
+			}, "terminal-jump-latest", false, fabLabel, "Jump to latest", false, null, ButtonVariant.Primary, true);
+			var stopBubble = new RootModifier();
+			stopBubble.on(UiEventKind.PointerDown, function(e) e.stopPropagation());
+			var holderStyle = new LayoutStyle();
+			holderStyle.width = LayoutAxis.stretch();
+			holderStyle.height = LayoutAxis.stretch();
+			holderStyle.childAlignX = haxeon.ui.LayoutStyle.LayoutAlignmentX.End;
+			holderStyle.childDistribution = haxeon.ui.LayoutStyle.LayoutDistribution.End;
+			holderStyle.padding = new Insets(0.0, 0.0, 12.0, 12.0);
+			var passthrough = new RootModifier();
+			passthrough.hitTestSelf = false;
+			layers.push(new StackChild("jump-latest",
+				passthrough.modify(new Column("terminal-jump-latest-holder", [new KeyedView("fab", stopBubble.modify(fab))], holderStyle)),
+				0.0, 0.0, 5, LayoutAxis.grow(), LayoutAxis.grow()));
+		}
+		// Transient pinch-to-zoom HUD pill ("13 pt").
+		if (pinchActive) {
+			var pillStyle = new LayoutStyle();
+			pillStyle.padding = new Insets(14.0, 8.0, 14.0, 8.0);
+			pillStyle.background = Color.rgba(0.08, 0.09, 0.11, 0.88);
+			pillStyle.radiusTopLeft = pillStyle.radiusTopRight = pillStyle.radiusBottomLeft = pillStyle.radiusBottomRight = 18.0;
+			var hudLabel = new Text(pinchPreviewFontSize + " pt", pillStyle, Color.rgba(1.0, 1.0, 1.0, 1.0),
+				new haxeon.ui.core.TextStyleOverride(null, 15, null, TextWrap.None, haxeon.ui.TextStyle.TextAlignment.Center, null, null, Color.rgba(1.0, 1.0, 1.0, 1.0)));
+			var centerStyle = new LayoutStyle();
+			centerStyle.width = LayoutAxis.stretch();
+			centerStyle.height = LayoutAxis.stretch();
+			centerStyle.childAlignX = haxeon.ui.LayoutStyle.LayoutAlignmentX.Center;
+			centerStyle.childDistribution = haxeon.ui.LayoutStyle.LayoutDistribution.Center;
+			var passthrough = new RootModifier();
+			passthrough.hitTestSelf = false;
+			layers.push(new StackChild("pinch-hud",
+				passthrough.modify(new Column("terminal-pinch-hud", [new KeyedView("pill", hudLabel)], centerStyle)),
+				0.0, 0.0, 8, LayoutAxis.grow(), LayoutAxis.grow()));
+		}
+		// Long-press touch selection action bar (Copy | Copy line | Expand | Cancel).
+		if (touchSelectionActive && hasSelection) {
+			function selButton(btnKey:String, btnLabel:String, primaryBtn:Bool, action:Void->Void):KeyedView {
+				var st = new LayoutStyle();
+				st.width = LayoutAxis.fit(56.0);
+				st.height = LayoutAxis.fixed(44.0);
+				st.padding = new Insets(12.0, 0.0, 12.0, 0.0);
+				st.radiusTopLeft = st.radiusTopRight = st.radiusBottomLeft = st.radiusBottomRight = 8.0;
+				var tc = primaryBtn ? tokens.textOnAccent : tokens.textPrimary;
+				var lv = new Text(btnLabel, null, tc,
+					new haxeon.ui.core.TextStyleOverride(null, 13, null, TextWrap.None, haxeon.ui.TextStyle.TextAlignment.Center, null, null, tc));
+				return new KeyedView(btnKey, new TouchKeyButton(btnLabel, st, action, "terminal-sel-" + btnKey, false, lv, btnLabel,
+					false, null, primaryBtn ? ButtonVariant.Primary : ButtonVariant.Secondary, true));
+			}
+			var barStyle = new LayoutStyle();
+			barStyle.width = LayoutAxis.fit();
+			barStyle.height = LayoutAxis.fixed(52.0);
+			barStyle.padding = new Insets(6.0, 4.0, 6.0, 4.0);
+			barStyle.childGap = 6.0;
+			barStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
+			barStyle.background = tokens.surfaceRaised;
+			barStyle.radiusTopLeft = barStyle.radiusTopRight = barStyle.radiusBottomLeft = barStyle.radiusBottomRight = 12.0;
+			var selBar = new Row("terminal-selection-bar", [
+				selButton("copy", "Copy", true, function() { copySelection(context.clipboard); clearTouchSelection(); }),
+				selButton("copy-line", "Copy line", false, function() copyTouchLine(context.clipboard)),
+				selButton("expand", "Expand", false, expandTouchSelection),
+				selButton("cancel", "Cancel", false, clearTouchSelection)
+			], barStyle);
+			var stopBubble = new RootModifier();
+			stopBubble.on(UiEventKind.PointerDown, function(e) e.stopPropagation());
+			var holderStyle = new LayoutStyle();
+			holderStyle.width = LayoutAxis.stretch();
+			holderStyle.height = LayoutAxis.stretch();
+			holderStyle.childAlignX = haxeon.ui.LayoutStyle.LayoutAlignmentX.Center;
+			holderStyle.childDistribution = haxeon.ui.LayoutStyle.LayoutDistribution.Start;
+			holderStyle.padding = new Insets(8.0, 8.0, 8.0, 0.0);
+			var passthrough = new RootModifier();
+			passthrough.hitTestSelf = false;
+			layers.push(new StackChild("selection-bar",
+				passthrough.modify(new Column("terminal-selection-bar-holder", [new KeyedView("bar", stopBubble.modify(selBar))], holderStyle)),
+				0.0, 0.0, 10, LayoutAxis.grow(), LayoutAxis.grow()));
+		}
 		var fill = new LayoutStyle();
 		fill.width = LayoutAxis.grow();
 		fill.height = LayoutAxis.grow();
@@ -796,7 +1274,7 @@ class TerminalPane implements AgentTerminalPanel {
 			var sync = textInputSync;
 			if (sync != null) sync();
 		});
-		return context.build(new Stack("terminal-rows", rows, fill), caret);
+		return context.build(new Stack("terminal-rows", layers, fill), caret);
 	}
 
 	/**
@@ -824,61 +1302,65 @@ class TerminalPane implements AgentTerminalPanel {
 		var fill = new LayoutStyle();
 		fill.width = LayoutAxis.grow();
 		fill.height = LayoutAxis.grow();
-		var backdrop = new CanvasView("terminal-backdrop", function(canvas:Canvas, geometry) {
-			canvas.fillRectIfPositive(new Rect(0.0, 0.0, geometry.width, geometry.height), background);
-		}, fill, "Terminal", true);
-		var layers:Array<StackChild> = [new StackChild("background", backdrop, 0.0, 0.0, 0,
-			LayoutAxis.grow(), LayoutAxis.grow())];
+		fill.background = background;
 		var terminalNode:Null<RenderNode> = null;
+		var columnItems:Array<KeyedView> = [];
+		var barHeight = controlBarHeight();
 		if (showControlNotice()) {
 			var controlStyle = new LayoutStyle();
-			controlStyle.width = LayoutAxis.grow();
-			controlStyle.height = LayoutAxis.fixed(CONTROL_BAR_HEIGHT);
+			controlStyle.width = LayoutAxis.stretch();
+			controlStyle.height = LayoutAxis.fixed(barHeight);
 			controlStyle.direction = haxeon.ui.LayoutStyle.LayoutDirection.LeftToRight;
 			controlStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
 			controlStyle.childGap = 8;
-			controlStyle.padding = new haxeon.ui.Insets(8, 1, 8, 1);
+			controlStyle.padding = new haxeon.ui.Insets(8, 2, 8, 2);
 			controlStyle.background = Color.rgba(palette.cursor.red, palette.cursor.green, palette.cursor.blue, 0.12);
 			var status = new haxeon.ui.widgets.text.MiddleEllipsisText("terminal-control-status",controlStatusText,false,
 				haxeon.ui.core.TextStyleOverride.text(ExosuitPalette.WORKBENCH_TEXT_SIZE));
 			var hint = new haxeon.ui.widgets.overlays.Tooltip("terminal-control-status-tip",status,
 				new haxeon.ui.widgets.text.Text(controlStatusText), placement: haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement.Below,
 				fillAnchor: true, showWhen: function() return status.truncated);
-			var controls:Array<haxeon.ui.widgets.KeyedView> = [new haxeon.ui.widgets.KeyedView("status",hint)];
+			var controls:Array<KeyedView> = [new KeyedView("status",hint)];
 			if (controlActionText.length > 0) {
 				var buttonStyle = new LayoutStyle();
-				buttonStyle.height = LayoutAxis.fixed(CONTROL_BAR_HEIGHT - 2);
-				buttonStyle.padding = new haxeon.ui.Insets(8, 0, 8, 0);
+				buttonStyle.height = LayoutAxis.fixed(touchKeys ? 44.0 : CONTROL_BAR_HEIGHT - 2);
+				buttonStyle.padding = new haxeon.ui.Insets(touchKeys ? 12 : 8, 0, touchKeys ? 12 : 8, 0);
 				var action = new haxeon.ui.widgets.controls.Button(controlActionText == "Restart Terminal" ? (remoteBackend.resumesConversation() ? "Resume" : "Restart") : controlActionText,buttonStyle,function() {
 					remoteBackend.activateControl();syncControlLayout();
 					// A focus request is applied by a full build only.
 					if (terminalNode != null) context.requestFocusAfterLayout(terminalNode.id);
 					requestFrame();
 				},"terminal-control-action",null,haxeon.ui.widgets.controls.Button.ButtonVariant.Secondary,null,null,null,null,null,null,null,null,null,controlActionText);
-				controls.push(new haxeon.ui.widgets.KeyedView("action",action));
+				controls.push(new KeyedView("action",action));
 				if (controlDeclineText.length > 0) {
 					var decline = new haxeon.ui.widgets.controls.Button(controlDeclineText,buttonStyle,function() {
 						remoteBackend.declineControl();syncControlLayout();requestFrame();
 					},"terminal-control-decline",null,haxeon.ui.widgets.controls.Button.ButtonVariant.Secondary,null,null,null,null,null,null,null,null,null,controlDeclineText);
-					controls.push(new haxeon.ui.widgets.KeyedView("decline",decline));
+					controls.push(new KeyedView("decline",decline));
 				}
 			}
-			var strip = new haxeon.ui.widgets.layout.Row("terminal-control-strip",controls,controlStyle);
-			layers.push(new StackChild("control-strip", strip, 0.0, 0.0, 2,
-				LayoutAxis.grow(), LayoutAxis.fixed(CONTROL_BAR_HEIGHT)));
+			columnItems.push(new KeyedView("control-strip", new haxeon.ui.widgets.layout.Row("terminal-control-strip",controls,controlStyle)));
 		}
-		var terminalTop = showControlNotice() ? CONTROL_BAR_HEIGHT + 4.0 : 4.0;
+		var rowsAreaStyle = new LayoutStyle();
+		rowsAreaStyle.width = LayoutAxis.grow();
+		rowsAreaStyle.height = LayoutAxis.grow();
+		var backdrop = new CanvasView("terminal-backdrop", function(canvas:Canvas, geometry) {
+			canvas.fillRectIfPositive(new Rect(0.0, 0.0, geometry.width, geometry.height), background);
+		}, rowsAreaStyle, "Terminal", true);
+		var rowsStack = new Stack("terminal-rows-area", [
+			new StackChild("background", backdrop, 0.0, 0.0, 0, LayoutAxis.grow(), LayoutAxis.grow()),
+			new StackChild("rows", rowsScope(), 0.0, 4.0, 1, LayoutAxis.grow(), LayoutAxis.grow())
+		], rowsAreaStyle);
+		columnItems.push(new KeyedView("rows-area", rowsStack));
+		var terminalTop = showControlNotice() ? barHeight + 4.0 : 4.0;
 		pasteContext = context;
-		if (touchKeys && resolvedHeight > 0) {
-			var keys = new haxeon.ui.widgets.layout.Row("terminal-touch-keys", touchKeyButtons(), touchKeysStyle());
-			layers.push(new StackChild("touch-keys", keys, 0.0, Math.max(0.0, resolvedHeight - TOUCH_KEYS_HEIGHT), 4,
-				LayoutAxis.grow(), LayoutAxis.fixed(TOUCH_KEYS_HEIGHT)));
+		if (touchKeys) {
+			columnItems.push(new KeyedView("touch-keys", touchKeysScope()));
 		}
-		layers.push(new StackChild("rows", rowsScope(), 0.0, terminalTop, 1, LayoutAxis.grow(), LayoutAxis.grow()));
-		// The pane's own root, around its layers: the focus target, which carries the shortcut filter and the input
-		// handlers (a Stack's root is the Stack's to change).
+		// The pane's own root, around its column: the focus target, which carries the shortcut filter and the input
+		// handlers (a Column's root is the Column's to change).
 		var node = context.createNode(context.rootId("terminal-pane-root"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, fill);
-		node.add(new Stack("terminal-pane", layers, fill).build(context));
+		node.add(new Column("terminal-pane", columnItems, fill).build(context));
 		terminalNode = node;
 		paneNode = node;
 		var filter = commandFilter;
@@ -926,22 +1408,62 @@ class TerminalPane implements AgentTerminalPanel {
 			});
 		node.on(UiEventKind.PointerDown, function(event) {
 			if (closed) return;
-			if (showControlNotice() && event.localY >= 0 && event.localY < CONTROL_BAR_HEIGHT) return;
+			if (showControlNotice() && event.localY >= 0 && event.localY < controlBarHeight()) return;
 			if (bottomInset() > 0 && event.localY >= resolvedHeight - bottomInset()) return;
-			context.requestFocus(node.id);
 			if (isTouch(event)) {
-				// A finger scrolls; a tap (see releaseMouse) brings the keyboard up. Selecting by touch is not offered.
-				if (!touchActive) {
+				var wasFlinging = flingAnimation.active;
+				if (wasFlinging) stopFling();
+				cancelLongPress();
+				activeTouches.set(event.pointerId, {x: event.x, y: event.y});
+				var touchCount = 0;
+				var p1:Null<{x:Float, y:Float}> = null;
+				var p2:Null<{x:Float, y:Float}> = null;
+				for (pt in activeTouches) {
+					touchCount++;
+					if (p1 == null) p1 = pt; else if (p2 == null) p2 = pt;
+				}
+				if (touchCount >= 2 && p1 != null && p2 != null) {
+					// Transition to 2-finger pinch-to-zoom.
+					touchActive = false;
+					touchMoved = false;
+					touchStoppedFling = false;
+					var dx = p2.x - p1.x, dy = p2.y - p1.y;
+					var dist = Math.sqrt(dx * dx + dy * dy);
+					if (dist >= 10.0) {
+						pinchActive = true;
+						pinchStartDist = dist;
+						pinchStartFontSize = fontSize;
+						pinchScale = 1.0;
+						pinchPreviewFontSize = Math.round(fontSize);
+						invalidate();
+					}
+					event.capturePointer();
+					event.preventDefault();
+					return;
+				}
+				if (!touchActive && !pinchActive) {
 					touchActive = true;
 					touchPointer = event.pointerId;
+					touchStartX = event.x;
 					touchStartY = touchLastY = event.y;
 					touchRemainder = 0.0;
 					touchMoved = false;
+					touchStoppedFling = wasFlinging;
+					longPressLocalX = event.localX;
+					longPressLocalY = event.localY;
+					longPressTriggered = false;
+					touchVelocity.reset();
+					touchVelocity.add(PlatformClock.now(), event.x, event.y);
+					if (!wasFlinging) {
+						longPressAnimation.start(LONG_PRESS_SECONDS);
+						longPressHandle = context.animations.track(longPressAnimation);
+					}
 					event.capturePointer();
 				}
 				event.preventDefault();
 				return;
 			}
+			context.requestFocus(node.id);
 			// A read-only pane cannot report the mouse, so a drag selects locally even when the program tracks it.
 			if (event.modifiers.contains(UiModifier.Shift) || session.emulator.mouseMode() == 0 || !canSendInput()) {
 				if (event.button != 0 || selectionPointer >= 0) return;
@@ -989,9 +1511,41 @@ class TerminalPane implements AgentTerminalPanel {
 			}
 		});
 		node.on(UiEventKind.PointerMove, function(event) {
+			if (isTouch(event) && activeTouches.exists(event.pointerId)) {
+				activeTouches.set(event.pointerId, {x: event.x, y: event.y});
+			}
+			if (pinchActive) {
+				if (closed) return;
+				var p1:Null<{x:Float, y:Float}> = null;
+				var p2:Null<{x:Float, y:Float}> = null;
+				for (pt in activeTouches) {
+					if (p1 == null) p1 = pt; else if (p2 == null) { p2 = pt; break; }
+				}
+				if (p1 != null && p2 != null && pinchStartDist >= 10.0) {
+					var dx = p2.x - p1.x, dy = p2.y - p1.y;
+					var dist = Math.sqrt(dx * dx + dy * dy);
+					var target = Math.max(MIN_PINCH_FONT_SIZE, Math.min(MAX_PINCH_FONT_SIZE, pinchStartFontSize * (dist / pinchStartDist)));
+					pinchScale = target / pinchStartFontSize;
+					pinchPreviewFontSize = Math.round(target);
+					invalidate();
+				}
+				event.preventDefault();
+				return;
+			}
 			if (touchActive) {
 				if (event.pointerId != touchPointer || closed) return;
-				if (!touchMoved && Math.abs(event.y - touchStartY) > TOUCH_SLOP) touchMoved = true;
+				if (longPressTriggered) {
+					updateSelectionAt(event.localX, event.localY);
+					event.preventDefault();
+					return;
+				}
+				var dx = event.x - touchStartX;
+				var dy = event.y - touchStartY;
+				if (!touchMoved && (dx * dx + dy * dy) >= TOUCH_SLOP * TOUCH_SLOP) {
+					touchMoved = true;
+					cancelLongPress();
+				}
+				touchVelocity.add(PlatformClock.now(), event.x, event.y);
 				if (touchMoved) {
 					touchRemainder += event.y - touchLastY;
 					var lines = Std.int(touchRemainder / rowHeight);
@@ -1017,15 +1571,58 @@ class TerminalPane implements AgentTerminalPanel {
 				reportMouse(event, mouseButton >= 0 ? mouseButton + 32 : 0, 4);
 		});
 		var releaseMouse = function(event:UiEvent) {
-			if (touchActive && touchPointer == event.pointerId) {
-				var tapped = !touchMoved && event.kind == UiEventKind.PointerUp;
-				touchActive = false;
-				touchMoved = false;
+			if (activeTouches.exists(event.pointerId)) activeTouches.remove(event.pointerId);
+			if (pinchActive) {
+				var remaining = 0;
+				for (_ in activeTouches) remaining++;
+				if (remaining < 2) {
+					pinchActive = false;
+					var committed:Float = Math.max(MIN_PINCH_FONT_SIZE, Math.min(MAX_PINCH_FONT_SIZE, Math.round(pinchStartFontSize * pinchScale)));
+					pinchScale = 1.0;
+					if (!closed && committed != fontSize) {
+						palette.fontSize = committed;
+						updateFontSize();
+						resizeToViewport(resolvedWidth, resolvedHeight);
+					}
+					invalidate();
+				}
 				event.releasePointer();
 				event.preventDefault();
-				if (tapped) {
-					context.requestFocus(node.id);
-					context.textInput.activate(node.id);
+				return;
+			}
+			if (touchActive && touchPointer == event.pointerId) {
+				cancelLongPress();
+				var wasMoved = touchMoved;
+				var wasLongPress = longPressTriggered;
+				var stoppedFling = touchStoppedFling;
+				var isUp = event.kind == UiEventKind.PointerUp;
+				touchActive = false;
+				touchMoved = false;
+				longPressTriggered = false;
+				touchStoppedFling = false;
+				event.releasePointer();
+				event.preventDefault();
+				if (wasLongPress) return;
+				if (wasMoved && isUp && !closed && session.emulator.mouseMode() == 0) {
+					var now = PlatformClock.now();
+					touchVelocity.add(now, event.x, event.y);
+					touchVelocity.compute(now);
+					if (Math.abs(touchVelocity.velocityY) >= TerminalFlingAnimation.MIN_VELOCITY) {
+						flingAnimation.start(touchVelocity.velocityY);
+						flingHandle = context.animations.track(flingAnimation);
+					}
+					return;
+				}
+				if (!wasMoved && isUp) {
+					if (touchSelectionActive) {
+						clearTouchSelection();
+						return;
+					}
+					// Tapping to stop an active fling must not pop the keyboard.
+					if (!stoppedFling) {
+						context.requestFocus(node.id);
+						context.textInput.activate(node.id);
+					}
 				}
 				return;
 			}
@@ -1058,6 +1655,7 @@ class TerminalPane implements AgentTerminalPanel {
 			if (event.target != node.id) return;
 			if (event.text != null && event.text.length > 0) {
 				if (!canSendInput()) { event.preventDefault(); return; }
+				suppressedCommit = null;
 				prepareInput();
 				sendTyped(event.text);
 				event.preventDefault();
@@ -1065,12 +1663,46 @@ class TerminalPane implements AgentTerminalPanel {
 		});
 		node.on(UiEventKind.TextEdit, function(event:UiEvent) {
 			var edit:TextEdit = cast event.data;
-			// Composition previews stay with the platform IME. Only committed text
-			// enters the PTY; sending previews would execute unfinished input.
-			if (edit != null && edit.action == TextEditAction.Commit &&
-				edit.text != null && edit.text.length > 0 && canSendInput()) {
-				prepareInput();
-				sendTyped(edit.text);
+			if (edit != null) {
+				if (edit.action == TextEditAction.Compose) {
+					composingText = edit.text == null ? "" : edit.text;
+					suppressedCommit = null;
+				} else if (edit.action == TextEditAction.FinishComposition) {
+					if (composingText.length > 0 && canSendInput()) {
+						var pending = composingText;
+						composingText = "";
+						suppressedCommit = null;
+						prepareInput();
+						sendTyped(pending);
+						sendInput();
+					} else {
+						composingText = "";
+					}
+				} else if (edit.action == TextEditAction.Commit) {
+					composingText = "";
+					if (edit.text != null && edit.text.length > 0) {
+						if (suppressedCommit != null && suppressedCommit == edit.text) {
+							suppressedCommit = null;
+						} else if (canSendInput()) {
+							suppressedCommit = null;
+							prepareInput();
+							sendTyped(edit.text);
+						}
+					}
+				} else if (edit.action == TextEditAction.Delete) {
+					composingText = "";
+					suppressedCommit = null;
+					if (canSendInput()) {
+						var count = edit.replaceEnd - edit.replaceStart;
+						if (count < 1) count = 1;
+						if (count > 64) count = 64;
+						prepareInput();
+						var del = Bytes.alloc(count);
+						for (i in 0...count) del.set(i, 0x7f);
+						writeInput(del);
+						sendInput();
+					}
+				}
 			}
 			event.preventDefault();
 		});
@@ -1108,6 +1740,8 @@ class TerminalPane implements AgentTerminalPanel {
 			syncTextInput();
 		});
 		var blur = function(_:UiEvent):Void {
+			composingText = "";
+			suppressedCommit = null;
 			setFocused(false);
 			context.textInput.deactivate(node.id);
 		};
@@ -1134,7 +1768,7 @@ class TerminalPane implements AgentTerminalPanel {
 
 	function cellAt(x:Float, y:Float):{column:Int, row:Int} {
 		var column = Std.int(Math.floor((x - 8.0) / cellWidth));
-		var top = showControlNotice() ? CONTROL_BAR_HEIGHT + 4.0 : 4.0;
+		var top = showControlNotice() ? controlBarHeight() + 4.0 : 4.0;
 		var row = Std.int(Math.floor((y - top) / rowHeight));
 		column = Std.int(Math.max(0, Math.min(session.emulator.columns() - 1, column)));
 		row = Std.int(Math.max(0, Math.min(session.emulator.rows() - 1, row)));
@@ -1289,6 +1923,7 @@ class TerminalPane implements AgentTerminalPanel {
 		return key.rawValue >= UiKey.A.rawValue && key.rawValue <= UiKey.Z.rawValue;
 
 	function handleKey(event:UiEvent):Void {
+		suppressedCommit = null;
 		if (!canSendInput()) { event.preventDefault(); return; }
 		// Ctrl+Backspace deletes a word. Plain Backspace is DEL (0x7f), so it must differ: as Windows Terminal does, a
 		// Win32 key record with Ctrl held while ConPTY asked for those (DECSET 9001), else BS (0x08), as xterm sends it.
@@ -1350,6 +1985,18 @@ class TerminalPane implements AgentTerminalPanel {
 		if (bytes == null && event.modifiers.contains(UiModifier.Control)) {
 			if (isLetter(event.key))
 				bytes = String.fromCharCode(event.key.rawValue - UiKey.A.rawValue + 1);
+			else {
+				var mapped = switch (event.key.rawValue) {
+					case 32, 50: 0;   // Ctrl+Space / Ctrl+2 -> NUL
+					case 91: 27;      // Ctrl+[ -> ESC
+					case 92: 28;      // Ctrl+\ -> FS
+					case 93: 29;      // Ctrl+] -> GS
+					case 54: 30;      // Ctrl+6 / Ctrl+^ -> RS
+					case 45, 47: 31;  // Ctrl+- / Ctrl+_ / Ctrl+/ -> US
+					default: -1;
+				};
+				if (mapped >= 0) bytes = String.fromCharCode(mapped);
+			}
 		}
 		// Alt+letter is Meta: ESC, then the letter, as xterm sends it (Alt+V pastes an image in Claude Code,
 		// Alt+B/F move by word). Not with Ctrl (AltGr types characters on some layouts), and not on macOS,
@@ -1365,7 +2012,7 @@ class TerminalPane implements AgentTerminalPanel {
 	}
 
 	function resizeToViewport(width:Float, height:Float):Void {
-		var topInset = (showControlNotice() ? CONTROL_BAR_HEIGHT + 8.0 : 8.0) + bottomInset();
+		var topInset = (showControlNotice() ? controlBarHeight() + 8.0 : 8.0) + bottomInset();
 		if (closed || width < 16.0 + cellWidth || height < topInset + rowHeight) return;
 		if (width == viewportWidth && height == viewportHeight) return;
 		viewportWidth = width;
@@ -1410,6 +2057,9 @@ class TerminalPane implements AgentTerminalPanel {
 
 	public function close():Void {
 		if (closed) return;
+		if (remoteBackend != null) remoteBackend.onControlChanged = null;
+		stopFling();
+		cancelLongPress();
 		selectionDrag.dispose();
 		closed = true;
 		inputFailure = null;
@@ -1430,4 +2080,112 @@ private class TerminalRowsBody implements View {
 
 	public function body(context:BuildContext):ViewRoot
 		return pane.buildRows(context);
+}
+
+/** The body of the touch-keys TrackedScope: toggling Ctrl/Alt/⋯ rebuilds only the bar. */
+@:access(ui.TerminalPane)
+private class TerminalTouchKeysBody implements View {
+	final pane:TerminalPane;
+
+	public function new(pane:TerminalPane)
+		this.pane = pane;
+
+	public function body(context:BuildContext):ViewRoot
+		return pane.buildTouchKeys(context);
+}
+
+/** Inertial touch-scroll fling animation matching Haxeon's ScrollController friction curve. */
+@:access(ui.TerminalPane)
+private class TerminalFlingAnimation implements Animation {
+	public static inline final FLING_FRICTION:Float = 0.135;
+	public static inline final MIN_VELOCITY:Float = 30.0;
+
+	final pane:TerminalPane;
+	public var active(default, null):Bool = false;
+	var velocityY:Float = 0.0;
+	var remainder:Float = 0.0;
+
+	public function new(pane:TerminalPane)
+		this.pane = pane;
+
+	public function start(initialVelocityY:Float):Void {
+		velocityY = initialVelocityY;
+		remainder = 0.0;
+		active = Math.abs(velocityY) >= MIN_VELOCITY;
+	}
+
+	public function stop():Void {
+		active = false;
+		velocityY = 0.0;
+		remainder = 0.0;
+	}
+
+	public function advance(deltaSeconds:Float):Bool {
+		if (!active || pane.closed || pane.session.emulator.mouseMode() != 0) {
+			stop();
+			return false;
+		}
+		if (deltaSeconds <= 0.0) return true;
+		var decay = Math.pow(FLING_FRICTION, deltaSeconds);
+		var travel = (1.0 - decay) / -Math.log(FLING_FRICTION);
+		remainder += velocityY * travel;
+		var lines = Std.int(remainder / pane.rowHeight);
+		if (lines != 0) {
+			remainder -= lines * pane.rowHeight;
+			var before = pane.session.emulator.scrollback(-1).current;
+			var after = pane.session.emulator.scrollback(Std.int(Math.max(0, before + lines))).current;
+			if (after != before) {
+				pane.refreshRows(false);
+				pane.invalidate();
+			}
+			// Stop cleanly when reaching the top or bottom of scrollback.
+			if ((velocityY < 0.0 && after == 0) || (velocityY > 0.0 && after == before && lines > 0)) {
+				stop();
+				return false;
+			}
+		}
+		velocityY *= decay;
+		if (Math.abs(velocityY) < MIN_VELOCITY) {
+			stop();
+			return false;
+		}
+		return true;
+	}
+}
+
+/** One-shot 500ms timer for touch long-press word selection. */
+@:access(ui.TerminalPane)
+private class TerminalLongPressAnimation implements DelayedAnimation {
+	final pane:TerminalPane;
+	var active:Bool = false;
+	var remaining:Float = 0.0;
+
+	public function new(pane:TerminalPane)
+		this.pane = pane;
+
+	public function start(delay:Float):Void {
+		remaining = delay;
+		active = true;
+	}
+
+	public function stop():Void {
+		active = false;
+		remaining = 0.0;
+	}
+
+	public function delaySeconds():Float
+		return active && remaining > 0.0 ? remaining : 0.0;
+
+	public function advance(deltaSeconds:Float):Bool {
+		if (!active || pane.closed) {
+			stop();
+			return false;
+		}
+		remaining -= deltaSeconds;
+		if (remaining > 0.0) return true;
+		active = false;
+		remaining = 0.0;
+		pane.triggerLongPressSelection();
+		return false;
+	}
 }

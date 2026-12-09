@@ -34,6 +34,7 @@ class DirectoryTreeModel implements ExplorerTreeModel {
 	final roots:Array<String>;
 	final theme:Theme;
 	public var fontSize(default, set):Float = 15.0;
+	public var touchPrimary(default, set):Bool = false;
 
 	function set_fontSize(value:Float):Float {
 		value = Math.max(6.0, Math.min(96.0, value));
@@ -44,7 +45,18 @@ class DirectoryTreeModel implements ExplorerTreeModel {
 		return fontSize;
 	}
 
-	function rowHeight():Float return Math.max(26.0, Math.ceil(fontSize * 1.4 + 4.0));
+	function set_touchPrimary(value:Bool):Bool {
+		if (touchPrimary != value) {
+			touchPrimary = value;
+			noteChangeBeforeReads();
+		}
+		return touchPrimary;
+	}
+
+	function rowHeight():Float {
+		var base = Math.max(26.0, Math.ceil(fontSize * 1.4 + 4.0));
+		return touchPrimary ? Math.max(48.0, base) : base;
+	}
 
 	final queueLock:Mutex = new Mutex();
 	final jobs:Array<DirectoryLoadJob> = [];
@@ -232,18 +244,28 @@ class DirectoryTreeModel implements ExplorerTreeModel {
 
 	public function buildItemWithIcons(key:String, expanded:Bool, atlas:SetiIconAtlas, dark:Bool):View {
 		track();
+		var height = rowHeight();
 		if (roots.indexOf(key) >= 0 && !sys.FileSystem.exists(key)) return new haxeon.ui.widgets.text.Text(baseName(key) + " (unavailable)", null, theme.tokens.textSecondary);
-		if (isSyntheticRow(key))
-			return new MiddleEllipsisText("filename", rowLabel(key), false,
+		if (isSyntheticRow(key)) {
+			var labelView = new MiddleEllipsisText("filename", rowLabel(key), false,
 				new TextStyleOverride(null, fontSize, null, TextWrap.None, null, null, null, theme.tokens.textSecondary));
+			if (touchPrimary) {
+				var syntheticStyle = new LayoutStyle();
+				syntheticStyle.width = LayoutAxis.grow();
+				syntheticStyle.height = LayoutAxis.fixed(height);
+				syntheticStyle.childAlignY = LayoutAlignmentY.Center;
+				return new Row("explorer-synthetic", [new KeyedView("label", labelView)], syntheticStyle);
+			}
+			return labelView;
+		}
 		var name = baseName(key), directory = isKnownDirectory(key);
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow();
-		style.height = LayoutAxis.fixed(rowHeight());
+		style.height = LayoutAxis.fixed(height);
 		// Keep the overlay scrollbar clear while allowing the filename to shrink.
 		style.padding = new Insets(0.0, 0.0, 16.0, 0.0);
 		style.childAlignY = LayoutAlignmentY.Center;
-		style.childGap = 2.0;
+		style.childGap = touchPrimary ? 6.0 : 2.0;
 		var children:Array<KeyedView> = [];
 		if (directory) children.push(new KeyedView("icon", new haxeon.ui.widgets.Icon("folder-icon",
 			expanded ? haxeon.ui.icons.IconName.FolderOpen : haxeon.ui.icons.IconName.FolderClosed, 16, theme.tokens.textSecondary)));

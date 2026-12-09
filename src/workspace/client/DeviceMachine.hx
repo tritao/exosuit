@@ -9,6 +9,7 @@ import haxeon.rpc.RpcError;
 import haxeon.rpc.RpcPeerOptions;
 import workspace.service.MachineDirectoryProtocol;
 import workspace.service.MachineDirectoryProtocol.MachineDirectory;
+import workspace.service.MachineDirectoryProtocol.MachineStreamFrame;
 import workspace.service.MachineDirectoryProtocol.MachineWorkspaceEntry;
 import workspace.service.MachineDirectoryProtocol.WorkspaceStream;
 import workspace.service.WorkspaceCatalogProtocol;
@@ -124,8 +125,9 @@ private class WorkspaceStreamConnector implements RpcConnector {
 	every stream, so the links above reconnect through OPEN again; nothing replays.
 **/
 class DeviceMachine {
-	public static inline final REFRESH_MS = 15000.0;
-	static inline final CALL_TIMEOUT = 8000;
+	/** Idle refresh interval (60 s so cellular radios can enter DRX sleep and Cloudflare DOs can hibernate). */
+	public static inline final REFRESH_MS = 60000.0;
+	static inline final CALL_TIMEOUT = 12000;
 	/** OPEN starts an idle workspace's service, which exohost gives ExohostServices.START_SECONDS (30 s); the answer gets more. */
 	public static inline final OPEN_TIMEOUT = 40000;
 
@@ -163,14 +165,26 @@ class DeviceMachine {
 		this.pump = pump;
 		var capabilities = [MachineDirectoryProtocol.CAPABILITY];
 		client = new RpcClient(new MachineStreamConnector(this, channel), new ClockTimeSource(clock), random,
-			new RpcPeerOptions("exosuit-editor/1", capabilities, capabilities, 5000, 262144, 16, 1048576),
+			new RpcPeerOptions("exosuit-editor/1", capabilities, capabilities, 12000, MachineStreamFrame.MAX_PAYLOAD, 16, 1048576),
 			function(connection, _, _) established(connection));
+	}
+
+	/** Triggers an immediate DIRECTORY + SESSIONS refresh when connected (e.g. explicit refresh or foreground wake). */
+	public function refresh():Void {
+		var connection = machineConnection;
+		if (!disposed && connection != null && connected()) {
+			refreshAt = clock();
+			read(connection);
+		}
 	}
 
 	/** The network came back or changed: dial now instead of waiting out the backoff (see RpcClient.retryNow). */
 	public function retryNow(redial:Bool):Void {
-		if (!disposed)
+		if (!disposed) {
 			client.retryNow(redial);
+			if (!redial && connected())
+				refresh();
+		}
 	}
 
 	public function connected():Bool

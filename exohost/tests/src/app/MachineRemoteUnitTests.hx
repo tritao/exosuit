@@ -46,6 +46,8 @@ class MachineRemoteUnitTests {
 		relayCredentialMigration();
 		forwardedIntro();
 		machineDeviceSession();
+		sessionsResponseFit();
+		streamMultiplexerFragmentationAndClose();
 		return failures;
 	}
 
@@ -100,6 +102,13 @@ class MachineRemoteUnitTests {
 			check(!again.forgetWorkspace("w1"), "forgetting a workspace nobody holds changes nothing");
 			var third = new MachineDeviceStore(file);
 			check(third.grantsFor("d2", "w1") == null && third.loadDevices()[0].revoked, "a forgotten grant and a revocation persist");
+			third.savePendingRelayRevocations(["d1", "d2"]);
+			var fourth = new MachineDeviceStore(file);
+			check(fourth.loadPendingRelayRevocations().length == 2 && fourth.loadPendingRelayRevocations()[0] == "d1",
+				"pending relay revocations persist across restarts");
+			fourth.savePendingRelayRevocations([]);
+			var fifth = new MachineDeviceStore(file);
+			check(fifth.loadPendingRelayRevocations().length == 0, "cleared pending relay revocations persist");
 			// A bad entry is skipped, not the whole file; a file of another version is refused and never written.
 			sys.io.File.saveContent(file, '{"version":1,"devices":[{"deviceId":"bad","key":"zz"},{"deviceId":"short","key":"0102"},'
 				+ '{"deviceId":"good","key":"' + StringTools.lpad("", "0", 64) + '"}],"workspaces":{"good":{"w1":["workspace.read"]},"bad":7}}');
@@ -415,6 +424,78 @@ class MachineRemoteUnitTests {
 		check(directory != null && directory.workspaces.length == 0, "the directory shrinks with the grants");
 		session.close();
 		check(!session.isOpen(), "closing the session closes the channel");
+	}
+
+	/** Oversized SESSIONS replies are bounded below MachineStreamFrame.MAX_PAYLOAD instead of throwing. */
+	static function sessionsResponseFit():Void {
+		var entries:Array<workspace.service.MachineDirectoryProtocol.MachineSessionEntry> = [];
+		var longText = StringTools.lpad("", "x", 500);
+		for (i in 0...300)
+			entries.push({
+				id: "session-" + i,
+				name: "Session " + i,
+				workspace: "w1",
+				workspaceName: "Workspace One",
+				groupPath: ["g1"],
+				groupNames: ["Group One"],
+				kind: "terminal",
+				state: "idle",
+				lastActive: i * 1000.0,
+				last: longText
+			});
+		var budget = workspace.service.MachineDirectoryProtocol.MachineStreamFrame.MAX_PAYLOAD - 512;
+		var fitted = MachineDeviceSession.fitSessions(entries, ["w-offline"], budget);
+		var encoded = MachineDirectoryProtocol.SESSIONS.encodeResponse(fitted);
+		check(encoded.length <= budget && fitted.sessions.length > 0 && fitted.unavailable.length == 1,
+			"fitSessions bounds oversized SESSIONS replies under the frame limit");
+	}
+
+	/** StreamMultiplexer fragments messages > 65487 B up to 256 KiB cleanly and prioritizes CLOSE frames under backpressure. */
+	static function streamMultiplexerFragmentationAndClose():Void {
+		var pair = MemoryTransport.pair(4 * 1024 * 1024, 128);
+		var left = new StreamMultiplexer(pair.client);
+		var right = new StreamMultiplexer(pair.server);
+		var sLeft = left.open(1);
+		var sRight = right.open(1);
+		check(sLeft != null && sRight != null, "mux opens stream 1 on both ends");
+		if (sLeft == null || sRight == null) return;
+		var big = Bytes.alloc(150000);
+		for (i in 0...big.length) big.set(i, i & 0xff);
+		check(sLeft.send(big), "mux sends a 150 KiB fragmented message");
+		for (_ in 0...8) { left.poll(); right.poll(); }
+		var received = sRight.receive();
+		var same = received != null && received.length == big.length && received.get(0) == 0 && received.get(65487) == (65487 & 0xff)
+			&& received.get(big.length - 1) == ((big.length - 1) & 0xff);
+		check(same && sLeft.isOpen() && sRight.isOpen(), "mux reassembles fragmented 150 KiB message without closing stream");
+		// Single-frame messages continue to round-trip identically.
+		var small = Bytes.ofString("hello-single");
+		check(sRight.send(small), "mux sends single-frame message");
+		left.poll();
+		var gotSmall = sLeft.receive();
+		check(gotSmall != null && gotSmall.toString() == "hello-single", "mux single-frame message round-trips");
+		// CLOSE frame is not dropped even when OUTBOX_FRAMES is full.
+		var tightPair = MemoryTransport.pair(1024 * 1024, 1);
+		var sender = new StreamMultiplexer(tightPair.client);
+		var receiver = new StreamMultiplexer(tightPair.server);
+		var a = sender.open(1), b = sender.open(2);
+		var ra = receiver.open(1), rb = receiver.open(2);
+		check(a != null && b != null && ra != null && rb != null, "tight mux opens two streams");
+		if (a != null && b != null && ra != null && rb != null) {
+			var payload = Bytes.ofString("fill");
+			while (a.send(payload)) {}
+			b.close();
+			for (_ in 0...128) {
+				sender.poll();
+				receiver.poll();
+				while (ra.receive() != null) {}
+				if (!rb.isOpen()) break;
+			}
+			check(!rb.isOpen(), "CLOSE frame is delivered even when data outbox was full");
+		}
+		left.close();
+		right.close();
+		sender.close();
+		receiver.close();
 	}
 
 	public static function currentRevision():Int

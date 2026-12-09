@@ -28,19 +28,20 @@ class AndroidExosuitFactory {
 		Remote panel. It does not pair; the person presses Pair. False when the text is no pairing link.
 	**/
 	public static function prefillPairing(url:String):Bool {
-		var panel = phonePanel, current = app;
-		if (panel == null || current == null) return false;
+		var panel = phonePanel, current = app, phone = remote;
+		if (current == null || (panel == null && phone == null)) return false;
 		var text = StringTools.trim(url);
 		if (workspace.client.PairingLink.parse(text) == null) {
 			Sys.println("exosuit-prefill: the text is no pairing link and was ignored");
 			return false;
 		}
-		panel.prefill(text);
+		if (panel != null) panel.prefill(text);
+		if (phone != null) phone.setPrefillUrl(text);
 		// The person came to pair: the last view a cold start would reopen does not cover the panel (PhoneLastView.yieldToPairing),
 		// nor does the Workbench of a workspace that was already open or opening. Opening a workspace afterwards shows it as usual.
 		var view = lastView;
 		if (view != null) view.yieldToPairing();
-		var open = remote == null ? null : remote.openView();
+		var open = phone == null ? null : phone.openView();
 		prefillHold = open == null ? null : open.workspace;
 		prefillHolding = open != null;
 		current.showSidebarMode("remote-access");
@@ -49,6 +50,15 @@ class AndroidExosuitFactory {
 
 	/** The app, for the live-patch hooks (UiBridge.liveRelease, liveRebuild). */
 	public static var app(default, null):Null<ExosuitApp>;
+	/** System dark mode from the Android host; populated before `create()` (zero launch flash) and updated live on config change. */
+	public static var initialDark:Bool = false;
+
+	/** Applies a live system light/dark theme change from the Android host. */
+	public static function setDarkTheme(dark:Bool):Void {
+		initialDark = dark;
+		var current = app;
+		if (current != null) current.setDarkTheme(dark);
+	}
 
 	/** `credentialsUnreadable`: the host has a credential file it could not open (`credentialDocument` is then null). */
 	public static function create(context:UiHostContext, appFilesRoot:String, credentialDocument:Null<Bytes>, credentialsUnreadable:Bool):UiApplication {
@@ -72,6 +82,7 @@ class AndroidExosuitFactory {
 		if (credentialDocument != null) for (index in 0...credentialDocument.length) credentialDocument.set(index, 0);
 		var phone = new RemoteMachines(context.events, function() return NativeKit.nk_time_seconds() * 1000, credentials, redraw);
 		ui.shell.phone.PhoneShell.remoteMachines = phone;
+		ui.shell.phone.PhoneUi.haptic = HostBridge.haptic;
 		// A workspace terminal is a service-owned PTY the phone attaches to (never a local shell); the pane gets the touch
 		// extra-keys row and finger scrolling because this host's primary input is touch.
 		var openTerminal = function(id:String, cwd:String, restored:Bool, requestFrame:Void->Void, palette:ui.TerminalPalette, group:Null<String>,
@@ -84,8 +95,8 @@ class AndroidExosuitFactory {
 			cast(panel, ui.TerminalPane).recentHistoryOnly(256 * 1024);
 			return panel;
 		};
-		var created = new ExosuitApp(context.fonts, ExosuitPalette.theme(false), context, null, new HostCapabilities([HostCapability.Filesystem]), null,
-			false, null, openTerminal);
+		var created = new ExosuitApp(context.fonts, ExosuitPalette.theme(initialDark), context, null, new HostCapabilities([HostCapability.Filesystem]), null,
+			initialDark, null, openTerminal);
 		app = created;
 		AndroidExosuitFactory.app = created;
 		// A phone is about 50 terminal columns wide at 11 px; the desktop default (14) leaves 40. A user's own choice stays.
@@ -111,9 +122,11 @@ class AndroidExosuitFactory {
 			return state;
 		});
 		context.onPoll = function() {
+			// Poll machines BEFORE applicationPoll() & automation.poll() so incoming RPC state (e.g. SET_CONTROL)
+			// is visible on the same frame without a 1-frame repaint lag (P0-15).
+			machines.poll();
 			if (applicationPoll != null) applicationPoll();
 			if (automation != null) automation.poll();
-			machines.poll();
 			lastView.poll();
 			var identified = phone.fileScope() != null;
 			var filesAvailable = identified && phone.hasCapability(WorkspaceFileProtocol.READ);
@@ -135,9 +148,10 @@ class AndroidExosuitFactory {
 					var open = phone.openView();
 					var held = prefillHolding && (open == null ? null : open.workspace) == prefillHold;
 					prefillHolding = false;
-					if (!held) created.showSidebarMode("workbench");
-				} else
+					if (!held && !created.isPhoneShell()) created.showSidebarMode("workbench");
+				} else if (!created.isPhoneShell()) {
 					created.showSidebarMode("remote-access");
+				}
 			}
 		};
 		created.showSidebarMode("remote-access");

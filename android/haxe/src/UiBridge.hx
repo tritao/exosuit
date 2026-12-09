@@ -20,8 +20,34 @@ class UiBridge {
 
 	/** After a live patch, applied or refused: the next frame builds the UI from the code that now runs. */
 	@:keep public static function liveRebuild():Void {
+		if (host != null) host.requestFrame();
 		var current = AndroidExosuitFactory.app;
 		if (current != null) current.requestFrame();
+	}
+
+	/**
+		Direct primitive frame entry point called by HaxeonRuntime.frame(nowSeconds).
+		Returns:
+		  >= 0: next wake delay in ms (0 = next vsync, > 0 = postDelayed), with bit 30 set if a host request is pending.
+		  -1: idle until an external event.
+		  -2: module failed or host not started.
+	**/
+	@:keep public static function frame(nowSeconds:Float):Int {
+		if (host == null || failed) return -2;
+		try {
+			var wakeMs = host.frame(nowSeconds * 1000.0);
+			var hasRequest = HostBridge.peek() != null;
+			if (hasRequest) {
+				var clamped = wakeMs < 0 ? 0 : (wakeMs > 0x3FFFFFFF ? 0x3FFFFFFF : wakeMs);
+				return clamped | 0x40000000;
+			}
+			return wakeMs < 0 ? -1 : (wakeMs > 0x3FFFFFFF ? 0x3FFFFFFF : wakeMs);
+		} catch (error:Dynamic) {
+			failed = true;
+			Sys.println("UiBridge.frame: " + Std.string(error));
+			Sys.println(haxe.CallStack.toString(haxe.CallStack.exceptionStack(true)));
+			return -2;
+		}
 	}
 
 	@:keep public static function commandJSON(raw:hl.Bytes):Int {
@@ -30,10 +56,15 @@ class UiBridge {
 			switch text(command, "type") {
 				case "start":
 					if (host != null) return 0;
+					if (Reflect.hasField(command, "dark")) AndroidExosuitFactory.initialDark = flag(command, "dark");
 					host = new AndroidUiHost(integer(command, "surface"), integer(command, "width"), integer(command, "height"),
 						integer(command, "fbWidth"), integer(command, "fbHeight"), number(command, "scale"), text(command, "regular"),
 						text(command, "mono"), text(command, "appFilesRoot"), credentials(command),
 							flag(command, "credentialsUnreadable"));
+					return 1;
+				case "theme":
+					AndroidExosuitFactory.setDarkTheme(flag(command, "dark"));
+					if (host != null) host.requestFrame();
 					return 1;
 				case "resize":
 					if (host == null) return 0;
@@ -59,23 +90,35 @@ class UiBridge {
 					return 1;
 				case "hostResult":
 					HostBridge.result(integer(command, "id"), integer(command, "ok") == 1);
+					if (host != null) host.requestFrame();
 					return 1;
 				case "pair":
 					var remote = AndroidExosuitFactory.remote;
 					if (remote == null) return 0;
 					// 2: the link was turned down (the UI says why). It came from a test rig's intent, so the host logs it and
 					// carries on; 0 would put the app on its fatal error screen.
-					return remote.beginPairing(text(command, "url")) ? 1 : 2;
+					var ok = remote.beginPairing(text(command, "url"));
+					if (host != null) host.requestFrame();
+					return ok ? 1 : 2;
 				case "network":
-					// The device network changed ("changed": true) or the app came back to the foreground. Dial now; see RemoteMachines.networkChanged.
+					// The device network changed ("changed": true), went offline ("lost": true), or needs a post-Doze liveness probe ("probe": true).
 					var remote = AndroidExosuitFactory.remote;
 					if (remote == null) return 0;
-					remote.networkChanged(flag(command, "changed"));
+					if (flag(command, "lost")) {
+						remote.networkLost();
+					} else if (flag(command, "probe")) {
+						remote.probeLiveness();
+					} else {
+						remote.networkChanged(flag(command, "changed"));
+					}
+					if (host != null) host.requestFrame();
 					return 1;
 				case "prefill":
 					// A shared or opened invitation: fill in the pairing field and show the Remote panel. Never starts pairing (any
 					// app can send this); 2 when the text is no pairing link.
-					return AndroidExosuitFactory.prefillPairing(text(command, "url")) ? 1 : 2;
+					var ok = AndroidExosuitFactory.prefillPairing(text(command, "url"));
+					if (host != null) host.requestFrame();
+					return ok ? 1 : 2;
 				case "close":
 					if (host != null) host.close();
 					host = null;

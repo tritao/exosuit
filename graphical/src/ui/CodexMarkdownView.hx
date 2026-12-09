@@ -10,7 +10,11 @@ import haxeon.ui.TextStyle;
 import haxeon.ui.TextLayout;
 import haxeon.ui.TextLayout.TextPosition;
 import haxeon.ui.theme.TextRole;
+import haxeon.ui.animation.Animation.DelayedAnimation;
+import haxeon.ui.animation.AnimationScheduler;
+import haxeon.ui.animation.AnimationScheduler.AnimationHandle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.style.StyleEnvironment.EnvironmentPointer;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.ViewRoot;
@@ -49,10 +53,11 @@ class CodexMarkdownView implements View {
   final frame:Void->Void;
   final previewArtifact:Null<(String, String)->Void>;
   final loadImage:Null<(String, (Null<haxe.io.Bytes>, Null<String>)->Void)->Void>;
+  final touch:Bool;
 
   public function new(value:String, palette:style.Theme, syntaxes:SyntaxRegistry, ?openLink:String->Void,
       ?resolveImage:String->Null<String>, ?frame:Void->Void, ?previewArtifact:(String, String)->Void,
-      ?loadImage:(String, (Null<haxe.io.Bytes>, Null<String>)->Void)->Void) {
+      ?loadImage:(String, (Null<haxe.io.Bytes>, Null<String>)->Void)->Void, touch:Bool = false) {
     this.value = value;
     this.palette = palette;
     this.syntaxes = syntaxes;
@@ -60,6 +65,7 @@ class CodexMarkdownView implements View {
     this.frame = frame == null ? function() {} : frame;
     this.previewArtifact = previewArtifact;
     this.loadImage = loadImage;
+    this.touch = touch;
     this.openLink = openLink == null ? function(destination) {
       if (workspace.client.SessionLinkTarget.external(destination) && NativeKit.nk_shell_open_url(destination) != Result.Ok)
         throw "Unable to open link: " + NativeKit.nk_last_error();
@@ -94,6 +100,8 @@ class CodexMarkdownView implements View {
       if (face != null) emphasisRuns++;
       return face;
     }
+    var isTouch = touch || context.environment.pointer == EnvironmentPointer.Coarse;
+    var actionHeight = isTouch ? 44.0 : 30.0;
     var rows:Array<KeyedView> = [];
     var spaceWidths:Map<String, Float> = [];
     var index = 0;
@@ -102,7 +110,7 @@ class CodexMarkdownView implements View {
       var key = "block-" + index++;
       if (block.kind == "code" && (block.language == "diff" || block.language == "patch")) {
         var diff = diffs.get(key);
-        if (diff == null) { diff = new SessionDiffView(block.text, openLink, null, block.source); diffs.set(key, diff); }
+        if (diff == null) { diff = new SessionDiffView(block.text, openLink, null, block.source, isTouch); diffs.set(key, diff); }
         diff.update(block.text, null, block.source);
         rows.push(new KeyedView(key, diff));
       } else if (block.kind == "image") {
@@ -110,16 +118,26 @@ class CodexMarkdownView implements View {
       } else if (block.kind == "code") {
         var artifact = workspace.client.SessionArtifact.label(block.language, block.text, block.closed == true);
         var shown = context.state(context.id(key + "-artifact-open"), false);
+        var copiedState = context.state(context.id(key + "-copied"), false);
+        var copyTimer = context.resourceState(context.id(key + "-copy-timer"), function() return new MarkdownCopyTimer(), function(t) t.cancel()).value;
         var raw = block.source == null ? block.text : block.source;
         if (artifact != null && shown.value != true) {
           var bar = new LayoutStyle(); bar.width = LayoutAxis.grow(); bar.childGap = 8; bar.wrapMode = LayoutWrapMode.Wrap;
           bar.padding = new Insets(12, 8, 12, 8); bar.background = context.theme.tokens.surfaceSunken;
           bar.radiusTopLeft = bar.radiusTopRight = bar.radiusBottomLeft = bar.radiusBottomRight = 6;
           var title = new LayoutStyle(); title.width = LayoutAxis.grow();
-          var actionStyle = new LayoutStyle(); actionStyle.height = LayoutAxis.fixed(30); actionStyle.padding = new Insets(6, 4, 6, 4);
+          var actionStyle = new LayoutStyle(); actionStyle.height = LayoutAxis.fixed(actionHeight); actionStyle.padding = new Insets(isTouch ? 10 : 6, 4, isTouch ? 10 : 6, 4);
+          var copyBtnStyle = new LayoutStyle(); copyBtnStyle.height = LayoutAxis.fixed(actionHeight);
+          if (isTouch) copyBtnStyle.width = LayoutAxis.fixed(44.0);
+          copyBtnStyle.padding = new Insets(isTouch ? 10 : 6, 4, isTouch ? 10 : 6, 4);
           var show = new Button("Show source", actionStyle, function() shown.update(true), key + "-show-source", null, ButtonVariant.Navigation);
-          var copy = new Button("", actionStyle, function() context.clipboard.writeText(raw), key + "-copy-source", null, ButtonVariant.Navigation,
-            null, null, IconName.Copy, null, null, null, null, null, 16, "Copy source");
+          var isCopied = copiedState.value == true;
+          var copy = new Button("", copyBtnStyle, function() {
+            context.clipboard.writeText(raw);
+            copiedState.update(true);
+            copyTimer.schedule(context.animations, 2.0, function() copiedState.update(false));
+          }, key + "-copy-source", null, ButtonVariant.Navigation,
+            null, null, isCopied ? IconName.Check : IconName.Copy, null, null, null, null, null, 16, isCopied ? "Copied source" : "Copy source");
           var controls:Array<KeyedView> = [new KeyedView("title", new Text(artifact, title, context.theme.tokens.textSecondary))];
           if (previewArtifact != null && (block.language == "html" || block.language == "htm" || block.language == "svg")) {
             var preview:(String, String)->Void = cast previewArtifact;
@@ -153,9 +171,16 @@ class CodexMarkdownView implements View {
           multiline:true, document:model.document(), readOnly:true, presentationRevision:model.presentationRevision,
           colorRangeProvider:model.foregroundProvider);
         var code = raw;
-        var copyStyle = new LayoutStyle(); copyStyle.height = LayoutAxis.fixed(30); copyStyle.padding = new Insets(8, 4, 8, 4);
-        var copy = new Button("", copyStyle, function() context.clipboard.writeText(code), key + "-copy", null, ButtonVariant.Navigation,
-          null, ["viewport-tool"], IconName.Copy, null, null, null, null, null, 16, "Copy code");
+        var copyStyle = new LayoutStyle(); copyStyle.height = LayoutAxis.fixed(actionHeight);
+        if (isTouch) copyStyle.width = LayoutAxis.fixed(44.0);
+        copyStyle.padding = new Insets(isTouch ? 12 : 8, 4, isTouch ? 12 : 8, 4);
+        var isCopied = copiedState.value == true;
+        var copy = new Button("", copyStyle, function() {
+          context.clipboard.writeText(code);
+          copiedState.update(true);
+          copyTimer.schedule(context.animations, 2.0, function() copiedState.update(false));
+        }, key + "-copy", null, ButtonVariant.Navigation,
+          null, ["viewport-tool"], isCopied ? IconName.Check : IconName.Copy, null, null, null, null, null, 16, isCopied ? "Copied code" : "Copy code");
         var header = new LayoutStyle(); header.width = LayoutAxis.fit(); header.childGap = 8;
         header.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
         var label = new LayoutStyle(); label.width = LayoutAxis.fit();
@@ -169,7 +194,14 @@ class CodexMarkdownView implements View {
         header.width = LayoutAxis.grow();
         label.width = LayoutAxis.grow();
         var heading:Array<KeyedView> = [new KeyedView("language", new Text(artifact == null ? (block.language == "" ? "Code" : block.language) : artifact, label, context.theme.tokens.textSecondary))];
-        if (artifact != null) heading.push(new KeyedView("hide", new Button("Hide source", null, function() shown.update(false), key + "-hide-source")));
+        if (artifact != null) {
+          var hideStyle:Null<LayoutStyle> = null;
+          if (isTouch) {
+            var hs = new LayoutStyle(); hs.height = LayoutAxis.fixed(44.0); hs.padding = new Insets(10, 4, 10, 4);
+            hideStyle = hs;
+          }
+          heading.push(new KeyedView("hide", new Button("Hide source", hideStyle, function() shown.update(false), key + "-hide-source")));
+        }
         heading.push(new KeyedView("copy", copy));
         rows.push(new KeyedView(key, new Column(key + "-frame", [new KeyedView("card", new Column(key, [
           new KeyedView("header", new Row(key + "-header", heading, header)),
@@ -286,6 +318,46 @@ private class SessionCodeModelState {
   public var model:Null<WorkspaceFileTextModel>;
   public function new() {}
   public function dispose():Void { if (model != null) model.dispose(); model = null; }
+}
+
+/** One-shot timer resetting the 2-second Check icon feedback after copying a code block. */
+private class MarkdownCopyTimer implements DelayedAnimation {
+  var handle:Null<AnimationHandle> = null;
+  var remaining:Float = 0.0;
+  var active:Bool = false;
+  var onDone:Null<Void->Void> = null;
+
+  public function new() {}
+
+  public function schedule(scheduler:AnimationScheduler, seconds:Float, done:Void->Void):Void {
+    cancel();
+    remaining = seconds;
+    onDone = done;
+    active = true;
+    handle = scheduler.track(this);
+  }
+
+  public function cancel():Void {
+    active = false;
+    remaining = 0.0;
+    onDone = null;
+    if (handle != null) { handle.cancel(); handle = null; }
+  }
+
+  public function delaySeconds():Float return active && remaining > 0.0 ? remaining : 0.0;
+
+  public function advance(deltaSeconds:Float):Bool {
+    if (!active) return false;
+    remaining -= deltaSeconds;
+    if (remaining > 0.0) return true;
+    var done = onDone;
+    active = false;
+    remaining = 0.0;
+    onDone = null;
+    handle = null;
+    if (done != null) done();
+    return false;
+  }
 }
 
 private class CodexMarkdownLink implements View {

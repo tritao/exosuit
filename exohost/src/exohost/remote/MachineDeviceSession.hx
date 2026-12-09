@@ -63,6 +63,8 @@ class MachineDeviceSession {
 		the service has a bounded pool of them for all devices.
 	**/
 	public static inline final STREAMS_PER_WORKSPACE = 6;
+	/** Safe payload budget for SESSIONS responses inside a 65487-byte stream frame (leaving headroom for RPC envelope). */
+	static inline final SESSIONS_RESPONSE_BUDGET = MachineStreamFrame.MAX_PAYLOAD - 512;
 
 	public final deviceId:String;
 	final mux:StreamMultiplexer;
@@ -77,7 +79,7 @@ class MachineDeviceSession {
 	var shownRevision:Int;
 	var closed:Bool = false;
 	/** SESSIONS requests waiting for their workspaces' services. */
-	final asked:Array<{reply:DeferredReply, answer:MachineSessions->Void}> = [];
+	final asked:Array<{reply:DeferredReply, answer:MachineSessions->Void, fail:RpcError->Void}> = [];
 
 	public function new(deviceId:String, secure:MessageTransport, host:MachineSessionHost, clock:Void->Float) {
 		this.deviceId = deviceId;
@@ -177,7 +179,7 @@ class MachineDeviceSession {
 				var message = stream.toDevice != null ? stream.toDevice : stream.pipe.receive();
 				if (message == null)
 					break;
-				if (message.length > MachineStreamFrame.MAX_PAYLOAD) {
+				if (message.length > StreamMultiplexer.MAX_MESSAGE_BYTES) {
 					closeStream(id, true);
 					break;
 				}
@@ -224,7 +226,9 @@ class MachineDeviceSession {
 				return;
 			}
 			shownRevision = host.revision();
-			context.respond(host.directory(deviceId));
+			try context.respond(host.directory(deviceId)) catch (_:Dynamic) {
+				try context.fail(Remote("response_too_large", "Directory response exceeds frame limit", false)) catch (_:Dynamic) {}
+			}
 		});
 		current.register(MachineDirectoryProtocol.SESSIONS, function(request, context) {
 			var wanted = request.machine;
@@ -232,7 +236,11 @@ class MachineDeviceSession {
 				context.fail(Remote("machine_mismatch", "This is not that machine", false));
 				return;
 			}
-			asked.push({reply: host.listSessions(deviceId), answer: function(value) context.respond(value)});
+			asked.push({
+				reply: host.listSessions(deviceId),
+				answer: function(value) context.respond(value),
+				fail: function(err) context.fail(err)
+			});
 		});
 		current.register(MachineDirectoryProtocol.OPEN, function(request, context) {
 			if (!MachineDirectoryProtocol.validOpen(request)) {
@@ -309,8 +317,52 @@ class MachineDeviceSession {
 				for (id in (listed : Array<Dynamic>))
 					if (Std.isOfType(id, String))
 						unavailable.push(id);
-			item.answer({sessions: entries, unavailable: unavailable});
+			var fitted = fitSessions(entries, unavailable, SESSIONS_RESPONSE_BUDGET);
+			try {
+				item.answer(fitted);
+			} catch (_:Dynamic) {
+				try item.fail(Remote("response_too_large", "Sessions response exceeds frame limit", false)) catch (_:Dynamic) {}
+			}
 		}
+	}
+
+	/** Bounds a SESSIONS reply to fit comfortably within `budget` bytes so encoding never throws. */
+	public static function fitSessions(entries:Array<MachineSessionEntry>, unavailable:Array<String>, budget:Int):MachineSessions {
+		var result:MachineSessions = {sessions: entries, unavailable: unavailable};
+		if (MachineDirectoryProtocol.SESSIONS.encodeResponse(result).length <= budget)
+			return result;
+		// First trim `last` preview strings before dropping any session rows.
+		for (maxLast in [64, 0]) {
+			var trimmed:Array<MachineSessionEntry> = [for (entry in entries) entry.last.length <= maxLast ? entry : {
+				id: entry.id, name: entry.name, workspace: entry.workspace, workspaceName: entry.workspaceName,
+				groupPath: entry.groupPath, groupNames: entry.groupNames, kind: entry.kind, state: entry.state,
+				lastActive: entry.lastActive, last: maxLast == 0 ? "" : entry.last.substr(0, maxLast)
+			}];
+			result = {sessions: trimmed, unavailable: unavailable};
+			if (MachineDirectoryProtocol.SESSIONS.encodeResponse(result).length <= budget)
+				return result;
+			entries = trimmed;
+		}
+		// Keep the most recently active sessions first if we must drop entries to fit.
+		var ordered = entries.copy();
+		ordered.sort(function(a, b) return b.lastActive > a.lastActive ? 1 : b.lastActive < a.lastActive ? -1 : Reflect.compare(a.id, b.id));
+		var low = 0, high = ordered.length;
+		while (low < high) {
+			var mid = Std.int((low + high + 1) / 2);
+			var candidate:MachineSessions = {sessions: ordered.slice(0, mid), unavailable: unavailable};
+			if (MachineDirectoryProtocol.SESSIONS.encodeResponse(candidate).length <= budget)
+				low = mid;
+			else
+				high = mid - 1;
+		}
+		result = {sessions: ordered.slice(0, low), unavailable: unavailable};
+		if (MachineDirectoryProtocol.SESSIONS.encodeResponse(result).length <= budget)
+			return result;
+		// Edge case: even `unavailable` alone is over budget.
+		var keptUnavailable = unavailable.copy();
+		while (keptUnavailable.length > 0 && MachineDirectoryProtocol.SESSIONS.encodeResponse({sessions: [], unavailable: keptUnavailable}).length > budget)
+			keptUnavailable.pop();
+		return {sessions: [], unavailable: keptUnavailable};
 	}
 
 	public function close():Void {

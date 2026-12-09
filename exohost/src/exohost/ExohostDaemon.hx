@@ -48,6 +48,8 @@ class ExohostDaemon {
 	static inline var MAX_CLIENTS:Int = 128;
 	/** Close idle unattached connections that neither send a request nor attach within this window. */
 	static inline var CLIENT_IDLE_TIMEOUT_SECONDS:Float = 20;
+	/** Expire waiting deferred replies older than this so stuck deferred work cannot leak clients or block idle exit. */
+	static inline var WAITING_TIMEOUT_SECONDS:Float = 65;
 	static inline var MAX_REFUSED_ATTACHES:Int = 64;
 
 	final runtime:Runtime;
@@ -102,7 +104,7 @@ class ExohostDaemon {
 	/** The `sessions` op: every running service's sessions and terminals (ExohostSessions). */
 	final sessions:ExohostSessions;
 	/** Clients waiting for a pairing step to finish: they send nothing until their reply arrives. */
-	final waiting:Array<{client:NativeRpcTransport, reply:DeferredReply}> = [];
+	final waiting:Array<{client:NativeRpcTransport, reply:DeferredReply, started:Float}> = [];
 	var catalog:Null<MachineCatalog> = null;
 	/** Started at login: stays up with nothing to track, so the tray icon stays. */
 	final resident:Bool;
@@ -225,6 +227,8 @@ class ExohostDaemon {
 	}
 
 	function loop():Void {
+		var lastLoopMono = nativekit.ffi.NativeKit.nk_time_seconds();
+		var lastLoopWall = Date.now().getTime() / 1000.0;
 		while (stopAt < 0 || Sys.time() < stopAt) {
 			// A service start turns the loop every 10 ms: its report is answered to the editor that waits on it at once.
 			// A transport left data unread (a control call over 32 KiB, such as a pasted 64 KiB part): no event brings the rest.
@@ -232,21 +236,29 @@ class ExohostDaemon {
 			for (_ in 0...128)
 				if (!runtime.events.poll())
 					break;
+			var loopMono = nativekit.ffi.NativeKit.nk_time_seconds();
+			var loopWall = Date.now().getTime() / 1000.0;
+			var monoDelta = loopMono - lastLoopMono;
+			var wallDelta = loopWall - lastLoopWall;
+			lastLoopMono = loopMono;
+			lastLoopWall = loopWall;
+			if (monoDelta > 15.0 || Math.abs(wallDelta - monoDelta) > 10.0)
+				try remote.onWake() catch (error:Dynamic) logLoopError("remote.onWake", error);
 			if (menuRequested) {
 				menuRequested = false;
 				ExohostLogin.refresh();
 				refresh();
 				showMenu();
 			}
-			serveClients();
+			try serveClients() catch (error:Dynamic) logLoopError("serveClients", error);
 			// Services first: a start that finished answers its editor in this turn's directory poll.
 			services.keepSpare(directory.editors().length > 0 && quitting == null && !spareOff);
 			if (listenFailed)
 				listen();
-			router.poll();
-			pragtical.poll();
-			services.poll();
-			directory.poll(function(request) return handle(request, 0));
+			try router.poll() catch (error:Dynamic) logLoopError("router.poll", error);
+			try pragtical.poll() catch (error:Dynamic) logLoopError("pragtical.poll", error);
+			try services.poll() catch (error:Dynamic) logLoopError("services.poll", error);
+			try directory.poll(function(request) return handle(request, 0)) catch (error:Dynamic) logLoopError("directory.poll", error);
 			pushMachine();
 			var refusedIndex = refusedAttaches.length;
 			while (refusedIndex-- > 0)
@@ -254,8 +266,8 @@ class ExohostDaemon {
 					refusedAttaches[refusedIndex].transport.close();
 					refusedAttaches.splice(refusedIndex, 1);
 				}
-			remote.poll();
-			sessions.poll();
+			try remote.poll() catch (error:Dynamic) logLoopError("remote.poll", error);
+			try sessions.poll() catch (error:Dynamic) logLoopError("sessions.poll", error);
 			ExohostLogin.poll();
 			var index = jobs.length;
 			while (index-- > 0)
@@ -272,6 +284,10 @@ class ExohostDaemon {
 			else if (Sys.time() - idleSince >= idleSeconds)
 				break;
 		}
+	}
+
+	static function logLoopError(stage:String, error:Dynamic):Void {
+		try Sys.stderr().writeString("exohost: " + stage + " failed: " + Std.string(error) + "\n") catch (_:Dynamic) {}
 	}
 
 	/** Tells every window what changed: the machine's workspaces with their services, and where each window is focused. */
@@ -489,9 +505,13 @@ class ExohostDaemon {
 			var item = waiting[held];
 			if (!item.client.isOpen())
 				waiting.splice(held, 1);
-			else if (item.reply.reply != null) {
+			else if (item.reply.reply != null || now - item.started >= WAITING_TIMEOUT_SECONDS) {
+				var payload:Dynamic = item.reply.reply != null ? item.reply.reply : {ok: false, error: "timeout"};
 				waiting.splice(held, 1);
-				item.client.send(Bytes.ofString(Json.stringify(item.reply.reply)));
+				try item.client.send(Bytes.ofString(Json.stringify(payload))) catch (error:Dynamic) {
+					logLoopError("serveClients.deferredReply", error);
+					try item.client.close() catch (_:Dynamic) {}
+				}
 				for (entry in clients)
 					if (entry.transport == item.client) {
 						entry.lastActivity = now;
@@ -553,11 +573,15 @@ class ExohostDaemon {
 				var reply:Dynamic;
 				try reply = handle(request, client.peerProcess()) catch (error:Dynamic) reply = {ok: false, error: Std.string(error)};
 				if (Std.isOfType(reply, DeferredReply)) {
-					waiting.push({client: client, reply: cast reply});
+					waiting.push({client: client, reply: cast reply, started: now});
 					count = 0;
 					break;
 				}
-				client.send(Bytes.ofString(Json.stringify(reply)));
+				try client.send(Bytes.ofString(Json.stringify(reply))) catch (error:Dynamic) {
+					logLoopError("serveClients.reply", error);
+					try client.close() catch (_:Dynamic) {}
+					break;
+				}
 			}
 			if (detached)
 				continue;

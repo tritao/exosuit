@@ -25,22 +25,48 @@ class AgentTabs {
 	final githubOrigins:Map<String, String> = [];
 	final githubOriginsPending:Map<String, Bool> = [];
 	final githubOriginsCheckedAt:Map<String, Float> = [];
- function makeAgentTab(id:String,resource:String,root:String,title:String):UiAgentTab {
+	/** Last creation error message for PhoneCore to surface immediately (P0-9). */
+	public var lastCreateError:Null<String> = null;
+ function makeAgentTab(id:String,resource:String,root:String,title:String,?explicitClient:workspace.client.WorkspaceWorkbenchClient):UiAgentTab {
   var artifactPreviewAvailable = Std.isOfType(app.hostContext, haxeon.ui.host.UiHostContext.DesktopUiHostContext) && SessionArtifactPreview.available();
-  return new UiAgentTab(id,resource,root,title,new CodexSessionPanel(function() return app.workbenchClient==null?null:app.workbenchClient.agentService(),resource,root,app.requestFrame,app.editorPalette,app.application.syntaxes,app.workbenchActions.showWorkbenchMenu,
+  var resolveAgentService = function() {
+   if (explicitClient != null) {
+    var cat = explicitClient.agentService().agents();
+    if (cat != null && cat.root == root) return explicitClient.agentService();
+   }
+   return app.workbenchClient == null ? null : app.workbenchClient.agentService();
+  };
+  return new UiAgentTab(id,resource,root,title,new CodexSessionPanel(resolveAgentService,resource,root,app.requestFrame,app.editorPalette,app.application.syntaxes,app.workbenchActions.showWorkbenchMenu,
    function(group:String) {
     createProviderAgent(app.application.settings.current.defaultAgentProvider, group);
    }, function(destination) openSessionLink(resource, root, destination), {
-    explore: function() { if (sessionRecord(resource, root) != null) app.showSidebarMode("files"); },
-    reviewChanges: function() { if (sessionRecord(resource, root) != null) app.showSidebarMode("scm"); },
+    explore: function() {
+     if (sessionRecord(resource, root) == null) return;
+     if (app.isPhoneShell()) app.focusView("files");
+     else app.showSidebarMode("files");
+    },
+    reviewChanges: function() {
+     if (sessionRecord(resource, root) == null) return;
+     if (app.isPhoneShell()) {
+      if (app.sourceControl.sourceControlSource() == null) app.currentShell().notice("Source control review is not available on this connection.");
+      else app.focusView("files");
+     } else app.showSidebarMode("scm");
+    },
     canCommitChanges: function() return sessionCommitRepository(resource, root) != null,
     commitChanges: function() {
      var repository = sessionCommitRepository(resource, root), source = app.sourceControl.sourceControlSource();
-     if (repository == null || source == null) return;
+     if (repository == null || source == null) {
+      if (app.isPhoneShell()) app.currentShell().notice("Commit is not available on this connection.");
+      return;
+     }
      app.sourceControl.rememberScmResource(source, repository, null, null);
-     app.showSidebarMode("scm");
-     app.sourceControl.sourceControlPanel();
-     if (app.sourceControl.sourceControlPanelValue != null) app.sourceControl.sourceControlPanelValue.focusCommitMessage();
+     if (app.isPhoneShell()) {
+      app.currentShell().notice("Commit changes from the desktop Source Control panel.");
+     } else {
+      app.showSidebarMode("scm");
+      app.sourceControl.sourceControlPanel();
+      if (app.sourceControl.sourceControlPanelValue != null) app.sourceControl.sourceControlPanelValue.focusCommitMessage();
+     }
      app.requestFrame();
     },
     context: function() return sessionWorkspaceLabel(resource, root),
@@ -406,11 +432,15 @@ class AgentTabs {
    var digest=haxe.crypto.Sha256.make(bytes), fingerprint="";
    for(index in 0...digest.length) fingerprint+=StringTools.hex(digest.get(index),2);
    var identity="sent-image:"+root.length+":"+root+resource.length+":"+resource+turn.length+":"+turn+item.length+":"+item+imageId.length+":"+imageId+":"+fingerprint;
-   if(app.host.activateRemoteImage(identity)) {app.requestFrame();return;}
+   if(app.host.activateRemoteImage(identity)) {
+    if (app.isPhoneShell()) app.openRemoteImageInShell(identity, "Sent image");
+    app.requestFrame();return;
+   }
    if(!app.host.canOpenRemoteImage(dimensions.width,dimensions.height)) throw "Image memory limit reached; close an image and try again";
    image=SessionImageProbe.decodeFull(bytes);
    if(image==null) throw "Unsupported or invalid sent image";
    app.host.openRemoteImage(identity,"Sent image",image,bytes.length,"session");image=null;
+   if (app.isPhoneShell()) app.openRemoteImageInShell(identity, "Sent image");
   } catch(problem:Dynamic) {if(image!=null) image.dispose();app.application.reportError("agent",Std.string(problem));}
   app.requestFrame();
  }
@@ -480,7 +510,10 @@ class AgentTabs {
       for (index in 0...digest.length) fingerprint += StringTools.hex(digest.get(index), 2);
       var identity = "remote-image:" + workspaceId.length + ":" + workspaceId + scope.length + ":" + scope
        + scopedPath.length + ":" + scopedPath + ":" + fingerprint;
-      if (app.host.activateRemoteImage(identity)) { app.requestFrame(); return; }
+      if (app.host.activateRemoteImage(identity)) {
+       if (app.isPhoneShell()) app.openRemoteImageInShell(identity, scopedPath);
+       app.requestFrame(); return;
+      }
       var dimensions = SessionImageProbe.dimensions(bytes);
       if (dimensions == null) throw "Unsupported or invalid workspace image";
       if (!app.host.canOpenRemoteImage(dimensions.width, dimensions.height)) throw "Remote image memory limit reached; close an image and try again";
@@ -488,6 +521,7 @@ class AgentTabs {
       if (image == null) throw "Unsupported or invalid workspace image";
       app.host.openRemoteImage(identity, scopedPath, image, bytes.length);
       image = null;
+      if (app.isPhoneShell()) app.openRemoteImageInShell(identity, scopedPath);
      } catch (error:Dynamic) { if (image != null) image.dispose(); app.application.reportError("agent", Std.string(error)); }
      app.requestFrame();
     });
@@ -515,6 +549,7 @@ class AgentTabs {
     var view = app.host.activeView();
     if (view != null && target.line >= 0) { view.restoreCursor(target.line, target.column); app.host.cursorChanged(); }
     app.host.focusActiveEditor();
+    if (app.isPhoneShell()) app.openActiveTabInShell();
     app.requestFrame();
    } catch (error:Dynamic) app.application.reportError("agent", "Could not open file: " + Std.string(error));
   }
@@ -558,10 +593,12 @@ class AgentTabs {
   resolve it. `chat` starts it in the chat view whatever the session mode setting says.
  **/
  function createProviderAgentIn(provider:String, group:String, directory:Null<String>, chat:Bool = false):Void {
+  lastCreateError = null;
   // New Agent Session in the connect timeline; a terminal session ends at terminal-attached (it accepts input).
   workspace.client.ConnectTimeline.mark("new-agent-session", app.currentWorkspaceName(), provider);
   var terminal = !chat && app.application.settings.current.agentSessionMode == "terminal";
   if (!canCreateSession(terminal)) {
+   lastCreateError = "Cannot create an agent session while the workspace is disconnected or another session operation is in progress.";
    app.application.reportError("agent", "Cannot create an agent session while the workspace is disconnected or another session operation is in progress. Wait and try again.");
    app.requestFrame(); return;
   }
@@ -583,7 +620,7 @@ class AgentTabs {
    defaults.effort=settings.codexDefaultEffort == "model-default" ? null : settings.codexDefaultEffort;
    defaults.permissionProfile=settings.codexDefaultPermissions;
   }
-  client.agentService().createAgent(group,null,openCreatedAgent,defaults,function(message) showStartFailure(provider,group,directory,message));
+  client.agentService().createAgent(group,null,function(r) openCreatedAgent(r, client),defaults,function(message) showStartFailure(provider,group,directory,message));
  }
  var startFailures = 0;
  /**
@@ -609,10 +646,12 @@ class AgentTabs {
  function createAgentTerminal(provider:String, group:String, ?directory:String):Void {
   var client = app.workbenchClient, catalog = client == null ? null : client.terminalCatalog();
   if (catalog == null || catalog.agentProviders == null || catalog.agentProviders.indexOf(provider) < 0) {
+   lastCreateError = "This workspace service cannot start " + provider + " agent terminals.";
    app.application.reportError("agent", "This workspace service cannot start " + provider + " agent terminals"); return;
   }
   var terminal = app.terminalTabs.newTerminalTab(group, provider, directory);
   if (terminal != null) app.terminalTabs.showTerminalInEditor(terminal);
+  else lastCreateError = "Could not start " + providerLabel(provider) + " terminal.";
  }
  function syncWorkbenchSessionSelection(tab:Null<UiEditorTab>):Void {
   var panel=app.workbenchPanel;
@@ -624,22 +663,23 @@ class AgentTabs {
   else if(terminal != null && terminal.remote) panel.syncActiveSession(app.terminalTabs.terminalRow(terminal));
   else panel.syncActiveSession(null);
  }
- function openCreatedAgent(record:workspace.service.WorkspaceAgentProtocol.AgentRecord):Void {
-  var client=app.workbenchClient;
+ function openCreatedAgent(record:workspace.service.WorkspaceAgentProtocol.AgentRecord, ?explicitClient:workspace.client.WorkspaceWorkbenchClient):Void {
+  var client = explicitClient != null ? explicitClient : app.workbenchClient;
   if(client == null) return;
   var groups=client.terminalCatalog();
   if(groups != null && groups.workspaceRoot != record.workspaceRoot) return;
   if(groups != null) app.application.activeContext.openSessionGroup(record.group,groups.groups,record.workspaceRoot);
   var id=ResourceViewIdentity.view(record.workspaceRoot,record.id,"agent");
-  app.host.attachAgent(makeAgentTab(id,record.id,record.workspaceRoot,record.name));
+  app.host.attachAgent(makeAgentTab(id,record.id,record.workspaceRoot,record.name,client));
   // Its view is read only once the client knows it is shown; the list may not change again to say so.
   client.agentService().showAgents(UiEditorTabs.agentResources(app.host.panes,record.workspaceRoot));
   if (app.phoneLayoutActive && app.sidebar.visible) app.sidebar.setVisible(false);
   app.requestFrame();
  }
- public function openCodexAgent(resource:String):Void {
-  var client=app.workbenchClient,catalog=client == null ? null : client.agentService().agents();
+ public function openCodexAgent(resource:String, ?explicitClient:workspace.client.WorkspaceWorkbenchClient):Void {
+  var client = explicitClient != null ? explicitClient : app.workbenchClient;
+  var catalog = client == null ? null : client.agentService().agents();
   if(catalog == null) return;
-  for(record in catalog.records) if(record.id == resource) {openCreatedAgent(record);return;}
+  for(record in catalog.records) if(record.id == resource) {openCreatedAgent(record, client);return;}
  }
 }

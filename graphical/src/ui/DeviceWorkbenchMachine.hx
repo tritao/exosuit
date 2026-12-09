@@ -78,6 +78,8 @@ class DeviceWorkbenchMachine implements WorkbenchMachine {
 	function machine():Null<RemoteMachine> {
 		var open = remote.openMachine;
 		if (open != null) return open;
+		var selected = remote.selectedMachine;
+		if (selected != null && remote.machines.indexOf(selected) >= 0) return selected;
 		for (candidate in remote.machines) if (candidate.machine.directory != null) return candidate;
 		return remote.machines.length == 0 ? null : remote.machines[0];
 	}

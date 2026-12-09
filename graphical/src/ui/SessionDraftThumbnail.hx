@@ -36,9 +36,12 @@ private class SessionDraftThumbnailState {
    var pixels = Bytes.alloc(96*96*4);
    var size = decodeDraftThumbnail(DraftThumbnailBytes.data(bytes), bytes.length, DraftThumbnailBytes.data(pixels), pixels.length);
    var width = size >>> 16, height = size & 65535;
-   if (width > 0 && height > 0 && width <= 96 && height <= 96)
+   if (width > 0 && height > 0 && width <= 96 && height <= 96) {
     image = Image.create(width, height, ImageFormat.Rgba8, pixels.sub(0,width*height*4));
+    return;
+   }
   } catch (_:Dynamic) image = null;
+  if (image == null) image = SessionImageProbe.decode(bytes);
  }
  public function dispose():Void { if (image != null) image.dispose(); image = null; }
 }

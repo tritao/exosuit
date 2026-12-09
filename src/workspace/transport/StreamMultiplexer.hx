@@ -6,10 +6,13 @@ import workspace.service.MachineDirectoryProtocol.MachineStreamFrame;
 
 /** One stream of a `StreamMultiplexer`: an ordinary message transport for one RPC connection. */
 class MuxStream implements MessageTransport {
+	static inline final MAX_PARTIAL_FRAMES = 16;
 	public final id:Int;
 	final owner:StreamMultiplexer;
 	final inbox:Array<Bytes> = [];
+	final partial:Array<Bytes> = [];
 	var inboxBytes = 0;
+	var partialBytes = 0;
 	@:allow(workspace.transport.StreamMultiplexer)
 	var ended = false;
 
@@ -24,18 +27,35 @@ class MuxStream implements MessageTransport {
 		return !ended && owner.isOpen();
 
 	/**
-		Queues one RPC message as a data frame. True means the multiplexer owns it now (it may still be waiting for the
-		Noise channel, in order); false means it was not taken and the same message may be offered again. A message too
-		large for a frame ends the stream, since it can never be sent.
+		Queues one RPC message as a data frame (or bounded DATA_PART + DATA sequence up to MAX_MESSAGE_BYTES).
+		True means the multiplexer owns it now (it may still be waiting for the Noise channel, in order); false
+		means it was not taken and the same message may be offered again. A message exceeding MAX_MESSAGE_BYTES
+		ends the stream, since it can never be sent.
 	**/
 	public function send(message:Bytes):Bool {
 		if (!isOpen() || message == null)
 			return false;
-		if (message.length > MachineStreamFrame.MAX_PAYLOAD) {
+		if (message.length > StreamMultiplexer.MAX_MESSAGE_BYTES) {
 			close();
 			return false;
 		}
-		return owner.sendFrame(MachineStreamFrame.encode(MachineStreamFrame.DATA, id, message));
+		if (message.length <= MachineStreamFrame.MAX_PAYLOAD)
+			return owner.sendFrame(MachineStreamFrame.encode(MachineStreamFrame.DATA, id, message));
+		var chunkSize = MachineStreamFrame.MAX_PAYLOAD;
+		var parts = Std.int((message.length + chunkSize - 1) / chunkSize);
+		if (!owner.canQueue(parts))
+			return false;
+		var offset = 0;
+		while (offset < message.length) {
+			var remaining = message.length - offset;
+			var count = remaining > chunkSize ? chunkSize : remaining;
+			var last = offset + count >= message.length;
+			var kind = last ? MachineStreamFrame.DATA : StreamMultiplexer.DATA_PART;
+			if (!owner.sendFrame(MachineStreamFrame.encode(kind, id, message.sub(offset, count))))
+				return false;
+			offset += count;
+		}
+		return true;
 	}
 
 	public function receive():Null<Bytes> {
@@ -62,11 +82,42 @@ class MuxStream implements MessageTransport {
 	}
 
 	@:allow(workspace.transport.StreamMultiplexer)
-	function deliver(payload:Bytes):Bool {
-		if (inbox.length >= StreamMultiplexer.INBOX_MESSAGES || inboxBytes + payload.length > StreamMultiplexer.INBOX_BYTES)
+	function deliverPart(payload:Bytes):Bool {
+		if (payload == null || payload.length == 0)
 			return false;
-		inbox.push(payload);
-		inboxBytes += payload.length;
+		if (partial.length >= MAX_PARTIAL_FRAMES
+			|| partialBytes + payload.length > StreamMultiplexer.MAX_MESSAGE_BYTES
+			|| inboxBytes + partialBytes + payload.length > StreamMultiplexer.INBOX_BYTES)
+			return false;
+		partial.push(payload);
+		partialBytes += payload.length;
+		return true;
+	}
+
+	@:allow(workspace.transport.StreamMultiplexer)
+	function deliver(payload:Bytes):Bool {
+		if (partial.length == 0) {
+			if (inbox.length >= StreamMultiplexer.INBOX_MESSAGES || inboxBytes + payload.length > StreamMultiplexer.INBOX_BYTES)
+				return false;
+			inbox.push(payload);
+			inboxBytes += payload.length;
+			return true;
+		}
+		var total = partialBytes + payload.length;
+		if (total > StreamMultiplexer.MAX_MESSAGE_BYTES || inbox.length >= StreamMultiplexer.INBOX_MESSAGES
+			|| inboxBytes + total > StreamMultiplexer.INBOX_BYTES)
+			return false;
+		var combined = Bytes.alloc(total);
+		var offset = 0;
+		for (chunk in partial) {
+			combined.blit(offset, chunk, 0, chunk.length);
+			offset += chunk.length;
+		}
+		combined.blit(offset, payload, 0, payload.length);
+		partial.truncate(0);
+		partialBytes = 0;
+		inbox.push(combined);
+		inboxBytes += total;
 		return true;
 	}
 
@@ -74,7 +125,9 @@ class MuxStream implements MessageTransport {
 	function end():Void {
 		ended = true;
 		inbox.truncate(0);
+		partial.truncate(0);
 		inboxBytes = 0;
+		partialBytes = 0;
 	}
 }
 
@@ -92,12 +145,20 @@ class MuxStream implements MessageTransport {
 	offered again sees exactly that.
 **/
 class StreamMultiplexer {
+	/** Continuation frame kind for bounded multi-frame messages (> MachineStreamFrame.MAX_PAYLOAD). */
+	public static inline final DATA_PART = 2;
+	/** Maximum message size supported by bounded stream-level fragmentation/reassembly (256 KiB). */
+	public static inline final MAX_MESSAGE_BYTES = 262144;
 	/** Frames read from the channel per pump. */
 	public static inline final PUMP_FRAMES = 64;
 	public static inline final INBOX_MESSAGES = 512;
 	public static inline final INBOX_BYTES = 4 * 1024 * 1024;
-	/** Outgoing frames held while the channel is busy. */
+	/** Outgoing data frames held while the channel is busy. */
 	public static inline final OUTBOX_FRAMES = 64;
+	/** Extra outbox headroom reserved exclusively for CLOSE frames so closes are never dropped under backpressure. */
+	static inline final CLOSE_OUTBOX_RESERVE = 64;
+	/** Bounded FIFO cap for the ended-stream table to prevent unbounded memory growth. */
+	static inline final MAX_ENDED = 1024;
 	/** Streams a device may hold, the machine stream included (`MachineDirectoryProtocol.STREAM_LIMIT`). */
 	public static inline final STREAMS = 16;
 
@@ -106,6 +167,7 @@ class StreamMultiplexer {
 	final outbox:Array<Bytes> = [];
 	/** Ids that were open here and ended: late data for them is dropped without a second close frame. */
 	final ended:Map<Int, Bool> = [];
+	final endedOrder:Array<Int> = [];
 	var machine:MuxStream;
 	var closed = false;
 	var pumping = false;
@@ -149,7 +211,11 @@ class StreamMultiplexer {
 	}
 
 	@:allow(workspace.transport.MuxStream)
-	function sendFrame(frame:Bytes):Bool {
+	function canQueue(frames:Int):Bool
+		return isOpen() && outbox.length + frames <= OUTBOX_FRAMES;
+
+	@:allow(workspace.transport.MuxStream)
+	function sendFrame(frame:Bytes, priority:Bool = false):Bool {
 		if (!isOpen())
 			return false;
 		if (outbox.length == 0) {
@@ -161,10 +227,37 @@ class StreamMultiplexer {
 			}
 			// The Noise transport keeps what it was given until it takes it, so this frame is the next one it must see.
 		}
-		if (outbox.length >= OUTBOX_FRAMES)
+		var limit = priority ? OUTBOX_FRAMES + CLOSE_OUTBOX_RESERVE : OUTBOX_FRAMES;
+		if (outbox.length >= limit)
 			return false;
 		outbox.push(frame);
 		return true;
+	}
+
+	function markEnded(id:Int):Void {
+		if (ended.exists(id))
+			return;
+		if (endedOrder.length >= MAX_ENDED) {
+			var oldest = endedOrder.shift();
+			if (oldest != null)
+				ended.remove(oldest);
+		}
+		ended.set(id, true);
+		endedOrder.push(id);
+	}
+
+	static function frameKind(frame:Bytes):Int {
+		if (frame == null || frame.length < MachineStreamFrame.HEADER_BYTES
+			|| frame.length - MachineStreamFrame.HEADER_BYTES > MachineStreamFrame.MAX_PAYLOAD)
+			return -1;
+		var kind = frame.get(0);
+		if (kind == MachineStreamFrame.DATA)
+			return kind;
+		if (kind == MachineStreamFrame.CLOSE)
+			return frame.length == MachineStreamFrame.HEADER_BYTES ? kind : -1;
+		if (kind == DATA_PART)
+			return frame.length > MachineStreamFrame.HEADER_BYTES ? kind : -1;
+		return -1;
 	}
 
 	function flush():Void {
@@ -184,9 +277,9 @@ class StreamMultiplexer {
 			return;
 		stream.end();
 		streams.remove(stream.id);
-		ended.set(stream.id, true);
+		markEnded(stream.id);
 		if (tell && isOpen())
-			sendFrame(MachineStreamFrame.encode(MachineStreamFrame.CLOSE, stream.id, null));
+			sendFrame(MachineStreamFrame.encode(MachineStreamFrame.CLOSE, stream.id, null), true);
 	}
 
 	@:allow(workspace.transport.MuxStream)
@@ -201,7 +294,7 @@ class StreamMultiplexer {
 			var frame = secure.receive();
 			if (frame == null)
 				break;
-			var kind = MachineStreamFrame.kind(frame);
+			var kind = frameKind(frame);
 			if (kind < 0) {
 				close();
 				break;
@@ -210,10 +303,9 @@ class StreamMultiplexer {
 			var target = streams.get(id);
 			if (target == null) {
 				// Data for a stream we do not hold: say so once, then ignore it. A close needs no answer.
-				if (kind == MachineStreamFrame.DATA && !ended.exists(id)) {
-					if (Lambda.count(ended) < 4096)
-						ended.set(id, true);
-					sendFrame(MachineStreamFrame.encode(MachineStreamFrame.CLOSE, id, null));
+				if ((kind == MachineStreamFrame.DATA || kind == DATA_PART) && !ended.exists(id)) {
+					markEnded(id);
+					sendFrame(MachineStreamFrame.encode(MachineStreamFrame.CLOSE, id, null), true);
 				}
 				continue;
 			}
@@ -223,6 +315,9 @@ class StreamMultiplexer {
 					break;
 				}
 				release(target, false);
+			} else if (kind == DATA_PART) {
+				if (!target.deliverPart(MachineStreamFrame.payload(frame)))
+					release(target, true);
 			} else if (!target.deliver(MachineStreamFrame.payload(frame)))
 				release(target, true);
 		}
@@ -237,6 +332,8 @@ class StreamMultiplexer {
 		for (stream in streams)
 			stream.end();
 		streams.clear();
+		ended.clear();
+		endedOrder.truncate(0);
 		outbox.truncate(0);
 		secure.close();
 	}

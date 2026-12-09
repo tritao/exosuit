@@ -16,6 +16,10 @@ import workspace.transport.RelaySocketTicket;
 **/
 class WorkspaceRelayHost implements WorkspacePairingRelay {
 	static inline final MAX_RETRY_MILLISECONDS:Float = 30000;
+	/** Monotonic polling gap that indicates OS sleep or process suspension. */
+	static inline final WAKE_POLL_GAP_MS:Float = 15000;
+	/** Divergence between wall-clock and monotonic time that indicates OS sleep/wake. */
+	static inline final WAKE_CLOCK_JUMP_MS:Float = 10000;
 
 	public var onChannel:Null<RelayChannel->Void>;
 	public var lastError(default, null):Null<String>;
@@ -28,6 +32,9 @@ class WorkspaceRelayHost implements WorkspacePairingRelay {
 	var link:Null<RelaySocketLink>;
 	var permanentFailure:Bool = false;
 	var disposed:Bool = false;
+	var hasPolled:Bool = false;
+	var lastPollMono:Float = 0;
+	var lastPollWall:Float = 0;
 
 	public function new(events:EventPump, hub:NativeRpcHub, endpoint:RelayMachineEndpoint, machineToken:String, allowLoopbackHttp:Bool = false) {
 		if (endpoint == null || !RelaySocketTicket.isToken(machineToken))
@@ -79,10 +86,39 @@ class WorkspaceRelayHost implements WorkspacePairingRelay {
 		return current != null && current.isOpen();
 	}
 
+	/** Forces an immediate reconnect after OS sleep/wake or network change, discarding any half-open socket. */
+	public function onWake(now:Float):Void {
+		if (disposed || permanentFailure)
+			return;
+		var current = link;
+		if (current != null) {
+			link = null;
+			current.close();
+		}
+		dialer.cancel();
+		dialer.connected();
+		lastPollMono = now;
+		lastPollWall = Date.now().getTime();
+		hasPolled = true;
+		connect();
+	}
+
 	/** Call from the owner's event loop. */
 	public function poll(now:Float):Void {
 		if (disposed || permanentFailure)
 			return;
+		var wallNow = Date.now().getTime();
+		if (hasPolled) {
+			var monoDelta = now - lastPollMono;
+			var wallDelta = wallNow - lastPollWall;
+			if (monoDelta > WAKE_POLL_GAP_MS || Math.abs(wallDelta - monoDelta) > WAKE_CLOCK_JUMP_MS) {
+				onWake(now);
+				return;
+			}
+		}
+		hasPolled = true;
+		lastPollMono = now;
+		lastPollWall = wallNow;
 		var current = link;
 		if (current != null) {
 			current.poll();

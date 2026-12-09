@@ -90,6 +90,7 @@ class WorkspaceLink implements WorkspaceAttachment implements WorkspaceRpcEndpoi
 		workbench.timelineName = timelineName;
 		workbench.workspaceIdentity = function() return serviceTarget == null ? null : serviceTarget.workspace;
 		workbench.catalogPushes = catalogRevision;
+		workbench.isRemote = function() return remote;
 		workspace = target == null ? "" : target.workspace;
 		if (target != null) {
 			serviceTarget = target;
@@ -258,7 +259,7 @@ class WorkspaceLink implements WorkspaceAttachment implements WorkspaceRpcEndpoi
 			done(CANNOT_SET_FOLDERS);
 			return;
 		}
-		RpcCalls.call(connection, workspace.service.WorkspaceFoldersProtocol.SET, {folders: folders}, 5000, function(_) done(null),
+		RpcCalls.call(connection, workspace.service.WorkspaceFoldersProtocol.SET, {folders: folders}, remote ? 15000 : 5000, function(_) done(null),
 			function(failure) done(RpcFailures.message(failure)));
 	}
 
@@ -424,8 +425,8 @@ class WorkspaceLink implements WorkspaceAttachment implements WorkspaceRpcEndpoi
 				"exosuit-editor/1",
 				caps,
 				required,
-				remote ? 8000 : 2000,
-				262144,
+				remote ? 15000 : 2000,
+				remote ? workspace.service.MachineDirectoryProtocol.MachineStreamFrame.MAX_PAYLOAD : 262144,
 				32,
 				1048576
 			), function(connection, token, _) connected(connection, token, expectedInstance, expectedRoot, selected),
@@ -457,7 +458,7 @@ class WorkspaceLink implements WorkspaceAttachment implements WorkspaceRpcEndpoi
 		}
 		// IDENTITY, QUERY and the catalog watch go out together: one round trip, not three. Nothing they bring is used
 		// before IDENTITY names the generation exohost reported (`ready` needs `verified`), and a mismatch drops them all.
-		var callMs = remote ? 8000 : 2000;
+		var callMs = remote ? 15000 : 2000;
 		RpcCalls.call(connection, WorkspaceProtocol.IDENTITY, {workspace: "workspace"}, callMs, function(identity) {
 			if (selected != selection || !current.isCurrent(token)) return;
 			// Another generation answers on the pipe: the service exohost named stopped and another took its place. Ask again.

@@ -46,10 +46,22 @@ interface MachinesPanelSource {
 	/** The machine's key differs from the one already paired. */
 	function pairingMachineKeyChanged():Bool;
 
+	/** Whether the invitation carried and verified the machine's static public key. */
+	function pairingMachineKeyVerified():Bool;
+
 	/** What the panel says: the pairing's progress while one runs, else the connection's. */
 	function panelStatus():String;
 
 	function panelError():Null<String>;
+
+	/** Stores a shared/deep-link invitation URL for the Machines screen to prefill and expand. */
+	function setPrefillUrl(url:String):Void;
+
+	/** Returns true when a prefill URL is waiting to be consumed. */
+	function hasPrefillUrl():Bool;
+
+	/** Consumes and clears any pending prefill URL, or returns null. */
+	function takePrefillUrl():Null<String>;
 
 	/** Starts pairing with a one-time invitation URL; false when it could not start. */
 	function beginPairing(url:String):Bool;
@@ -58,6 +70,12 @@ interface MachinesPanelSource {
 	function confirmCode():Void;
 
 	function cancelPairing():Void;
+
+	/** Selects which paired machine the Sessions / All sessions views scope to. */
+	function selectMachine(machineId:String, deviceId:String):Void;
+
+	/** Retries connecting to a paired machine immediately (1-tap Retry now). */
+	function retryMachine(machineId:String, deviceId:String):Void;
 
 	/** Opens workspace `workspace` of the paired machine (machineId, deviceId). */
 	function openMachineWorkspace(machineId:String, deviceId:String, workspace:String):Void;

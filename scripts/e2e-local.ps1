@@ -14,10 +14,15 @@ Durable Object state), the same editor state (machine identity, paired devices, 
   pwsh -NoProfile -File scripts/e2e-local.ps1 status          # what is running
   pwsh -NoProfile -File scripts/e2e-local.ps1 down            # stop everything; keeps all data and saves the emulator snapshot
   pwsh -NoProfile -File scripts/e2e-local.ps1 reset           # down and delete the rig's data (the next up and pair start over)
-  pwsh -NoProfile -File scripts/e2e-local.ps1 run             # the final gate: reset, up, pair, every step, down (also on failure)
+  pwsh -NoProfile -File scripts/e2e-local.ps1 run             # the final gate: reset, up, pair, full lifecycle steps, down (also on failure)
+  pwsh -NoProfile -File scripts/e2e-local.ps1 run -Step session,terminal  # fresh gate running only the named steps
 
-Steps (gui_scenarios/e2e_pair.py): pair, session (open Alpha, send a prompt), terminal (Claude Code terminal), beta (grant
-Beta). Each step sets up only its own preconditions and fails with a plain message when the rig is not paired.
+Steps (gui_scenarios/e2e_pair.py): pair, session (open Alpha, send a prompt), terminal (Claude Code terminal), takeover
+(editor takes control, phone shows Read only), editor-state (phone takes control back, editor becomes read only), hold
+(second client holds control at 120x30 and phone takes it back), coldstart (kill/restart restores terminal), recontrol
+(kill/restart ask-first control check), keyboard (soft keyboard closes when leaving terminal), beta (grant Beta),
+restart-editor (clean editor restart while phone stays live). Each step sets up only its own preconditions and fails
+with a plain message when the rig is not paired.
 
 `up` is the keeper: it starts the relay, the editor and the emulator as ordinary children (inside the caller's job object,
 nothing escapes a guard), writes <RunDir>\state.json, and then BLOCKS until <RunDir>\down appears, when it stops them cleanly
@@ -68,6 +73,7 @@ $apk = Join-Path $AndroidRoot 'app\build\outputs\apk\debug\app-debug.apk'
 $package = 'com.exosuit.mobile'
 $activity = "$package/$package.ExosuitActivity"
 $admin = Join-Path $RepoRoot 'tests\mobile-pairing\build\host\main.hl'
+$FullRunSteps = @('session', 'terminal', 'takeover', 'editor-state', 'hold', 'coldstart', 'recontrol', 'keyboard', 'beta', 'restart-editor')
 function Say([string]$text) { Write-Host ("[{0:HH:mm:ss}] {1}" -f (Get-Date), $text) }
 function Adb { & $script:Adb -s $script:Serial @args }
 function Read-State { if (Test-Path $statePath) { try { return Get-Content $statePath -Raw | ConvertFrom-Json -AsHashtable } catch {} } return @{} }
@@ -363,8 +369,30 @@ function Invoke-Steps([string[]]$names) {
     try {
         Say "running step(s): $($names -join ', ')"
         $timer = [Diagnostics.Stopwatch]::StartNew()
-        & $python -I $scenario --pid $state.editorPid --out $result --deadline 240 --wait-window 60
-        $code = $LASTEXITCODE
+        $deadlineSeconds = [Math]::Max(240, $names.Count * 180)
+        $scenarioArgs = @('-I', $scenario, '--pid', [string]$state.editorPid, '--out', $result, '--deadline', [string]$deadlineSeconds, '--wait-window', '60')
+        if ([int]$state.keeper -eq $PID) {
+            # In `run` mode no separate background keeper is polling restart-editor requests, so service them while the scenario runs.
+            $start = [Diagnostics.ProcessStartInfo]::new($python)
+            $start.UseShellExecute = $false
+            $start.WorkingDirectory = $RepoRoot
+            foreach ($arg in $scenarioArgs) { $start.ArgumentList.Add($arg) }
+            $proc = [Diagnostics.Process]::Start($start)
+            $restartRequest = Join-Path $RunDir 'restart-editor'
+            while (-not $proc.WaitForExit(500)) {
+                if (Test-Path $restartRequest) {
+                    Remove-Item $restartRequest -Force
+                    $answer = $null
+                    try { $answer = Restart-Editor } catch { $answer = @{ error = "$_" } }
+                    $answer | ConvertTo-Json | Set-Content (Join-Path $RunDir 'restart-editor.done')
+                }
+            }
+            $proc.WaitForExit()
+            $code = $proc.ExitCode
+        } else {
+            & $python @scenarioArgs
+            $code = $LASTEXITCODE
+        }
         Say ("step(s) finished with exit {0} in {1:N1} s" -f $code, $timer.Elapsed.TotalSeconds)
     } finally { $lock.ReleaseMutex(); $lock.Dispose() }
     Get-ChildItem $result -Filter *.png -ErrorAction SilentlyContinue | ForEach-Object {
@@ -455,11 +483,17 @@ function Clear-PhoneOnce {
 switch ($Command) {
     'up' { Clear-PhoneOnce; Up -Keep }
     'pair' { Pair }
-    'step' { if (-not $Step) { throw 'Name the step(s): -Step session[,terminal,beta]' }; Invoke-Steps $Step }
+    'step' {
+        $chosenSteps = @($Step | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+        if (-not $chosenSteps) { throw "Name the step(s): -Step $($FullRunSteps -join ',')" }
+        Invoke-Steps $chosenSteps
+    }
     'status' { Show-Status }
     'down' { Down }
     'reset' { Reset }
     'run' {
-        try { Reset; Clear-PhoneOnce; Up; Pair; Invoke-Steps @('session', 'terminal', 'beta') } finally { Stop-Rig }
+        $chosenSteps = @($Step | ForEach-Object { $_ -split ',' } | Where-Object { $_ })
+        if (-not $chosenSteps) { $chosenSteps = $FullRunSteps }
+        try { Reset; Clear-PhoneOnce; Up; Pair; Invoke-Steps $chosenSteps } finally { Stop-Rig }
     }
 }

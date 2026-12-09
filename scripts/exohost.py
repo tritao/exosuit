@@ -18,6 +18,10 @@ from pathlib import Path
 import subprocess
 import sys
 
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
 import haxeon_paths
 
 ROOT = Path(__file__).resolve().parent.parent

@@ -42,28 +42,16 @@ class RelayMachineConnector {
 		attempts.push(attempt);
 		var proving = prover;
 		var registered:Null<String>->Void = null;
-		registered = function(error) {
-			if (!attempt.isActive())
-				return;
-			// Someone else registered this machine's relay id first: a machine whose id is derived from its key proves the key
-			// and takes the id back. A relay that cannot check proofs keeps the conflict.
-			if (error == "machine_identity_conflict" && proving != null) {
-				var proof = proving;
-				proving = null;
-				attempt.useTicket(tickets.registerProven(endpoint, machineToken, proof, function(provenError) {
-					registered(provenError == "relay_registration_unproven" ? "machine_identity_conflict" : provenError);
-				}));
-				return;
-			}
-			if (error != null) {
-				if (attempt.finish())
-					complete(null, error);
-				return;
-			}
+		var requestTicket:Bool->Void = null;
+		requestTicket = function(allowRegister:Bool) {
 			var ticketAttempt = tickets.request(endpoint, machineToken, function(ticket, ticketError) {
 				if (!attempt.isActive())
 					return;
 				if (ticket == null) {
+					if (allowRegister && ticketError == "relay_unauthorized") {
+						attempt.useTicket(tickets.register(endpoint, machineToken, registered));
+						return;
+					}
 					if (attempt.finish())
 						complete(null, ticketError == null ? "ticket_request_failed" : ticketError);
 					return;
@@ -91,7 +79,27 @@ class RelayMachineConnector {
 			});
 			attempt.useTicket(ticketAttempt);
 		};
-		attempt.useTicket(tickets.register(endpoint, machineToken, registered));
+		registered = function(error) {
+			if (!attempt.isActive())
+				return;
+			// Someone else registered this machine's relay id first: a machine whose id is derived from its key proves the key
+			// and takes the id back. A relay that cannot check proofs keeps the conflict.
+			if (error == "machine_identity_conflict" && proving != null) {
+				var proof = proving;
+				proving = null;
+				attempt.useTicket(tickets.registerProven(endpoint, machineToken, proof, function(provenError) {
+					registered(provenError == "relay_registration_unproven" ? "machine_identity_conflict" : provenError);
+				}));
+				return;
+			}
+			if (error != null) {
+				if (attempt.finish())
+					complete(null, error);
+				return;
+			}
+			requestTicket(false);
+		};
+		requestTicket(true);
 		return attempt;
 	}
 

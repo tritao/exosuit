@@ -52,6 +52,8 @@ private typedef PendingApproval = {
 **/
 class MachineRemote implements MachineSessionHost {
 	static inline final MAX_SESSIONS = 16;
+	/** Refusal window after an explicit host disconnect (relay/worker/README.md). */
+	static inline final DISCONNECT_REFUSAL_MS:Float = 60000;
 
 	/** Remote access on macOS when the relay secrets are not in exohost's folder and could not be moved from the keychain. */
 	public static inline final MIGRATION_FAILED = "relay_credential_missing: this machine's relay credential is not in exohost's "
@@ -68,6 +70,8 @@ class MachineRemote implements MachineSessionHost {
 	final sessions:Array<MachineDeviceSession> = [];
 	final deferred:Array<DeferredReply> = [];
 	final approvals:Array<PendingApproval> = [];
+	/** Explicitly disconnected devices refused reconnect until this monotonic ms timestamp. */
+	final disconnectedUntil:Map<String, Float> = [];
 	var endpoint:Null<RelayMachineEndpoint> = null;
 	var host:Null<WorkspaceRelayHost> = null;
 	var identity:Null<WorkspaceNoiseIdentity> = null;
@@ -156,8 +160,20 @@ class MachineRemote implements MachineSessionHost {
 		relay.proveIdentityWith(RelayRegistrationProver.forKey(id, own.privateKeyForHandshake(), own.publicKey));
 		var pairing = new WorkspacePairingManager(store, relay, own.privateKeyForHandshake(), function() return [MachineDirectoryProtocol.CAPABILITY],
 			now, onAuthenticated);
+		pairing.setPendingRevocationStore(store.loadPendingRelayRevocations, store.savePendingRelayRevocations);
 		manager = pairing;
-		relay.onChannel = function(channel) pairing.acceptChannel(channel.channelId, channel);
+		relay.onChannel = function(channel) {
+			var until = disconnectedUntil.get(channel.channelId);
+			if (until != null) {
+				if (now() < until) {
+					relay.endPairingChannel(channel.channelId);
+					channel.close();
+					return;
+				}
+				disconnectedUntil.remove(channel.channelId);
+			}
+			pairing.acceptChannel(channel.channelId, channel);
+		};
 		setupError = null;
 	}
 
@@ -175,6 +191,13 @@ class MachineRemote implements MachineSessionHost {
 			identity.dispose();
 		identity = null;
 		endpoint = null;
+		for (approval in approvals)
+			approval.answered = true;
+		approvals.truncate(0);
+		for (item in deferred)
+			if (item.reply == null)
+				item.resolve({ok: false, error: "remote_disabled"});
+		deferred.truncate(0);
 	}
 
 	/** exohost's own folder for relay secrets on macOS (`WorkspaceCredentialStores`): mode 0700, one 0600 file per secret. */
@@ -304,12 +327,25 @@ class MachineRemote implements MachineSessionHost {
 
 	// ---- polling
 
+	/** Notifies the relay host of an OS sleep/wake clock jump so it reconnects immediately. */
+	public function onWake():Void {
+		var relay = host;
+		if (relay != null)
+			relay.onWake(now());
+	}
+
 	public function poll():Void {
+		var currentNow = now();
 		var relay = host;
 		if (relay != null) {
-			relay.poll(now());
+			relay.poll(currentNow);
 			if (manager != null)
 				manager.poll();
+		}
+		for (deviceId in [for (key in disconnectedUntil.keys()) key]) {
+			var until = disconnectedUntil.get(deviceId);
+			if (until == null || currentNow >= until)
+				disconnectedUntil.remove(deviceId);
 		}
 		var pairing = manager;
 		if (pairing != null)
@@ -321,21 +357,34 @@ class MachineRemote implements MachineSessionHost {
 				}
 		var index = sessions.length;
 		while (index-- > 0) {
-			sessions[index].poll();
-			if (!sessions[index].isOpen())
+			var session = sessions[index];
+			try {
+				session.poll();
+			} catch (error:Dynamic) {
+				Sys.stderr().writeString("exohost: device session " + session.deviceId + " failed: " + Std.string(error) + "\n");
+				try session.close() catch (_:Dynamic) {}
+			}
+			if (!session.isOpen())
 				sessions.splice(index, 1);
 		}
 		var at = deferred.length;
 		while (at-- > 0) {
 			var item = deferred[at];
-			if (item.reply != null || Sys.time() - item.started > 60)
+			if (item.reply != null)
 				deferred.splice(at, 1);
+			else if (Sys.time() - item.started > 60) {
+				item.resolve({ok: false, error: "timeout"});
+				deferred.splice(at, 1);
+			}
 		}
 	}
 
 	function onAuthenticated(secure:workspace.transport.NoiseMessageTransport, grants:Array<String>):Void {
 		var device = manager == null ? null : manager.authenticating;
-		if (device == null || sessions.length >= MAX_SESSIONS) {
+		var until = device == null ? null : disconnectedUntil.get(device);
+		if (device == null || sessions.length >= MAX_SESSIONS || (until != null && now() < until)) {
+			if (device != null && until != null && now() < until && host != null)
+				host.endPairingChannel(device);
 			secure.close();
 			return;
 		}
@@ -346,7 +395,7 @@ class MachineRemote implements MachineSessionHost {
 		sessions.push(new MachineDeviceSession(device, secure, this, now));
 	}
 
-	/** Closes every live session of one device; returns how many. Its pairing and grants stay. */
+	/** Closes every live session of one device, tells the relay to close its socket (4001), and refuses reconnects for 60 s. */
 	public function disconnectDevice(deviceId:String):Int {
 		var closed = 0;
 		for (session in sessions.copy())
@@ -355,8 +404,13 @@ class MachineRemote implements MachineSessionHost {
 				sessions.remove(session);
 				closed++;
 			}
-		if (closed > 0)
+		if (closed > 0) {
+			disconnectedUntil.set(deviceId, now() + DISCONNECT_REFUSAL_MS);
+			var relay = host;
+			if (relay != null)
+				relay.endPairingChannel(deviceId);
 			version++;
+		}
 		return closed;
 	}
 

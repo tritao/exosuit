@@ -82,6 +82,11 @@ class RemoteFileTabs {
 		if (app.host.activateWorkspaceFile(scope, root, match.path, false)) {
 			var existing = app.host.workspaceFile(scope, root, match.path);
 			if (existing != null && match.line >= 0) existing.selectSearchMatch(match.line, match.column, match.length);
+			if (app.isPhoneShell()) {
+				var slash = match.path.lastIndexOf("/");
+				var title = slash < 0 ? match.path : match.path.substring(slash + 1);
+				app.openWorkspaceFileInShell(scope, root, match.path, title);
+			}
 			app.requestFrame();
 			return;
 		}
@@ -112,6 +117,11 @@ class RemoteFileTabs {
 				app.workspaceFileLoader.prioritize(workspaceFileKey(workspace, scope, root, path));
 			if (existing != null && match != null && match.line >= 0)
 				existing.selectSearchMatch(match.line, match.column, match.length);
+			if (app.isPhoneShell()) {
+				var slash = path.lastIndexOf("/");
+				var title = slash < 0 ? path : path.substring(slash + 1);
+				app.openWorkspaceFileInShell(scope, root, path, title);
+			}
 			app.requestFrame();
 			return;
 		}
@@ -128,6 +138,7 @@ class RemoteFileTabs {
 		file.loading = true;
 		app.host.openWorkspaceFile(file, !sticky, focusEditor);
 		if (focusEditor) app.host.focusActiveEditor();
+		if (app.isPhoneShell()) app.openWorkspaceFileInShell(scope, root, path, file.title);
 		app.requestFrame();
 		loadWorkspaceFile(file, attachment, revision, match);
 	}

@@ -231,6 +231,77 @@ def choose(gui, label, option):
 
 STEPS = ["pair", "session", "terminal", "beta", "takeover", "editor-state", "hold", "coldstart", "recontrol", "keyboard", "restart-editor"]
 RIG = os.path.dirname(CONFIG["screens"]) if CONFIG.get("screens") else ""
+TOUCH_KEY_PATTERN = r"^(Esc|S-Tab|Shift Tab)$"
+SHIFT_TAB_PATTERN = r"^(S-Tab|Shift Tab)$"
+ENTER_KEY_PATTERN = r"^(Enter|⏎|Return|Send)$"
+MACHINES_TAB_PATTERN = r"^(Machines|Remote)$"
+SESSIONS_TAB_PATTERN = r"^(Sessions|Workbench)$"
+
+
+def open_machines_tab(phone, seconds=30):
+    """Navigates to the Machines/Remote list on both PhoneShell (BottomBar hidden inside pushed screens) and legacy layout."""
+    if phone.wait_element(MACHINES_TAB_PATTERN, 3) is None:
+        for _ in range(3):
+            phone.run("shell", "input", "keyevent", "KEYCODE_BACK")
+            time.sleep(1)
+            if phone.wait_element(MACHINES_TAB_PATTERN, 3) is not None:
+                break
+    phone.tap_element(MACHINES_TAB_PATTERN, seconds, after=2)
+
+
+def wait_phone_strip(phone, want, seconds=15):
+    """Waits until the phone's Read only / Take control strip is visible (want=True) or gone (want=False)."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        visible = bool(phone.elements(r"^Take control$")[0])
+        if visible == want:
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def start_hold_control(config, workspace_id, folder, terminal_name, hold_seconds=30, columns=120, rows=30):
+    """Starts the admin tool with --hold-control in the background and waits until it logs {"holding": true, ...}."""
+    sys.path.insert(0, os.path.join(config["root"], "scripts"))
+    from test_driver import runtime_paths, service_environment
+    root = Path(config["root"])
+    runtime, _ = runtime_paths(root)
+    env = service_environment(root)
+    env.update(config["editorEnv"])
+    log_file = Path(env["EXOSUIT_AGENT_STATE_HOME"]) / "workspaces" / workspace_id / "service.log"
+    deadline = time.monotonic() + 60
+    socket_path = None
+    while socket_path is None:
+        try:
+            ready = [line for line in log_file.read_text(encoding="utf-8", errors="replace").splitlines() if "service ready on " in line]
+        except OSError:
+            ready = []
+        if ready:
+            socket_path = ready[-1].split("service ready on ", 1)[1].partition(" for ")[0].strip()
+            break
+        if time.monotonic() > deadline:
+            raise Failure("the service of %s did not get ready (%s)" % (workspace_id, log_file))
+        time.sleep(1)
+    hold_log = Path(RIG or os.path.dirname(str(log_file))) / ("hold-control-%d.log" % time.time_ns())
+    handle = open(hold_log, "w", encoding="utf-8")
+    proc = subprocess.Popen(
+        [str(runtime), str(config["admin"]), "--socket", socket_path, "--hold-control", terminal_name,
+         "--hold-seconds", str(hold_seconds), "--columns", str(columns), "--rows", str(rows)],
+        env=env, cwd=folder, stdout=handle, stderr=subprocess.STDOUT,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    handle.close()
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        text = hold_log.read_text(encoding="utf-8", errors="replace") if hold_log.exists() else ""
+        for line in text.splitlines():
+            if line.startswith("{") and '"holding"' in line:
+                return proc, json.loads(line.strip())
+        if proc.poll() is not None:
+            raise Failure("hold-control exited early (%s): %s" % (proc.returncode, text[-1000:]))
+        time.sleep(0.25)
+    proc.terminate()
+    raise Failure("hold-control did not acquire control within 60 s: %s" % (hold_log.read_text(encoding="utf-8", errors="replace")[-1000:],))
 
 
 def geometry(phone):
@@ -255,13 +326,13 @@ def open_alpha(gui, ctx):
     time.sleep(1)
     phone.ensure_automation()
     # The app logs "online" only when the machine's state changes, and an earlier step may have cleared the log, so the
-    # Remote list itself is the signal: an open workspace hides it until the Remote panel is chosen.
-    if phone.wait_element(r"^Alpha · ", 5) is None:
-        phone.tap_element(r"^Remote$", 60, after=2)
-    if phone.wait_element(r"^Alpha ", 60) is None:  # the machine is online and lists Alpha
+    # Machines/Remote list itself is the signal: an open workspace hides it until the Machines/Remote tab is chosen.
+    if phone.wait_element(r"^Alpha( · |$)", 5) is None:
+        open_machines_tab(phone, 60)
+    if phone.wait_element(r"^Alpha( |$)", 60) is None:  # the machine is online and lists Alpha
         phone.shot("failure-no-alpha")
-        raise Failure("the phone's Remote list never showed Alpha")
-    phone.tap_element(r"^Alpha ", 30, after=0)  # a no-op when Alpha is already the open workspace
+        raise Failure("the phone's Machines/Remote list never showed Alpha")
+    phone.tap_element(r"^Alpha( |$)", 30, after=0)  # a no-op when Alpha is already the open workspace
     end = time.monotonic() + 60
     while time.monotonic() < end:  # the app's own state says when the workspace is connected (the log line is only written once)
         opened = (((phone.snapshot() or {}).get("state") or {}).get("phone") or {}).get("open") or {}
@@ -390,7 +461,8 @@ def step_session(gui, ctx):
     phone, config, alpha = ctx["phone"], ctx["config"], ctx["alpha"]
     open_alpha(gui, ctx)
     phone.shot("3-alpha-open")
-    phone.tap_element(r"^Workbench$", 30, after=2)  # the Workbench in the rail: Alpha's sessions and terminals
+    if phone.wait_element(r"^%s" % re.escape(config.get("sessionName", "Fake session")), 5) is None:
+        phone.tap_element(SESSIONS_TAB_PATTERN, 30, after=2)  # Sessions/Workbench: Alpha's sessions and terminals
     phone.tap_element(r"^%s" % re.escape(config.get("sessionName", "Fake session")), 30, after=6)  # the session row
     phone.shot("4-session-open")
     prompt = "%s %d" % (CONFIG.get("prompt", "hello from the phone"), int(time.time()) % 100000)  # unique: an old reply must not pass
@@ -430,15 +502,16 @@ def step_terminal(gui, ctx):
     def extra_key(pattern, _unused=None):  # an extra-keys row button, tapped by its label
         phone.tap_element(pattern, 10, after=0)
 
-    phone.tap_element(r"^Workbench$", 30, after=3)  # the Workbench in the rail
+    if phone.wait_element(r"Claude Code", 5) is None:
+        phone.tap_element(SESSIONS_TAB_PATTERN, 30, after=3)
     phone.shot("8-workbench-terminals")
     phone.tap_element(r"Claude Code", 30, after=8)  # its terminal row: "Claude Code - Terminal"
     phone.shot("9-claude-terminal")
     phone.run("shell", "input", "text", "e2e%sphone")
     time.sleep(2)
-    extra_key(r"^(Enter|⏎|Return)$", 1028)
+    extra_key(ENTER_KEY_PATTERN, 1028)
     wait_fake(lambda lines: "KEY ENTER" in lines and "TEXT e" in lines and "TEXT p" in lines, "the typed text and Enter")
-    for pattern, x, name in ((r"^↑$", 751, "UP"), (r"^S-Tab$", 381, "SHIFT_TAB"), (r"^Esc$", 197, "ESC")):
+    for pattern, x, name in ((r"^↑$", 751, "UP"), (SHIFT_TAB_PATTERN, 381, "SHIFT_TAB"), (r"^Esc$", 197, "ESC")):
         before = len(fake_lines())
         extra_key(pattern, x)
         wait_fake(lambda lines: ("KEY " + name) in lines[before:], "extra key " + name, 15)
@@ -479,8 +552,10 @@ def step_beta(gui, ctx):
              if d["deviceId"] == device and len(d["workspaces"]) == 2], 30)
     phone.wait_log(r"exosuit-machine: \S.* online \[Alpha:\w+:[0-9-]+,Beta:\w+:[0-9-]+\]", 90)
     time.sleep(3)
-    phone.tap_element(r"^Remote$", 30, after=2)  # the Remote panel: the open workspace hides the list
-    phone.wait_element(r"^Beta ", 30)
+    open_machines_tab(phone, 30)  # the Machines/Remote list: an open workspace or terminal hides it
+    if phone.wait_element(r"^Beta( |$)", 30) is None:
+        phone.shot("failure-no-beta")
+        raise Failure("the phone's Machines/Remote list never showed Beta after granting it")
     phone.shot("7-beta-listed")
     gui.shot_window("editor-9-beta-granted")
     if "exosuit-pairing: code" in phone.logcat():
@@ -495,31 +570,110 @@ def editor_control(gui):
 
 
 def step_takeover(gui, ctx):
-    """The editor opens the Claude terminal the phone controls, so it takes control: the phone must show the Read only strip."""
+    """The editor opens the Claude terminal the phone controls and takes control: asserts the editor gains control and
+    the phone shows the Read only / Take control strip."""
+    phone = ctx["phone"]
+    phone.ensure_automation()
+    if phone.wait_element(TOUCH_KEY_PATTERN, 5) is None:
+        open_alpha(gui, ctx)
+        if phone.wait_element(r"Claude Code", 5) is None:
+            phone.tap_element(SESSIONS_TAB_PATTERN, 30, after=2)
+        phone.tap_element(r"Claude Code", 30, after=6)
+    if phone.wait_element(TOUCH_KEY_PATTERN, 15) is None:
+        phone.shot("failure-takeover-no-terminal")
+        raise Failure("precondition: the phone does not show the Claude terminal before takeover")
+    if phone.elements(r"^Take control$")[0]:
+        phone.tap_element(r"^Take control$", 10, after=1)
+        if not wait_phone_strip(phone, False, 15):
+            phone.shot("failure-takeover-precondition-strip")
+            raise Failure("precondition: could not give the phone control before editor takeover")
+
     gui.click(gui.element("Workbench"))
     time.sleep(2)
     gui.click(gui.element(pattern="Claude Code . Terminal"))
-    time.sleep(2)  # the editor opens it as an observer: the phone controls it
+    gui.wait("editor shows Take control button", lambda s: [e for e in gui.find(s, pattern="^Take control$") if gui.on_screen(s, e)], 20)
     gui.click(gui.element(pattern="^Take control$"))
     stamp = time.time()
     log("takeover at %.3f" % stamp)
-    time.sleep(4)
+    gui.wait("editor holds terminal control", lambda s: (s["state"].get("terminalControl") or "").startswith("You are controlling"), 20)
     log("editor terminal control: %r" % (editor_control(gui),))
     gui.shot_window("editor-takeover")
+    if not wait_phone_strip(phone, True, 15):
+        phone.shot("failure-takeover-no-phone-strip")
+        raise Failure("the phone did not show the Read only / Take control strip within 15 s of editor takeover")
+    phone.shot("takeover-phone-readonly")
+    log("takeover verified: editor controls terminal and phone shows Take control strip")
 
 
 def step_editor_state(gui, ctx):
-    """Reports and saves the editor's terminal control state: after the phone takes control back it must be read only."""
-    log("editor terminal control: %r" % (editor_control(gui),))
+    """Phone takes control back and asserts the phone's strip clears while the editor transitions to Read only."""
+    phone = ctx["phone"]
+    phone.ensure_automation()
+    if phone.elements(r"^Take control$")[0]:
+        phone.tap_element(r"^Take control$", 15, after=1)
+        if not wait_phone_strip(phone, False, 15):
+            phone.shot("failure-editor-state-phone-strip-stuck")
+            raise Failure("the phone's Take control strip did not disappear within 15 s of tapping Take control")
+    phone.shot("after-phone-take-control")
+    control = gui.wait(
+        "editor becomes read only after phone takes control",
+        lambda s: s["state"].get("terminalControl") if "Read only" in (s["state"].get("terminalControl") or "") else None,
+        20,
+    )
+    gui.wait("editor shows Take control button", lambda s: [e for e in gui.find(s, pattern="^Take control$") if gui.on_screen(s, e)], 15)
+    log("editor terminal control: %r" % (control,))
     gui.shot_window("editor-after-phone-take")
 
 
 def step_hold(gui, ctx):
-    """A second client (the admin tool, a stand-in for another desktop) attaches to the Claude terminal and takes control for 15 s."""
+    """A second client (the admin tool, a stand-in for another desktop) attaches to the Claude terminal and takes control
+    at 120x30: asserts the resize and the phone's Read only strip while held, then asserts Take control refits the phone."""
+    phone, config = ctx["phone"], ctx["config"]
+    phone.ensure_automation()
+    if phone.wait_element(TOUCH_KEY_PATTERN, 10) is None:
+        phone.shot("failure-hold-no-terminal")
+        raise Failure("precondition: the phone must show the Claude terminal before hold")
+    before_lines = len(fake_key_lines(config))
     log("hold at %.3f" % time.time())
-    held = admin_ensure(ctx["config"], ctx["alpha"], os.path.join(ctx["fixture"], "alpha"),
-                        ["--hold-control", "E2E Claude Code", "--hold-seconds", "15", "--columns", "120", "--rows", "30"], retry_on="terminal_starting")
-    log("held: %r" % (held,))
+    proc, held = start_hold_control(config, ctx["alpha"], os.path.join(ctx["fixture"], "alpha"), "E2E Claude Code",
+                                    hold_seconds=30, columns=120, rows=30)
+    try:
+        log("held: %r" % (held,))
+        if not held.get("holding") or held.get("columns") != 120 or held.get("rows") != 30:
+            raise Failure("hold-control returned unexpected payload: %r" % (held,))
+        end = time.monotonic() + 20
+        while time.monotonic() < end:
+            if "SIZE 120 30" in fake_key_lines(config)[before_lines:]:
+                break
+            time.sleep(0.4)
+        else:
+            raise Failure("fake Claude never logged SIZE 120 30 during hold; tail: %r" % (fake_key_lines(config)[-8:],))
+        if not wait_phone_strip(phone, True, 15):
+            phone.shot("failure-hold-no-strip")
+            raise Failure("the phone did not show the Read only / Take control strip while second client held control")
+        phone.shot("hold-phone-observer")
+        phone.tap_element(r"^Take control$", 15, after=1)
+        if not wait_phone_strip(phone, False, 15):
+            phone.shot("failure-hold-strip-stuck")
+            raise Failure("the phone's Take control strip did not go away within 15 s after taking control from holder")
+        end = time.monotonic() + 20
+        while time.monotonic() < end:
+            sizes = [line for line in fake_key_lines(config)[before_lines:] if line.startswith("SIZE ")]
+            if sizes and sizes[-1] != "SIZE 120 30":
+                break
+            time.sleep(0.4)
+        else:
+            raise Failure("Take control did not refit the terminal away from SIZE 120 30; tail: %r" % (fake_key_lines(config)[-8:],))
+        phone.shot("hold-phone-regained")
+        log("hold verified: 120x30 observer strip appeared and Take control refitted to %s" % sizes[-1])
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
 
 PACKAGE = "com.exosuit.mobile"
 
@@ -538,7 +692,7 @@ def step_coldstart(gui, ctx):
     process is killed and started again; the terminal view must come back by itself (its extra-keys row is on screen)."""
     phone, config = ctx["phone"], ctx["config"]
     phone.ensure_automation()
-    if phone.wait_element(r"^S-Tab$", 10) is None:
+    if phone.wait_element(TOUCH_KEY_PATTERN, 10) is None:
         phone.shot("failure-no-terminal-before-kill")
         raise Failure("the phone does not show the Claude terminal; run the terminal step first")
     phone.shot("cs-1-terminal-before-kill")
@@ -547,7 +701,7 @@ def step_coldstart(gui, ctx):
     time.sleep(2)
     started = time.monotonic()
     phone.run("shell", "am", "start", "-n", phone.activity)
-    if phone.wait_element(r"^S-Tab$", 90) is None:
+    if phone.wait_element(TOUCH_KEY_PATTERN, 90) is None:
         phone.shot("failure-cold-start-not-reopened")
         raise Failure("after the app was killed and started, the Claude terminal did not reopen by itself")
     log("terminal view back %.1f s after the start" % (time.monotonic() - started))
@@ -564,7 +718,7 @@ def step_recontrol(gui, ctx):
     way an extra key must reach the fake TUI at the end."""
     phone, config = ctx["phone"], ctx["config"]
     phone.ensure_automation()
-    if phone.wait_element(r"^S-Tab$", 10) is None or phone.elements(r"^Take control$")[0]:
+    if phone.wait_element(TOUCH_KEY_PATTERN, 10) is None or phone.elements(r"^Take control$")[0]:
         phone.shot("failure-precondition")
         raise Failure("precondition: the phone must show the Claude terminal and control it")
     phone.shot("rc-1-controlling-before-kill")
@@ -572,7 +726,7 @@ def step_recontrol(gui, ctx):
     phone.run("shell", "run-as", PACKAGE, "rm", "-f", "files/automation/snapshot.json")
     time.sleep(2)
     phone.run("shell", "am", "start", "-n", phone.activity)
-    if phone.wait_element(r"^S-Tab$", 90) is None:
+    if phone.wait_element(TOUCH_KEY_PATTERN, 90) is None:
         phone.shot("failure-terminal-not-reopened")
         raise Failure("the terminal did not reopen after the kill")
     time.sleep(3)
@@ -588,12 +742,10 @@ def step_recontrol(gui, ctx):
             raise Failure("the Take control back? question went away without an answer")
         log("the phone came back read only and asks before taking control back")
         phone.tap_element(r"^Take control$", 10, after=1)
-        end = time.monotonic() + 10
-        while time.monotonic() < end and phone.elements(r"^Take control$")[0]:
-            time.sleep(0.5)
-        phone.shot("rc-3-after-take-control")
-        if phone.elements(r"^Take control$")[0]:
+        if not wait_phone_strip(phone, False, 10):
+            phone.shot("rc-3-after-take-control")
             raise Failure("the strip did not go away within 10 s of Take control")
+        phone.shot("rc-3-after-take-control")
     else:
         log("nobody took the lease while the phone was gone: it controls the terminal again without a question")
     before = len(fake_key_lines(config))
@@ -608,22 +760,31 @@ def step_recontrol(gui, ctx):
 
 
 def step_keyboard(gui, ctx):
-    """The soft keyboard closes when the terminal view closes. Opens the Claude terminal from the Workbench (the keyboard comes
-    up with it), then chooses Remote in the rail, which replaces the terminal view; the keyboard must go away."""
+    """The soft keyboard closes when the terminal view closes. Opens the Claude terminal (the keyboard comes up with it),
+    then leaves the terminal view (Back on PhoneShell or Remote/Machines tab); the keyboard must go away."""
     phone = ctx["phone"]
     phone.ensure_automation()
-    phone.tap_element(r"^Workbench$", 30, after=2)
-    phone.tap_element(r"Claude Code", 30, after=5)
-    if phone.wait_element(r"^S-Tab$", 20) is None:
+    if phone.wait_element(TOUCH_KEY_PATTERN, 4) is None:
+        if phone.wait_element(r"Claude Code", 4) is None:
+            phone.tap_element(SESSIONS_TAB_PATTERN, 30, after=2)
+        phone.tap_element(r"Claude Code", 30, after=5)
+    if phone.wait_element(TOUCH_KEY_PATTERN, 20) is None:
         phone.shot("failure-no-terminal")
         raise Failure("the phone did not open the Claude terminal")
+    # Tap the terminal canvas if the keyboard is not already up.
+    if not keyboard_shown(phone):
+        width, height, _ = geometry(phone)
+        phone.tap(width // 2, height // 2)
     end = time.monotonic() + 10
     while time.monotonic() < end and not keyboard_shown(phone):
         time.sleep(0.5)
     phone.shot("kb-1-terminal-with-keyboard")
     if not keyboard_shown(phone):
         raise Failure("precondition: the soft keyboard is not up on the terminal view")
-    phone.tap_element(r"^Remote$", 10, after=0)   # the rail's Remote entry: the terminal view goes away
+    if phone.elements(MACHINES_TAB_PATTERN)[0]:
+        phone.tap_element(MACHINES_TAB_PATTERN, 10, after=0)
+    else:
+        phone.run("shell", "input", "keyevent", "KEYCODE_BACK")
     end = time.monotonic() + 8
     while time.monotonic() < end and keyboard_shown(phone):
         time.sleep(0.5)
@@ -661,10 +822,11 @@ def step_restart_editor(gui, ctx):
     phone.run("shell", "am", "start", "-n", phone.activity)
     time.sleep(1)
     phone.ensure_automation()
-    if phone.wait_element(r"^(Esc|S-Tab)$", 4) is None:  # not in the terminal yet
-        if phone.wait_element(r"^Workbench$", 3) is None:
+    if phone.wait_element(TOUCH_KEY_PATTERN, 4) is None:  # not in the terminal yet
+        if phone.wait_element(SESSIONS_TAB_PATTERN, 3) is None:
             open_alpha(gui, ctx)
-        phone.tap_element(r"^Workbench$", 30, after=3)
+        if phone.wait_element(r"Claude Code", 4) is None:
+            phone.tap_element(SESSIONS_TAB_PATTERN, 30, after=3)
         phone.tap_element(r"Claude Code", 30, after=8)
     # A rig restart ends the terminal's process ("Session ended" with a Restart button at the top right).
     if not phone.tap_element(r"^Restart$", 3, after=6, required=False):
@@ -709,16 +871,16 @@ def step_restart_editor(gui, ctx):
     typed = wait_fake(lambda lines: "TEXT a" in lines[before:], "the text typed after the restart", 60)
     log("first key reached the fake %.1f s after the editor was ready" % (typed - ready))
     phone.shot("rs-3-after-typed")
-    # And the list works: back to the Remote list shows Alpha, which opens again to the same terminal.
+    # And the list works: back to the Machines/Remote list shows Alpha, which opens again to the same terminal.
     phone.run("shell", "input", "keyevent", "KEYCODE_BACK")
     time.sleep(1.5)
-    if phone.wait_element(r"^Alpha ", 3) is None:
-        phone.tap_element(r"^Remote$", 20, after=2)
-    if phone.wait_element(r"^Alpha ", 30) is None:
+    if phone.wait_element(r"^Alpha( |$)", 3) is None:
+        open_machines_tab(phone, 20)
+    if phone.wait_element(r"^Alpha( |$)", 30) is None:
         phone.shot("failure-no-alpha-after")
-        raise Failure("the phone's Remote list does not show Alpha after the restart")
+        raise Failure("the phone's Machines/Remote list does not show Alpha after the restart")
     phone.shot("rs-4-list")
-    phone.tap_element(r"^Alpha ", 30, after=6)
+    phone.tap_element(r"^Alpha( |$)", 30, after=6)
     phone.shot("rs-5-reopened")
     log("restart-resume: online %.1f s, first key %.1f s after the editor was ready" % (online - ready, typed - ready))
 

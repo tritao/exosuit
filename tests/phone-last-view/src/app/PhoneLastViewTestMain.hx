@@ -121,17 +121,6 @@ class PhoneLastViewTestMain {
 		var source = new PhoneSource(client);
 		var lastView = new PhoneLastView(files, source, app, clock);
 		var root:haxeon.ui.core.RenderNode = null;
-		// With HAXEON_UI_VERIFY_RETENTION (scripts/test.sh sets it) every frame is compared with a fresh build. The frame after
-		// the Workbench page is selected at phone width differs (the editor tab strip is 26 px wider in the retained tree), with
-		// no terminal open and nothing of this change on screen: an open bug of the phone layout, not what this suite checks.
-		// It is counted and reported here; any difference once the terminal is being restored fails the suite as usual.
-		var pageSwitchDifferences = 0;
-		app.ui.onRetentionMismatch = function(difference) {
-			var restoring = false;
-			for (tab in app.host.allTerminalTabs()) if (tab.resourceId == "shared") restoring = true;
-			if (restoring) throw difference;
-			pageSwitchDifferences++;
-		};
 		function pane():Null<ui.TerminalPane> {
 			for (tab in app.host.allTerminalTabs())
 				if (tab.remote && !tab.disposed && tab.resourceId == "shared" && Std.isOfType(tab.panel, ui.TerminalPane)) return cast tab.panel;
@@ -241,7 +230,7 @@ class PhoneLastViewTestMain {
 		}
 		app.detachWorkbench(client);
 		app.dispose(); client.dispose(); connection.close(); server.close();
-		Sys.println("ok: " + label + (pageSwitchDifferences == 0 ? "" : " (known: " + pageSwitchDifferences + " retained-tree difference on the Workbench page switch, before the terminal opened)"));
+		Sys.println("ok: " + label);
 	}
 }
 

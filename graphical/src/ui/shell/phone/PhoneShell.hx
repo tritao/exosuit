@@ -2,8 +2,9 @@ package ui.shell.phone;
 
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutStyle.LayoutDistribution;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.LayoutStyle.LayoutDistribution;
+import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.widgets.KeyedView;
@@ -13,25 +14,32 @@ import haxeon.ui.widgets.layout.Stack;
 import haxeon.ui.widgets.layout.Stack.StackChild;
 import haxeon.ui.widgets.navigation.BottomBar;
 import haxeon.ui.widgets.navigation.BottomBar.BottomBarItem;
-import haxeon.ui.widgets.navigation.BottomSheet;
-import haxeon.ui.widgets.navigation.ChoiceList.ChoiceItem;
-import haxeon.ui.widgets.navigation.ChoiceList;
 import haxeon.ui.widgets.navigation.NavigationController;
 import haxeon.ui.widgets.navigation.NavigationController.NavigationEntry;
 import haxeon.ui.widgets.navigation.NavigationStack;
-import haxeon.ui.widgets.navigation.Snackbar;
 import haxeon.ui.widgets.text.TextField;
 import ui.ExosuitApp;
+import ui.UiEditorTabs;
 import ui.shell.Shell;
+import ui.shell.phone.PhoneSheet;
+import ui.shell.phone.PhoneSheet.PhoneChoiceItem;
+import ui.shell.phone.PhoneSheet.PhoneChoiceList;
+import ui.shell.phone.PhoneSheet.PhoneSheetAction;
+import workspace.client.MachinesPanelSource;
+import workspace.client.MachinesPanelSource.PairedMachineCard;
+import workspace.service.MachineDirectoryProtocol;
 import workspace.sessions.SessionIndex.SessionEntry;
 import workspace.sessions.SessionIndex.SessionKind;
 import workspace.sessions.SessionIndex.SessionSectioning;
+import workspace.sessions.SessionIndex.SessionState;
 
 private typedef Sheet = {
 	key:String,
 	title:String,
 	content:Void->View,
-	?closed:Void->Void
+	?closed:Void->Void,
+	?headerAction:Void->Null<PhoneSheetAction>,
+	?footerAction:Void->Null<PhoneSheetAction>
 }
 
 private typedef Snack = {
@@ -58,6 +66,7 @@ class PhoneShell implements Shell implements PhoneHost {
 	public static var remoteMachines:Null<workspace.client.MachinesPanelSource>;
 
 	static inline final SESSION_PREFIX = "session:";
+	static inline final DOC_PREFIX = "doc:";
 	static inline final SNACK_SECONDS = 4.0;
 
 	final app:ExosuitApp;
@@ -71,18 +80,33 @@ class PhoneShell implements Shell implements PhoneHost {
 	var sheet:Null<Sheet>;
 	var snack:Null<Snack>;
 	var renameText = "";
+	/** Whether the next pending session open should replace the currently pushed session screen. */
+	var pendingReplaceTop:Bool = false;
 	/** The pushed session screens whose view was a tab's when pushed: the screen goes when that tab closes. */
 	final tabScreens:Map<String, View> = [];
+	/** Open document/image views keyed by ShellView.id so focus() and shell swaps can reopen them. */
+	final docScreens:Map<String, ShellView> = [];
+	/** Last observed active workspace id for syncing cold-start workspace restores before the user picks a scope. */
+	var lastCurrentWorkspace:Null<String>;
+	/** True once the user explicitly chose "All workspaces" or opened a session from AllSessionsScreen. */
+	var explicitAllWorkspaces:Bool = false;
 
 	public function new(app:ExosuitApp) {
 		this.app = app;
 		phoneCore = new PhoneCore(app);
 		phoneState = new PhoneState();
 		phoneState.workspace = phoneCore.currentWorkspace();
+		lastCurrentWorkspace = phoneState.workspace;
 		sessionsScreen = new SessionsScreen(this);
 		allScreen = new AllSessionsScreen(this);
 		machinesScreen = new MachinesScreen(this, function() return remoteMachines);
-		controller = new NavigationController(rootFor("sessions"));
+		// Fresh install (0 paired machines) or pending pairing link starts on Machines with pairing expanded (P0-11).
+		var rm = remoteMachines;
+		if (rm != null && (rm.pairedMachines().length == 0 || rm.hasPrefillUrl())) {
+			tab = "machines";
+			machinesScreen.openPairing();
+		}
+		controller = new NavigationController(rootFor(tab));
 		app.shellBack = handleBack;
 	}
 
@@ -94,55 +118,149 @@ class PhoneShell implements Shell implements PhoneHost {
 
 	// ---- Shell
 
+	static function normalizeTab(id:String):String
+		return id == "workbench" ? "sessions" : id == "remote-access" ? "machines" : id;
+
 	public function open(view:ShellView):Void {
-		if (isTab(view.id)) {
-			showTab(view.id == "workbench" ? "sessions" : view.id);
+		var mapped = normalizeTab(view.id);
+		if (isTab(mapped)) {
+			if (mapped == "machines" && remoteMachines != null && remoteMachines.hasPrefillUrl())
+				machinesScreen.openPairing();
+			showTab(mapped);
+			return;
+		}
+		if (view.document == true) {
+			docScreens.set(view.id, view);
+			pushDocument(view);
 			return;
 		}
 		pushSession(view.id, view.title, entryOf(view.id), view.build());
 	}
 
 	public function focus(id:String):Void {
-		if (isTab(id)) {
-			showTab(id == "workbench" ? "sessions" : id);
+		var mapped = normalizeTab(id);
+		if (isTab(mapped)) {
+			if (mapped == "machines" && remoteMachines != null && remoteMachines.hasPrefillUrl())
+				machinesScreen.openPairing();
+			showTab(mapped);
 			return;
 		}
-		var wanted = SESSION_PREFIX + id;
-		for (entry in controller.entries) if (entry.id == wanted) {
-			while (controller.top.id != wanted && controller.pop()) {}
+		var wantedSession = SESSION_PREFIX + id;
+		var wantedDoc = DOC_PREFIX + id;
+		for (entry in controller.entries) if (entry.id == wantedSession || entry.id == wantedDoc) {
+			while (controller.top.id != entry.id) {
+				var popped = controller.top.id;
+				if (!controller.pop()) break;
+				tabScreens.remove(popped);
+			}
 			app.requestFrame();
 			return;
 		}
+		var doc = docScreens.get(id);
+		if (doc == null) doc = app.shellViews.get(id);
+		if (doc != null && doc.document == true) {
+			pushDocument(doc);
+			return;
+		}
 		var found = entryOf(id);
-		if (found != null) openSession(found);
+		if (found != null) {
+			openSession(found);
+			return;
+		}
+		var livePanel = phoneCore.existingPanel(id);
+		if (livePanel != null) {
+			var title = phoneCore.existingTitle(id);
+			pushSession(id, title == null ? id : title, null, livePanel);
+		}
 	}
 
 	public function close(id:String):Void {
-		if (controller.top.id == SESSION_PREFIX + id) controller.pop();
+		docScreens.remove(id);
+		tabScreens.remove(SESSION_PREFIX + id);
+		var top = controller.top.id;
+		if (top == SESSION_PREFIX + id || top == DOC_PREFIX + id) {
+			dismissKeyboard();
+			controller.pop();
+		}
 		app.requestFrame();
 	}
 
 	public function focusedView():Null<String> {
 		var top = controller.top.id;
 		if (StringTools.startsWith(top, SESSION_PREFIX)) return top.substr(SESSION_PREFIX.length);
+		if (StringTools.startsWith(top, DOC_PREFIX)) return top.substr(DOC_PREFIX.length);
 		return tab == "sessions" ? null : tab;
 	}
 
 	public function notice(text:String, ?actionLabel:String, ?action:Void->Void):Void {
 		snack = {text: text, label: actionLabel, action: action, until: Sys.time() + SNACK_SECONDS};
-		app.shellRedrawAt = Sys.time() + SNACK_SECONDS + 0.05;
+		scheduleRedraw(Sys.time() + SNACK_SECONDS + 0.05);
 		app.requestFrame();
 	}
 
-	/** notice() for build(): the frame being built shows it, and requestFrame's tick may not be written in a tracked build. */
-	function noticeFromBuild(text:String):Void {
-		snack = {text: text, label: null, action: null, until: Sys.time() + SNACK_SECONDS};
-		app.shellRedrawAt = Sys.time() + SNACK_SECONDS + 0.05;
-		app.scheduleFrame();
+	function scheduleRedraw(deadline:Float):Void {
+		if (deadline <= 0.0) return;
+		if (app.shellRedrawAt <= 0.0 || deadline < app.shellRedrawAt) app.shellRedrawAt = deadline;
+	}
+
+	/** Syncs the workspace scope when cold-start restore opens a saved workspace before the user picks a scope. */
+	public function restoreWorkspaceScope(workspaceId:String):Void {
+		if (explicitAllWorkspaces || phoneState.workspace != null) return;
+		phoneState.workspace = workspaceId;
+		lastCurrentWorkspace = workspaceId;
+		syncRoot();
+		app.requestFrame();
+	}
+
+	/** Background polling moved out of tracked build() (P1-17). Called from ExosuitApp.pollBackground(). */
+	public function poll():Void {
+		var currentWs = phoneCore.currentWorkspace();
+		if (lastCurrentWorkspace == null && currentWs != null && phoneState.workspace == null && !explicitAllWorkspaces) {
+			phoneState.workspace = currentWs;
+			app.requestFrame();
+		}
+		lastCurrentWorkspace = currentWs;
+		var scoped = phoneState.workspace;
+		if (scoped != null && currentWs == null && phoneCore.machineOnline()) {
+			var known = false;
+			for (ws in phoneCore.workspaces()) if (ws.id == scoped) { known = true; break; }
+			if (!known) {
+				phoneState.workspace = null;
+				app.requestFrame();
+			}
+		}
+		dropClosedSession(false);
+		syncRoot();
+		var made = phoneCore.pollNew();
+		if (made != null) pushSession(made.id, made.title, entryOf(made.id), made.view);
+		var waited = phoneCore.pollPending();
+		if (waited != null) {
+			var replace = pendingReplaceTop;
+			pendingReplaceTop = false;
+			if (replace) replaceSession(waited.entry.id, waited.entry.name, waited.entry, waited.view);
+			else pushSession(waited.entry.id, waited.entry.name, waited.entry, waited.view);
+		}
+		var failed = phoneCore.takeFailure();
+		if (failed != null) {
+			pendingReplaceTop = false;
+			notice(failed);
+		}
+		var now = Sys.time();
+		var message = snack;
+		if (message != null) {
+			if (now > message.until) {
+				snack = null;
+				app.requestFrame();
+			} else {
+				scheduleRedraw(message.until + 0.05);
+			}
+		}
+		var deadline = phoneCore.nextDeadline();
+		if (deadline > 0.0) scheduleRedraw(deadline);
 	}
 
 	public function choose(title:String, choices:Array<ShellChoice>, selected:Array<String>, multi:Bool, done:Array<String>->Void):Void {
-		var items:Array<ChoiceItem> = [for (choice in choices) {id: choice.id, label: choice.label, detail: choice.detail, depth: choice.depth}];
+		var items:Array<PhoneChoiceItem> = [for (choice in choices) {id: choice.id, label: choice.label, detail: choice.detail, depth: choice.depth}];
 		var chosen = selected.copy();
 		showChoices("shell-choose", title, items, function() return chosen, multi, function(ids) {
 			chosen = ids;
@@ -150,44 +268,47 @@ class PhoneShell implements Shell implements PhoneHost {
 				closeSheet(false);
 				done(ids);
 			}
-		}, multi ? function() done(chosen) : null);
+		}, multi ? function() done(chosen) : null, items.length > 8);
 	}
 
+	inline function keyboardOpen():Bool
+		return app.hostContext != null && app.hostContext.keyboardBottom > 0.0;
+
 	public function build():View {
-		dropClosedSession(true);
-		syncRoot();
-		var made = phoneCore.pollNew();
-		if (made != null) pushSession(made.id, made.title, entryOf(made.id), made.view, true);
-		var waited = phoneCore.pollPending();
-		if (waited != null) pushSession(waited.entry.id, waited.entry.name, waited.entry, waited.view, true);
-		var failed = phoneCore.takeFailure();
-		if (failed != null) noticeFromBuild(failed);
+		PhoneUi.syncTheme(app.theme.tokens, app.darkPalette);
 		// ExosuitApp already lays the shell out inside the safe area; insetting the bar again would pad it twice (and
 		// make it grow while the keyboard is up).
 		BottomBar.defaultBottomInset = 0.0;
 		var page = new NavigationStack("phone-stack", controller, grow());
 		var main:Array<KeyedView> = [new KeyedView("stack", page)];
-		if (controller.depth == 1) main.push(new KeyedView("bar", bottomBar()));
+		if (controller.depth == 1 && !keyboardOpen()) main.push(new KeyedView("bar", bottomBar()));
 		var layers = [new StackChild("main", new haxeon.ui.widgets.layout.Column("phone-main", main, grow()), 0.0, 0.0, 0, LayoutAxis.grow(), LayoutAxis.grow())];
 		var current = sheet;
-		if (current != null)
-			layers.push(new StackChild("sheet", new BottomSheet("phone-sheet-" + current.key, current.title, current.content(), function() closeSheet(true)), 0.0, 0.0, 10,
-				LayoutAxis.grow(), LayoutAxis.grow()));
-		var message = snack;
-		if (message != null) {
-			if (Sys.time() > message.until) snack = null;
-			else layers.push(new StackChild("snack", snackbar(message), 0.0, 0.0, 20, LayoutAxis.grow(), LayoutAxis.grow()));
+		if (current != null) {
+			var hFn = current.headerAction;
+			var fFn = current.footerAction;
+			var hAction = hFn == null ? null : hFn();
+			var fAction = fFn == null ? null : fFn();
+			layers.push(new StackChild("sheet",
+				new PhoneSheet(current.key, current.title, current.content(), function() closeSheet(true), app.viewportHeight, hAction, fAction),
+				0.0, 0.0, 10, LayoutAxis.grow(), LayoutAxis.grow()));
 		}
+		var message = snack;
+		if (message != null && Sys.time() <= message.until)
+			layers.push(new StackChild("snack", snackbar(message), 0.0, 0.0, 20, LayoutAxis.grow(), LayoutAxis.grow()));
 		return new Stack("phone-layers", layers, grow());
 	}
 
 	public function dispose():Void {
+		tabScreens.clear();
 		app.shellBack = null;
 	}
 
 	// ---- PhoneHost
 
 	public function openSession(entry:SessionEntry):Void {
+		if (phoneState.workspace == null) explicitAllWorkspaces = true;
+		pendingReplaceTop = false;
 		var view = phoneCore.open(entry);
 		var failed = view == null ? phoneCore.takeFailure() : null;
 		if (view != null) pushSession(entry.id, entry.name, entry, view);
@@ -195,20 +316,160 @@ class PhoneShell implements Shell implements PhoneHost {
 		app.requestFrame();
 	}
 
+	public function switchSession(currentId:Null<String>):Void {
+		var entries = phoneCore.index().entries;
+		var attention:Array<SessionEntry> = [];
+		var byId:Map<String, SessionEntry> = [];
+		for (e in entries) {
+			byId.set(e.id, e);
+			if (e.state == SessionState.Attention && e.id != currentId) attention.push(e);
+		}
+		var recent:Array<SessionEntry> = [];
+		var seen:Map<String, Bool> = [];
+		for (e in attention) seen.set(e.id, true);
+		for (id in phoneState.recentSessionIds) {
+			var e = byId.get(id);
+			if (e != null && !seen.exists(e.id)) {
+				seen.set(e.id, true);
+				recent.push(e);
+			}
+		}
+		var remaining = [for (e in entries) if (!seen.exists(e.id)) e];
+		remaining.sort(function(a, b) return a.lastActive > b.lastActive ? -1 : a.lastActive < b.lastActive ? 1 : 0);
+		for (e in remaining) recent.push(e);
+
+		var items:Array<PhoneChoiceItem> = [];
+		var lookup:Map<String, SessionEntry> = [];
+		if (attention.length > 0) {
+			items.push({id: "hdr-attention", label: "Needs you", header: true});
+			for (e in attention) {
+				lookup.set(e.id, e);
+				items.push({
+					id: e.id,
+					label: e.name,
+					detail: SessionList.whereLine(e),
+					icon: SessionList.kindIcon(e.kind),
+					badge: "Needs you",
+					badgeTone: "attention"
+				});
+			}
+		}
+		if (recent.length > 0) {
+			items.push({id: "hdr-recent", label: "Recent sessions", header: true});
+			for (e in recent) {
+				lookup.set(e.id, e);
+				items.push({
+					id: e.id,
+					label: e.name,
+					detail: SessionList.whereLine(e),
+					icon: SessionList.kindIcon(e.kind),
+					badge: e.state == SessionState.Working ? "Working" : e.state == SessionState.Attention ? "Needs you" : null,
+					badgeTone: e.state == SessionState.Attention ? "attention" : "working"
+				});
+			}
+		}
+		if (lookup.keys().hasNext()) {
+			showChoices("switch-session", "Switch session", items, function() return currentId == null ? [] : [currentId], false, function(ids) {
+				if (ids.length == 0) return;
+				var target = lookup.get(ids[0]);
+				closeSheet(false);
+				if (target == null || target.id == currentId) return;
+				var view = phoneCore.open(target);
+				var failed = view == null ? phoneCore.takeFailure() : null;
+				if (view != null) {
+					replaceSession(target.id, target.name, target, view);
+				} else {
+					pendingReplaceTop = true;
+					notice(failed != null ? failed : "Opening " + target.workspaceName + "…");
+				}
+				app.requestFrame();
+			}, null, items.length > 8);
+		} else {
+			notice("No other sessions available.");
+		}
+	}
+
 	public function chooseScope():Void {
-		var items:Array<ChoiceItem> = [{id: "*", label: "All workspaces", detail: "on " + phoneCore.machineName()}];
+		var rm = remoteMachines;
+		var paired = rm == null ? null : rm.pairedMachines();
+		if (rm != null && paired != null && paired.length > 0) {
+			var items:Array<PhoneChoiceItem> = [];
+			var actions:Map<String, Void->Void> = [];
+			var activeMachines = [for (m in paired) if (m.refusal == null) m];
+			var single = activeMachines.length <= 1;
+			for (machine in activeMachines) {
+				var mId = machine.machineId, dId = machine.deviceId;
+				if (!single) {
+					items.push({
+						id: "hdr:" + mId + ":" + dId,
+						label: machine.name,
+						detail: machine.online ? "online" : "offline",
+						header: true
+					});
+				}
+				var allKey = "all:" + mId + ":" + dId;
+				items.push({
+					id: allKey,
+					label: "All workspaces",
+					detail: single ? ("on " + machine.name + (machine.online ? "" : " (offline)")) : null,
+					icon: IconName.Cube
+				});
+				actions.set(allKey, function() {
+					rm.selectMachine(mId, dId);
+					scopeTo(null);
+				});
+				if (machine.workspaces != null) {
+					for (ws in machine.workspaces) {
+						var wsId = ws.workspace;
+						var wsKey = "ws:" + mId + ":" + dId + ":" + wsId;
+						items.push({
+							id: wsKey,
+							label: ws.name,
+							detail: ws.status == MachineDirectoryProtocol.RUNNING ? "running" : "idle",
+							icon: IconName.FolderClosed,
+							depth: single ? 0 : 1
+						});
+						actions.set(wsKey, function() {
+							rm.openMachineWorkspace(mId, dId, wsId);
+							scopeTo(wsId);
+						});
+					}
+				}
+			}
+			var selectedId = function():Array<String> {
+				if (phoneState.workspace == null) {
+					for (m in activeMachines) if (m.name == phoneCore.machineName()) return ["all:" + m.machineId + ":" + m.deviceId];
+					return [];
+				}
+				for (m in activeMachines) if (m.workspaces != null) for (ws in m.workspaces)
+					if (ws.workspace == phoneState.workspace) return ["ws:" + m.machineId + ":" + m.deviceId + ":" + ws.workspace];
+				return [];
+			};
+			showChoices("scope", single ? phoneCore.machineName() : "Switch workspace", items, selectedId, false, function(ids) {
+				if (ids.length == 0) return;
+				var run = actions.get(ids[0]);
+				if (run != null) run();
+			}, null, items.length > 7);
+			return;
+		}
+		var items:Array<PhoneChoiceItem> = [{id: "*", label: "All workspaces", detail: "on " + phoneCore.machineName(), icon: IconName.Cube}];
 		for (workspace in phoneCore.workspaces())
-			items.push({id: "ws:" + workspace.id, label: workspace.name, detail: phoneCore.workspaceRunning(workspace.id) ? "running" : "idle"});
+			items.push({id: "ws:" + workspace.id, label: workspace.name, detail: phoneCore.workspaceRunning(workspace.id) ? "running" : "idle", icon: IconName.FolderClosed});
 		showChoices("scope", phoneCore.machineName(), items, function() return [phoneState.workspace == null ? "*" : "ws:" + phoneState.workspace], false,
 			function(ids) {
 				if (ids.length == 0) return;
 				scopeTo(ids[0] == "*" ? null : ids[0].substr(3));
-			});
+			}, null, items.length > 7);
 	}
 
 	public function scopeTo(workspaceId:Null<String>):Void {
 		closeSheet(false);
-		if (workspaceId != phoneState.workspace) phoneState.groups = [];
+		explicitAllWorkspaces = workspaceId == null;
+		if (workspaceId != phoneState.workspace) {
+			phoneState.groups = [];
+			phoneState.sessionsSearchText = "";
+			phoneState.sessionsSearchOpen = false;
+		}
 		phoneState.workspace = workspaceId;
 		if (workspaceId != null) phoneCore.openWorkspace(workspaceId);
 		showTab("sessions");
@@ -216,7 +477,7 @@ class PhoneShell implements Shell implements PhoneHost {
 
 	public function chooseGroups():Void {
 		var nodes = groupNodes();
-		var items:Array<ChoiceItem> = [for (node in nodes) {id: node.id, label: node.name, depth: node.depth}];
+		var items:Array<PhoneChoiceItem> = [for (node in nodes) {id: node.id, label: node.name, depth: node.depth}];
 		showChoices("groups", "Group", items, function() return phoneState.groups, true, function(ids) {
 			var before = phoneState.groups;
 			var result = ids.copy();
@@ -228,27 +489,28 @@ class PhoneShell implements Shell implements PhoneHost {
 	}
 
 	public function chooseKinds():Void {
-		var items:Array<ChoiceItem> = [
-			{id: "claude", label: "Claude"},
-			{id: "codex", label: "Codex"},
-			{id: "antigravity", label: "Antigravity"},
-			{id: "opencode", label: "OpenCode"},
-			{id: "terminal", label: "Terminal"},
-			{id: "chat", label: "Chat"}
+		var items:Array<PhoneChoiceItem> = [
+			{id: "claude", label: "Claude", icon: SessionList.kindIcon(SessionKind.Claude)},
+			{id: "codex", label: "Codex", icon: SessionList.kindIcon(SessionKind.Codex)},
+			{id: "antigravity", label: "Antigravity", icon: SessionList.kindIcon(SessionKind.Antigravity)},
+			{id: "opencode", label: "OpenCode", icon: SessionList.kindIcon(SessionKind.OpenCode)},
+			{id: "terminal", label: "Terminal", icon: SessionList.kindIcon(SessionKind.Terminal)},
+			{id: "chat", label: "Chat", icon: SessionList.kindIcon(SessionKind.Chat)}
 		];
 		showChoices("kinds", "Kind", items, function() return [for (k in phoneState.kinds) (k : String)], true, function(ids) {
 			phoneState.kinds = [for (id in ids) (cast id : SessionKind)];
-		});
+		}, null, false);
 	}
 
 	public function chooseWorkspaces():Void {
-		var items:Array<ChoiceItem> = [for (workspace in phoneCore.workspaces()) {id: workspace.id, label: workspace.name}];
+		var items:Array<PhoneChoiceItem> = [for (workspace in phoneCore.workspaces()) {id: workspace.id, label: workspace.name, icon: IconName.FolderClosed}];
 		showChoices("workspaces", "Workspace", items, function() return phoneState.workspaces, true, function(ids) phoneState.workspaces = ids);
 	}
 
 	public function chooseSectioning(all:Bool):Void {
-		var options = all ? [SessionSectioning.State, SessionSectioning.Workspace, SessionSectioning.Group, SessionSectioning.Day, SessionSectioning.None] : [SessionSectioning.Group, SessionSectioning.State, SessionSectioning.Day, SessionSectioning.None];
-		var items:Array<ChoiceItem> = [for (option in options) {id: PhoneState.sectioningLabel(option), label: capital(PhoneState.sectioningLabel(option))}];
+		var options = all ? [SessionSectioning.State, SessionSectioning.Workspace, SessionSectioning.Group, SessionSectioning.Day, SessionSectioning.None]
+			: [SessionSectioning.Group, SessionSectioning.State, SessionSectioning.Day, SessionSectioning.None];
+		var items:Array<PhoneChoiceItem> = [for (option in options) {id: PhoneState.sectioningLabel(option), label: capital(PhoneState.sectioningLabel(option))}];
 		var current = all ? phoneState.allSectioning : phoneState.sessionsSectioning;
 		showChoices("sections-" + (all ? "all" : "ws"), "Sections", items, function() return [PhoneState.sectioningLabel(current)], false, function(ids) {
 			if (ids.length == 0) return;
@@ -256,15 +518,15 @@ class PhoneShell implements Shell implements PhoneHost {
 				if (all) phoneState.allSectioning = option; else phoneState.sessionsSectioning = option;
 			}
 			closeSheet(false);
-		});
+		}, null, false);
 	}
 
 	public function sessionMenu(entry:SessionEntry):Void {
-		var items:Array<ChoiceItem> = [
-			{id: "rename", label: "Rename"},
-			{id: "restart", label: "Restart"},
-			{id: "stop", label: "Stop"},
-			{id: "move", label: "Move to group"}
+		var items:Array<PhoneChoiceItem> = [
+			{id: "rename", label: "Rename", icon: IconName.Sliders},
+			{id: "restart", label: "Restart", icon: IconName.Reset},
+			{id: "move", label: "Move to group", icon: IconName.FolderClosed},
+			{id: "stop", label: "Stop", icon: IconName.Stop, destructive: true}
 		];
 		showChoices("session-menu", entry.name, items, function() return [], false, function(ids) {
 			if (ids.length == 0) return;
@@ -273,8 +535,143 @@ class PhoneShell implements Shell implements PhoneHost {
 		}, null, false);
 	}
 
+	public function terminalMenu(title:String, entry:Null<SessionEntry>, pane:ui.TerminalPane):Void {
+		var items:Array<PhoneChoiceItem> = [{id: "copy-visible", label: "Copy visible output", icon: IconName.Copy}];
+		if (pane.canManualReconnect()) items.push({id: "reconnect", label: "Reconnect", icon: IconName.Reset});
+		var operable = entry != null && phoneCore.canOperate(entry);
+		if (operable) {
+			items.push({id: "rename", label: "Rename", icon: IconName.Sliders});
+			items.push({id: "restart", label: "Restart", icon: IconName.Reset});
+			items.push({id: "move", label: "Move to group", icon: IconName.FolderClosed});
+			items.push({id: "stop", label: "Stop", icon: IconName.Stop, destructive: true});
+		}
+		showChoices("terminal-menu", title, items, function() return [], false, function(ids) {
+			if (ids.length == 0) return;
+			closeSheet(false);
+			switch ids[0] {
+				case "copy-visible":
+					var text = pane.visibleText();
+					if (text.length == 0) notice("No visible output to copy.");
+					else {
+						app.ui.clipboard.writeText(text);
+						notice("Copied visible output");
+					}
+				case "reconnect":
+					pane.reconnectNow();
+					notice("Reconnecting…");
+				default:
+					if (entry != null) sessionAction(entry, ids[0]);
+			}
+		}, null, false);
+	}
+
+	public function machineMenu(devices:MachinesPanelSource, machine:PairedMachineCard):Void {
+		var machineId = machine.machineId, deviceId = machine.deviceId;
+		var items:Array<PhoneChoiceItem> = [
+			{id: "sessions", label: "All sessions on " + PhoneUi.clip(machine.name, 22), icon: IconName.Terminal},
+			{id: "retry", label: "Retry connection", icon: IconName.Reset},
+			{id: "forget", label: "Forget machine", icon: IconName.Trash, destructive: true}
+		];
+		showChoices("machine-menu", machine.name, items, function() return [], false, function(ids) {
+			if (ids.length == 0) return;
+			closeSheet(false);
+			switch ids[0] {
+				case "sessions":
+					devices.selectMachine(machineId, deviceId);
+					scopeTo(null);
+				case "retry":
+					devices.retryMachine(machineId, deviceId);
+					notice("Reconnecting to " + machine.name + "…");
+				case "forget":
+					confirmForgetMachine(devices, machine);
+				default:
+			}
+		}, null, false);
+	}
+
+	function confirmForgetMachine(devices:MachinesPanelSource, machine:PairedMachineCard):Void {
+		var machineId = machine.machineId, deviceId = machine.deviceId;
+		var items:Array<PhoneChoiceItem> = [
+			{id: "confirm", label: "Forget " + PhoneUi.clip(machine.name, 24), detail: "Remove saved pairing keys from this device", icon: IconName.Trash, destructive: true},
+			{id: "cancel", label: "Cancel"}
+		];
+		showChoices("machine-forget-confirm", "Forget " + machine.name + "?", items, function() return [], false, function(ids) {
+			closeSheet(false);
+			if (ids.length > 0 && ids[0] == "confirm") {
+				devices.forget(machineId, deviceId);
+				notice("Forgot " + machine.name);
+				app.requestFrame();
+			}
+		}, null, false);
+	}
+
+	public function documentMenu(title:String, path:Null<String>, readContents:Null<Void->String>, onRefresh:Null<Void->Void>):Void {
+		var wrapped = app.application.settings.current.wordWrap;
+		var items:Array<PhoneChoiceItem> = [
+			{id: "wrap", label: "Wrap lines", detail: wrapped ? "On" : "Off", icon: IconName.Sliders}
+		];
+		if (path != null && path.length > 0)
+			items.push({id: "copy-path", label: "Copy path", detail: PhoneUi.clip(path, 40), icon: IconName.Copy});
+		if (readContents != null)
+			items.push({id: "copy-contents", label: "Copy contents", icon: IconName.Copy});
+		if (onRefresh != null)
+			items.push({id: "refresh", label: "Refresh", icon: IconName.Reset});
+		showChoices("doc-menu", title, items, function() return wrapped ? ["wrap"] : [], false, function(ids) {
+			if (ids.length == 0) return;
+			closeSheet(false);
+			switch ids[0] {
+				case "wrap":
+					var next = !app.application.settings.current.wordWrap;
+					app.application.settings.store.set("editor/display/word_wrap", haxeon.ui.properties.PropertyValue.Bool(next));
+					notice(next ? "Line wrap enabled" : "Line wrap disabled");
+					app.requestFrame();
+				case "copy-path":
+					if (path != null) {
+						app.ui.clipboard.writeText(path);
+						notice("Copied path");
+					}
+				case "copy-contents":
+					if (readContents != null) {
+						var text = readContents();
+						if (text == null || text.length == 0) notice("Nothing to copy.");
+						else {
+							app.ui.clipboard.writeText(text);
+							notice("Copied contents");
+						}
+					}
+				case "refresh":
+					if (onRefresh != null) {
+						onRefresh();
+						notice("Refreshing…");
+					}
+				default:
+			}
+		}, null, false);
+	}
+
+	public function clearFilters():Void {
+		phoneState.groups = [];
+		phoneState.kinds = [];
+		phoneState.workspaces = [];
+		phoneState.text = "";
+		phoneState.sessionsSearchText = "";
+		phoneState.sessionsSearchOpen = false;
+		app.requestFrame();
+	}
+
 	public function newSession():Void {
 		var wanted = phoneState.workspace;
+		if (wanted == null) {
+			wanted = phoneCore.currentWorkspace();
+			if (wanted == null) {
+				var allWs = phoneCore.workspaces();
+				if (allWs.length == 1) wanted = allWs[0].id;
+				else if (allWs.length > 1) {
+					chooseScope();
+					return;
+				}
+			}
+		}
 		if (wanted == null || phoneCore.currentWorkspace() != wanted) {
 			if (wanted == null) notice("Choose a workspace first");
 			else {
@@ -283,23 +680,47 @@ class PhoneShell implements Shell implements PhoneHost {
 			}
 			return;
 		}
-		var items:Array<ChoiceItem> = [{id: "claude", label: "Claude"}, {id: "codex", label: "Codex"}, {id: "antigravity", label: "Antigravity"}, {id: "opencode", label: "OpenCode"}, {id: "terminal", label: "Terminal"}];
+		var items:Array<PhoneChoiceItem> = [
+			{id: "claude", label: "Claude", icon: SessionList.kindIcon(SessionKind.Claude)},
+			{id: "codex", label: "Codex", icon: SessionList.kindIcon(SessionKind.Codex)},
+			{id: "antigravity", label: "Antigravity", icon: SessionList.kindIcon(SessionKind.Antigravity)},
+			{id: "opencode", label: "OpenCode", icon: SessionList.kindIcon(SessionKind.OpenCode)},
+			{id: "terminal", label: "Terminal", icon: SessionList.kindIcon(SessionKind.Terminal)}
+		];
 		showChoices("new-session", "New session", items, function() return [], false, function(ids) {
 			if (ids.length == 0) return;
 			closeSheet(false);
-			phoneCore.create(ids[0] == "terminal" ? SessionKind.Terminal : ids[0] == "codex" ? SessionKind.Codex : ids[0] == "antigravity" ? SessionKind.Antigravity : ids[0] == "opencode" ? SessionKind.OpenCode : SessionKind.Claude);
-			notice("Starting…");
+			var ok = phoneCore.create(ids[0] == "terminal" ? SessionKind.Terminal : ids[0] == "codex" ? SessionKind.Codex : ids[0] == "antigravity" ? SessionKind.Antigravity : ids[0] == "opencode" ? SessionKind.OpenCode : SessionKind.Claude);
+			if (!ok) {
+				var err = phoneCore.takeFailure();
+				notice(err != null ? err : "Could not start session.");
+			} else {
+				notice("Starting…");
+				var deadline = phoneCore.nextDeadline();
+				if (deadline > 0.0) scheduleRedraw(deadline);
+			}
 		}, null, false);
 	}
 
+	function dismissKeyboard():Void {
+		app.context().textInput.deactivate();
+		app.ui.clearFocus();
+	}
+
 	public function showTab(id:String):Void {
-		tab = id;
-		controller.replaceRoot(rootFor(id));
+		var mapped = normalizeTab(id);
+		dismissKeyboard();
+		tab = mapped;
+		tabScreens.clear();
+		controller.replaceRoot(rootFor(mapped));
 		app.requestFrame();
 	}
 
 	public function back():Void {
-		controller.pop();
+		dismissKeyboard();
+		var popped = controller.top.id;
+		if (controller.pop()) tabScreens.remove(popped);
+		syncRoot();
 		app.requestFrame();
 	}
 
@@ -312,12 +733,16 @@ class PhoneShell implements Shell implements PhoneHost {
 			closeSheet(true);
 			return true;
 		}
+		var popped = controller.top.id;
 		if (!controller.handleBack()) return false;
+		tabScreens.remove(popped);
+		syncRoot();
+		dismissKeyboard();
 		app.requestFrame();
 		return true;
 	}
 
-	static function isTab(id:String):Bool return id == "files" || id == "search" || id == "machines" || id == "sessions" || id == "workbench";
+	static function isTab(id:String):Bool return id == "files" || id == "search" || id == "machines" || id == "sessions" || id == "workbench" || id == "remote-access";
 
 	/** The list root follows the scope: All sessions for the machine, Sessions for one workspace. */
 	function syncRoot():Void {
@@ -336,25 +761,131 @@ class PhoneShell implements Shell implements PhoneHost {
 		}
 	}
 
-	/** The existing Files or Search panel, full screen under a heading. */
+	/** The existing Files or Search panel, full screen under a heading, with clean unpaired/no-workspace empty states. */
 	function panelScreen(title:String, panelId:String):View {
-		var panel:View = phoneCore.panel(panelId);
-		if (panel == null) panel = PhoneUi.text(title + " is not available.", 15, PhoneUi.SECONDARY);
-		var body = PhoneUi.column("panel-body", [PhoneUi.kv("panel", panel)], function(s) {
-			s.width = LayoutAxis.grow();
+		var rm = remoteMachines;
+		var unpaired = rm != null && rm.pairedMachines().length == 0;
+		var isFiles = panelId == "files";
+		var bodyView:View;
+		if (unpaired) {
+			bodyView = PhoneUi.emptyCard(panelId + "-unpaired", isFiles ? IconName.FolderClosed : IconName.Search,
+				PhoneUi.ACCENT_TINT, PhoneUi.ACCENT,
+				"No machines paired",
+				isFiles ? "Pair your computer to browse workspace files from your phone."
+					: "Pair your computer to search files across your workspace.",
+				"Pair a machine", function() showTab("machines"), true);
+		} else if (phoneCore.currentWorkspace() == null && app.workbenchClient == null && app.application.workspace.projects.length == 0) {
+			var hasWorkspaces = phoneCore.workspaces().length > 0;
+			bodyView = PhoneUi.emptyCard(panelId + "-no-ws", isFiles ? IconName.FolderClosed : IconName.Search,
+				PhoneUi.CHIP, PhoneUi.SECONDARY,
+				"No workspace open",
+				isFiles ? "Choose a workspace to browse its files." : "Choose a workspace to search across its files.",
+				hasWorkspaces ? "Choose a workspace" : "Open Machines",
+				hasWorkspaces ? chooseScope : function() showTab("machines"), false);
+		} else {
+			var panel = phoneCore.panel(panelId);
+			bodyView = panel != null ? panel : PhoneUi.emptyCard(panelId + "-missing", isFiles ? IconName.FolderClosed : IconName.Search,
+				PhoneUi.CHIP, PhoneUi.SECONDARY, title + " unavailable", title + " is not available right now.");
+		}
+		var body = PhoneUi.column("panel-body", [PhoneUi.kv("panel", bodyView)], function(s) {
+			s.width = LayoutAxis.stretch();
 			s.height = LayoutAxis.grow();
+			return s;
 		});
-		return PhoneChrome.screen(panelId + "-screen", [PhoneUi.kv("heading", PhoneChrome.heading(title)), PhoneUi.kv("rule", PhoneUi.rule("rule")), PhoneUi.kv("body", body)]);
+		return PhoneChrome.screen(panelId + "-screen", [
+			PhoneUi.kv("heading", PhoneChrome.heading(title)),
+			PhoneUi.kv("rule", PhoneUi.rule("rule")),
+			PhoneUi.kv("body", body)
+		]);
+	}
+
+	function documentMeta(view:ShellView):{subtitle:Null<String>, fullPath:Null<String>, readContents:Null<Void->String>} {
+		for (pane in app.host.panes) for (item in pane.items) {
+			var wsFile = UiEditorTabs.workspaceFile(item);
+			if (wsFile != null && wsFile.id == view.id) {
+				var dir = haxe.io.Path.directory(wsFile.path);
+				var sub = dir.length > 0 ? wsFile.rootName + " / " + dir : wsFile.rootName;
+				var scope = wsFile.scope;
+				var root = wsFile.root;
+				var path = wsFile.path;
+				return {
+					subtitle: sub,
+					fullPath: wsFile.path,
+					readContents: function() {
+						var cur = app.host.workspaceFile(scope, root, path);
+						if (cur == null || cur.loading || cur.loadError != null) return null;
+						return cur.textModel.document().text;
+					}
+				};
+			}
+			var doc = UiEditorTabs.document(item);
+			if (doc != null && UiEditorTabs.key(item) == view.id) {
+				var path = doc.document.hasBackingPath() ? doc.document.requirePath() : null;
+				var sub:Null<String> = null;
+				if (path != null) {
+					var display = path;
+					for (project in app.application.workspace.projects) {
+						var rel = relativeUnder(project.root, path);
+						if (rel != null && rel.length > 0) { display = rel; break; }
+					}
+					sub = haxe.io.Path.directory(display);
+				}
+				var d = doc;
+				return {
+					subtitle: sub != null && sub.length > 0 ? sub : null,
+					fullPath: path,
+					readContents: function() return d.document.buffer.text
+				};
+			}
+		}
+		return {subtitle: null, fullPath: null, readContents: null};
+	}
+
+	function pushDocument(view:ShellView):Void {
+		var key = DOC_PREFIX + view.id;
+		if (controller.top.id == key) {
+			app.requestFrame();
+			return;
+		}
+		for (entry in controller.entries) if (entry.id == key) {
+			while (controller.top.id != key) {
+				var popped = controller.top.id;
+				if (!controller.pop()) break;
+				tabScreens.remove(popped);
+			}
+			app.requestFrame();
+			return;
+		}
+		var meta = documentMeta(view);
+		var screen = new DocumentScreen(this, view.title, view.build, view.refresh, meta.subtitle, meta.fullPath, meta.readContents);
+		controller.push({id: key, build: screen.build});
+		app.requestFrame();
 	}
 
 	/** `fromBuild`: called by build(), where the frame already includes the push and a tracked write (requestFrame's tick) throws. */
 	function pushSession(id:String, title:String, entry:Null<SessionEntry>, panel:View, fromBuild:Bool = false):Void {
 		var key = SESSION_PREFIX + id;
+		phoneState.recordRecent(id);
 		if (controller.top.id == key) return;
 		var screen = new TerminalScreen(this, title, entry, panel);
 		if (phoneCore.panelLive(panel)) tabScreens.set(key, panel); else tabScreens.remove(key);
 		controller.push({id: key, build: screen.build});
 		if (fromBuild) app.scheduleFrame(); else app.requestFrame();
+	}
+
+	/** Replaces the currently pushed session screen in-place so quick-switching keeps Back returning to the list. */
+	function replaceSession(id:String, title:String, entry:Null<SessionEntry>, panel:View):Void {
+		var key = SESSION_PREFIX + id;
+		phoneState.recordRecent(id);
+		if (controller.top.id == key) return;
+		if (controller.depth > 1 && StringTools.startsWith(controller.top.id, SESSION_PREFIX)) {
+			tabScreens.remove(controller.top.id);
+			controller.pop();
+		}
+		var screen = new TerminalScreen(this, title, entry, panel);
+		if (phoneCore.panelLive(panel)) tabScreens.set(key, panel); else tabScreens.remove(key);
+		controller.push({id: key, build: screen.build});
+		app.requestFrame();
 	}
 
 	/** A session screen on top whose tab was closed or disposed (its terminal ended, the tab was closed elsewhere) is popped. */
@@ -375,11 +906,15 @@ class PhoneShell implements Shell implements PhoneHost {
 	}
 
 	function bottomBar():View {
+		var attention = phoneCore.attentionCount();
+		var refusals = 0;
+		var rm = remoteMachines;
+		if (rm != null) for (m in rm.pairedMachines()) if (m.refusal != null) refusals++;
 		var items:Array<BottomBarItem> = [
-			{id: "sessions", icon: IconName.Terminal, label: "Sessions"},
+			{id: "sessions", icon: IconName.Terminal, label: "Sessions", badge: attention > 0 ? attention : null},
 			{id: "files", icon: IconName.FolderClosed, label: "Files"},
 			{id: "search", icon: IconName.Search, label: "Search"},
-			{id: "machines", icon: IconName.Remote, label: "Machines"}
+			{id: "machines", icon: IconName.Remote, label: "Machines", badge: refusals > 0 ? refusals : null}
 		];
 		return new BottomBar("phone-bar", items, tab, showTab);
 	}
@@ -396,35 +931,88 @@ class PhoneShell implements Shell implements PhoneHost {
 
 	/**
 		A ChoiceList sheet. `selected` is read on every build; `onChange` gets the new selection; `closed` runs when a
-		multi-select sheet is dismissed.
+		multi-select sheet is dismissed. Multi-select sheets automatically expose "Clear" (header) and "Done" (footer).
 	**/
-	function showChoices(key:String, title:String, items:Array<ChoiceItem>, selected:Void->Array<String>, multi:Bool, onChange:Array<String>->Void,
+	function showChoices(key:String, title:String, items:Array<PhoneChoiceItem>, selected:Void->Array<String>, multi:Bool, onChange:Array<String>->Void,
 			?closed:Void->Void, searchable:Bool = true):Void {
 		sheet = {
 			key: key,
 			title: title,
-			content: function() return new ChoiceList("choices-" + key, items, selected(), multi, function(ids) {
+			content: function() return new PhoneChoiceList(key, items, selected(), multi, function(ids) {
 				onChange(ids);
 				app.requestFrame();
-			}, searchable ? "Search" : null),
-			closed: closed
+			}, searchable ? "Search" : null, app.viewportHeight, multi),
+			closed: closed,
+			headerAction: multi ? function():Null<PhoneSheetAction> {
+				if (selected().length == 0) return null;
+				return {
+					label: "Clear",
+					onTap: function() {
+						onChange([]);
+						app.requestFrame();
+					}
+				};
+			} : null,
+			footerAction: multi ? function():Null<PhoneSheetAction> {
+				return {
+					label: "Done",
+					onTap: function() closeSheet(true)
+				};
+			} : null
 		};
 		app.requestFrame();
 	}
 
 	function snackbar(message:Snack):View {
-		var bar = new Snackbar("phone-snack", message.text, message.label, function() {
-			var action = message.action;
-			snack = null;
-			if (action != null) action();
-			app.requestFrame();
+		var textCol = PhoneUi.column("snack-text-col", [
+			PhoneUi.kv("text", PhoneUi.wrapText(message.text, 14.0, PhoneUi.SNACK_TEXT))
+		], function(s) {
+			s.width = LayoutAxis.grow(0.0);
+			s.height = LayoutAxis.fit(0.0, 44.0);
+			s.clipVertical = true;
+			s.clipHorizontal = true;
+			return s;
 		});
-		return PhoneUi.column("snack-holder", [new KeyedView("bar", bar)], function(s) {
+		var parts:Array<KeyedView> = [PhoneUi.kv("text", textCol)];
+		if (message.label != null && message.label.length > 0) {
+			var actionText = PhoneUi.row("snack-action-row", [
+				PhoneUi.kv("t", PhoneUi.text(message.label, 14.0, PhoneUi.SNACK_ACTION))
+			], function(s) {
+				s.height = LayoutAxis.fixed(44.0);
+				s.padding = new Insets(12.0, 0.0, 12.0, 0.0);
+				return s;
+			});
+			parts.push(PhoneUi.kv("action", PhoneUi.tappableFit("snack-action", actionText, function() {
+				var action = message.action;
+				snack = null;
+				if (action != null) action();
+				app.requestFrame();
+			}, message.label, 8.0)));
+		}
+		var barStyle = function(s:LayoutStyle):LayoutStyle {
+			s.width = LayoutAxis.stretch();
+			s.height = LayoutAxis.fit(48.0);
+			s.padding = new Insets(16.0, 8.0, message.label != null && message.label.length > 0 ? 8.0 : 16.0, 8.0);
+			s.childGap = 12.0;
+			s.background = PhoneUi.SNACK_BG;
+			s = PhoneUi.radius(s, 12.0);
+			return s;
+		};
+		var bar:View = PhoneUi.DARK
+			? PhoneUi.borderedRow("phone-snack", parts, PhoneUi.CARD_BORDER, 1.0, barStyle)
+			: PhoneUi.row("phone-snack", parts, barStyle);
+		var bottomPad = controller.depth > 1 || keyboardOpen() ? 12.0 : 84.0;
+		var holder = PhoneUi.column("snack-holder", [new KeyedView("bar", bar)], function(s) {
 			s.width = LayoutAxis.stretch();
 			s.height = LayoutAxis.stretch();
 			s.childDistribution = LayoutDistribution.End;
-			s.padding = new Insets(12, 0, 12, 84);
+			s.padding = new Insets(12, 0, 12, bottomPad);
+			return s;
 		});
+		// Never swallow touches outside the snackbar itself (P0-10).
+		var passthrough = new RootModifier();
+		passthrough.hitTestSelf = false;
+		return passthrough.modify(holder);
 	}
 
 	// ---- session actions
@@ -445,8 +1033,8 @@ class PhoneShell implements Shell implements PhoneHost {
 				notice(phoneCore.stop(entry) ? "Stopping " + entry.name : "Could not stop.");
 			case "move":
 				var groups = phoneCore.groupsOf(entry.workspaceId);
-				var items:Array<ChoiceItem> = [{id: "", label: "No group"}];
-				for (group in groups) items.push({id: group.id, label: group.name, depth: group.depth});
+				var items:Array<PhoneChoiceItem> = [{id: "", label: "No group"}];
+				for (group in groups) items.push({id: group.id, label: group.name, depth: group.depth, icon: IconName.FolderClosed});
 				showChoices("move", "Move to group", items, function() return [], false, function(ids) {
 					if (ids.length == 0) return;
 					closeSheet(false);
@@ -461,7 +1049,12 @@ class PhoneShell implements Shell implements PhoneHost {
 			renameText = value;
 			app.requestFrame();
 		}, ui.TextFieldStyles.singleLine(LayoutAxis.stretch()), "Name");
-		var save = new Button("Save", null, function() {
+		var saveStyle = new LayoutStyle();
+		saveStyle.width = LayoutAxis.stretch();
+		saveStyle.height = LayoutAxis.fixed(44.0);
+		saveStyle = PhoneUi.radius(saveStyle, 10.0);
+		saveStyle.childDistribution = LayoutDistribution.Center;
+		var save = new Button("Save", saveStyle, function() {
 			closeSheet(false);
 			notice(phoneCore.rename(entry, renameText) ? "Renamed" : "Could not rename.");
 		}, "rename-save", StringTools.trim(renameText) != "", ButtonVariant.Primary);
@@ -469,6 +1062,7 @@ class PhoneShell implements Shell implements PhoneHost {
 			s.width = LayoutAxis.stretch();
 			s.padding = new Insets(16, 8, 16, 16);
 			s.childGap = 12;
+			return s;
 		});
 	}
 
@@ -516,6 +1110,15 @@ class PhoneShell implements Shell implements PhoneHost {
 			}
 		}
 		return result;
+	}
+
+	static function relativeUnder(root:String, path:String):Null<String> {
+		if (root == null || path == null || root.length == 0) return null;
+		var normRoot = StringTools.replace(root, "\\", "/");
+		while (normRoot.length > 1 && StringTools.endsWith(normRoot, "/")) normRoot = normRoot.substr(0, normRoot.length - 1);
+		var normPath = StringTools.replace(path, "\\", "/");
+		var prefix = normRoot + "/";
+		return StringTools.startsWith(normPath, prefix) ? normPath.substr(prefix.length) : null;
 	}
 
 	static function capital(value:String):String return value.substr(0, 1).toUpperCase() + value.substr(1);

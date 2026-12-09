@@ -47,8 +47,9 @@ import exohost_harness as harness  # noqa: E402
 sys.path.insert(0, str(SCRIPTS))
 from test_driver import runtime_paths, service_environment  # noqa: E402
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
 ROOT = harness.ROOT
-DEFAULT_OUT = Path(r"C:\Users\corbi\projects\exosuit-wt\mobile\state\mobile-machine-host\run")
+DEFAULT_OUT = REPO_ROOT / ".local" / "mobile-machine-host" / "run"
 ADMIN = ROOT / "tests" / "mobile-pairing" / "build" / "host" / "main.hl"
 LIFETIME_SECONDS = 24 * 60
 NO_WINDOW = (subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP) if os.name == "nt" else 0

@@ -18,6 +18,8 @@ class AndroidUiHost {
 	final host:EmbeddedUiHost;
 	final subscription:EventSubscription;
 	var closed = false;
+	var frameRequested = true;
+	var renderedOnce = false;
 	/** Fingers currently down. A tap acts on what was under the finger at touch-down, so the layout does not move meanwhile. */
 	var touchesDown = 0;
 	var pendingSafeArea:Null<Array<Float>>;
@@ -49,9 +51,9 @@ class AndroidUiHost {
 			subscription.dispose();
 			fonts.dispose();
 		}
-		// Touch is the primary input; the Activity asks for every frame itself and has no close to ask for.
+		// Touch is the primary input; wire requestFrame so the Activity only runs Choreographer when dirty or animating.
 		host = EmbeddedUiHost.attach(created -> AndroidExosuitFactory.create(created, appFilesRoot, credentials,
-			credentialsUnreadable), surface, events, fonts, width, height, scale, true, null, () -> {});
+			credentialsUnreadable), surface, events, fonts, width, height, scale, true, () -> frameRequested = true, () -> {});
 		defer if (!attached) host.dispose();
 		host.resize(width, height, framebufferWidth, framebufferHeight, scale);
 		attached = true;
@@ -66,8 +68,14 @@ class AndroidUiHost {
 		}
 	}
 
-	public function resize(width:Int, height:Int, framebufferWidth:Int, framebufferHeight:Int, scale:Float):Void
+	public function requestFrame():Void {
+		frameRequested = true;
+	}
+
+	public function resize(width:Int, height:Int, framebufferWidth:Int, framebufferHeight:Int, scale:Float):Void {
+		frameRequested = true;
 		host.resize(width, height, framebufferWidth, framebufferHeight, scale);
+	}
 
 	/** Distances in logical pixels the system bars, cutout and keyboard cover; `bottom` already includes the keyboard. */
 	public function setSafeArea(left:Float, top:Float, right:Float, bottom:Float, keyboard:Float):Void {
@@ -80,15 +88,17 @@ class AndroidUiHost {
 			return;
 		}
 		pendingSafeArea = null;
+		frameRequested = true;
 		host.setSafeArea(left, top, right, bottom, keyboard);
 	}
 
-	function applyPendingSafeArea():Void {
+	function applyPendingSafeArea():Bool {
 		var pending = pendingSafeArea;
-		if (pending == null || (touchesDown > 0 && now - pendingSince < 1.0)) return;
+		if (pending == null || (touchesDown > 0 && now - pendingSince < 1.0)) return false;
 		pendingSafeArea = null;
 		touchesDown = 0;
 		host.setSafeArea(pending[0], pending[1], pending[2], pending[3], pending[4]);
+		return true;
 	}
 
 	/** Whether a text field of the UI wants the soft keyboard right now (the host hides a keyboard Android brought back on its own). */
@@ -98,15 +108,62 @@ class AndroidUiHost {
 	}
 
 	/** System Back: true when the application consumed it, false when the Activity should finish. */
-	public function back():Bool return host.back();
+	public function back():Bool {
+		frameRequested = true;
+		return host.back();
+	}
 
-	/** Polls the Activity's events, then renders a frame if the surface is ready; throws the application's UiHostError once it failed. */
-	public function frame(timeMs:Float):Void {
-		if (closed) return;
+	/**
+		Polls the Activity's events, renders a frame only when dirty/animating, and returns the next wake delay in ms:
+		0 = next vsync, > 0 = wake after that many ms, -1 = idle until external event. Throws UiHostError on failure.
+	**/
+	public function frame(timeMs:Float):Int {
+		if (closed) return -1;
 		now = timeMs / 1000.0;
-		while (events.poll()) {}
-		applyPendingSafeArea();
-		host.frame(now);
+		var hadEvents = false;
+		while (events.poll()) hadEvents = true;
+		if (hadEvents) frameRequested = true;
+		if (applyPendingSafeArea()) frameRequested = true;
+
+		// Measure animation/caret render urgency independently of pollIntervalSeconds.
+		var savedPoll = host.context.onPoll;
+		host.context.onPoll = null;
+		var renderWake = host.nextWakeSeconds(now);
+		host.context.onPoll = savedPoll;
+
+		var needRender = !renderedOnce || frameRequested || (Math.isFinite(renderWake) && renderWake <= 0.0);
+		frameRequested = false;
+
+		if (needRender) {
+			if (host.frame(now)) renderedOnce = true;
+		} else if (savedPoll != null && host.isActive()) {
+			savedPoll();
+			if (closed) return -1;
+			if (frameRequested) {
+				frameRequested = false;
+				host.context.onPoll = null;
+				var rendered = false;
+				try {
+					rendered = host.frame(now);
+				} catch (error:Dynamic) {
+					host.context.onPoll = savedPoll;
+					throw error;
+				}
+				host.context.onPoll = savedPoll;
+				if (rendered) renderedOnce = true;
+			}
+		}
+		if (closed) return -1;
+		if (frameRequested || hadEvents || pendingSafeArea != null || HostBridge.peek() != null) return 0;
+		var wakeSeconds = host.nextWakeSeconds(now);
+		// Keep IME commit latency low while a text input is active, without GPU rendering while idle.
+		if (keyboardWanted() && (!Math.isFinite(wakeSeconds) || wakeSeconds > 0.033)) wakeSeconds = 0.033;
+		if (!Math.isFinite(wakeSeconds)) return -1;
+		if (wakeSeconds <= 0.0) return 0;
+		var wakeMs = Math.ceil(wakeSeconds * 1000.0);
+		if (wakeMs < 1) return 0;
+		if (wakeMs > 60000) return 60000;
+		return wakeMs;
 	}
 
 	public function close():Void {

@@ -433,6 +433,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		application.openFileView = function(path, preview, focusEditor) {
 			var view = host.openFile(path, preview, focusEditor);
 			if (focusEditor) host.focusActiveEditor();
+			if (isPhoneShell()) openActiveTabInShell();
 			return view;
 		};
 		application.opensDirectly = UiImageTab.supports;
@@ -523,7 +524,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		};
 		remoteFileSearch = new WorkspaceFileSearchController(function() return workspaceAttachment, requestFrame);
 		searchPanel = new WorkspaceSearchPanel(application, host, requestFrame,
-			remoteFileSearch, remoteFileTabs.openWorkspaceSearchResult);
+			remoteFileSearch, remoteFileTabs.openWorkspaceSearchResult, function() if (isPhoneShell()) openActiveTabInShell());
 		host.captureSidebar = function() {
 			if (phoneLayoutActive) {
 				var saved = sidebar.encode().split("|");
@@ -540,10 +541,12 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		host.captureWindowLayout = function() return [layoutModes.captureWindow()];
 		host.restoreWindowLayout = layoutModes.restoreWindow;
 		host.beforeContextDetach = layoutModes.suspend;
+		var phoneSidebarWidth = sidebar.width;
 		layoutModes.beforeApply = function() {
 			if (!phoneLayoutActive) return;
 			var saved = haxeon.ui.docking.DockWorkspaceSnapshot.DockWorkspaceSnapshotCodec.decode(responsive.captureDockLayout());
 			if (saved == null) return;
+			phoneSidebarWidth = sidebar.width;
 			phoneModeApplying = true; phoneLayoutActive = false;
 			sidebar.rememberWidth(desktopSidebarWidth);
 			dock.setRoot(saved.root);
@@ -553,7 +556,9 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			desktopDockRoot = dock.root.clone();
 			desktopDockActivePanel = dock.activePanelId;
 			phoneContentRoot = dock.root.remove("explorer").remove("context-panel");
-			phoneLayoutActive = true; phoneModeApplying = false; responsive.syncPhoneDockRoot();
+			phoneLayoutActive = true; phoneModeApplying = false;
+			sidebar.rememberWidth(phoneSidebarWidth);
+			responsive.syncPhoneDockRoot();
 		};
 		host.afterContextRestore = function() { layoutModes.resume(); layoutModes.refreshContext(); };
 		// A context shown for the first time keeps the side bar the window has now: its destination, width and whether
@@ -578,7 +583,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			activityRail.restore(application.settings.current.activityBar, layoutSaved);
 		};
 		host.activateSearch = function() showSidebarMode("search");
-		host.restoreAgent=agentTabs.makeAgentTab;
+		host.restoreAgent=function(v, r, w, t) return agentTabs.makeAgentTab(v, r, w, t);
   if (this.createTerminal != null || this.createWorkspaceTerminal != null) host.restoreTerminal = terminalTabs.restoreTerminalTab;
 		host.caretRectProvider = function() {
 			var active = host.activeView();
@@ -704,6 +709,17 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	function openExplorer():Bool return showSidebarMode("files");
 
 	public function showSidebarMode(id:String):Bool {
+		if (isPhoneShell()) {
+			sidebar.select(id);
+			var target = id == "remote-access" ? "machines" : id == "workbench" ? "sessions" : id;
+			if (target == "machines" || target == "sessions" || target == "files" || target == "search") {
+				if (target == "search") searchPanel.focusQuery = true;
+				currentShell().focus(target);
+				requestFrame();
+				return true;
+			}
+			return false;
+		}
 		if (layoutModes.hides(id)) return showContextTab(id);
 		if (!sidebar.select(id)) return false;
 		layoutModes.markLeft();
@@ -994,8 +1010,19 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	public function touchPrimary():Bool
 		return hostContext != null && hostContext.touchPrimary;
 
+	/** Whether PhoneShell is currently active. */
+	public function isPhoneShell():Bool
+		return shell != null && shell.kind() == ShellKind.Phone;
+
+	/** The id of the view currently focused in the active shell, or null. */
+	public function focusedShellView():Null<String>
+		return shell == null ? null : shell.focusedView();
+
+	function shellViewportHeight():Float
+		return viewportHeight + (hostContext != null ? hostContext.keyboardBottom : 0.0);
+
 	function currentShell():Shell {
-		if (shell == null) swapShell(ShellSelector.choose(viewportWidth, touchPrimary(), formFactorOverride), false);
+		if (shell == null) swapShell(ShellSelector.choose(viewportWidth, touchPrimary(), formFactorOverride, shellViewportHeight()), false);
 		return shell;
 	}
 
@@ -1009,8 +1036,12 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			case Phone: new PhoneShell(this);
 		};
 		if (focused != null) {
-			var known = shellViews.get(focused);
-			if (known != null) shell.open(known); else shell.focus(focused);
+			var mapped = switch kind {
+				case Desktop: focused == "machines" ? "remote-access" : focused == "sessions" ? "workbench" : focused;
+				case Phone: focused == "remote-access" ? "machines" : focused == "workbench" ? "sessions" : focused;
+			};
+			var known = shellViews.get(mapped);
+			if (known != null) shell.open(known); else shell.focus(mapped);
 		}
 		if (request) requestFrame();
 	}
@@ -1026,6 +1057,100 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	public function closeView(id:String):Void {
 		shellViews.remove(id);
 		currentShell().close(id);
+	}
+
+	/** Syncs PhoneShell's workspace scope when cold-start restore opens a saved workspace. */
+	public function restorePhoneWorkspace(workspaceId:String):Void {
+		var phoneShell = Std.downcast(shell, PhoneShell);
+		if (phoneShell != null) phoneShell.restoreWorkspaceScope(workspaceId);
+	}
+
+	/** Presents a remote workspace file preview in a full-screen DocumentScreen on PhoneShell (P0-8). */
+	public function openWorkspaceFileInShell(scope:String, root:String, path:String, title:String):Void {
+		var id = "workspace-file:" + scope + ":" + root + ":" + path;
+		openView({
+			id: id,
+			title: title,
+			document: true,
+			refresh: function() {
+				var current = host.workspaceFile(scope, root, path);
+				if (current != null) remoteFileTabs.refreshWorkspaceFile(current);
+			},
+			build: function():View {
+				var current = host.workspaceFile(scope, root, path);
+				if (current == null) return new Text("File is closed.", null, theme.tokens.textSecondary);
+				return new TrackedScope("workspace-file-scope:" + current.id, function() {
+					current.textModel.presentation.value;
+					var contentStyle = new LayoutStyle();
+					contentStyle.width = LayoutAxis.stretch();
+					contentStyle.height = LayoutAxis.grow();
+					var preview = new WorkspaceFilePreviewView(current, theme, editorPalette,
+						function() remoteFileTabs.refreshWorkspaceFile(current), application.settings.current.fontSize);
+					preview.showHeader = !isPhoneShell();
+					preview.wrapLines = application.settings.current.wordWrap;
+					return new Column("workspace-file-content:" + current.id, [
+						new KeyedView("preview", preview)
+					], contentStyle);
+				});
+			}
+		});
+	}
+
+	/** Presents a decoded remote or sent image in a full-screen DocumentScreen on PhoneShell (P0-8). */
+	public function openRemoteImageInShell(identity:String, title:String):Void {
+		var display = title;
+		var slash = display.lastIndexOf("/");
+		if (slash >= 0 && slash + 1 < display.length) display = display.substring(slash + 1);
+		openView({
+			id: identity,
+			title: display,
+			document: true,
+			build: function():View {
+				var found:Null<UiImageTab> = null;
+				for (pane in host.panes) for (item in pane.items) {
+					var img = UiEditorTabs.image(item);
+					if (img != null && img.id == identity) { found = img; break; }
+				}
+				if (found == null) return new Text("Image is closed.", null, theme.tokens.textSecondary);
+				return new ImagePreviewView(found, function() {});
+			}
+		});
+	}
+
+	/** Presents the active local document/image/unsupported tab in a DocumentScreen on PhoneShell (P0-8). */
+	public function openActiveTabInShell():Void {
+		var tab = host.activeTab();
+		if (tab == null) return;
+		var paneId = host.activePane.id;
+		var image = UiEditorTabs.image(tab);
+		if (image != null) {
+			openRemoteImageInShell(image.id, image.title);
+			return;
+		}
+		var unsupported = UiEditorTabs.unsupportedFile(tab);
+		if (unsupported != null) {
+			var id = UiEditorTabs.key(tab);
+			openView({
+				id: id,
+				title: unsupported.title,
+				document: true,
+				build: function() return new UnsupportedFileView(unsupported, function() requestFrame())
+			});
+			return;
+		}
+		var doc = UiEditorTabs.document(tab);
+		if (doc != null) {
+			var id = UiEditorTabs.key(tab);
+			openView({
+				id: id,
+				title: doc.document.title,
+				document: true,
+				build: function():View {
+					configureDocumentPane(doc, paneId);
+					return new TrackedScope("document-scope:" + doc.id, function() return documentContent(doc, paneId));
+				}
+			});
+		}
 	}
 
 	public function view():View {
@@ -1181,7 +1306,9 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		}
 		// LiftedTooltipHost, not haxeon's TooltipOverlayHost: the status bar, the tabs and the panels run again alone and drop
 		// tooltips, which TooltipOverlayHost would keep lifted with no anchor and fail the next layout.
-		var result:View = new LiftedTooltipHost(new Stack("exosuit-overlay-host", layers));
+		var rootStyle = fillStyle();
+		if (hasSafeArea()) rootStyle.background = isPhoneShell() ? ui.shell.phone.PhoneUi.SURFACE : theme.tokens.surface;
+		var result:View = new LiftedTooltipHost(new Stack("exosuit-overlay-host", layers, rootStyle));
 		return hostContext != null && hostContext.windowControls != null
 			? new haxeon.ui.widgets.WindowFrame("exosuit-window", result, hostContext.windowControls) : result;
 	}
@@ -1218,7 +1345,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		viewportWidth = safeWidth;
 		viewportHeight = safeHeight;
 		// The shell follows the form factor: a change disposes the old shell and re-opens the focused view in the new one.
-		var wanted = ShellSelector.choose(viewportWidth, touchPrimary(), formFactorOverride);
+		var wanted = ShellSelector.choose(viewportWidth, touchPrimary(), formFactorOverride, shellViewportHeight());
 		if (shell == null || shell.kind() != wanted) swapShell(wanted);
 		var desktopShell = Std.downcast(shell, DesktopShell);
 		if (desktopShell != null) desktopShell.fitWindow(widthChanged);
@@ -1269,7 +1396,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		layoutModes.suspend();
 		workbenchClient = client;
 		workbenchPanel = new WorkbenchPanel(function() return workbenchClient, terminalTabs.openCatalogTerminal, terminalTabs.newGroupedTerminal, workbenchActions.editWorkspaceGroup,
-			workbenchActions.catalogTerminalActions, requestFrame, agentTabs.openCodexAgent, workbenchActions.showWorkbenchMenu,
+			workbenchActions.catalogTerminalActions, requestFrame, function(id) agentTabs.openCodexAgent(id), workbenchActions.showWorkbenchMenu,
 			workbenchActions.attachCodexThread, function(resource, workspaceRoot) host.closeAgentTabs(resource, workspaceRoot),
 			agentTabs.createProviderAgent, agentTabs.canCreateAgentSession, function() return application.settings.current.tabTooltipDelay);
 		workbenchPanel.defaultProvider = function() return application.settings.current.defaultAgentProvider;
@@ -1685,6 +1812,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		// Terminal IO follows the host event pump. Filesystem/catalog maintenance
 		// keeps its slower cadence without delaying asynchronous shell echo.
 		terminalTabs.pollTerminals();
+		if (shell != null) shell.poll();
 		var now = Sys.time();
 		// The window size, the right panel and the workspace decide what the rail hides.
 		layoutModes.syncRail((phoneLayoutActive ? 1 : 0) | (responsiveRightHidden ? 2 : 0) | (remoteAgentsLayout() ? 4 : 0));

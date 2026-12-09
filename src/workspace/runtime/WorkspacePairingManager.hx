@@ -59,12 +59,20 @@ private typedef PairingCandidate = {
 	var completion:Null<Null<String>->Void>;
 }
 
+private typedef PendingRevocation = {
+	var inFlight:Bool;
+	var nextAttempt:Float;
+	var delayMs:Float;
+}
+
 /** Owns one-use invitations and the local approval gate for new Noise devices. */
 class WorkspacePairingManager {
 	static inline final MAX_INVITATIONS:Int = 8;
 	static inline final MAX_PENDING:Int = 8;
 	static inline final DEFAULT_PENDING_MILLISECONDS:Float = 120000;
 	static inline final AUDIT_MILLISECONDS:Float = 1000;
+	static inline final REVOCATION_INITIAL_DELAY_MS:Float = 2000;
+	static inline final REVOCATION_MAX_DELAY_MS:Float = 300000;
 
 	final store:WorkspaceDevicePersistence;
 	final relay:WorkspacePairingRelay;
@@ -79,7 +87,8 @@ class WorkspacePairingManager {
 	final pending:Map<String, PairingCandidate> = [];
 	final active:Map<String, NoiseMessageTransport> = [];
 	final activeRecords:Map<String, WorkspaceDeviceRecord> = [];
-	final relayRevocations:Map<String, Bool> = [];
+	final relayRevocations:Map<String, PendingRevocation> = [];
+	var savePendingRevocations:Null<Array<String>->Void> = null;
 	/** The device whose channel `onAuthenticated` is being called with; null at any other time. */
 	public var authenticating(default, null):Null<String> = null;
 	var nextAudit:Float;
@@ -99,6 +108,28 @@ class WorkspacePairingManager {
 		this.clock = clock;
 		this.onAuthenticated = onAuthenticated;
 		nextAudit = clock() + AUDIT_MILLISECONDS;
+	}
+
+	/** Persists pending relay revocations across restarts (optional, wired by MachineRemote). */
+	public function setPendingRevocationStore(load:Void->Array<String>, save:Array<String>->Void):Void {
+		savePendingRevocations = save;
+		if (load == null)
+			return;
+		var now = clock();
+		var stored:Array<String> = [];
+		try stored = load() catch (_:Dynamic) return;
+		for (deviceId in stored)
+			if (deviceId != null && deviceId.length > 0 && !relayRevocations.exists(deviceId))
+				relayRevocations.set(deviceId, {inFlight: false, nextAttempt: now, delayMs: REVOCATION_INITIAL_DELAY_MS});
+	}
+
+	function persistRevocations():Void {
+		var saver = savePendingRevocations;
+		if (saver == null)
+			return;
+		var ids = [for (id in relayRevocations.keys()) id];
+		ids.sort(Reflect.compare);
+		try saver(ids) catch (_:Dynamic) {}
 	}
 
 	public function createInvitation(ttlSeconds:Int, complete:PairingInvitation->Null<String>->Void):Void {
@@ -450,10 +481,29 @@ class WorkspacePairingManager {
 	}
 
 	function revokeRelayDevice(deviceId:String, complete:Null<String>->Void):Void {
-		relayRevocations.set(deviceId, true);
+		var state = relayRevocations.get(deviceId);
+		if (state == null) {
+			state = {inFlight: false, nextAttempt: 0, delayMs: REVOCATION_INITIAL_DELAY_MS};
+			relayRevocations.set(deviceId, state);
+			persistRevocations();
+		}
+		if (state.inFlight) {
+			complete("revocation_in_progress");
+			return;
+		}
+		state.inFlight = true;
 		relay.revokeDevice(deviceId, function(error) {
-			if (error == null)
+			if (error == null) {
 				relayRevocations.remove(deviceId);
+				persistRevocations();
+			} else {
+				var current = relayRevocations.get(deviceId);
+				if (current != null) {
+					current.inFlight = false;
+					current.nextAttempt = clock() + current.delayMs;
+					current.delayMs = Math.min(current.delayMs * 2, REVOCATION_MAX_DELAY_MS);
+				}
+			}
 			complete(error);
 		});
 	}
@@ -478,13 +528,28 @@ class WorkspacePairingManager {
 			}
 		}
 		if (clock() >= nextAudit) {
-			nextAudit = clock() + AUDIT_MILLISECONDS;
+			var now = clock();
+			nextAudit = now + AUDIT_MILLISECONDS;
 			if (relay.isConnected())
-				for (deviceId in [for (key in relayRevocations.keys()) key])
+				for (deviceId in [for (key in relayRevocations.keys()) key]) {
+					var pendingRevocation = relayRevocations.get(deviceId);
+					if (pendingRevocation == null || pendingRevocation.inFlight || now < pendingRevocation.nextAttempt)
+						continue;
+					pendingRevocation.inFlight = true;
 					relay.revokeDevice(deviceId, function(error) {
-						if (error == null)
+						if (error == null) {
 							relayRevocations.remove(deviceId);
+							persistRevocations();
+						} else {
+							var current = relayRevocations.get(deviceId);
+							if (current != null) {
+								current.inFlight = false;
+								current.nextAttempt = clock() + current.delayMs;
+								current.delayMs = Math.min(current.delayMs * 2, REVOCATION_MAX_DELAY_MS);
+							}
+						}
 					});
+				}
 			var latest = store.loadDevices();
 			for (deviceId in [for (key in active.keys()) key]) {
 				var transport = active.get(deviceId), previous = activeRecords.get(deviceId), current = findDeviceIn(latest, deviceId);

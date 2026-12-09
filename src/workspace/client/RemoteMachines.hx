@@ -42,8 +42,11 @@ class RemoteMachines implements WorkspaceAttachment implements WorkspaceRpcEndpo
 	/** The id of the workspace the phone has open, if any, and its machine. */
 	public var openId(default, null):Null<String>;
 	public var openMachine(default, null):Null<RemoteMachine>;
+	/** The paired machine explicitly selected by the user (e.g. from the phone scope switcher). */
+	public var selectedMachine(default, null):Null<RemoteMachine>;
 	/** The open workspace's link, once its machine has made it. */
 	public var open(default, null):Null<WorkspaceLink>;
+	var pendingPrefillUrl:Null<String> = null;
 
 	final events:EventPump;
 	final clock:Void->Float;
@@ -116,6 +119,21 @@ class RemoteMachines implements WorkspaceAttachment implements WorkspaceRpcEndpo
 		touch();
 	}
 
+	/** The OS reported no active network; drop dead sockets cleanly so reconnect starts fresh once back online. */
+	public function networkLost():Void {
+		if (disposed) return;
+		lastRedial = -1e12;
+		for (machine in machines) machine.retryNow(true);
+		touch();
+	}
+
+	/** Post-pause / post-Doze liveness probe: refreshes connected machines immediately and dials any backed-off ones. */
+	public function probeLiveness():Void {
+		if (disposed) return;
+		for (machine in machines) machine.retryNow(false);
+		touch();
+	}
+
 	public function beginPairing(url:String):Bool {
 		if (disposed) return false;
 		error = null;
@@ -178,13 +196,50 @@ class RemoteMachines implements WorkspaceAttachment implements WorkspaceRpcEndpo
 
 	public function pairingMachineKeyChanged():Bool return pairingFlow.machineKeyChanged;
 
+	public function pairingMachineKeyVerified():Bool return pairingFlow.machineKeyVerified;
+
 	public function panelStatus():String return get_status();
 
 	public function panelError():Null<String> return error;
 
+	public function setPrefillUrl(url:String):Void {
+		var trimmed = url == null ? "" : StringTools.trim(url);
+		if (trimmed.length == 0) return;
+		pendingPrefillUrl = trimmed;
+		touch();
+	}
+
+	public function hasPrefillUrl():Bool return pendingPrefillUrl != null && pendingPrefillUrl.length > 0;
+
+	public function takePrefillUrl():Null<String> {
+		var url = pendingPrefillUrl;
+		pendingPrefillUrl = null;
+		return url;
+	}
+
+	public function selectMachine(machineId:String, deviceId:String):Void {
+		for (machine in machines)
+			if (machine.device.machineId == machineId && machine.device.deviceId == deviceId) {
+				selectedMachine = machine;
+				if (openMachine != null && openMachine != machine) closeWorkspace();
+				else touch();
+				return;
+			}
+	}
+
+	public function retryMachine(machineId:String, deviceId:String):Void {
+		for (machine in machines)
+			if (machine.device.machineId == machineId && machine.device.deviceId == deviceId) {
+				machine.retryNow(true);
+				touch();
+				return;
+			}
+	}
+
 	public function openMachineWorkspace(machineId:String, deviceId:String, workspace:String):Void {
 		for (machine in machines)
 			if (machine.device.machineId == machineId && machine.device.deviceId == deviceId) {
+				selectedMachine = machine;
 				openWorkspace(machine, workspace);
 				return;
 			}
@@ -196,6 +251,7 @@ class RemoteMachines implements WorkspaceAttachment implements WorkspaceRpcEndpo
 	public function openWorkspace(machine:RemoteMachine, workspace:String):Void {
 		if (disposed || openId == workspace && openMachine == machine) return;
 		closeWorkspace();
+		selectedMachine = machine;
 		openMachine = machine;
 		openId = workspace;
 		open = machine.poll(workspace, []);
@@ -234,6 +290,7 @@ class RemoteMachines implements WorkspaceAttachment implements WorkspaceRpcEndpo
 		for (machine in machines.copy()) {
 			if (machine.device.machineId != machineId || machine.device.deviceId != deviceId) continue;
 			if (openMachine == machine) closeWorkspace();
+			if (selectedMachine == machine) selectedMachine = null;
 			machines.remove(machine);
 			machine.dispose();
 		}

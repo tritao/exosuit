@@ -7,6 +7,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.style.StyleEnvironment.EnvironmentPointer;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.ViewRoot;
@@ -25,13 +26,17 @@ import haxeon.ui.widgets.text.TextField;
 
 /** Selectable, bounded output with a verbatim copy action. */
 class SessionToolOutputView implements View {
- final key:String; final source:String; final partial:Bool; final copy:Null<String->Void>;
- public function new(key:String,source:String,partial:Bool,?copy:String->Void) {
-  this.key=key;this.source=source;this.partial=partial;this.copy=copy;
+ final key:String; final source:String; final partial:Bool; final copy:Null<String->Void>; final touch:Bool;
+ public function new(key:String,source:String,partial:Bool,?copy:String->Void,touch:Bool=false) {
+  this.key=key;this.source=source;this.partial=partial;this.copy=copy;this.touch=touch;
  }
  public function body(context:BuildContext):ViewRoot return context.withScope(new Key(key),function() {
   var tokens=context.theme.tokens, copied=context.state(context.id("copied"),"");
-  var actionStyle=new LayoutStyle();actionStyle.height=LayoutAxis.fixed(30);actionStyle.padding=new Insets(8,4,8,4);
+  var isTouch = touch || context.environment.pointer == EnvironmentPointer.Coarse;
+  var actionStyle=new LayoutStyle();
+  actionStyle.height=LayoutAxis.fixed(isTouch ? 44 : 30);
+  if (isTouch) actionStyle.width=LayoutAxis.fixed(44);
+  actionStyle.padding=new Insets(isTouch ? 12 : 8,4,isTouch ? 12 : 8,4);
   var action=new Button("",actionStyle,function() {
    if (copy == null) context.clipboard.writeText(source); else {var send:String->Void=cast copy;send(source);}
    copied.update(source);

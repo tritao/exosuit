@@ -85,7 +85,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
   final controllers:Map<String, RpcConnection> = [];
   /** Who holds each lease: the client process behind the connection, when it said so. */
   final controllerKeys:Map<String, String> = [];
-  final watchers:Array<{connection:RpcConnection, id:String, stamp:String, paced:Bool, notified:Bool, notifiedAt:Float}> = [];
+  final watchers:Array<{connection:RpcConnection, id:String, stamp:String, controlStamp:String, paced:Bool, notified:Bool, notifiedAt:Float}> = [];
   /** A paced view that has not pulled this long after a CHANGED is told again (the notification may have been lost). */
   static inline final PACED_RENOTIFY_SECONDS = 5.0;
   final snapshotPages = new TerminalSnapshotPages();
@@ -584,6 +584,8 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     );
     // Input sequence is per authenticated connection, never a persisted global client counter.
     var inputSequence:Map<String, Int> = [];
+    // Remembers the scoped client key for this connection so RESTART preserves lease ownership identity.
+    var connectionClientKey:Null<String> = null;
     connection.register(WorkspaceTerminalProtocol.UNWATCH, function(r, c) {
       if (!read) { c.fail(error("unauthorized")); return; }
       if (!valid(r.workspace, r.instance, r.id)) { c.fail(error("invalid_request")); return; }
@@ -700,16 +702,21 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       }
       t.used = Sys.time();
       var openKey = clientKey(scope, r.clientKey);
-      if (control && t.state == "running" && (controller(r.id) == null || controller(r.id) == connection || sameClient(r.id, openKey))) { setController(r.id, connection, openKey); inputSequence.remove(r.id); }
+      if (openKey != null) connectionClientKey = openKey;
+      var previousOwner = controller(r.id);
+      if (control && t.state == "running" && (previousOwner == null || previousOwner == connection || sameClient(r.id, openKey))) { setController(r.id, connection, openKey); inputSequence.remove(r.id); }
       var openingTheme:Null<TerminalTheme> = r.theme;
       if (openingTheme != null && controller(r.id) == connection)
         applyTheme(t, openingTheme);
       var paced = r.watch == true && r.paced == true;
       if (r.watch == true) {
         var watch = Lambda.find(watchers, function(w) return w.connection == connection && w.id == r.id);
-        if (watch == null) watchers.push({connection:connection, id:r.id, stamp:changeStamp(t, connection), paced:paced, notified:false, notifiedAt:0.0});
-        else { watch.stamp = changeStamp(t, connection); watch.paced = paced; watch.notified = false; }
+        var currentStamp = changeStamp(t, connection);
+        var currentControl = controlStamp(t, connection);
+        if (watch == null) watchers.push({connection:connection, id:r.id, stamp:currentStamp, controlStamp:currentControl, paced:paced, notified:false, notifiedAt:0.0});
+        else { watch.stamp = currentStamp; watch.controlStamp = currentControl; watch.paced = paced; watch.notified = false; }
       }
+      if (controller(r.id) != previousOwner) notifyChanges();
       var opened = info(t, connection);
       // Only a watching view that asked is paced; the answer tells it the service keeps its side.
       if (paced) opened.paced = true;
@@ -782,10 +789,12 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       var owner = controller(r.id);
       if (r.claim) {
         var claimKey = clientKey(scope, r.clientKey);
+        if (claimKey != null) connectionClientKey = claimKey;
         if (owner == null || owner == connection || r.takeover || sameClient(r.id, claimKey)) { setController(r.id, connection, claimKey); inputSequence.remove(r.id); }
       } else if (owner == connection) {
         clearController(r.id);
       }
+      if (controller(r.id) != owner) notifyChanges();
       c.respond(info(t, connection));
     }
     );
@@ -872,6 +881,11 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         c.fail(error("unknown_terminal"));
         return;
       }
+      var owner = controller(r.id);
+      if (owner != null && owner != connection) {
+        c.fail(error("terminal_controlled"));
+        return;
+      }
       if (t.state == "running" && t.backend != null) {
         ServiceLog.note('terminal asked to end by a client: ${r.id}');
         t.backend.kill();
@@ -896,7 +910,9 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         var kept = adoptRecord(record);
         if (kept == null) { c.fail(error("terminal_running")); return; }
         ServiceLog.note('terminal ${r.id}: Restart found its host running; the terminal was taken back instead');
-        { setController(r.id, connection, null); inputSequence.remove(r.id); }
+        var adoptKey = connectionClientKey != null ? connectionClientKey : (controller(r.id) == connection ? controllerKeys.get(r.id) : null);
+        { setController(r.id, connection, adoptKey); inputSequence.remove(r.id); }
+        notifyChanges();
         c.respond(info(kept, connection));
         return;
       }
@@ -920,7 +936,9 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         applyTheme(t, restartingTheme);
         var running = copy(starting); running.state = "running"; running.revision += 1;
         save(running);
-        { setController(r.id, connection, null); inputSequence.remove(r.id); }
+        var restartKey = connectionClientKey != null ? connectionClientKey : (controller(r.id) == connection ? controllerKeys.get(r.id) : null);
+        { setController(r.id, connection, restartKey); inputSequence.remove(r.id); }
+        notifyChanges();
         c.respond(info(t, connection));
       } catch (failure:Dynamic) {
         ServiceLog.note('terminal ${r.id} could not be restarted: ${Std.string(failure)}');
@@ -936,11 +954,15 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     });
   }
   // Replay remains authoritative. Invalidation is coalesced once per terminal per daemon tick.
+  function controlStamp(t:RuntimeTerminal, connection:RpcConnection):String {
+    var owner = controller(t.id);
+    return (owner == connection) + ":" + (owner != null);
+  }
   function changeStamp(t:RuntimeTerminal, connection:RpcConnection):String {
     var record = catalog.get(t.id);
     // endOffset too: output can grow the newest journal record without a new cursor (TerminalReplayLog.output).
     return Std.string(t.replay.endCursor) + ":" + Std.string(t.replay.endOffset) + ":" + Std.string(t.replay.startCursor) + ":" + t.state + ":" + t.exitCode + ":"
-      + (controller(t.id) == connection) + ":" + (controller(t.id) != null) + ":"
+      + controlStamp(t, connection) + ":"
       + (record == null ? "" : Std.string(record.revision));
   }
   /** A REPLAY or SNAPSHOT from a paced view answers its last CHANGED. */
@@ -958,10 +980,12 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       if (t == null && unloaded.exists(watch.id)) continue;
       var stamp = t == null ? "missing" : changeStamp(t, connection);
       if (stamp == watch.stamp) continue;
-      // One unanswered CHANGED per view. The change stays pending (the stamp is not taken) and goes out once the
-      // view pulls, or after the safety net if it never does.
-      if (watch.paced && watch.notified && now >= watch.notifiedAt && now - watch.notifiedAt < PACED_RENOTIFY_SECONDS) continue;
+      var controlNow = t == null ? "missing" : controlStamp(t, connection);
+      var controlChanged = controlNow != watch.controlStamp;
+      // One unanswered CHANGED per view, except control ownership transitions which must repaint immediately.
+      if (watch.paced && !controlChanged && watch.notified && now >= watch.notifiedAt && now - watch.notifiedAt < PACED_RENOTIFY_SECONDS) continue;
       watch.stamp = stamp;
+      watch.controlStamp = controlNow;
       watch.notified = true;
       watch.notifiedAt = now;
       connection.notify(WorkspaceTerminalProtocol.CHANGED,
@@ -1047,6 +1071,8 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       if (t == null && unloaded.exists(watch.id)) continue;
       var stamp = t == null ? "missing" : changeStamp(t, watch.connection);
       if (stamp == watch.stamp) continue;
+      var controlNow = t == null ? "missing" : controlStamp(t, watch.connection);
+      if (controlNow != watch.controlStamp) return 0.0;
       var remaining = now < watch.notifiedAt ? 0.0 : watch.notifiedAt + PACED_RENOTIFY_SECONDS - now;
       if (remaining < 0.0) remaining = 0.0;
       if (earliest < 0.0 || remaining < earliest) earliest = remaining;

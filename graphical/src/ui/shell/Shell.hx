@@ -11,6 +11,8 @@ typedef ShellView = {
 	id:String,
 	title:String,
 	build:Void->haxeon.ui.core.View,
+	?document:Bool,
+	?refresh:Void->Void,
 }
 
 /** One choice in a sheet or menu. */
@@ -38,6 +40,8 @@ interface Shell {
 	/** A choice (a bottom sheet on the phone, a menu on the desktop). */
 	function choose(title:String, choices:Array<ShellChoice>, selected:Array<String>, multi:Bool,
 		done:Array<String>->Void):Void;
+	/** Background tick driven by ExosuitApp.pollBackground() outside tracked builds. */
+	function poll():Void;
 	/** The root of the window's content. */
 	function build():haxeon.ui.core.View;
 	function dispose():Void;

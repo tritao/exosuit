@@ -29,9 +29,9 @@ haxeon-rpc                all      haxeon   300      -                  tests/ha
 workspace-catalog         all      haxeon   300      -                  tests/workspace-catalog/haxeon.json
 scm-git                   all      haxeon   300      -                  tests/scm-git/haxeon.json
 scm-watch                 all      haxeon   300      -                  tests/scm-watch/haxeon.json
-workspace-transport       posix    bash     600      -                  scripts/test-workspace-transport.sh                   # Bash scripts that build with cc
+workspace-transport       posix    bash     600      -                  scripts/test-workspace-transport.sh                   # Bash wrapper around python3/wrangler (covered on POSIX and CI)
 workspace-scm             all      python   600      -                  scripts/test-workspace-scm.py
-relay                     posix    bash     600      -                  scripts/test-relay.sh                                 # Bash scripts that build with cc
+relay                     posix    bash     600      -                  scripts/test-relay.sh                                 # Bash wrapper around npm in relay/worker (covered on POSIX and CI relay-worker job)
 workspace-persistence     posix    bash     600      -                  scripts/test-workspace-persistence.sh                 # Bash scripts that build with cc
 workspace-attachment      all      python   600      -                  scripts/test-workspace-attachment.py
 agent-idle                all      python   400      -                  scripts/test-agent-idle.py
@@ -60,6 +60,7 @@ status-bar                all      haxeon   300      -                  tests/st
 port-probes               all      haxeon   120      -                  tests/port-probes/haxeon.json
 terminal-context-menu     all      haxeon   300      portable           tests/terminal-context-menu/haxeon.json
 phone-last-view           all      haxeon   300      portable           tests/phone-last-view/haxeon.json
+phone-client              all      haxeon   300      -                  tests/phone-client/haxeon.json
 sidebar-layout            all      haxeon   300      -                  tests/sidebar-layout/haxeon.json
 terminal-keys             all      haxeon   300      -                  tests/terminal-keys/haxeon.json
 workbench-drag            all      haxeon   300      -                  tests/workbench-drag/haxeon.json
@@ -93,5 +94,9 @@ workspace-catalog-pool    all      haxeon   300      -                  tests/wo
 project-scan-yield        all      haxeon   300      -                  tests/project-scan-yield/haxeon.json
 # Source compilation, compatible patches, structural reloads and failure rollback.
 dynamic-plugin-test       all      haxeon   300      dynamic-plugin     tests/dynamic-plugin-test/haxeon.json
+# exohost unit tests (ownership, remote framing, pairing) run on every platform.
+exohost-unit              all      haxeon   300      -                  exohost/tests/haxeon.json
+# Machine-level remote access end-to-end against local wrangler dev + isolated exohost + workspace services.
+machine-remote            all      python   600      -                  scripts/test-machine-remote.py
 # exohost itself, with its own isolated home and a real workspace service; not the editor window (--editor).
-exohost                      windows  python   600      -                  scripts/test-exohost.py                         --real-service
+exohost                   windows  python   600      -                  scripts/test-exohost.py                         --real-service

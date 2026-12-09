@@ -6,12 +6,13 @@ import haxeon.rpc.MessageTransport;
 /** Browser/device side of a Worker route: frames one channel over its WebSocket. */
 class RelayDeviceTransport implements MessageTransport {
 	public static inline final MAX_MESSAGE_BYTES:Int = RelaySocketLink.MAX_MESSAGE_BYTES;
+	static inline final PUMP_BUDGET_BYTES:Int = 262144;
 	public var failure(default, null):Null<String>;
 
 	final stream:NativeKitByteStream;
 	final channelId:String;
 	final reader = new RelayFrameReader(MAX_MESSAGE_BYTES, 1048576, 32);
-	var input:Null<Bytes> = Bytes.alloc(16384);
+	var input:Null<Bytes> = Bytes.alloc(65536);
 	var offset:Int = 0;
 	var length:Int = 0;
 	var terminal:Bool = false;
@@ -45,7 +46,7 @@ class RelayDeviceTransport implements MessageTransport {
 			if (frame != null) return takeFrame(frame);
 			var buffer = input;
 			if (buffer == null) return null;
-			var budget = 32768;
+			var budget = PUMP_BUDGET_BYTES;
 			while (budget > 0) {
 				if (offset == length) {
 					var read = stream.receive(buffer);
@@ -61,9 +62,19 @@ class RelayDeviceTransport implements MessageTransport {
 				offset += consumed;
 				budget -= consumed;
 				frame = reader.take();
-				if (frame != null) return takeFrame(frame);
-				if (consumed == 0) return null;
+				if (frame != null) {
+					if (offset < length)
+						NativeRpcTransport.noteMore();
+					return takeFrame(frame);
+				}
+				if (consumed == 0) {
+					if (offset < length)
+						NativeRpcTransport.noteMore();
+					return null;
+				}
 			}
+			if (isOpen())
+				NativeRpcTransport.noteMore();
 		} catch (_:Dynamic) {
 			fail("invalid_relay_frame");
 		}

@@ -31,18 +31,18 @@ function Write-HaxeProject([string]$out) {
 # Compiles the project (--compiler-only: just the Haxe compiler runs; the native libraries come from native/CMakeLists.txt)
 # and copies ui.hl, ui.hli and ui.entries into $assets. The haxeon CLI hands the compile to a per-project worker that stays
 # resident for HAXEON_COMPILER_IDLE_SECONDS (90 by default) and recompiles only what changed.
-function Invoke-HaxeCompile([string]$out, [string]$assets, [int]$timeout = 900, [switch]$Live) {
+function Invoke-HaxeCompile([string]$out, [string]$assets, [int]$timeout = 900, [switch]$Live, [switch]$Release) {
     $projectPath = Write-HaxeProject $out
     $env:HAXEON_HOME = $HaxeonRoot
     $env:HAXEON_SDK = Join-Path $HaxeonRoot 'out/sdk'
     Invoke-Guarded $Hl ('"' + $Cli + '" build --compiler-only ' + $(if ($Live) { '--live ' } else { '' }) + '--project "' + $projectPath + '"') `
         (Join-Path $out 'compile.log') $timeout
-    Publish-HaxeModule $out $assets
+    Publish-HaxeModule $out $assets -Release:$Release
 }
 
 # Stages the compiled module of <out> (ui.hl, ui.hli, ui.entries) into $assets. ui.entries names the entry functions the
 # JNI layer calls; the HashLink loader gives each function its stable id, and exosuit_jni.c looks the names up after loading.
-function Publish-HaxeModule([string]$out, [string]$assets) {
+function Publish-HaxeModule([string]$out, [string]$assets, [switch]$Release) {
     $module = Join-Path $out 'output/host/main.hl'
     # main.hl.functions: one "<index><TAB><name>" line per function of the module.
     $compiled = [Collections.Generic.Dictionary[string, int]]::new([StringComparer]::Ordinal)
@@ -52,16 +52,19 @@ function Publish-HaxeModule([string]$out, [string]$assets) {
         $name = $line.Substring($tab + 1)
         $compiled[$name] = 1 + $(if ($compiled.ContainsKey($name)) { $compiled[$name] } else { 0 })
     }
-    $names = foreach ($name in 'UiBridge.init', 'UiBridge.commandJSON', 'UiBridge.takeHostRequest') {
+    $names = @(foreach ($name in 'UiBridge.init', 'UiBridge.commandJSON', 'UiBridge.takeHostRequest', 'UiBridge.frame') {
         if (-not $compiled.ContainsKey($name) -or $compiled[$name] -ne 1) { throw "Expected exactly one compiled entry $name" }
         $name
-    }
-    # The optional live-patch hooks (UiBridge.liveRelease / liveRebuild) are lines 4 and 5 of ui.entries.
-    foreach ($name in 'UiBridge.liveRelease', 'UiBridge.liveRebuild') {
-        if ($compiled.ContainsKey($name) -and $compiled[$name] -eq 1) { $names += $name }
+    })
+    # Optional debug live-patch hooks (UiBridge.liveRelease / liveRebuild) are omitted in Release builds.
+    if (-not $Release) {
+        foreach ($name in 'UiBridge.liveRelease', 'UiBridge.liveRebuild') {
+            if ($compiled.ContainsKey($name) -and $compiled[$name] -eq 1) { $names += $name }
+        }
     }
     New-Item -ItemType Directory -Force $assets | Out-Null
     Copy-Item $module (Join-Path $assets 'ui.hl')
+    # HLI 4 is a ~35-byte header required by hl_runtime_module_load to locate and run module initializers.
     Copy-Item "$module.hli" (Join-Path $assets 'ui.hli')
     [IO.File]::WriteAllText((Join-Path $assets 'ui.entries'), ($names -join "`n") + "`n", [Text.UTF8Encoding]::new($false))
 }
@@ -74,9 +77,10 @@ function Get-NativeStamp {
         (Join-Path $AndroidRoot 'native'), (Join-Path $AndroidRoot 'app/src'), (Join-Path $HaxeonRoot 'vendor/nativekit/android'),
         (Join-Path $HaxeonRoot 'native'), (Join-Path $RepoRoot 'native-packages')
     )
-    $extensions = '.c', '.h', '.cpp', '.cc', '.hpp', '.txt', '.cmake', '.kt', '.java', '.xml', '.ttf'
+    $extensions = '.c', '.h', '.cpp', '.cc', '.hpp', '.txt', '.cmake', '.kt', '.java', '.xml', '.ttf', '.pro'
     $lines = [Collections.Generic.List[string]]::new()
-    foreach ($file in 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/settings.gradle.kts', 'android/gradle.properties') {
+    foreach ($file in 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/nativekit/build.gradle.kts',
+        'android/app/proguard-rules.pro', 'android/nativekit/consumer-rules.pro', 'android/settings.gradle.kts', 'android/gradle.properties') {
         $path = Join-Path $RepoRoot $file
         if (Test-Path $path) { $lines.Add("$file " + (Get-Item $path).Length + ' ' + (Get-Item $path).LastWriteTimeUtc.Ticks) }
     }

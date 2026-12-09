@@ -26,6 +26,8 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
   public var timelineName:Null<Void -> String> = null;
   /** The id of the workspace this client follows, or null when it follows a folder's service; keys delivery uncertainty. */
   public var workspaceIdentity:Null<Void -> Null<String>> = null;
+  /** Whether the underlying endpoint runs over a remote/relay link (uses cellular-safe timeouts and slower active polling). */
+  public var isRemote:Null<Void -> Bool> = null;
   var disposed:Bool = false;
   var observedConnection:Null<RpcConnection>;
   var observedGeneration:Null<String>;
@@ -60,8 +62,10 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
   /** Sessions shown in a tab (`showAgents`): their views are kept current. */
   var shownAgents:Map<String, Bool> = [];
   var activeReadAt:Float = 0;
-  /** How often a shown session's view is read while a turn runs in it: its activity has no push. */
+  /** How often a shown session's view is read while a turn runs in it: local vs remote/relay cadence. */
   static inline final ACTIVE_READ_MS = 200;
+  static inline final REMOTE_ACTIVE_READ_MS = 1200;
+  static inline final REMOTE_RPC_TIMEOUT_MS = 15000;
   var agentMutation:Bool = false;
   /** Sessions whose last prompt, queue or steer may have reached the service without a reply, by deliveryKey. In memory only. */
   final uncertainAgentDeliveries:Map<String,String> = [];
@@ -96,6 +100,8 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
   function root():Null < String > return endpoint.rootPath();
   function instance():String return endpoint.serviceGeneration();
   function has(capability:String):Bool return endpoint.hasCapability(capability);
+  function remoteLink():Bool return isRemote != null && isRemote();
+  function rpcTimeoutMs(localMs:Int, remoteMs:Int = REMOTE_RPC_TIMEOUT_MS):Int return remoteLink() ? remoteMs : localMs;
 
   /** The owner is about to drop this connection on purpose and attach another; the next change is not an error. */
   public function expectReplacement():Void replacing = observedConnection != null;
@@ -163,6 +169,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     if (current != null && seen != observedCatalog) {
       // A new connection, or the service pushed a catalog change: read the lists again. Nothing else does.
       observedCatalog = seen;
+      activeReadAt = 0;
       refreshTerminals(false);
       refreshAgents();
     }
@@ -312,7 +319,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
 
   function readActiveViews():Void {
     if (clock() < activeReadAt || rpc() == null) return;
-    activeReadAt = clock() + ACTIVE_READ_MS;
+    activeReadAt = clock() + (remoteLink() ? REMOTE_ACTIVE_READ_MS : ACTIVE_READ_MS);
     for (id in shownAgents.keys()) {
       var view = agentViews.get(id);
       if (view != null) {
@@ -329,7 +336,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     records:Array<WorkspaceAgentProtocol.AgentRecord>
   ):Void {
     RpcCalls.call(connection, WorkspaceAgentProtocol.LIST,
-      {workspace: "workspace", instance: instance(), after: after}, 3000, function(value) {
+      {workspace: "workspace", instance: instance(), after: after}, rpcTimeoutMs(3000), function(value) {
       if (rpc() != connection || requestToken != agentsRequestToken) return;
       var workspaceRoot = root();
       if (workspaceRoot == null || value.root != workspaceRoot
@@ -779,7 +786,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     var connection = rpc();
     if (connection == null || !canControlAgents() || upload == null || upload == "") return;
     RpcCalls.call(connection, WorkspaceAgentProtocol.IMAGE_UPLOAD, {workspace:"workspace", instance:instance(), session:id,
-      operation:"remove", upload:upload, size:0, offset:0, bytes:null}, 5000, function(_) {}, function(_) {});
+      operation:"remove", upload:upload, size:0, offset:0, bytes:null}, rpcTimeoutMs(5000), function(_) {}, function(_) {});
   }
 
   function finishAgentRead(id:String):Void {
@@ -1196,7 +1203,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     records:Array<WorkspaceTerminalProtocol.TerminalRecord>
   ):Void {
     RpcCalls.call(connection, WorkspaceTerminalProtocol.LIST,
-      {workspace: "workspace", instance: instance(), after: after}, 2000, function(value) {
+      {workspace: "workspace", instance: instance(), after: after}, rpcTimeoutMs(2000), function(value) {
       if (rpc() != connection) return;
       var workspaceRoot = root();
       if (workspaceRoot == null) {
@@ -1312,7 +1319,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       expectedRevision: record.revision,
       order: order
     },
-      2000,
+      rpcTimeoutMs(2000),
       function(_) catalogCompleted(connection),
       function(error) catalogFailed(
         connection,
@@ -1356,7 +1363,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       cwd : cwd,
       order : order
     },
-      2000,
+      rpcTimeoutMs(2000),
       function(result) { catalogCompleted(connection); if (done != null) done(result.group, null); },
       function(error) { catalogFailed(connection, error); if (done != null) done(null, RpcFailures.message(error)); }
     );
@@ -1368,7 +1375,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     RpcCalls.call(connection, WorkspaceProtocol.GROUP, {
       workspace:"workspace", epoch:epoch, operation:WorkspaceIds.create("operation"), group:group.id,
       expectedRevision:group.revision, name:group.name, action:"delete", parent:group.parent, cwd:group.cwd, order:group.order
-    }, 2000, function(_) catalogCompleted(connection), function(error) catalogFailed(connection,error));
+    }, rpcTimeoutMs(2000), function(_) catalogCompleted(connection), function(error) catalogFailed(connection,error));
   }
 
   public function restartTerminal(record:TerminalRecord):Void {
@@ -1394,7 +1401,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     RpcCalls.call(connection,
       WorkspaceTerminalProtocol.TERMINATE,
       {workspace: "workspace", instance: instance(), id: record.id},
-      2000,
+      rpcTimeoutMs(2000),
       function(_) catalogCompleted(connection),
       function(error) catalogFailed(
         connection,
@@ -1414,7 +1421,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     RpcCalls.call(connection, WorkspaceTerminalProtocol.FORGET,{
       workspace:"workspace",instance:owner,id:record.id,resourceInstance:record.instance,
       expectedRevision:record.revision,terminate:true
-    },5000,function(result) {
+    },rpcTimeoutMs(5000),function(result) {
       if(rpc()!=connection || instance()!=owner || root()!=scope) return;
       if(result.id!=record.id || result.instance!=owner || result.workspace!="workspace") {
         catalogFailed(connection,Remote("invalid_response", "Terminal close could not be confirmed. Refresh before retrying.", false));return;
@@ -1443,7 +1450,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       resourceInstance: record.instance,
       expectedRevision: record.revision
     },
-      2000,
+      rpcTimeoutMs(2000),
       function(_) catalogCompleted(connection),
       function(error) catalogFailed(
         connection,

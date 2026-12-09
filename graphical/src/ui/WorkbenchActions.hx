@@ -359,10 +359,69 @@ class WorkbenchActions {
 	/** Attach existing Codex thread…: picks a thread of `group`'s folder `cwd` for the workspace `client` is the link of. */
 	function attachCodexThread(client:workspace.client.WorkspaceWorkbenchClient, group:workspace.service.WorkspaceProtocol.WorkspaceGroup, cwd:String):Void {
 		app.agentAttach = new AgentAttachPanel(client, group, cwd,
-			function() { app.agentAttach = null; app.requestFrame(); }, app.agentTabs.openCreatedAgent, app.requestFrame);
+			function() { app.agentAttach = null; app.requestFrame(); }, function(r) app.agentTabs.openCreatedAgent(r, client), app.requestFrame);
 		app.requestFrame();
 	}
 	function showWorkbenchMenu(items:Array<MenuItem>, event:UiEvent, valid:Void->Bool):Void {
+		showWorkbenchMenuTitled(null, items, event, valid, null);
+	}
+
+	function showWorkbenchMenuTitled(explicitTitle:Null<String>, items:Array<MenuItem>, event:UiEvent, valid:Void->Bool,
+			?explicitSelected:Array<String>):Void {
+		if (app.isPhoneShell()) {
+			var triggerLabel:Null<String> = null;
+			var triggerValue:Null<String> = null;
+			if (event != null && event.target != null && app.ui != null && app.ui.root != null) {
+				var targetId = event.target;
+				app.ui.root.walk(function(node) {
+					if (triggerLabel == null && node.id.equals(targetId) && node.semantics != null) {
+						triggerLabel = node.semantics.label;
+						triggerValue = node.semantics.value;
+					}
+				});
+			}
+			var choices:Array<ui.shell.Shell.ShellChoice> = [];
+			var byId:Map<String, MenuItem> = [];
+			var selected:Array<String> = explicitSelected != null ? explicitSelected.copy() : [];
+			for (item in items) {
+				if (!item.enabled) continue;
+				var label = item.label;
+				var marked = false;
+				if (StringTools.endsWith(label, "  \u2713")) {
+					label = label.substr(0, label.length - 3);
+					marked = true;
+				} else if (StringTools.endsWith(label, " \u2713")) {
+					label = label.substr(0, label.length - 2);
+					marked = true;
+				} else if (StringTools.startsWith(label, "\u2713 ")) {
+					label = label.substr(2);
+					marked = true;
+				}
+				if (marked && selected.indexOf(item.key) < 0) selected.push(item.key);
+				choices.push({id: item.key, label: label});
+				byId.set(item.key, item);
+			}
+			if (selected.length == 0 && triggerValue != null && triggerValue.length > 0) {
+				var tv = StringTools.trim(triggerValue);
+				for (choice in choices) {
+					if (choice.label == tv || choice.label == tv + " effort"
+							|| (tv == "Model default" && choice.id == "model-default")) {
+						selected.push(choice.id);
+						break;
+					}
+				}
+			}
+			if (choices.length == 0) return;
+			var title = explicitTitle != null && explicitTitle.length > 0
+				? explicitTitle : workbenchMenuTitle(triggerLabel, items);
+			app.currentShell().choose(title, choices, selected, false, function(ids) {
+				if (ids.length == 0 || !valid()) return;
+				var picked = byId.get(ids[0]);
+				if (picked != null && picked.enabled && picked.onSelect != null) picked.onSelect();
+				app.requestFrame();
+			});
+			return;
+		}
 		var anchor = app.contextMenuAnchor(event);
 		var actions:Array<MenuItem> = [];
 		for (item in items) {
@@ -379,6 +438,26 @@ class WorkbenchActions {
 			function() { if (app.contextMenu == shown) app.contextMenu = null; app.requestFrame(); }, actions, ExosuitApp.menuOpenedWithKeyboard(event));
 		app.contextMenu = shown;
 		app.requestFrame();
+	}
+
+	static function workbenchMenuTitle(triggerLabel:Null<String>, items:Array<MenuItem>):String {
+		if (triggerLabel != null && triggerLabel.length > 0) {
+			if (StringTools.startsWith(triggerLabel, "Permissions")) return "Permissions";
+			if (triggerLabel == "Conversation model") return "Model";
+			if (triggerLabel == "Reasoning effort") return "Reasoning effort";
+			if (triggerLabel == "Repository actions") return "Git actions";
+			if (triggerLabel == "Files scope and workspace") return "Files";
+			var cleaned = StringTools.trim(StringTools.replace(triggerLabel, "\u25BE", ""));
+			if (cleaned.length > 0) return cleaned;
+		}
+		for (item in items) {
+			if (item.key == "model-default" || StringTools.startsWith(item.key, "effort-")) return "Reasoning effort";
+			if (StringTools.startsWith(item.key, "terminal-")) return "Terminal";
+			if (StringTools.startsWith(item.key, "files-")) return "Files";
+			if (StringTools.startsWith(item.key, "attach-")) return "Attach";
+			if (StringTools.startsWith(item.key, "workspace-")) return "Workspace";
+		}
+		return "Actions";
 	}
 	/** A group's own actions from its row menu: inherit, remove, parent, directory, order. */
 	function editWorkspaceGroup(client:workspace.client.WorkspaceWorkbenchClient, target:workspace.service.WorkspaceProtocol.WorkspaceGroup, action:String):Void {

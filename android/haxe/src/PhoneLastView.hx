@@ -28,6 +28,13 @@ class PhoneLastView {
 	var pending:Null<{machine:String, workspace:String, kind:String, id:String, controlling:Bool}>;
 	var startedAt = -1.0;
 	var saved = "";
+	var hasSavedScalars = false;
+	var savedHasOpen = false;
+	var savedMachine:Null<String> = null;
+	var savedWorkspace:Null<String> = null;
+	var savedKind = "";
+	var savedId = "";
+	var savedControlling = false;
 	var terminalShown = false;
 	var holdUntilOpen = false;
 
@@ -38,11 +45,21 @@ class PhoneLastView {
 		this.clock = clock;
 		try {
 			if (FileSystem.exists(path)) {
-				var value:Dynamic = Json.parse(File.getContent(path));
+				var content = File.getContent(path);
+				var value:Dynamic = Json.parse(content);
 				if (value != null && value.machine != null && value.workspace != null) {
-					pending = {machine: value.machine, workspace: value.workspace, kind: value.kind == null ? "" : value.kind, id: value.id == null ? "" : value.id,
-						controlling: value.controlling == true};
-					saved = File.getContent(path);
+					var kind:String = value.kind == null ? "" : value.kind;
+					var id:String = value.id == null ? "" : value.id;
+					var controlling:Bool = value.controlling == true;
+					pending = {machine: value.machine, workspace: value.workspace, kind: kind, id: id, controlling: controlling};
+					saved = content;
+					hasSavedScalars = true;
+					savedHasOpen = true;
+					savedMachine = value.machine;
+					savedWorkspace = value.workspace;
+					savedKind = kind;
+					savedId = id;
+					savedControlling = controlling;
 				}
 			}
 		} catch (_:Dynamic) pending = null;
@@ -56,8 +73,14 @@ class PhoneLastView {
 
 	/** Closing the terminal view must close the soft keyboard: the terminal's blur does not run when its view leaves the tree. */
 	function releaseKeyboard():Void {
-		var tab = app.host.activeTab();
-		var shown = tab != null && UiEditorTabs.terminal(tab) != null && !app.sidebar.visible;
+		var shown = false;
+		if (app.isPhoneShell()) {
+			var focused = app.focusedShellView();
+			shown = focused != null && terminalPane(focused) != null;
+		} else {
+			var tab = app.host.activeTab();
+			shown = tab != null && UiEditorTabs.terminal(tab) != null && !app.sidebar.visible;
+		}
 		if (terminalShown && !shown) app.context().textInput.deactivate();
 		terminalShown = shown;
 	}
@@ -92,6 +115,7 @@ class PhoneLastView {
 			case Waiting: return;
 			case Open:
 		}
+		if (app.isPhoneShell()) app.restorePhoneWorkspace(wanted.workspace);
 		if (wanted.kind == "") return give_up();
 		var client = remote.workbenchService();
 		if (wanted.kind == "terminal") {
@@ -102,6 +126,7 @@ class PhoneLastView {
 					// It opens as any terminal does. If another client took control while this phone was gone, the person is asked.
 					var pane = wanted.controlling ? terminalPane(wanted.id) : null;
 					if (pane != null) pane.offerControlBack();
+					if (app.isPhoneShell()) app.focusView(wanted.id);
 					give_up();
 				}
 				return;
@@ -111,7 +136,8 @@ class PhoneLastView {
 			var agents = client.agentService().agents();
 			if (agents == null) return;
 			for (record in agents.records) if (record.id == wanted.id) {
-				app.agentTabs.openCodexAgent(record.id);
+				app.agentTabs.openCodexAgent(record.id, client);
+				if (app.isPhoneShell()) app.focusView(wanted.id);
 				return give_up();
 			}
 			give_up();
@@ -124,25 +150,60 @@ class PhoneLastView {
 			if (open == null) return;
 			holdUntilOpen = false;
 		}
-		var text = "";
+		var hasOpen = open != null;
+		var machine:Null<String> = open != null ? open.machine : null;
+		var workspace:Null<String> = open != null ? open.workspace : null;
+		var kind = "", id = "", controlling = false;
 		if (open != null) {
-			var kind = "", id = "", controlling = false;
-			var tab = app.host.activeTab();
-			if (tab != null) {
-				var terminal = UiEditorTabs.terminal(tab);
-				var agent = UiEditorTabs.agent(tab);
-				if (terminal != null && terminal.remote) {
-					kind = "terminal"; id = terminal.resourceId;
-					// An unanswered question counts as control: a phone killed again before the answer asks again.
-					if (Std.isOfType(terminal.panel, ui.TerminalPane)) {
-						var pane:ui.TerminalPane = cast terminal.panel;
+			if (app.isPhoneShell()) {
+				var focused = app.focusedShellView();
+				if (focused != null) {
+					var pane = terminalPane(focused);
+					if (pane != null) {
+						kind = "terminal";
+						id = focused;
 						controlling = pane.controlling() || pane.controlOfferOpen();
+					} else {
+						for (editorPane in app.host.panes) for (item in editorPane.items) {
+							var agent = UiEditorTabs.agent(item);
+							if (agent != null && agent.resource == focused) {
+								kind = "agent";
+								id = agent.resource;
+								break;
+							}
+						}
 					}
 				}
-				else if (agent != null) { kind = "agent"; id = agent.resource; }
+			} else {
+				var tab = app.host.activeTab();
+				if (tab != null) {
+					var terminal = UiEditorTabs.terminal(tab);
+					var agent = UiEditorTabs.agent(tab);
+					if (terminal != null && terminal.remote) {
+						kind = "terminal"; id = terminal.resourceId;
+						// An unanswered question counts as control: a phone killed again before the answer asks again.
+						if (Std.isOfType(terminal.panel, ui.TerminalPane)) {
+							var pane:ui.TerminalPane = cast terminal.panel;
+							controlling = pane.controlling() || pane.controlOfferOpen();
+						}
+					}
+					else if (agent != null) { kind = "agent"; id = agent.resource; }
+				}
 			}
-			text = Json.stringify({machine: open.machine, workspace: open.workspace, kind: kind, id: id, controlling: controlling});
 		}
+		// Short-circuit before Json.stringify so idle frames allocate ZERO JSON/strings (P0-13/P0-23).
+		if (hasSavedScalars && hasOpen == savedHasOpen && machine == savedMachine && workspace == savedWorkspace
+			&& kind == savedKind && id == savedId && controlling == savedControlling) return;
+		hasSavedScalars = true;
+		savedHasOpen = hasOpen;
+		savedMachine = machine;
+		savedWorkspace = workspace;
+		savedKind = kind;
+		savedId = id;
+		savedControlling = controlling;
+		var text = hasOpen
+			? Json.stringify({machine: machine, workspace: workspace, kind: kind, id: id, controlling: controlling})
+			: "";
 		if (text == saved) return;
 		saved = text;
 		try {

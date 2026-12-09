@@ -110,7 +110,21 @@ function Save-PhoneElements([string]$path) {
     if ($snapshot) { $snapshot.elements | ForEach-Object { "{0}:{1} {2:N0},{3:N0} {4:N0}x{5:N0}" -f $_.role, $_.label, $_.x, $_.y, $_.w, $_.h } | Set-Content $path }
 }
 
-# The touch extra-keys row's accessibility labels (TerminalPane.touchKeyButtons).
-$script:TouchKeys = @{ Esc = 'Esc'; Tab = 'Tab'; ShiftTab = 'Shift Tab'; Ctrl = 'Ctrl'; Left = [string][char]0x2190; Down = [string][char]0x2193;
-    Up = [string][char]0x2191; Right = [string][char]0x2192; Paste = 'Paste'; Enter = [string][char]0x23CE }
-function Tap-PhoneKey([string]$name) { Tap-PhoneElement ('^' + [regex]::Escape($script:TouchKeys[$name]) + '$') 15 1.0 }
+# The touch extra-keys bar accessibility labels (TerminalPane).
+$script:TouchKeys = @{
+    Esc = 'Esc'; Tab = 'Tab'; ShiftTab = 'Shift Tab'; Ctrl = 'Ctrl'; CtrlC = 'Ctrl C';
+    Alt = 'Alt'; CtrlD = 'Ctrl D'; CtrlL = 'Ctrl L';
+    Left = [string][char]0x2190; Down = [string][char]0x2193; Up = [string][char]0x2191; Right = [string][char]0x2192;
+    More = 'More keys'; Paste = 'Paste'; HideKb = 'Hide keyboard'; Enter = 'Send'
+}
+function Tap-PhoneKey([string]$name) {
+    if ($name -eq 'Enter') {
+        Tap-PhoneElement ('^(?:' + [regex]::Escape('Send') + '|' + [regex]::Escape([string][char]0x23CE) + ')$') 15 1.0
+    } else {
+        $pat = '^' + [regex]::Escape($script:TouchKeys[$name]) + '$'
+        if (-not (Find-PhoneElements $pat).Count -and -not (Find-PhoneElements '^Shift Tab$').Count -and (Find-PhoneElements '^More keys$').Count) {
+            Tap-PhoneElement '^More keys$' 10 0.8
+        }
+        Tap-PhoneElement $pat 15 1.0
+    }
+}

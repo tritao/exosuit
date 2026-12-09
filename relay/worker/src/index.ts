@@ -28,6 +28,9 @@ const CLOSE_ENVELOPE = 3;
 /** Close code and reason a device or pairing socket gets when its machine disconnects it. */
 const DISCONNECTED_BY_HOST_CODE = 4001;
 const DISCONNECTED_BY_HOST_REASON = "disconnected_by_host";
+/** Close code and reason clients get immediately when the machine socket drops or re-attaches. */
+const MACHINE_DISCONNECTED_CODE = 1012;
+const MACHINE_DISCONNECTED_REASON = "machine_disconnected";
 
 interface Route {
   machineId: string;
@@ -119,7 +122,13 @@ const worker = {
     const browserRequest = origin !== null &&
       (route.action === "pairing" || route.action === "connect" || isTicketRoute);
     if (browserRequest && !isAllowedOrigin(origin, env)) {
+      await discardBody(request);
       return jsonResponse({ error: "origin_not_allowed" }, 403);
+    }
+
+    if ((route.action === "register" || route.action === "register-challenge") && !isAuthorizedRegistration(request, env)) {
+      await discardBody(request);
+      return jsonResponse({ error: "unauthorized" }, 401);
     }
 
     const id = env.MACHINE_RELAY.idFromName(route.machineId);
@@ -133,6 +142,7 @@ const worker = {
 export class MachineRelay extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
     ctx.storage.sql.exec(
       "CREATE TABLE IF NOT EXISTS machine_credential (singleton INTEGER PRIMARY KEY CHECK (singleton = 1), token_hash TEXT NOT NULL)",
     );
@@ -172,6 +182,7 @@ export class MachineRelay extends DurableObject<Env> {
         return jsonResponse({ error: "unauthorized" }, 401);
       }
       if (["pairings", "devices"].includes(route.action)) {
+        await discardBody(request);
         return jsonResponse({ error: "unauthorized" }, 401);
       }
     }
@@ -198,6 +209,7 @@ export class MachineRelay extends DurableObject<Env> {
         break;
     }
 
+    await discardBody(request);
     return jsonResponse({ error: "method_not_allowed" }, 405);
   }
 
@@ -207,6 +219,7 @@ export class MachineRelay extends DurableObject<Env> {
       closeSocket(socket, 1008, "missing connection state");
       return;
     }
+    if (attachment.ended) return;
 
     if (typeof message === "string") {
       closeSocket(socket, 1003, "binary frames required");
@@ -235,24 +248,21 @@ export class MachineRelay extends DurableObject<Env> {
       return;
     }
 
-    const destination = this.ctx.getWebSockets().find((candidate) => {
-      if (candidate === socket) return false;
-      const candidateAttachment = readAttachment(candidate);
-      return candidateAttachment?.channelId === channelId &&
-        candidateAttachment.role !== "machine";
-    });
-
     if (attachment.role !== "machine") {
-      const machine = this.ctx.getWebSockets().find((candidate) => {
-        if (candidate === socket) return false;
-        return readAttachment(candidate)?.role === "machine";
-      });
+      const machine = this.activeMachineSocket(socket);
       if (!machine) return;
       sendFrame(machine, bytes);
       return;
     }
 
-    if (destination) sendFrame(destination, bytes);
+    for (const candidate of this.ctx.getWebSockets(`channel:${channelId}`)) {
+      if (candidate === socket) continue;
+      const candidateAttachment = readAttachment(candidate);
+      if (candidateAttachment && candidateAttachment.role !== "machine" && candidateAttachment.ended !== true) {
+        sendFrame(candidate, bytes);
+        return;
+      }
+    }
   }
 
   webSocketError(socket: WebSocket): void {
@@ -267,7 +277,7 @@ export class MachineRelay extends DurableObject<Env> {
    * whether to accept it, and revoking the device is the permanent cut-off.
    */
   private disconnectChannel(channelId: string): void {
-    for (const candidate of this.ctx.getWebSockets()) {
+    for (const candidate of this.ctx.getWebSockets(`channel:${channelId}`)) {
       const current = readAttachment(candidate);
       if (!current || current.role === "machine" || current.channelId !== channelId) continue;
       markEnded(candidate, current);
@@ -276,28 +286,51 @@ export class MachineRelay extends DurableObject<Env> {
   }
 
   webSocketClose(socket: WebSocket): void {
-    closeSocket(socket, 1000, "closed");
     this.channelEnded(socket);
+    closeSocket(socket, 1000, "closed");
   }
 
   /**
    * Tells the machine that a device or pairing channel has no socket left, with the same reset
    * envelope a reconnect sends, so the machine can end that channel's session at once. A socket
-   * replaced by a reconnect sends nothing: its successor already reset the route.
+   * replaced by a reconnect sends nothing: its successor already reset the route. When the machine
+   * socket itself ends without a replacement, every attached client socket is closed immediately so
+   * phones never hang on a black-holed connection.
    */
   private channelEnded(socket: WebSocket): void {
     const attachment = readAttachment(socket);
-    if (!attachment || attachment.role === "machine" || !attachment.channelId || attachment.ended) return;
+    if (!attachment || attachment.ended) return;
     markEnded(socket, attachment);
-    const sockets = this.ctx.getWebSockets();
-    const successor = sockets.some((candidate) => {
+    if (attachment.role === "machine") {
+      if (!this.activeMachineSocket(socket)) this.closeAttachedClients();
+      return;
+    }
+    if (!attachment.channelId) return;
+    const successor = this.ctx.getWebSockets(`channel:${attachment.channelId}`).some((candidate) => {
       if (candidate === socket) return false;
       const current = readAttachment(candidate);
       return current?.role !== "machine" && current?.channelId === attachment.channelId && current?.ended !== true;
     });
     if (successor) return;
-    const machine = sockets.find((candidate) => readAttachment(candidate)?.role === "machine");
+    const machine = this.activeMachineSocket(socket);
     if (machine) sendFrame(machine, resetFrame(attachment.channelId));
+  }
+
+  private closeAttachedClients(): void {
+    for (const client of this.ctx.getWebSockets("client")) {
+      const current = readAttachment(client);
+      if (current) markEnded(client, current);
+      closeSocket(client, MACHINE_DISCONNECTED_CODE, MACHINE_DISCONNECTED_REASON);
+    }
+  }
+
+  private activeMachineSocket(exclude?: WebSocket): WebSocket | undefined {
+    for (const candidate of this.ctx.getWebSockets("machine")) {
+      if (candidate === exclude) continue;
+      const current = readAttachment(candidate);
+      if (current?.role === "machine" && current.ended !== true) return candidate;
+    }
+    return undefined;
   }
 
   /**
@@ -376,7 +409,10 @@ export class MachineRelay extends DurableObject<Env> {
    */
   private async registerMachine(request: Request, machineId: string): Promise<Response> {
     const token = readBearer(request);
-    if (!token) return jsonResponse({ error: "invalid_credential" }, 401);
+    if (!token) {
+      await discardBody(request);
+      return jsonResponse({ error: "invalid_credential" }, 401);
+    }
     const tokenHash = await sha256Hex(token);
     const proven = await readProvenRegistration(request);
     if (proven instanceof Response) return proven;
@@ -444,7 +480,11 @@ export class MachineRelay extends DurableObject<Env> {
       this.ctx.storage.sql.exec("DELETE FROM pairing");
       this.ctx.storage.sql.exec("DELETE FROM device");
       this.ctx.storage.sql.exec("DELETE FROM socket_ticket");
-      for (const socket of this.ctx.getWebSockets()) closeSocket(socket, 1008, "machine identity reclaimed");
+      for (const socket of this.ctx.getWebSockets()) {
+        const current = readAttachment(socket);
+        if (current) markEnded(socket, current);
+        closeSocket(socket, 1008, "machine identity reclaimed");
+      }
       return jsonResponse({ registered: true, reclaimed: true }, 201);
     }
     this.ctx.storage.sql.exec("INSERT INTO machine_credential (singleton, token_hash) VALUES (1, ?)", tokenHash);
@@ -543,14 +583,16 @@ export class MachineRelay extends DurableObject<Env> {
     if (result.rowsWritten === 0) return jsonResponse({ error: "device_not_found" }, 404);
 
     this.ctx.storage.sql.exec("DELETE FROM socket_ticket WHERE device_id = ?", deviceId);
-    for (const socket of this.ctx.getWebSockets()) {
+    for (const socket of this.ctx.getWebSockets(`device:${deviceId}`)) {
       const attachment = readAttachment(socket);
-      if (attachment?.deviceId === deviceId) closeSocket(socket, 1008, "device revoked");
+      if (attachment) markEnded(socket, attachment);
+      closeSocket(socket, 1008, "device revoked");
     }
     return emptyResponse(204);
   }
 
   private async createSocketTicket(request: Request): Promise<Response> {
+    await discardBody(request);
     const token = readBearer(request);
     if (!token) return jsonResponse({ error: "unauthorized" }, 401);
     const tokenHash = await sha256Hex(token);
@@ -662,47 +704,57 @@ export class MachineRelay extends DurableObject<Env> {
     attachment: SocketAttachment,
     beforeAccept?: () => void,
   ): Response {
-    const sockets = this.ctx.getWebSockets();
-    const existing = sockets.filter((socket) => {
-      const current = readAttachment(socket);
-      if (!current) return false;
-      if (attachment.role === "machine") return current.role === "machine";
-      return current.role !== "machine" && current.channelId === attachment.channelId;
-    });
-
-    if (attachment.role === "pairing" && existing.length > 0) {
-      return jsonResponse({ error: "channel_already_connected" }, 409);
-    }
     if (attachment.role === "machine") {
-      for (const socket of existing) closeSocket(socket, 1012, "machine reconnected");
-    }
-    if (attachment.role === "device" && existing.length > 0) {
-      for (const socket of existing) closeSocket(socket, 1012, "device reconnected");
-    }
+      // Close every attached client and any previous machine socket so clients reconnect cleanly with a fresh handshake.
+      this.closeAttachedClients();
+      for (const socket of this.ctx.getWebSockets("machine")) {
+        const current = readAttachment(socket);
+        if (current) markEnded(socket, current);
+        closeSocket(socket, 1012, "machine reconnected");
+      }
+    } else {
+      const existing = attachment.channelId
+        ? this.ctx.getWebSockets(`channel:${attachment.channelId}`).filter((socket) => {
+          const current = readAttachment(socket);
+          return current !== null && current.role !== "machine" && current.ended !== true;
+        })
+        : [];
+      if (attachment.role === "pairing" && existing.length > 0) {
+        return jsonResponse({ error: "channel_already_connected" }, 409);
+      }
+      if (attachment.role === "device" && existing.length > 0) {
+        for (const socket of existing) {
+          const current = readAttachment(socket);
+          if (current) markEnded(socket, current);
+          closeSocket(socket, 1012, "device reconnected");
+        }
+      }
 
-    const clientCount = sockets.filter((socket) => {
-      const current = readAttachment(socket);
-      return current?.role === "pairing" || current?.role === "device";
-    }).length - existing.length;
-    if (attachment.role !== "machine" && clientCount >= MAX_CONNECTED_CLIENTS) {
-      return jsonResponse({ error: "connection_limit" }, 429);
-    }
+      const clientCount = this.ctx.getWebSockets("client").filter((socket) => {
+        if (existing.includes(socket)) return false;
+        const current = readAttachment(socket);
+        return current !== null && current.ended !== true;
+      }).length;
+      if (clientCount >= MAX_CONNECTED_CLIENTS) {
+        return jsonResponse({ error: "connection_limit" }, 429);
+      }
 
-    if (attachment.role === "device" && attachment.deviceId) {
-      const machine = sockets.find((socket) => readAttachment(socket)?.role === "machine");
-      if (machine) sendFrame(machine, resetFrame(attachment.deviceId));
+      if (attachment.role === "device" && attachment.deviceId) {
+        const machine = this.activeMachineSocket();
+        if (machine) sendFrame(machine, resetFrame(attachment.deviceId));
+      }
     }
 
     beforeAccept?.();
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
-    this.ctx.acceptWebSocket(server);
+    this.ctx.acceptWebSocket(server, socketTags(attachment));
     server.serializeAttachment(attachment);
     return new Response(null, { status: 101, webSocket: client });
   }
 
   private hasMachineSocket(): boolean {
-    return this.ctx.getWebSockets().some((socket) => readAttachment(socket)?.role === "machine");
+    return this.activeMachineSocket() !== undefined;
   }
 }
 
@@ -739,6 +791,26 @@ function isAllowedOrigin(origin: string | null, env: Env): boolean {
   if (!origin) return false;
   const allowed = (env.ALLOWED_ORIGINS ?? "").split(",").map((item) => item.trim()).filter(Boolean);
   return allowed.includes(origin);
+}
+
+function isAuthorizedRegistration(request: Request, env: Env): boolean {
+  const required = env.RELAY_ADMIN_TOKEN?.trim();
+  if (!required) return true;
+  const headerToken = request.headers.get("X-Relay-Admin-Token");
+  if (headerToken !== null && constantTimeEqual(headerToken, required)) return true;
+  const auth = request.headers.get("Authorization");
+  if (auth !== null && auth.startsWith("Bearer ")) {
+    return constantTimeEqual(auth.slice("Bearer ".length), required);
+  }
+  return false;
+}
+
+function socketTags(attachment: SocketAttachment): string[] {
+  if (attachment.role === "machine") return ["machine"];
+  const tags = ["client", attachment.role];
+  if (attachment.channelId) tags.push(`channel:${attachment.channelId}`);
+  if (attachment.deviceId) tags.push(`device:${attachment.deviceId}`);
+  return tags;
 }
 
 function preflightResponse(request: Request, env: Env, origin: string | null): Response {

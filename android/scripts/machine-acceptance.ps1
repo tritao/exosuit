@@ -1,4 +1,4 @@
-<#
+﻿<#
 Acceptance run for Phase 9 on the phone (ADR 0005 section 4): the emulator app pairs ONCE with a machine (exohost),
 then sees the workspaces the owner grants it, with their groups and sessions, without pairing again.
 
@@ -30,33 +30,33 @@ Resume steps (-Step resume-home,resume-back,resume-screen,resume-kill,resume-net
 back connected and drawn without pairing again. The run pairs ONCE (or, with -Reuse, uses the pairing stored on an already running
 rig), opens Alpha's Claude terminal, then for each step does the thing and measures the seconds until the phone shows its machine
 online with the open workspace connected (the app's UI snapshot, label-driven) and the terminal drawn; screenshot, element list and a
-line in <OutDir>
-esume	imes.log per step. Steps share one run, so they are listed in one -Step.
+line in <OutDir>\resume\times.log per step. Steps share one run, so they are listed in one -Step.
+  deeplink        exosuit://pair deep-link intent opens MachinesScreen with pairing prefilled (no auto-pair)
   resume-home     Home, wait 10 s, relaunch with am start
   resume-back     Back at the app's root (moves the task to the background), relaunch
   resume-screen   screen off (keyevent 26), wait 10 s, screen on, unlock swipe
-  resume-kill     am force-stop, relaunch: reconnects from the stored credentials
+  resume-kill     am force-stop, relaunch: reconnects from the stored credentials and restores PhoneLastView
   resume-network  the phone's network goes away (wifi and data off, the adb reverse to the relay removed, adb transport reset)
                   and comes back: a disconnected state is shown while offline, then it reconnects by itself
-  resume-desktop  the desktop restarts (exohost stops 8 s, starts again on the same home): the phone reconnects by itself
+  resume-desktop  the desktop restarts (exohost stops 8 s, starts again on the same home): phone shows offline then reconnects by itself
 #>
 param(
     [string]$Avd = 'exosuit-s8',
     [int]$Port = 5554,
     [string]$OutDir = '',
     [switch]$SkipBuild,
-    [string]$Gpu = 'host',
+    [string]$Gpu = 'swiftshader_indirect',
     # Stop once the Read only strip has been checked in both directions (pair, open the Claude terminal, take and give control).
     [switch]$ControlOnly,
     # Which side acts first when pairing: the owner approves, or the phone confirms the code. Both must work.
     [ValidateSet('confirm-first', 'approve-first')][string]$PairOrder = 'confirm-first',
-    # Resume steps instead of the whole acceptance run (see "Resume steps" below): pair once, open Alpha's Claude terminal, run these.
-    [ValidateSet('resume-home', 'resume-back', 'resume-screen', 'resume-kill', 'resume-network', 'resume-desktop', 'resume-all')][string[]]$Step = @(),
+    # Resume / targeted steps instead of the whole acceptance run (see "Resume steps" above): pair once, open Alpha's Claude terminal, run these.
+    [ValidateSet('deeplink', 'resume-home', 'resume-back', 'resume-screen', 'resume-kill', 'resume-network', 'resume-desktop', 'resume-all')][string[]]$Step = @(),
     # Use the host and emulator that are already running in -OutDir (host/ready.json) and the stored pairing: no start, install or pairing.
     [switch]$Reuse,
-    # How the invitation reaches the phone: the test-rig extra starts pairing at once, or (paste) it goes on the Android clipboard,
-    # the Remote panel's Paste button fills the URL field (which must not start pairing) and a tap on Pair starts it.
-    [ValidateSet('extra', 'paste')][string]$PairBy = 'extra',
+    # How the invitation reaches the phone: the test-rig extra starts pairing at once, `deeplink` sends an exosuit://pair
+    # ACTION_VIEW intent and taps Pair, or `paste` puts it on the Android clipboard and taps Paste then Pair.
+    [ValidateSet('extra', 'paste', 'deeplink')][string]$PairBy = 'extra',
     # Leave the host, the emulator and the automation marker up at the end, for checks run after this script in the same process.
     # Stop them yourself: `mobile-machine-host.py stop --out <OutDir>\host`, `adb -s emulator-<Port> emu kill`.
     [switch]$Keep
@@ -104,6 +104,23 @@ function Assert-RelayTunnel {
 }
 function Start-App([string[]]$extras) {
     & $script:Adb -s $script:Serial shell am start -n $activity @extras | Out-Null
+}
+# Deep-link smoke check: launching exosuit://pair?u=<encoded> via ACTION_VIEW must open MachinesScreen with the pairing
+# form expanded and prefilled, and must NEVER start pairing automatically.
+function Test-PairDeepLink([string]$invitationUrl, [string]$shotPath) {
+    $deepLink = 'exosuit://pair?u=' + [Uri]::EscapeDataString($invitationUrl)
+    & $script:Adb -s $script:Serial logcat -c
+    & $script:Adb -s $script:Serial shell am start -a android.intent.action.VIEW -d "'$deepLink'" | Out-Null
+    $null = Wait-PhoneElement '^Machines$' 90
+    $null = Wait-PhoneElement '^One-time pairing URL$' 30
+    $null = Wait-PhoneElement '^Pair$' 30 -role 1
+    Start-Sleep -Seconds 2
+    Shot $shotPath
+    $snap = Get-PhoneSnapshot
+    if ((Logcat) -match 'exosuit-pairing: code' -or ($snap -and $snap.state -and $snap.state.phone -and $snap.state.phone.pairing)) {
+        throw "exosuit://pair deep link auto-started pairing instead of only prefilling MachinesScreen (see $shotPath)"
+    }
+    Write-Host "PASS deeplink: exosuit://pair opened MachinesScreen with pairing prefilled"
 }
 function Tap([int]$x, [int]$y, [double]$wait = 1.5) {
     & $script:Adb -s $script:Serial shell input tap $x $y | Out-Null
@@ -242,18 +259,26 @@ function Step-Screen {
 }
 function Step-Kill {
     Prepare-Resume
+    # Let PhoneLastView flush last-view.json before force-stopping the process.
+    Start-Sleep -Seconds 1
     & $script:Adb -s $script:Serial shell am force-stop $script:PhonePackage | Out-Null
     Reset-PhoneSnapshot
     & $script:Adb -s $script:Serial logcat -c
     Assert-RelayTunnel
     $from = Get-Date
     Start-App @()
-    # The workspace is not open after a cold start: the machine and its workspaces come back, then the terminal is opened again.
-    $secs = Wait-ResumeStatus { param($s) $s.Online -and $s.Listed } 60
-    if ($null -eq $secs) { Shot (Join-Path $resumeDir 'resume-kill-FAILED.png'); throw 'resume-kill: the machine did not come back online from the stored pairing' }
-    Resume-Note ("resume-kill       machine online and workspaces listed {0:N1} s after am start (stored credentials)" -f ((Get-Date) - $from).TotalSeconds)
-    Open-AlphaTerminal
-    Finish-Resume 'resume-kill' $from
+    # Cold start must reconnect from stored credentials AND restore PhoneLastView (workspace open + Claude terminal drawn) by itself.
+    $secs = Wait-ResumeStatus { param($s) $s.Online -and $s.Listed -and $s.Open -and $s.Drawn } 90
+    $elapsed = ((Get-Date) - $from).TotalSeconds
+    Start-Sleep -Seconds 1
+    if ($null -eq $secs) {
+        $status = Get-ResumeStatus
+        Shot (Join-Path $resumeDir 'resume-kill-FAILED.png')
+        throw "resume-kill: cold start did not restore PhoneLastView within 90 s ($($status | ConvertTo-Json -Compress)); see $resumeDir\resume-kill-FAILED.png"
+    }
+    Shot (Join-Path $resumeDir 'resume-kill.png')
+    if ((Logcat) -match 'exosuit-pairing: code') { throw 'resume-kill: the phone asked to pair again' }
+    Resume-Note ("resume-kill       PASS cold-start restored PhoneLastView (online, open, terminal drawn) {0:N1} s after am start" -f $elapsed)
 }
 function Step-Network {
     Prepare-Resume
@@ -286,8 +311,10 @@ function Step-Desktop {
     Host-Command @('restart-exohost', '--down-seconds', '8')
     $secs = Wait-ResumeStatus { param($s) -not $s.Online } 60
     Shot (Join-Path $resumeDir 'resume-desktop-offline.png')
-    if ($null -eq $secs) { Resume-Note 'resume-desktop    NOTE the phone never showed the machine offline' }
-    else { Resume-Note ("resume-desktop    offline state shown {0:N1} s after the restart began" -f ((Get-Date) - $from).TotalSeconds) }
+    if ($null -eq $secs) {
+        throw "resume-desktop: the phone never showed the machine offline after desktop exohost stopped (see $resumeDir\resume-desktop-offline.png)"
+    }
+    Resume-Note ("resume-desktop    offline state shown {0:N1} s after the restart began" -f ((Get-Date) - $from).TotalSeconds)
     $deadline = (Get-Date).AddSeconds(90)
     while (-not (@(Get-Content $log | Select-Object -Skip $mark) -match 'exohost-restarted') -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 500 }
     $from = Get-Date
@@ -303,13 +330,21 @@ function Step-Desktop {
     if ($null -eq $secs) { throw 'resume-desktop: the phone never saw the new exohost''s directory change (dead channel after the desktop restarted)' }
     Resume-Note ("resume-desktop    live again {0:N1} s after the restart finished (owner's change reached the phone through the new exohost)" -f ((Get-Date) - $from).TotalSeconds)
 }
+function Step-DeepLink($info) {
+    $url = if ($info -and $info.invitationUrl) { [string]$info.invitationUrl } else {
+        'wss://relay.example.invalid/v1/machines/0123456789abcdef0123456789abcdef/pair/fedcba9876543210fedcba9876543210?secret=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+    }
+    Test-PairDeepLink $url (Join-Path $resumeDir 'deeplink-prefill.png')
+    Resume-Note 'deeplink          PASS exosuit://pair opened MachinesScreen with pairing prefilled'
+}
 function Invoke-ResumeSteps($info) {
     New-Item -ItemType Directory -Force $resumeDir | Out-Null
-    $order = @('resume-home', 'resume-back', 'resume-screen', 'resume-kill', 'resume-network', 'resume-desktop')
+    $order = @('deeplink', 'resume-home', 'resume-back', 'resume-screen', 'resume-kill', 'resume-network', 'resume-desktop')
     $wanted = if ($Step -contains 'resume-all') { $order } else { $order | Where-Object { $Step -contains $_ } }
     foreach ($name in $wanted) {
         Write-Host "== $name"
         switch ($name) {
+            'deeplink' { Step-DeepLink $info }
             'resume-home' { Step-Home }
             'resume-back' { Step-Back }
             'resume-screen' { Step-Screen }
@@ -363,12 +398,17 @@ try {
     }
 
     if (-not $Reuse) {
+        # 0. Deep-link smoke check: exosuit://pair?u=<encoded> opens MachinesScreen with pairing prefilled without auto-pairing.
+        Test-PairDeepLink $info.invitationUrl (Join-Path $OutDir '0-deeplink-prefill.png')
+
         # 1. Pair from the invitation; compare the phone's code with the machine's pending one, then confirm and approve.
-        if ($PairBy -eq 'paste') {
+        if ($PairBy -eq 'deeplink') {
+            Tap-PhoneElement '^Pair$' -role 1 -after 0
+        } elseif ($PairBy -eq 'paste') {
             Start-App @('--es', 'clipboard_text', "'$($info.invitationUrl)'")
-            $null = Wait-PhoneElement '^Remote$' 90 -role 1
+            $null = Wait-PhoneElement '^(Machines|Remote)$' 90
             Start-Sleep -Seconds 2
-            if (-not (Find-PhoneElements '^Paste$').Count) { Tap-PhoneElement '^Remote$' -role 1 -after 2 }
+            if (-not (Find-PhoneElements '^Paste$').Count) { Tap-PhoneElement '^(Machines|Remote)$' -after 2 }
             Tap-PhoneElement '^Paste$' -after 3
             Shot (Join-Path $OutDir '0-pasted.png')
             if ((Logcat) -match 'exosuit-pairing: code' -or (Get-PhoneSnapshot).state.phone.pairing) { throw 'Paste started pairing; only Pair may' }
@@ -427,10 +467,13 @@ try {
 
     }
 
-    # 4. Open Alpha by TAPPING its row in the Remote list (rail icon, then the row), and look at its Workbench.
+    # 4. Open Alpha by TAPPING its row in the Machines/Remote list, and look at its Sessions/Workbench.
     $fake = $info.fakeClaudeLog
-    if (-not (Find-PhoneElements '^(Alpha|Beta) · ').Count) { Tap-PhoneElement '^Remote$' -role 1 -after 2 }  # the rail icon toggles the sidebar
-    Tap-PhoneElement '^Alpha ' -role 1 -after 1
+    if (-not (Find-PhoneElements '^Alpha$' -role 1).Count -and -not (Find-PhoneElements '^(Alpha|Beta) · ').Count) {
+        if ((Find-PhoneElements '^Machines$' -role 18).Count) { Tap-PhoneElement '^Machines$' -role 18 -after 2 }
+        else { Tap-PhoneElement '^Remote$' -role 1 -after 2 }
+    }
+    Tap-PhoneElement '^Alpha(\s|$)' -role 1 -after 1
     Wait-Log "exosuit-open: $($info.workspaces.Alpha) connected" 60 | Out-Null
     Start-Sleep -Seconds 6
     Shot (Join-Path $OutDir '5-alpha-open.png')
@@ -442,8 +485,7 @@ try {
     Assert-AppOnTop 'in the Claude terminal'
     if ($Step.Count) {
         Invoke-ResumeSteps $info
-        Write-Host "OK: resume steps passed; evidence in $OutDir
-esume"
+        Write-Host "OK: resume steps passed; evidence in $OutDir\resume"
         return
     }
 
@@ -494,20 +536,32 @@ esume"
     Start-Sleep -Seconds 1
     Shot (Join-Path $OutDir '11-extra-keys.png')
 
-    # 4d. Create a Claude Code terminal from the phone: the Workbench menu, New Agent Session, Claude.
-    Tap-PhoneElement '^Workbench$' -role 1 -after 2
-    Shot (Join-Path $OutDir '14a-workbench.png')
-    Tap-PhoneElement 'Workbench actions|Workbench menu' -role 1 -after 1
-    Shot (Join-Path $OutDir '14b-menu.png')
-    Tap-PhoneElement 'New Agent Session' -after 2
-    Tap-PhoneElement '^Claude' -after 1
+    # 4d. Create a Claude Code terminal from the phone: PhoneShell Back -> New session -> Claude (or legacy Workbench menu).
+    if ((Find-PhoneElements '^Back$' -role 1).Count) {
+        Tap-PhoneElement '^Back$' -role 1 -after 2
+        Shot (Join-Path $OutDir '14a-workbench.png')
+        Tap-PhoneElement '^New session$' -role 1 -after 1.5
+        Shot (Join-Path $OutDir '14b-menu.png')
+        Tap-PhoneElement '^Claude$' -role 1 -after 1
+    } else {
+        Tap-PhoneElement '^Workbench$' -role 1 -after 2
+        Shot (Join-Path $OutDir '14a-workbench.png')
+        Tap-PhoneElement 'Workbench actions|Workbench menu' -role 1 -after 1
+        Shot (Join-Path $OutDir '14b-menu.png')
+        Tap-PhoneElement 'New Agent Session' -after 2
+        Tap-PhoneElement '^Claude' -after 1
+    }
     Wait-Fake $fake { param($l) (@($l | Where-Object { $_ -eq 'START' })).Count -ge ($before + 1) } 'a second Claude Code terminal started from the phone' 40
     Start-Sleep -Seconds 4
     Shot (Join-Path $OutDir '14-new-claude.png')
 
-    # 4e. Beta, tapped open in the Remote list (the keyboard goes away with the terminal view).
-    if (-not (Find-PhoneElements '^(Alpha|Beta) · ').Count) { Tap-PhoneElement '^Remote$' -role 1 -after 2 }  # the rail icon toggles the sidebar
-    Tap-PhoneElement '^Beta ' -role 1 -after 1
+    # 4e. Beta, tapped open in the Machines/Remote list (the keyboard goes away with the terminal view).
+    if (-not (Find-PhoneElements '^Beta$' -role 1).Count -and -not (Find-PhoneElements '^(Alpha|Beta) · ').Count) {
+        if ((Find-PhoneElements '^Back$' -role 1).Count) { Tap-PhoneElement '^Back$' -role 1 -after 1.5 }
+        if ((Find-PhoneElements '^Machines$' -role 18).Count) { Tap-PhoneElement '^Machines$' -role 18 -after 2 }
+        else { Tap-PhoneElement '^Remote$' -role 1 -after 2 }
+    }
+    Tap-PhoneElement '^Beta(\s|$)' -role 1 -after 1
     Wait-Log "exosuit-open: $($info.workspaces.Beta) connected" 60 | Out-Null
     Start-Sleep -Seconds 6
     Shot (Join-Path $OutDir '6-beta-open.png')

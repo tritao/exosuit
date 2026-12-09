@@ -477,6 +477,183 @@ describe("bounded channel forwarding", () => {
     device.send(oversized.buffer);
     expect(await close).toBe(1009);
   });
+
+  it("answers hibernation-safe text ping with pong on machine and device sockets", async () => {
+    const id = nextMachineId();
+    const machineToken = secret(70);
+    const deviceId = idFromNumber(1401);
+    const deviceToken = secret(71);
+    await registerMachine(id, machineToken);
+    const machine = await openMachine(id, machineToken);
+    await registerDevice(id, machineToken, deviceId, deviceToken);
+    const initialReset = waitForMessage(machine);
+    const device = socketOf(await connectDevice(id, await issueTicket(id, deviceToken)));
+    await initialReset;
+
+    const machinePong = waitForTextMessage(machine);
+    machine.send("ping");
+    expect(await machinePong).toBe("pong");
+
+    const devicePong = waitForTextMessage(device);
+    device.send("ping");
+    expect(await devicePong).toBe("pong");
+
+    // Non-ping text frames are still rejected with 1003.
+    const textClosed = waitForClose(device);
+    device.send("hello");
+    expect(await textClosed).toBe(1003);
+    machine.close();
+  });
+
+  it("closes attached device and pairing sockets immediately when the machine disconnects", async () => {
+    const id = nextMachineId();
+    const machineToken = secret(72);
+    const deviceId = idFromNumber(1402);
+    const deviceToken = secret(73);
+    const pairingChannel = idFromNumber(1403);
+    const inviteSecret = secret(74);
+    await registerMachine(id, machineToken);
+    const machine = await openMachine(id, machineToken);
+    await registerDevice(id, machineToken, deviceId, deviceToken);
+    await createPairing(id, machineToken, pairingChannel, inviteSecret, 60);
+
+    const initialReset = waitForMessage(machine);
+    const device = socketOf(await connectDevice(id, await issueTicket(id, deviceToken)));
+    await initialReset;
+    const pairing = socketOf(await connectPairing(id, pairingChannel, inviteSecret));
+
+    const deviceClosed = waitForCloseEvent(device);
+    const pairingClosed = waitForCloseEvent(pairing);
+    machine.close(1000, "machine going away");
+    expect(await deviceClosed).toEqual({ code: 1012, reason: "machine_disconnected" });
+    expect(await pairingClosed).toEqual({ code: 1012, reason: "machine_disconnected" });
+  });
+
+  it("closes attached device sockets immediately when a new machine socket replaces the old one", async () => {
+    const id = nextMachineId();
+    const machineToken = secret(75);
+    const deviceId = idFromNumber(1404);
+    const deviceToken = secret(76);
+    await registerMachine(id, machineToken);
+    const firstMachine = await openMachine(id, machineToken);
+    await registerDevice(id, machineToken, deviceId, deviceToken);
+
+    const initialReset = waitForMessage(firstMachine);
+    const firstDevice = socketOf(await connectDevice(id, await issueTicket(id, deviceToken)));
+    await initialReset;
+
+    const oldMachineClosed = waitForClose(firstMachine);
+    const oldDeviceClosed = waitForCloseEvent(firstDevice);
+    const secondMachine = await openMachine(id, machineToken);
+    expect(await oldMachineClosed).toBe(1012);
+    expect(await oldDeviceClosed).toEqual({ code: 1012, reason: "machine_disconnected" });
+
+    // A device that connects to the new machine stays open and exchanges frames cleanly.
+    const nextReset = waitForMessage(secondMachine);
+    const secondDevice = socketOf(await connectDevice(id, await issueTicket(id, deviceToken)));
+    expect([...new Uint8Array(await nextReset)]).toEqual([...resetFrame(deviceId)]);
+    const delivered = waitForMessage(secondDevice);
+    secondMachine.send(frame(deviceId, [0x42]).buffer);
+    expect([...new Uint8Array(await delivered)]).toEqual([...frame(deviceId, [0x42])]);
+    secondMachine.close();
+  });
+
+  it("routes frames cleanly via WebSocket tags across multiple devices", async () => {
+    const id = nextMachineId();
+    const machineToken = secret(77);
+    const deviceA = idFromNumber(1405);
+    const deviceB = idFromNumber(1406);
+    const tokenA = secret(78);
+    const tokenB = secret(79);
+    await registerMachine(id, machineToken);
+    const machine = await openMachine(id, machineToken);
+    await registerDevice(id, machineToken, deviceA, tokenA);
+    await registerDevice(id, machineToken, deviceB, tokenB);
+
+    const resetA = waitForMessage(machine);
+    const socketA = socketOf(await connectDevice(id, await issueTicket(id, tokenA)));
+    await resetA;
+    const resetB = waitForMessage(machine);
+    const socketB = socketOf(await connectDevice(id, await issueTicket(id, tokenB)));
+    await resetB;
+
+    const toB = waitForMessage(socketB);
+    machine.send(frame(deviceB, [0xbb]).buffer);
+    expect([...new Uint8Array(await toB)]).toEqual([...frame(deviceB, [0xbb])]);
+
+    const toA = waitForMessage(socketA);
+    machine.send(frame(deviceA, [0xaa]).buffer);
+    expect([...new Uint8Array(await toA)]).toEqual([...frame(deviceA, [0xaa])]);
+    machine.close();
+  });
+});
+
+describe("optional RELAY_ADMIN_TOKEN registration gate", () => {
+  it("requires admin token on /register/challenge and /register when RELAY_ADMIN_TOKEN is configured", async () => {
+    const id = nextMachineId();
+    const adminToken = secret(90);
+    const machineToken = secret(91);
+    const gatedEnv: Env = { ...env, RELAY_ADMIN_TOKEN: adminToken };
+
+    // Missing or wrong token is rejected with 401 before touching the DO.
+    const noChallengeAuth = await worker.fetch(
+      new Request(machinePath(id, "register/challenge"), { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }),
+      gatedEnv,
+    );
+    expect(noChallengeAuth.status).toBe(401);
+
+    const wrongChallengeAuth = await worker.fetch(
+      new Request(machinePath(id, "register/challenge"), {
+        method: "POST",
+        headers: { ...bearer(secret(92)), "Content-Type": "application/json" },
+        body: "{}",
+      }),
+      gatedEnv,
+    );
+    expect(wrongChallengeAuth.status).toBe(401);
+
+    const noRegisterAuth = await worker.fetch(
+      new Request(machinePath(id, "register"), { method: "POST", headers: bearer(machineToken) }),
+      gatedEnv,
+    );
+    expect(noRegisterAuth.status).toBe(401);
+
+    // Bearer admin token authorizes /register/challenge.
+    const challengeOk = await worker.fetch(
+      new Request(machinePath(id, "register/challenge"), {
+        method: "POST",
+        headers: { ...bearer(adminToken), "Content-Type": "application/json" },
+        body: "{}",
+      }),
+      gatedEnv,
+    );
+    expect(challengeOk.status).toBe(201);
+
+    // X-Relay-Admin-Token authorizes /register alongside the machine's own bearer credential.
+    const registerWithHeader = await worker.fetch(
+      new Request(machinePath(id, "register"), {
+        method: "POST",
+        headers: { ...bearer(machineToken), "X-Relay-Admin-Token": adminToken },
+      }),
+      gatedEnv,
+    );
+    expect(registerWithHeader.status).toBe(201);
+
+    // Once enrolled, the machine requests /tickets directly with its own bearer without an admin token.
+    const ticketWithoutAdmin = await worker.fetch(
+      new Request(machinePath(id, "tickets"), { method: "POST", headers: bearer(machineToken) }),
+      gatedEnv,
+    );
+    expect(ticketWithoutAdmin.status).toBe(201);
+
+    // Bearer admin token also authorizes /register directly when used as the credential.
+    const id2 = nextMachineId();
+    const registerWithBearer = await worker.fetch(
+      new Request(machinePath(id2, "register"), { method: "POST", headers: bearer(adminToken) }),
+      gatedEnv,
+    );
+    expect(registerWithBearer.status).toBe(201);
+  });
 });
 
 function nextMachineId(): string {
@@ -666,6 +843,17 @@ function waitForMessage(socket: WebSocket): Promise<ArrayBuffer> {
       else if (ArrayBuffer.isView(data)) resolve(data.buffer as ArrayBuffer);
       else if (data instanceof Blob) void data.arrayBuffer().then(resolve, reject);
       else reject(new Error(`relay delivered unexpected data (${Object.prototype.toString.call(data)})`));
+    }, { once: true });
+  });
+}
+
+function waitForTextMessage(socket: WebSocket): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => reject(new Error("timed out waiting for text frame")), 1000);
+    socket.addEventListener("message", (event) => {
+      clearTimeout(timeout);
+      if (typeof event.data === "string") resolve(event.data);
+      else reject(new Error(`relay delivered non-text data (${Object.prototype.toString.call(event.data)})`));
     }, { once: true });
   });
 }

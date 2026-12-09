@@ -9,19 +9,20 @@ the machine is reached only through connect-real.py with --machine-env sourced f
 the owner's real exohost is never touched. The phone is read through the debug app's UI snapshot and logcat, never by pixels.
 
 Asserted (each prints PASS or fails the run; screenshots and element lists go to --out, LOOK at them):
+  deeplink    exosuit://pair deep-link intent opens MachinesScreen with pairing prefilled (no auto-pair)
   pair        the phone shows a pairing code; it equals the machine's pending code; the invitation's machine key matched;
               confirm ("The code matches") and approve in either order
   online      the phone lists the machine online; the pairing code was asked for exactly once
   grant       granting a workspace makes it appear on the same channel (no second pairing)
   open        tapping the workspace row opens it (exosuit-open ... connected)
-  reconnect   force-stop and start again: reconnects from the stored pairing, no new code
+  terminal    (+ > Terminal) a command typed on the phone runs on the machine: its file output is checked
+  reconnect   force-stop and start again: reconnects from the stored pairing and restores PhoneLastView, no new code
   revoke      the owner takes the workspace back and it leaves the phone's list
-terminal     (+ > Terminal) a command typed on the phone runs on the machine: its file output is checked
 Not ported (skipped, they need scripts/mobile-machine-host.py's rig, whose exohost client speaks a Windows named pipe and
 whose fake Claude TUI terminal is its own fixture): the Read only / Take control strip, extra keys, Ctrl, Paste,
 New Agent Session, a second workspace, and the resume-* steps. 
 """
-import argparse, json, os, re, subprocess, sys, time
+import argparse, json, os, re, subprocess, sys, time, urllib.parse
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -163,6 +164,18 @@ def main():
         if not url.startswith(a.relay_tls.replace("https", "wss")):
             raise SystemExit(f"the invitation does not use {a.relay_tls} after the rewrite (relay origin spelled differently?): {url[:80]}")
         device = invite["deviceId"] if "deviceId" in invite else invite["invitation"]["deviceId"]
+        # Deep-link smoke step: exosuit://pair?u=<encoded> must open MachinesScreen with pairing prefilled and NOT auto-pair.
+        deep_link = "exosuit://pair?u=" + urllib.parse.quote(url, safe="")
+        r.adb_("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", f"'{deep_link}'")
+        r.wait_element("^Machines$", 90)
+        r.wait_element("^One-time pairing URL$", 30)
+        r.wait_element("^Pair$", 30, role=1)
+        time.sleep(2); r.shot("0-deeplink-prefill.png")
+        snap = r.snapshot() or {}
+        if "exosuit-pairing: code" in r.logcat() or ((snap.get("state") or {}).get("phone") or {}).get("pairing"):
+            raise SystemExit("exosuit://pair deep link auto-started pairing instead of only prefilling MachinesScreen")
+        passed("deeplink: exosuit://pair opened MachinesScreen with pairing prefilled")
+
         r.start_app("--es", "pairing_url", f"'{url}'")
         phone = re.sub(r"\D", "", r.wait_log(r"exosuit-pairing: code [0-9 ]+", 90))
         if "exosuit-pairing: machine key matches the invitation" not in r.logcat():
@@ -224,17 +237,22 @@ def main():
         if not marker.exists() or marker.read_text().strip() != "android-ok 42":
             raise SystemExit("the terminal command did not run on the machine (android-ok.txt missing or wrong)")
         passed("terminal: 'echo android-ok $((6*7))' typed on the phone ran on the machine: android-ok 42")
-        r.adb_("shell", "input", "keyevent", "4"); r.adb_("shell", "input", "keyevent", "4"); time.sleep(2)
-
-        r.adb_("shell", "am", "force-stop", PACKAGE); r.adb_("logcat", "-c")
+        # Leave the terminal open so PhoneLastView persists it, then verify cold-start restores both pairing and last view.
+        time.sleep(1)
+        r.adb_("shell", "am", "force-stop", PACKAGE)
+        r.run_as("rm", "-f", "files/automation/snapshot.json")
+        r.adb_("logcat", "-c")
         rules = r.adb_("reverse", "--list").stdout
         if f"tcp:{port}" not in rules:
             r.adb_("reverse", f"tcp:{port}", f"tcp:{port}")
         r.start_app()
-        r.wait_log(r"exosuit-machine: \S.* online \[" + re.escape(a.workspace) + r":\w+:[0-9-]+\]", 90); time.sleep(3); r.shot("7-reconnected.png")
+        r.wait_log(r"exosuit-machine: \S.* online \[" + re.escape(a.workspace) + r":\w+:[0-9-]+\]", 90)
+        r.wait_element("^Esc$", 90)  # PhoneLastView restored the terminal view on cold start
+        time.sleep(3); r.shot("7-reconnected.png")
         if "exosuit-pairing: code" in r.logcat():
             raise SystemExit("the restarted app asked to pair again")
-        passed("reconnect: back online from the stored pairing, no new code")
+        passed("reconnect: back online and restored PhoneLastView from the stored pairing, no new code")
+        r.adb_("shell", "input", "keyevent", "4"); time.sleep(1.5)
 
         r.adb_("logcat", "-c")  # the wait below must not match the "online []" of the reconnect
         r.ctl("grant", "--device", device)  # no workspaces: takes everything back

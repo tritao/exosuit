@@ -5,6 +5,7 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.style.StyleEnvironment.EnvironmentPointer;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
@@ -22,13 +23,13 @@ private typedef QuestionDraft = { var selected:Array<String>; var other:Bool; va
 
 /** Request-scoped answers are independent of the ordinary message composer. */
 class SessionQuestionForm implements View {
- final key:String; final frame:Void->Void; final submit:String->Void; final provider:String;
+ final key:String; final frame:Void->Void; final submit:String->Void; final provider:String; final touch:Bool;
  var questions:Array<AgentQuestion>; var enabled:Bool;
  var drafts:Map<String,QuestionDraft> = [];
  var signature:String;
  var oversized:Bool=false; var commaRestricted:Bool=false;
- public function new(key:String, questions:Array<AgentQuestion>, enabled:Bool, frame:Void->Void, submit:String->Void, ?provider:String) {
-  this.provider=provider; this.key=key; this.frame=frame; this.submit=submit; this.questions=questions; this.enabled=enabled;
+ public function new(key:String, questions:Array<AgentQuestion>, enabled:Bool, frame:Void->Void, submit:String->Void, ?provider:String, touch:Bool=false) {
+  this.provider=provider; this.key=key; this.frame=frame; this.submit=submit; this.questions=questions; this.enabled=enabled; this.touch=touch;
   signature=Json.stringify(questions); initialize();
  }
  public function update(questions:Array<AgentQuestion>, enabled:Bool):Void {
@@ -64,6 +65,15 @@ class SessionQuestionForm implements View {
  }
  public function body(context:BuildContext):ViewRoot {
   var tokens=context.theme.tokens, rows:Array<KeyedView> = [];
+  var isTouch = touch || context.environment.pointer == EnvironmentPointer.Coarse;
+  var optionStyle:Null<LayoutStyle> = null;
+  if (isTouch) {
+   var s = new LayoutStyle();
+   s.width = LayoutAxis.grow();
+   s.height = LayoutAxis.fit(44.0);
+   s.padding = new Insets(4, 6, 4, 6);
+   optionStyle = s;
+  }
   if (questions != null) for (index in 0...questions.length) {
    var question=questions[index], draft:QuestionDraft=cast drafts.get(question.id);
    var children:Array<KeyedView> = [];
@@ -79,11 +89,11 @@ class SessionQuestionForm implements View {
        if (value && draft.selected.indexOf(option.label) < 0) draft.selected.push(option.label);
        else if (!value) draft.selected.remove(option.label);
        frame();
-      }, enabled:enabled);
+      }, optionStyle, enabled:enabled);
       children.push(new KeyedView("option-"+optionIndex,check));
      } else {
       var radio=new Radio("question-"+index+"-option-"+optionIndex,option.label,option.label,selected,
-       function(_) { draft.selected=[option.label]; draft.other=false; frame(); },null,enabled);
+       function(_) { draft.selected=[option.label]; draft.other=false; frame(); },optionStyle,enabled);
       children.push(new KeyedView("option-"+optionIndex,radio));
      }
      if (option.description != "") {
@@ -95,28 +105,35 @@ class SessionQuestionForm implements View {
      if (question.options.length > 0) {
       if (question.multiple) {
        var other=new Checkbox("question-"+index+"-other","Other",draft.other,function(value) { draft.other=value; frame(); },
-        enabled:enabled);
+        optionStyle, enabled:enabled);
        children.push(new KeyedView("other",other));
       } else {
        var other=new Radio("question-"+index+"-other","Other","other",draft.other,
-        function(_) { draft.selected=[]; draft.other=true; frame(); },null,enabled);
+        function(_) { draft.selected=[]; draft.other=true; frame(); },optionStyle,enabled);
        children.push(new KeyedView("other",other));
       }
      }
      if (question.options.length == 0 || draft.other) {
-      var inputStyle=new LayoutStyle(); inputStyle.width=LayoutAxis.grow(); inputStyle.height=LayoutAxis.fixed(36);
+      var inputStyle=new LayoutStyle(); inputStyle.width=LayoutAxis.grow(); inputStyle.height=LayoutAxis.fixed(isTouch ? 44 : 36);
       var input=new TextField("question-"+index+"-answer",draft.custom,function(value) { draft.custom=value; frame(); },inputStyle,
        "Answer for "+(question.header == "" ? question.question : question.header),placeholder:"Type your answer",enabled:enabled);
       children.push(new KeyedView("custom",input));
      }
     }
    }
-   var questionLayout=new LayoutStyle(); questionLayout.width=LayoutAxis.grow(); questionLayout.childGap=3;
+   var questionLayout=new LayoutStyle(); questionLayout.width=LayoutAxis.grow(); questionLayout.childGap=isTouch ? 6 : 3;
    children.push(new KeyedView("space",new Text("")));
    rows.push(new KeyedView("question-"+index,new Column("question-"+index,children,questionLayout)));
   }
   var answer=payload();
-  var button=new Button("Submit answers",null,function() { var current=payload(); if (current != null) submit(current); },key+"-submit",answer != null);
+  var submitStyle:Null<LayoutStyle> = null;
+  if (isTouch) {
+   var s = new LayoutStyle();
+   s.width = LayoutAxis.grow();
+   s.height = LayoutAxis.fixed(44.0);
+   submitStyle = s;
+  }
+  var button=new Button("Submit answers",submitStyle,function() { var current=payload(); if (current != null) submit(current); },key+"-submit",answer != null);
   rows.push(new KeyedView("submit",button));
   if (enabled && answer == null) rows.push(new KeyedView("hint",new Text(oversized ? "Answers exceed the 8 KiB limit." : commaRestricted ? "Claude multiple-choice answers cannot contain commas." : "Answer each question to continue.",null,tokens.textSecondary,TextStyleOverride.text(12))));
   var layout=new LayoutStyle(); layout.width=LayoutAxis.grow(); layout.childGap=8;
