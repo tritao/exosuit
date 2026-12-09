@@ -869,8 +869,8 @@ class TerminalPane implements AgentTerminalPanel {
 			trayScrollStyle.width = LayoutAxis.stretch();
 			trayScrollStyle.height = LayoutAxis.fixed(TOUCH_KEYS_TRAY_HEIGHT);
 			trayScrollStyle.background = trayBg;
-			rows.push(new KeyedView("tray", new ScrollView("terminal-touch-keys-tray",
-				new Row("terminal-touch-keys-tray-row", trayKeys, trayRowStyle), trayScrollStyle, ScrollAxis.Horizontal, null, null, false)));
+			rows.push(new KeyedView("tray", new NonFocusableView(new ScrollView("terminal-touch-keys-tray",
+				new Row("terminal-touch-keys-tray-row", trayKeys, trayRowStyle), trayScrollStyle, ScrollAxis.Horizontal, null, null, false))));
 		}
 
 		var barRule = new LayoutStyle();
@@ -898,8 +898,8 @@ class TerminalPane implements AgentTerminalPanel {
 		var leftScrollStyle = new LayoutStyle();
 		leftScrollStyle.width = LayoutAxis.grow();
 		leftScrollStyle.height = LayoutAxis.fixed(44.0);
-		var leftScroll = new ScrollView("terminal-touch-keys-scroll",
-			new Row("terminal-touch-keys", leftKeys, leftRowStyle), leftScrollStyle, ScrollAxis.Horizontal, null, null, false);
+		var leftScroll = new NonFocusableView(new ScrollView("terminal-touch-keys-scroll",
+			new Row("terminal-touch-keys", leftKeys, leftRowStyle), leftScrollStyle, ScrollAxis.Horizontal, null, null, false));
 
 		var sendKey = makeTouchKey(context, "enter", enterLabel, enterLabel, false, true, false, null, writable, 56.0);
 		var barStyle = new LayoutStyle();
@@ -2163,5 +2163,18 @@ private class TerminalLongPressAnimation implements DelayedAnimation {
 		remaining = 0.0;
 		pane.triggerLongPressSelection();
 		return false;
+	}
+}
+
+/** Keeps a wrapped control (such as a touch-key ScrollView) from stealing keyboard focus from the terminal. */
+private class NonFocusableView implements View {
+	final content:View;
+
+	public function new(content:View) this.content = content;
+
+	public function body(context:BuildContext):ViewRoot {
+		var modifier = new haxeon.ui.core.RootModifier();
+		modifier.focusable = false;
+		return context.build(content, modifier);
 	}
 }
