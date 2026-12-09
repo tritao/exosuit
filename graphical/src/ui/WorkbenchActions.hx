@@ -371,14 +371,16 @@ class WorkbenchActions {
 		if (app.isPhoneShell()) {
 			var triggerLabel:Null<String> = null;
 			var triggerValue:Null<String> = null;
-			if (event != null && event.target != null && app.ui != null && app.ui.root != null) {
-				var targetId = event.target;
-				app.ui.root.walk(function(node) {
-					if (triggerLabel == null && node.id.equals(targetId) && node.semantics != null) {
-						triggerLabel = node.semantics.label;
-						triggerValue = node.semantics.value;
-					}
-				});
+			if (event != null && app.ui != null && app.ui.root != null) {
+				var targetId = event.currentTarget != null ? event.currentTarget : event.target;
+				if (targetId != null) {
+					app.ui.root.walk(function(node) {
+						if (triggerLabel == null && node.id.equals(targetId) && node.semantics != null) {
+							triggerLabel = node.semantics.label;
+							triggerValue = node.semantics.value;
+						}
+					});
+				}
 			}
 			var choices:Array<ui.shell.Shell.ShellChoice> = [];
 			var byId:Map<String, MenuItem> = [];

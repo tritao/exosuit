@@ -8,6 +8,30 @@ import haxeon.ui.Image.ImageFormat;
 class SessionImageProbe {
  public static inline final MAX_BYTES = 4 * 1024 * 1024;
  public static inline final MAX_DIMENSION = 4096;
+ /** Max decoded pixel count (~4 MiB RGBA) for preview/thumbnail fallback when native downscaling is unavailable. */
+ public static inline final MAX_FALLBACK_PREVIEW_PIXELS = 1024 * 1024;
+ static var nativeDecoderState:Int = 0; // 0 = unknown, 1 = available, -1 = unavailable
+ static var nativeDecoderUnavailable:Bool = false;
+ @:allow(ui)
+ static function nativeDecoderAvailable():Bool {
+  if (nativeDecoderUnavailable) return false;
+  if (nativeDecoderState != 0) return nativeDecoderState > 0;
+  try {
+   var probe = Bytes.alloc(1);
+   var ptr = SessionImageBytes.data(probe);
+   decodeSessionPreview(ptr, 0, ptr, 0);
+   nativeDecoderState = 1;
+  } catch (_:Dynamic) {
+   nativeDecoderState = -1;
+   nativeDecoderUnavailable = true;
+  }
+  return nativeDecoderState > 0;
+ }
+ @:allow(ui)
+ static function markNativeDecoderUnavailable():Void {
+  nativeDecoderState = -1;
+  nativeDecoderUnavailable = true;
+ }
  /** Decode a bounded data URL only when the user requests a preview. */
  public static function dataUrl(value:String):Null<Bytes> {
   if (value == null || value.length > 5592440) return null;
@@ -26,32 +50,54 @@ class SessionImageProbe {
  }
  /** Decode bounded raster bytes in memory; falls back to UIKit's bundled decoder if libexosuit_clipboard is absent (e.g. Android). */
  public static function decode(bytes:Bytes):Null<Image> {
-  if (dimensions(bytes) == null) return null;
-  try {
-   var pixels=Bytes.alloc(512*512*4);
-   var size=decodeSessionPreview(SessionImageBytes.data(bytes),bytes.length,SessionImageBytes.data(pixels),pixels.length);
-   var width=size >>> 16, height=size & 65535;
-   if (width > 0 && height > 0 && width <= 512 && height <= 512)
-    return Image.create(width,height,ImageFormat.Rgba8,pixels.sub(0,width*height*4));
-  } catch (_:Dynamic) {}
-  return decodeViaUiKit(bytes);
+  var probed = dimensions(bytes);
+  if (probed == null) return null;
+  if (nativeDecoderAvailable()) {
+   var pixels = Bytes.alloc(512 * 512 * 4);
+   var size = 0;
+   var nativeCalled = false;
+   try {
+    size = decodeSessionPreview(SessionImageBytes.data(bytes), bytes.length, SessionImageBytes.data(pixels), pixels.length);
+    nativeCalled = true;
+   } catch (_:Dynamic) {
+    markNativeDecoderUnavailable();
+   }
+   if (nativeCalled) {
+    var width = size >>> 16, height = size & 65535;
+    if (width > 0 && height > 0 && width <= 512 && height <= 512)
+     return Image.create(width, height, ImageFormat.Rgba8, pixels.sub(0, width * height * 4));
+    return null;
+   }
+  }
+  return decodeViaUiKit(bytes, probed, MAX_FALLBACK_PREVIEW_PIXELS);
  }
  /** Decode an original-resolution bounded image for the workspace editor; falls back to UIKit's bundled decoder if needed. */
  public static function decodeFull(bytes:Bytes):Null<Image> {
-  var size=dimensions(bytes); if (size == null) return null;
-  try {
-   var pixels=Bytes.alloc(size.width*size.height*4);
-   var actual=decodeSessionFull(SessionImageBytes.data(bytes),bytes.length,SessionImageBytes.data(pixels),pixels.length);
-   if ((actual >>> 16) == size.width && (actual & 65535) == size.height)
-    return Image.create(size.width,size.height,ImageFormat.Rgba8,pixels);
-  } catch (_:Dynamic) {}
-  return decodeViaUiKit(bytes);
+  var size = dimensions(bytes); if (size == null) return null;
+  if (nativeDecoderAvailable()) {
+   var pixels = Bytes.alloc(size.width * size.height * 4);
+   var actual = 0;
+   var nativeCalled = false;
+   try {
+    actual = decodeSessionFull(SessionImageBytes.data(bytes), bytes.length, SessionImageBytes.data(pixels), pixels.length);
+    nativeCalled = true;
+   } catch (_:Dynamic) {
+    markNativeDecoderUnavailable();
+   }
+   if (nativeCalled) {
+    if ((actual >>> 16) == size.width && (actual & 65535) == size.height)
+     return Image.create(size.width, size.height, ImageFormat.Rgba8, pixels);
+    return null;
+   }
+  }
+  return decodeViaUiKit(bytes, size, MAX_DIMENSION * MAX_DIMENSION);
  }
  static var fallbackSequence = 0;
  /** Fallback using UIKit's bundled stb_image decoder via a short-lived private temp file when libexosuit_clipboard is unavailable. */
- static function decodeViaUiKit(bytes:Bytes):Null<Image> {
-  var size = dimensions(bytes);
+ static function decodeViaUiKit(bytes:Bytes, size:{width:Int, height:Int}, maxPixels:Int):Null<Image> {
   if (size == null) return null;
+  if (size.width <= 0 || size.height <= 0 || size.width > MAX_DIMENSION || size.height > MAX_DIMENSION) return null;
+  if (size.width * size.height > maxPixels) return null;
   var dir = Sys.getEnv("PRAGTICAL_PORTABLE");
   if (dir == null || dir == "") dir = Sys.getEnv("TEMP");
   if (dir == null || dir == "") dir = Sys.getEnv("TMPDIR");
@@ -61,7 +107,9 @@ class SessionImageProbe {
   try {
    sys.io.File.saveBytes(path, bytes);
    loaded = Image.loadFile(path);
-   if (loaded != null && (loaded.width <= 0 || loaded.height <= 0 || loaded.width > MAX_DIMENSION || loaded.height > MAX_DIMENSION)) {
+   if (loaded != null && (loaded.width != size.width || loaded.height != size.height
+     || loaded.width <= 0 || loaded.height <= 0 || loaded.width > MAX_DIMENSION || loaded.height > MAX_DIMENSION
+     || loaded.width * loaded.height > maxPixels)) {
     loaded.dispose();
     loaded = null;
    }

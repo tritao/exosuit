@@ -32,8 +32,11 @@ class RelayChannel implements MessageTransport {
 		return link.send(channelId, message);
 	}
 
+	public function queuedMessages():Int
+		return incoming.length;
+
 	public function receive():Null<Bytes> {
-		if (!terminal)
+		if (!terminal && incoming.length == 0)
 			link.poll();
 		if (incoming.length == 0)
 			return null;

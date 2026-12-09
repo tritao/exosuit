@@ -27,7 +27,6 @@ import androidx.core.view.WindowInsetsControllerCompat
 import io.nativekit.NativeKitHost
 import org.json.JSONObject
 import java.io.File
-import java.net.URLDecoder
 
 /**
  * The whole Android host: a full-screen view that NativeKit draws into, an on-demand Choreographer frame loop, and lifecycle.
@@ -111,6 +110,9 @@ class ExosuitActivity : Activity(), Choreographer.FrameCallback {
         root.addView(content, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         setContentView(root)
         applySystemBarAppearance(isSystemDarkMode())
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerBackCallbackApi33()
+        }
         try {
             vault = CredentialVault(this)
             // Debug-only dev-ca.pem trust override; no-op in Release builds (P2-1).
@@ -132,9 +134,6 @@ class ExosuitActivity : Activity(), Choreographer.FrameCallback {
             host = NativeKitHost(content)
             observeInsets()
             watchNetwork()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                registerBackCallbackApi33()
-            }
             content.addOnLayoutChangeListener { _, left, top, right, bottom, _, _, _, _ ->
                 if (right > left && bottom > top) {
                     content.removeCallbacks(layoutRunnable)
@@ -174,6 +173,7 @@ class ExosuitActivity : Activity(), Choreographer.FrameCallback {
 
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
     private fun registerBackCallbackApi33() {
+        if (backCallback != null) return
         val cb = OnBackInvokedCallback { handleBackPress() }
         backCallback = cb
         onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, cb)
@@ -230,6 +230,7 @@ class ExosuitActivity : Activity(), Choreographer.FrameCallback {
             }
 
             override fun onLost(network: Network) {
+                firstNetworkSeen = true
                 Log.i(TAG, "exosuit-network: default network lost ($network)")
                 root.removeCallbacks(networkSignal)
                 root.removeCallbacks(networkLostSignal)
@@ -357,11 +358,14 @@ class ExosuitActivity : Activity(), Choreographer.FrameCallback {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         syncSystemTheme(newConfig)
-        if (content.width > 0 && content.height > 0) {
-            onLayout(content.width, content.height)
+        if (!failed && loaded && ::content.isInitialized && content.width > 0 && content.height > 0) {
+            content.removeCallbacks(layoutRunnable)
+            content.post(layoutRunnable)
         }
-        ViewCompat.requestApplyInsets(root)
-        scheduleFrame()
+        if (!failed && ::root.isInitialized) {
+            ViewCompat.requestApplyInsets(root)
+            scheduleFrame()
+        }
     }
 
     /** UIKit loads fonts from files; skip redundant disk copy when the destination already matches (P2-10). */
@@ -713,6 +717,9 @@ class ExosuitActivity : Activity(), Choreographer.FrameCallback {
     private fun fail(error: Throwable) {
         failed = true
         active = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && backCallback == null) {
+            runCatching { registerBackCallbackApi33() }
+        }
         if (::content.isInitialized) {
             content.removeCallbacks(layoutRunnable)
         }
@@ -721,10 +728,28 @@ class ExosuitActivity : Activity(), Choreographer.FrameCallback {
             root.removeCallbacks(focusKeyboardCheck)
         }
         Log.e(TAG, "Exosuit host failed", error)
-        setContentView(TextView(this).apply {
+        val dark = isSystemDarkMode()
+        applySystemBarAppearance(dark)
+        val basePad = Math.round(24f * resources.displayMetrics.density)
+        val errorView = TextView(this).apply {
             text = "Exosuit could not start: ${error.message}\n\nPress Back to close it, then open it again."
-            setPadding(24, 48, 24, 24)
-        })
+            setBackgroundColor(if (dark) DARK_GROUND_COLOR else LIGHT_GROUND_COLOR)
+            setTextColor(if (dark) DARK_TEXT_COLOR else LIGHT_TEXT_COLOR)
+            fitsSystemWindows = true
+            setPadding(basePad, basePad, basePad, basePad)
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(errorView) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(
+                bars.left + basePad,
+                bars.top + basePad,
+                bars.right + basePad,
+                bars.bottom + basePad,
+            )
+            insets
+        }
+        setContentView(errorView)
+        ViewCompat.requestApplyInsets(errorView)
     }
 
     companion object {
@@ -732,8 +757,6 @@ class ExosuitActivity : Activity(), Choreographer.FrameCallback {
         private const val RESUME_RETRY_MILLIS = 5000L
         internal const val MAX_PREFILL_CHARS = 4096
         internal const val MAX_PREFILL_SCAN_CHARS = 16384
-        internal const val FRAME_HAS_REQUEST_BIT = 0x40000000
-        internal const val FRAME_WAKE_MASK = 0x3FFFFFFF
         internal const val MIN_WAKE_DELAY_MS = 16L
         internal const val MAX_WAKE_DELAY_MS = 60_000L
         private const val REQUEST_SAVE_CREDENTIALS = 1
@@ -741,6 +764,8 @@ class ExosuitActivity : Activity(), Choreographer.FrameCallback {
         private const val REQUEST_HAPTIC = 3
         private val DARK_GROUND_COLOR = 0xFF121316.toInt()
         private val LIGHT_GROUND_COLOR = 0xFFF4F5F7.toInt()
+        private val DARK_TEXT_COLOR = 0xFFE8EAED.toInt()
+        private val LIGHT_TEXT_COLOR = 0xFF1A1C1E.toInt()
         internal const val HAPTIC_TAP = 0
         internal const val HAPTIC_TICK = 1
         internal const val HAPTIC_LONG_PRESS = 2
@@ -759,9 +784,45 @@ class ExosuitActivity : Activity(), Choreographer.FrameCallback {
 
         private val PAIRING_LINK_REGEX = Regex("""wss?://\S+""")
 
-        /** Extracts the URL-decoded `u` query parameter from an `exosuit://pair?u=...` deep-link URI string. */
+        private fun hexDigit(c: Char): Int = when (c) {
+            in '0'..'9' -> c - '0'
+            in 'a'..'f' -> c - 'a' + 10
+            in 'A'..'F' -> c - 'A' + 10
+            else -> -1
+        }
+
+        /** RFC 3986 percent-decoding: decodes `%HH` UTF-8 sequences without turning `+` into a space. */
+        internal fun percentDecodeRfc3986(input: String): String {
+            if (input.indexOf('%') < 0) return input
+            val out = StringBuilder(input.length)
+            val bytes = ByteArray(input.length / 3)
+            var i = 0
+            while (i < input.length) {
+                if (input[i] == '%' && i + 2 < input.length) {
+                    val hi = hexDigit(input[i + 1])
+                    val lo = hexDigit(input[i + 2])
+                    if (hi >= 0 && lo >= 0) {
+                        var byteCount = 0
+                        while (i + 2 < input.length && input[i] == '%') {
+                            val h = hexDigit(input[i + 1])
+                            val l = hexDigit(input[i + 2])
+                            if (h < 0 || l < 0) break
+                            bytes[byteCount++] = ((h shl 4) or l).toByte()
+                            i += 3
+                        }
+                        out.append(String(bytes, 0, byteCount, Charsets.UTF_8))
+                        continue
+                    }
+                }
+                out.append(input[i])
+                i++
+            }
+            return out.toString()
+        }
+
+        /** Extracts the RFC 3986 percent-decoded `u` query parameter from an `exosuit://pair?u=...` deep-link URI string. */
         internal fun parsePairDeepLinkParam(uriString: String?): String? {
-            if (uriString.isNullOrBlank()) return null
+            if (uriString.isNullOrBlank() || uriString.length > MAX_PREFILL_SCAN_CHARS) return null
             val schemeEnd = uriString.indexOf("://")
             if (schemeEnd <= 0) return null
             if (uriString.substring(0, schemeEnd) != "exosuit") return null
@@ -780,19 +841,11 @@ class ExosuitActivity : Activity(), Choreographer.FrameCallback {
                 if (part.isEmpty()) continue
                 val eq = part.indexOf('=')
                 val rawKey = if (eq >= 0) part.substring(0, eq) else part
-                val key = try {
-                    URLDecoder.decode(rawKey, Charsets.UTF_8.name())
-                } catch (_: Exception) {
-                    rawKey
-                }
+                val key = percentDecodeRfc3986(rawKey)
                 if (key == "u") {
                     if (eq < 0) return ""
                     val rawVal = part.substring(eq + 1)
-                    return try {
-                        URLDecoder.decode(rawVal, Charsets.UTF_8.name())
-                    } catch (_: Exception) {
-                        rawVal
-                    }
+                    return percentDecodeRfc3986(rawVal)
                 }
             }
             return null
@@ -814,29 +867,24 @@ class ExosuitActivity : Activity(), Choreographer.FrameCallback {
                 else -> prefillExtra
             }
             if (raw.isNullOrBlank()) return null
-            val bounded = if (raw.length > MAX_PREFILL_SCAN_CHARS) raw.substring(0, MAX_PREFILL_SCAN_CHARS) else raw
-            val link = PAIRING_LINK_REGEX.find(bounded)?.value
-            if (link == null) {
+            val truncated = raw.length > MAX_PREFILL_SCAN_CHARS
+            val bounded = if (truncated) raw.substring(0, MAX_PREFILL_SCAN_CHARS) else raw
+            val match = PAIRING_LINK_REGEX.find(bounded)
+            if (match == null) {
                 Log.w(TAG, "exosuit-prefill: the shared text holds no pairing link and was ignored")
                 return null
             }
+            if (truncated && match.range.last + 1 >= MAX_PREFILL_SCAN_CHARS) {
+                Log.w(TAG, "exosuit-prefill: shared link was truncated at scan limit ($MAX_PREFILL_SCAN_CHARS chars) and was ignored")
+                return null
+            }
+            val link = match.value
             if (link.length > MAX_PREFILL_CHARS) {
                 Log.w(TAG, "exosuit-prefill: shared link exceeds $MAX_PREFILL_CHARS chars (${link.length}) and was ignored")
                 return null
             }
             return link
         }
-
-        /** Unpacks the 32-bit `UiBridge.frame` return code using the same bit contract as `exosuit_jni.c`. */
-        internal fun unpackFrameWakeMs(packedCode: Int): Long = when {
-            packedCode <= -2 -> HaxeonRuntime.FRAME_ERROR
-            packedCode < 0 -> -1L
-            else -> (packedCode and FRAME_WAKE_MASK).toLong()
-        }
-
-        /** Reports whether bit 30 (pending host request) is set in a non-negative `UiBridge.frame` return code. */
-        internal fun hasFrameRequest(packedCode: Int): Boolean =
-            packedCode >= 0 && (packedCode and FRAME_HAS_REQUEST_BIT) != 0
 
         /** Clamps a positive delayed wake interval to the host's [MIN_WAKE_DELAY_MS]..[MAX_WAKE_DELAY_MS] bounds. */
         internal fun clampWakeDelayMs(delayMs: Long): Long =

@@ -656,6 +656,188 @@ describe("optional RELAY_ADMIN_TOKEN registration gate", () => {
   });
 });
 
+describe("error path cleanup and body draining", () => {
+  it("drains unread request bodies on early-return error and plain-registration paths", async () => {
+    const id = nextMachineId();
+    const machineToken = secret(95);
+
+    const notFoundReq = new Request("https://relay.test/unknown/path", {
+      method: "POST",
+      body: "ignored-404-body",
+    });
+    const notFoundRes = await worker.fetch(notFoundReq, env);
+    expect(notFoundRes.status).toBe(404);
+    expect(notFoundReq.bodyUsed).toBe(true);
+    await notFoundRes.arrayBuffer();
+
+    const plainRegisterReq = new Request(machinePath(id, "register"), {
+      method: "POST",
+      headers: bearer(machineToken),
+      body: new ReadableStream({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("plain-body-without-content-type"));
+          controller.close();
+        },
+      }),
+    });
+    const plainRegisterRes = await worker.fetch(plainRegisterReq, env);
+    expect(plainRegisterRes.status).toBe(201);
+    expect(plainRegisterReq.bodyUsed).toBe(true);
+    await plainRegisterRes.arrayBuffer();
+
+    const connectAuthReq = new Request(machinePath(id, "connect"), {
+      method: "POST",
+      headers: bearer(secret(96)),
+      body: "ignored-401-body",
+    });
+    const connectAuthRes = await worker.fetch(connectAuthReq, env);
+    expect(connectAuthRes.status).toBe(401);
+    expect(connectAuthReq.bodyUsed).toBe(true);
+    await connectAuthRes.arrayBuffer();
+
+    const invalidDeviceReq = new Request(machinePath(id, "devices/not-a-hex-id"), {
+      method: "PUT",
+      headers: jsonHeaders(machineToken),
+      body: JSON.stringify({ token: secret(97) }),
+    });
+    const invalidDeviceRes = await worker.fetch(invalidDeviceReq, env);
+    expect(invalidDeviceRes.status).toBe(400);
+    expect(invalidDeviceReq.bodyUsed).toBe(true);
+    await invalidDeviceRes.arrayBuffer();
+
+    const nonJsonReq = new Request(machinePath(id, "pairings"), {
+      method: "POST",
+      headers: { ...bearer(machineToken), "Content-Type": "text/plain" },
+      body: "not-json-body",
+    });
+    const nonJsonRes = await worker.fetch(nonJsonReq, env);
+    expect(nonJsonRes.status).toBe(415);
+    expect(nonJsonReq.bodyUsed).toBe(true);
+    await nonJsonRes.arrayBuffer();
+  });
+
+  it("resets the machine route when a device socket closes due to a frame error", async () => {
+    const id = nextMachineId();
+    const machineToken = secret(98);
+    const deviceId = idFromNumber(1501);
+    const otherChannel = idFromNumber(1502);
+    const deviceToken = secret(99);
+    await registerMachine(id, machineToken);
+    const machine = await openMachine(id, machineToken);
+    await registerDevice(id, machineToken, deviceId, deviceToken);
+
+    // 1. Text frame error -> 1003 + RESET to machine.
+    const initReset1 = waitForMessage(machine);
+    const dev1 = socketOf(await connectDevice(id, await issueTicket(id, deviceToken)));
+    await initReset1;
+    const reset1 = waitForMessage(machine);
+    const close1 = waitForClose(dev1);
+    dev1.send("not-binary");
+    expect(await close1).toBe(1003);
+    expect([...new Uint8Array(await reset1)]).toEqual([...resetFrame(deviceId)]);
+
+    // 2. Oversized frame error -> 1009 + RESET to machine.
+    const initReset2 = waitForMessage(machine);
+    const dev2 = socketOf(await connectDevice(id, await issueTicket(id, deviceToken)));
+    await initReset2;
+    const reset2 = waitForMessage(machine);
+    const close2 = waitForClose(dev2);
+    const oversized = new Uint8Array(64 * 1024 + 1);
+    oversized.set(frame(deviceId, []));
+    dev2.send(oversized.buffer);
+    expect(await close2).toBe(1009);
+    expect([...new Uint8Array(await reset2)]).toEqual([...resetFrame(deviceId)]);
+
+    // 3. Invalid envelope error -> 1002 + RESET to machine.
+    const initReset3 = waitForMessage(machine);
+    const dev3 = socketOf(await connectDevice(id, await issueTicket(id, deviceToken)));
+    await initReset3;
+    const reset3 = waitForMessage(machine);
+    const close3 = waitForClose(dev3);
+    dev3.send(new Uint8Array([99, 1, 2, 3]).buffer);
+    expect(await close3).toBe(1002);
+    expect([...new Uint8Array(await reset3)]).toEqual([...resetFrame(deviceId)]);
+
+    // 4. Channel mismatch error -> 1008 + RESET to machine.
+    const initReset4 = waitForMessage(machine);
+    const dev4 = socketOf(await connectDevice(id, await issueTicket(id, deviceToken)));
+    await initReset4;
+    const reset4 = waitForMessage(machine);
+    const close4 = waitForClose(dev4);
+    dev4.send(frame(otherChannel, [0x01]).buffer);
+    expect(await close4).toBe(1008);
+    expect([...new Uint8Array(await reset4)]).toEqual([...resetFrame(deviceId)]);
+
+    machine.close();
+  });
+
+  it("closes attached clients with 1012 when the machine socket closes due to a frame error", async () => {
+    const id = nextMachineId();
+    const machineToken = secret(100);
+    const deviceId = idFromNumber(1503);
+    const deviceToken = secret(101);
+    await registerMachine(id, machineToken);
+    const machine = await openMachine(id, machineToken);
+    await registerDevice(id, machineToken, deviceId, deviceToken);
+
+    const initReset = waitForMessage(machine);
+    const device = socketOf(await connectDevice(id, await issueTicket(id, deviceToken)));
+    await initReset;
+
+    const machineClosed = waitForClose(machine);
+    const deviceClosed = waitForCloseEvent(device);
+    machine.send("invalid-text-frame");
+    expect(await machineClosed).toBe(1003);
+    expect(await deviceClosed).toEqual({ code: 1012, reason: "machine_disconnected" });
+  });
+
+  it("enforces client connection limit without disrupting existing device sockets", async () => {
+    const id = nextMachineId();
+    const machineToken = secret(102);
+    await registerMachine(id, machineToken);
+    const machine = await openMachine(id, machineToken);
+
+    const deviceIds: string[] = [];
+    const deviceTokens: string[] = [];
+    const deviceSockets: WebSocket[] = [];
+    for (let index = 0; index < 8; index += 1) {
+      const devId = idFromNumber(1600 + index);
+      const devToken = secret(110 + index);
+      await registerDevice(id, machineToken, devId, devToken);
+      const reset = waitForMessage(machine);
+      const response = await connectDevice(id, await issueTicket(id, devToken));
+      expect(response.status).toBe(101);
+      deviceSockets.push(socketOf(response));
+      await reset;
+      deviceIds.push(devId);
+      deviceTokens.push(devToken);
+    }
+
+    // A 9th distinct device is rejected with 429 while all 8 existing sockets stay open.
+    const ninthId = idFromNumber(1699);
+    const ninthToken = secret(129);
+    await registerDevice(id, machineToken, ninthId, ninthToken);
+    const overflow = await connectDevice(id, await issueTicket(id, ninthToken));
+    expect(overflow.status).toBe(429);
+    await overflow.arrayBuffer();
+    for (const sock of deviceSockets) {
+      expect(sock.readyState).toBe(WebSocket.OPEN);
+    }
+
+    // Reconnecting an already-connected device at the 8-client cap still replaces its own socket cleanly.
+    const oldFirstClosed = waitForClose(deviceSockets[0]);
+    const reconnectReset = waitForMessage(machine);
+    const replaced = await connectDevice(id, await issueTicket(id, deviceTokens[0]));
+    expect(replaced.status).toBe(101);
+    const newFirst = socketOf(replaced);
+    expect(await oldFirstClosed).toBe(1012);
+    expect([...new Uint8Array(await reconnectReset)]).toEqual([...resetFrame(deviceIds[0])]);
+    expect(newFirst.readyState).toBe(WebSocket.OPEN);
+
+    machine.close();
+  });
+});
+
 function nextMachineId(): string {
   machineSequence += 1;
   return idFromNumber(machineSequence);

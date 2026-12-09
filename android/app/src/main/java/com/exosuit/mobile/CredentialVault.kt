@@ -90,6 +90,7 @@ class CredentialVault internal constructor(
      */
     fun read(): ByteArray? {
         checkUiThread()
+        flush()
         synchronized(ioLock) {
             unreadable = false
             val base = file.baseFile
@@ -152,6 +153,7 @@ class CredentialVault internal constructor(
      */
     fun markUnreadable() {
         checkUiThread()
+        flush()
         synchronized(ioLock) {
             if (file.baseFile.exists()) unreadable = true
         }
@@ -175,6 +177,8 @@ class CredentialVault internal constructor(
 
     /** Synchronous write (encrypts with Keystore and atomically fsyncs). */
     fun write(document: ByteArray): Boolean {
+        checkUiThread()
+        flush()
         return writeInternal(document)
     }
 

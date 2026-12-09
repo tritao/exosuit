@@ -210,23 +210,79 @@ class CredentialVaultTest {
     }
 
     @Test
+    fun syncOperationsAreStrictlyOrderedAfterQueuedWriteAsync() {
+        val dir = tempFolder.newFolder()
+        val key = generateAes256Key()
+        val v1 = """[{"workspace":"v1"}]""".toByteArray(Charsets.UTF_8)
+        val v2 = """[{"workspace":"v2"}]""".toByteArray(Charsets.UTF_8)
+        val firstWriteSlow = AtomicBoolean(true)
+        val delayedFile = object : VaultFile {
+            private val delegate = TempVaultFile(File(dir, "credentials.bin"))
+            override val baseFile: File get() = delegate.baseFile
+            override fun readFully(): ByteArray = delegate.readFully()
+            override fun writeAtomically(writer: (OutputStream) -> Unit) {
+                if (firstWriteSlow.compareAndSet(true, false)) {
+                    Thread.sleep(100)
+                }
+                delegate.writeAtomically(writer)
+            }
+        }
+        val vault = CredentialVault(
+            directory = dir,
+            owner = Thread.currentThread(),
+            file = delayedFile,
+            keyProvider = { key },
+        )
+        try {
+            // writeAsync(v1) followed immediately by read() must flush and observe v1.
+            vault.writeAsync(v1.copyOf()) { }
+            assertArrayEquals(v1, vault.read())
+
+            // writeAsync(v1) followed immediately by write(v2) must flush v1 first so v2 wins on disk.
+            firstWriteSlow.set(true)
+            vault.writeAsync(v1.copyOf()) { }
+            assertTrue(vault.write(v2))
+            assertArrayEquals(v2, vault.read())
+
+            // writeAsync(v1) on an empty vault followed immediately by markUnreadable() must see the written file.
+            assertTrue(File(dir, "credentials.bin").delete())
+            firstWriteSlow.set(true)
+            vault.writeAsync(v1.copyOf()) { }
+            vault.markUnreadable()
+            assertTrue(vault.unreadable)
+        } finally {
+            vault.shutdown()
+        }
+    }
+
+    @Test
     fun offUiThreadCallsAreRejected() {
         val key = generateAes256Key()
         val vault = newVault { key }
         try {
-            val failure = AtomicReference<Throwable?>()
+            val readFailure = AtomicReference<Throwable?>()
+            val writeFailure = AtomicReference<Throwable?>()
             val worker = Thread {
                 try {
                     vault.read()
                 } catch (t: Throwable) {
-                    failure.set(t)
+                    readFailure.set(t)
+                }
+                try {
+                    vault.write("""[{"id":"off-thread"}]""".toByteArray(Charsets.UTF_8))
+                } catch (t: Throwable) {
+                    writeFailure.set(t)
                 }
             }
             worker.start()
             worker.join(3000)
             assertTrue(
-                "Expected IllegalStateException off UI thread, got ${failure.get()}",
-                failure.get() is IllegalStateException,
+                "Expected IllegalStateException on off-UI read(), got ${readFailure.get()}",
+                readFailure.get() is IllegalStateException,
+            )
+            assertTrue(
+                "Expected IllegalStateException on off-UI write(), got ${writeFailure.get()}",
+                writeFailure.get() is IllegalStateException,
             )
         } finally {
             vault.shutdown()

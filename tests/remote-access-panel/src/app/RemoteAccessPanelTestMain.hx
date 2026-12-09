@@ -92,13 +92,14 @@ class RemoteAccessPanelTestMain {
 	static function click(context:haxeon.ui.core.UiContext, target:Null<RenderNode>, description:String):Void {
 		require(target != null, "No control labelled " + description);
 		var hit = target;
-		if (hit != null) context.events.targetEvent(UiEventKind.Activate, hit.id);
+		if (hit != null) require(context.events.targetEvent(UiEventKind.Activate, hit.id), "Could not activate " + description);
 	}
 
 	static function check():Int {
 		var fonts = haxeon.ui.FontCollection.create();
 		fonts.add(testing.TestFonts.sans());
 		var session = haxeon.ui.LayoutSession.create(), context = new haxeon.ui.core.UiContext(session, fonts, ui.ExosuitPalette.theme(false));
+		context.diagnose(haxeon.ui.core.UiDiagnostics.parse(Sys.getEnv));
 
 		function submit(panel:ui.RemoteAccessPanel):RenderNode {
 			var root:RenderNode = null;
@@ -212,14 +213,21 @@ class RemoteAccessPanelTestMain {
 		function relayText():String {
 			var root = submit(relayPanel);
 			var shown = "";
-			root.walk(function(node) { if (node.styleKey == "remote-relay-origin") shown = node.layout.text; });
+			root.walk(function(node) {
+				if (node.styleKey == "remote-relay-origin") {
+					var semantics = node.semantics;
+					var value = semantics != null ? semantics.value : null;
+					if (value != null) shown = value;
+					else if (node.layout.text != null) shown = node.layout.text;
+				}
+			});
 			return shown;
 		}
-		relayText();
-		require(relayPanel.relayOrigin == config.RelayUrl.DEFAULT, "An empty setting shows the default relay");
+		require(relayText() == config.RelayUrl.DEFAULT && relayPanel.relayOrigin == config.RelayUrl.DEFAULT,
+			"An empty setting shows the default relay");
 		saved = "https://mine.example.workers.dev";
-		relayText();
-		require(relayPanel.relayOrigin == "https://mine.example.workers.dev", "A saved relay URL fills the field");
+		require(relayText() == "https://mine.example.workers.dev" && relayPanel.relayOrigin == "https://mine.example.workers.dev",
+			"A saved relay URL fills the field");
 		relayPanel.relayOrigin = "ftp://nope";
 		relayPanel.relayEdited = true;
 		clickLabel(relayPanel, "Enable remote access", AccessibilityRole.Button);
@@ -235,8 +243,8 @@ class RemoteAccessPanelTestMain {
 		require(machineFixture.disables == 0, "Switching relay needs a confirmation");
 		clickLabel(relayPanel, "Disconnect from this relay", AccessibilityRole.Button);
 		require(machineFixture.disables == 1, "Confirming disconnects the machine from its relay");
-		relayText();
-		require(relayPanel.relayOrigin == "https://other.example.workers.dev", "After disconnecting, the field offers the saved relay again");
+		require(relayText() == "https://other.example.workers.dev" && relayPanel.relayOrigin == "https://other.example.workers.dev",
+			"After disconnecting, the field offers the saved relay again");
 
 		context.dispose();
 		session.dispose();

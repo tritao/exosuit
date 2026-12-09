@@ -198,57 +198,6 @@ class PhoneClientTestMain {
 		return {kind: kind, id: id, payload: frame.sub(5, frame.length - 5)};
 	}
 
-	static function hexVal(code:Int):Int {
-		if (code >= 48 && code <= 57) return code - 48;
-		if (code >= 65 && code <= 70) return code - 55;
-		if (code >= 97 && code <= 102) return code - 87;
-		return -1;
-	}
-
-	static function percentEncode(value:String):String {
-		var raw = Bytes.ofString(value);
-		var hex = "0123456789ABCDEF";
-		var out = new StringBuf();
-		for (i in 0...raw.length) {
-			var b = raw.get(i);
-			if ((b >= 48 && b <= 57) || (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 45 || b == 46 || b == 95 || b == 126)
-				out.addChar(b);
-			else {
-				out.add("%");
-				out.add(hex.charAt(b >>> 4));
-				out.add(hex.charAt(b & 0xf));
-			}
-		}
-		return out.toString();
-	}
-
-	static function percentDecode(value:String):String {
-		var raw = Bytes.ofString(value);
-		var out = Bytes.alloc(raw.length);
-		var i = 0, len = 0;
-		while (i < raw.length) {
-			var b = raw.get(i);
-			if (b == 37 && i + 2 < raw.length) {
-				var hi = hexVal(raw.get(i + 1)), lo = hexVal(raw.get(i + 2));
-				if (hi >= 0 && lo >= 0) {
-					out.set(len++, (hi << 4) | lo);
-					i += 3;
-					continue;
-				}
-			}
-			out.set(len++, b == 43 ? 32 : b);
-			i++;
-		}
-		return out.sub(0, len).toString();
-	}
-
-	/** Mirrors ExosuitActivity.prefillText for `exosuit://pair?u=<urlencoded>` deep links. */
-	static function extractDeepLink(deepLink:String):Null<String> {
-		var pattern = ~/^exosuit:\/\/pair\?(?:.*&)?u=([^&]+)(?:&.*)?$/;
-		if (!pattern.match(deepLink)) return null;
-		return percentDecode(pattern.matched(1));
-	}
-
 	static function collectText(root:RenderNode):String {
 		var parts:Array<String> = [];
 		root.walk(function(node) {
@@ -316,27 +265,37 @@ class PhoneClientTestMain {
 		// Explicit port preservation and P2-9 loopback ws:// gating.
 		var withPort = PairingLink.parse('wss://relay.example:8443/v1/machines/${relayId}/pair/${deviceId}?secret=${secret}#mk=${fp}');
 		require(withPort != null && withPort.origin == "https://relay.example:8443", "custom WSS port must be preserved");
+		var loopbackUrl = 'ws://127.0.0.1:8787/v1/machines/${relayId}/pair/${deviceId}?secret=${secret}#mk=${fp}';
+		var loopbackHostUrl = 'ws://localhost:8787/v1/machines/${relayId}/pair/${deviceId}?secret=${secret}';
+		require(PairingLink.parse(loopbackUrl, false) == null,
+			"P2-9: ws://127.0.0.1 must be rejected when allowLoopbackHttp=false");
+		var explicitLoopback = PairingLink.parse(loopbackUrl, true);
+		require(explicitLoopback != null && explicitLoopback.origin == "http://127.0.0.1:8787",
+			"ws://127.0.0.1 must parse when allowLoopbackHttp=true");
 		var priorLoopback = Sys.getEnv("EXOSUIT_RELAY_ALLOW_LOOPBACK_HTTP");
-		Sys.putEnv("EXOSUIT_RELAY_ALLOW_LOOPBACK_HTTP", "");
-		require(PairingLink.parse('ws://127.0.0.1:8787/v1/machines/${relayId}/pair/${deviceId}?secret=${secret}#mk=${fp}') == null,
-			"P2-9: ws://127.0.0.1 must be rejected without EXOSUIT_RELAY_ALLOW_LOOPBACK_HTTP=1");
-		Sys.putEnv("EXOSUIT_RELAY_ALLOW_LOOPBACK_HTTP", "1");
-		var loopbackIp = PairingLink.parse('ws://127.0.0.1:8787/v1/machines/${relayId}/pair/${deviceId}?secret=${secret}#mk=${fp}');
-		require(loopbackIp != null && loopbackIp.origin == "http://127.0.0.1:8787", "ws://127.0.0.1 must parse when EXOSUIT_RELAY_ALLOW_LOOPBACK_HTTP=1");
-		var loopbackHost = PairingLink.parse('ws://localhost:8787/v1/machines/${relayId}/pair/${deviceId}?secret=${secret}');
-		if (loopbackHost == null) throw "ws://localhost without #mk= must parse as legacy link";
-		require(loopbackHost.origin == "http://localhost:8787" && loopbackHost.machineKey == null,
-			"ws://localhost without #mk= must parse as legacy link");
-		require(loopbackHost.admits(otherKeys.publicKey), "legacy link without #mk= admits any key (code check only)");
+		try {
+			Sys.putEnv("EXOSUIT_RELAY_ALLOW_LOOPBACK_HTTP", "");
+			#if !debug
+			require(PairingLink.parse(loopbackUrl) == null,
+				"P2-9: ws://127.0.0.1 must be rejected without EXOSUIT_RELAY_ALLOW_LOOPBACK_HTTP=1");
+			#end
+			Sys.putEnv("EXOSUIT_RELAY_ALLOW_LOOPBACK_HTTP", "1");
+			var loopbackIp = PairingLink.parse(loopbackUrl);
+			require(loopbackIp != null && loopbackIp.origin == "http://127.0.0.1:8787", "ws://127.0.0.1 must parse when EXOSUIT_RELAY_ALLOW_LOOPBACK_HTTP=1");
+			var loopbackHost = PairingLink.parse(loopbackHostUrl);
+			if (loopbackHost == null) throw "ws://localhost without #mk= must parse as legacy link";
+			require(loopbackHost.origin == "http://localhost:8787" && loopbackHost.machineKey == null,
+				"ws://localhost without #mk= must parse as legacy link");
+			require(loopbackHost.admits(otherKeys.publicKey), "legacy link without #mk= admits any key (code check only)");
+		} catch (error:Dynamic) {
+			Sys.putEnv("EXOSUIT_RELAY_ALLOW_LOOPBACK_HTTP", priorLoopback == null ? "" : priorLoopback);
+			throw error;
+		}
 		Sys.putEnv("EXOSUIT_RELAY_ALLOW_LOOPBACK_HTTP", priorLoopback == null ? "" : priorLoopback);
 
-		// exosuit://pair?u=<encoded> deep-link extraction round-trips into PairingLink.parse().
-		var deepLink = "exosuit://pair?u=" + percentEncode(rawWss + MachineKeys.URL_FRAGMENT + fp);
-		require(PairingLink.parse(deepLink) == null, "raw exosuit:// scheme must not pass PairingLink.parse directly");
-		var extracted = extractDeepLink(deepLink);
-		var fromDeepLink = PairingLink.parse(extracted);
-		require(fromDeepLink != null && fromDeepLink.origin == "https://relay.example" && fromDeepLink.machineKey == fp
-			&& fromDeepLink.admits(machineKeys.publicKey), "exosuit://pair deep link did not decode into valid PairingLink");
+		// Raw exosuit:// deep-link scheme must not pass PairingLink.parse directly.
+		require(PairingLink.parse('exosuit://pair?u=wss%3A%2F%2Frelay.example%2Fv1%2Fmachines%2F${relayId}%2Fpair%2F${deviceId}%3Fsecret%3D${secret}%23mk%3D${fp}') == null,
+			"raw exosuit:// scheme must not pass PairingLink.parse directly");
 
 		// Reject malformed links, malformed #mk=, and untrusted schemes.
 		var rejected = [
@@ -955,6 +914,7 @@ class PhoneClientTestMain {
 		var app = new ExosuitApp(fonts, ExosuitPalette.theme(false), null, null, null, null, false, null,
 			function(id, cwd, restored, requestFrame, palette, group, directory)
 				return TerminalPane.openRemote(function() return endpoint, id, cwd, restored, requestFrame, palette, group, directory, fonts, true));
+		app.ui.diagnose(haxeon.ui.core.UiDiagnostics.parse(Sys.getEnv));
 		app.formFactorOverride = "phone";
 
 		function submitPhone():RenderNode {

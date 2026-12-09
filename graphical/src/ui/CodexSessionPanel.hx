@@ -113,6 +113,8 @@ class CodexSessionPanel implements View {
   var promptFocusRequested = false;
   /** Whether the prompt takes keyboard focus by itself; a phone answers false so the keyboard does not pop up. */
   final autoFocusPrompt:Void->Bool;
+  /** Whether PhoneShell already owns the session title and workspace navigation chrome. */
+  final compactPhoneHeader:Void->Bool;
   var suggestionIndex = 0;
   var dismissSuggestions = false;
   var addingContext = false;
@@ -281,6 +283,14 @@ class CodexSessionPanel implements View {
       leadingView, null, null, ellipsizeLabel, iconSize, accessibilityLabel, onClickEvent);
   }
 
+  static function touchButtonStyle(touch:Bool):Null<LayoutStyle> {
+    if (!touch) return null;
+    var style = new LayoutStyle();
+    style.height = LayoutAxis.fixed(44.0);
+    style.padding = new Insets(12, 0, 12, 0);
+    return style;
+  }
+
   /** Clamps request detail text to a concise 2-line summary for the sticky mobile approval bar. */
   static function twoLineSummary(detail:Null<String>):String {
     if (detail == null) return "";
@@ -310,7 +320,7 @@ class CodexSessionPanel implements View {
 
   public function new(getClient:Void -> Null<WorkspaceAgentClient>, resource:String, root:String, frame:Void -> Void,
       editorPalette:style.Theme, syntaxes:SyntaxRegistry, showMenu:(Array<MenuItem>, UiEvent, Void->Bool)->Void, createReplacement:String->Void,
-      ?openLink:String->Void, ?workspaceActions:SessionWorkspaceActions, ?autoFocusPrompt:Void->Bool) {
+      ?openLink:String->Void, ?workspaceActions:SessionWorkspaceActions, ?autoFocusPrompt:Void->Bool, ?compactPhoneHeader:Void->Bool) {
     this.getClient = getClient;
     this.resource = resource;
     this.root = root;
@@ -322,6 +332,7 @@ class CodexSessionPanel implements View {
     this.openLink = openLink;
     this.workspaceActions = workspaceActions;
     this.autoFocusPrompt = autoFocusPrompt == null ? function() return true : autoFocusPrompt;
+    this.compactPhoneHeader = compactPhoneHeader == null ? function() return false : compactPhoneHeader;
     sessionScroll = new SessionScroll();
     var focusesPrompt = this.autoFocusPrompt;
     sessionScroll.touchHost = function() return !focusesPrompt();
@@ -586,6 +597,7 @@ class CodexSessionPanel implements View {
       }
     };
     var touch = !autoFocusPrompt() || context.environment.pointer == EnvironmentPointer.Coarse;
+    var phoneHeader = compactPhoneHeader();
     var keyboardOpen = touch && context.textInput.isActive();
     var submit = function() {if (view.requests.length == 0) submitAction(piActive ? "queue" : "prompt");};
     var inputStyle = new LayoutStyle();
@@ -642,17 +654,34 @@ class CodexSessionPanel implements View {
     var rows:Array<KeyedView> = [];
     var workspaceControls:Array<KeyedView> = [];
     var workspaceStrip = buildWorkspaceStrip(client, view, tokens, workspaceControls, touch);
-    if (!touch) {
+    if (!phoneHeader) {
       rows.push(new KeyedView("header", new Row("codex-header", header, headerStyle)));
       var workspaceStyle = new LayoutStyle(); workspaceStyle.width = LayoutAxis.grow(); workspaceStyle.childGap = 8;
       workspaceStyle.wrapMode = haxeon.ui.LayoutStyle.LayoutWrapMode.Wrap;
       rows.push(new KeyedView("workspace", new Row("agent-workspace-actions", workspaceControls, workspaceStyle)));
+    } else {
+      var phoneStatusStyle = new LayoutStyle();
+      phoneStatusStyle.width = LayoutAxis.grow();
+      phoneStatusStyle.childGap = 8;
+      phoneStatusStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
+      var statusLabelStyle = new LayoutStyle();
+      statusLabelStyle.width = LayoutAxis.grow();
+      var phoneStatus = new Text(providerName(view.record.provider) + " · " + (working ? "Working…" : stateLabel), statusLabelStyle,
+        working ? tokens.accent : tokens.textSecondary, TextStyleOverride.text(12));
+      var detailsToggle = quietButton(details ? "Hide details" : "Details", function() {
+        details = !details;
+        invalidate();
+      }, "codex-details", null, null, null, details ? "Hide session details" : "Session details", touch: touch);
+      rows.push(new KeyedView("phone-status", new Row("codex-phone-status", [
+        new KeyedView("status", phoneStatus),
+        new KeyedView("details", detailsToggle)
+      ], phoneStatusStyle)));
     }
     if (details) {
       rows.push(new KeyedView("directory", paragraph(view.record.cwd)));
       rows.push(new KeyedView("thread", paragraph((view.record.provider == "claude" ? "Claude session: " : isAcpProvider(view.record.provider) ? providerName(view.record.provider) + " session: " : "Thread: ") + view.record.thread)));
       rows.push(new KeyedView("connection", paragraph("Connection: " + connectionState)));
-      rows.push(new KeyedView("diagnostics-toggle", new Button(diagnostics ? "Hide diagnostics" : "Show diagnostics", null, function() {
+      rows.push(new KeyedView("diagnostics-toggle", new Button(diagnostics ? "Hide diagnostics" : "Show diagnostics", touchButtonStyle(touch), function() {
         diagnostics = !diagnostics;
         invalidate();
       })));
@@ -1004,7 +1033,7 @@ class CodexSessionPanel implements View {
       var stripItems:Array<KeyedView> = [];
       for (action in contextActions) stripItems.push(action);
       if (piActive) {
-        var steerBtn = new Button("Steer", null, function() submitAction("steer"), "agent-steer",
+        var steerBtn = new Button("Steer", touchButtonStyle(true), function() submitAction("steer"), "agent-steer",
           canSteer && imagesSupported && !contextLoading && !imageUploading && promptBytes <= 4096 && (StringTools.trim(prompt) != "" || imageDrafts.length > 0));
         stripItems.push(new KeyedView("steer", steerBtn));
       }
@@ -1576,7 +1605,7 @@ class CodexSessionPanel implements View {
         modelCatalogRequested = true;
         client.agentAction(id, "models", "", null);
       }
-      var load = new Button("Choose model…", null, function() {
+      var load = new Button("Choose model…", touchButtonStyle(touch), function() {
         modelCatalogRequested = true;
         client.agentAction(id, "models", "", null);
       }, "codex-models", control && !working);
@@ -1602,7 +1631,7 @@ class CodexSessionPanel implements View {
       }, width: touch ? LayoutAxis.fit(84) : LayoutAxis.fixed(145), height: touch ? LayoutAxis.fixed(44) : null, padding: new Insets(touch ? 8 : 4, 4, touch ? 8 : 4, 4), childGap: 4);
       modelControls.push(new KeyedView("chooser", new SettingMenuButton(chooser, modelLabel)));
       if (view.modelsNext != null)
-        moreModels = new Button("More models", null, function() client.agentAction(id, "models", "", view.modelsNext), null, control && !working);
+        moreModels = new Button("More models", touchButtonStyle(touch), function() client.agentAction(id, "models", "", view.modelsNext), null, control && !working);
     }
     var defaultEffortLabel = selectedModel == "" && view.currentEffort != null
       ? "Keep current (" + view.currentEffort + ")" : "Model default";
@@ -1635,7 +1664,7 @@ class CodexSessionPanel implements View {
     modelControls.push(new KeyedView("effort", new SettingMenuButton(effortChooser, effortText)));
     if (moreModels != null) modelControls.push(new KeyedView("more", moreModels));
     if (view.record.provider == "pi") {
-      var refresh = new Button(view.commandsLoading == true ? "Loading commands…" : "Refresh commands",null,
+      var refresh = new Button(view.commandsLoading == true ? "Loading commands…" : "Refresh commands", touchButtonStyle(touch),
         function() client.agentAction(id,"commands","",null),"agent-refresh-commands",canSend && view.commandsLoading != true);
       modelControls.push(new KeyedView("commands",refresh));
     }
@@ -1682,7 +1711,22 @@ class CodexSessionPanel implements View {
             new MenuItem("attach-image", imageUploading ? "Cancel image upload" : "Add image", triggerImage, imageUploading || imageDrafts.length < 2),
             new MenuItem("attach-text", addingContext ? "Cancel adding text" : "Add workspace text", triggerTextContext, true)
           ];
-          showMenu(menuItems, event, function() return control && connectionReady);
+          var attachValid = function() {
+            var currentClient = getClient();
+            if (currentClient == null || currentClient != client || !currentClient.canControlAgents() || currentClient.agentBusy())
+              return false;
+            var currentCatalog = currentClient.agents();
+            if (currentCatalog == null || currentCatalog.root != root) return false;
+            var latest = currentClient.agentView(id);
+            if (latest == null || latest.record.thread != imageThread) return false;
+            var latestConn = latest.connectionState == null
+              ? (latest.record.state == "reconnecting" ? "reconnecting"
+                : latest.record.state == "disconnected" || latest.record.state == "reconnect-failed" || latest.record.state == "creating" || latest.record.state == "uncertain"
+                  ? "disconnected" : "connected")
+              : latest.connectionState;
+            return latestConn == "connected";
+          };
+          showMenu(menuItems, event, attachValid);
         } : null,
         width: LayoutAxis.fit(76), height: LayoutAxis.fixed(44), padding: new Insets(10, 4, 10, 4));
       contextActions.push(new KeyedView("attach", attachButton));

@@ -23,7 +23,6 @@ class RelaySocketLink {
 	final stream:RelayByteStream;
 	final reader = new RelayFrameReader(MAX_MESSAGE_BYTES, 1048576, 32);
 	final channels:Map<String, RelayChannel> = [];
-	final pumpCounts:Map<String, Int> = [];
 	final rejected:Map<String, Bool> = [];
 	final rejectedOrder:Array<String> = [];
 	var input:Null<Bytes> = Bytes.alloc(65536);
@@ -73,7 +72,6 @@ class RelaySocketLink {
 		var buffer = input;
 		if (buffer == null)
 			return;
-		pumpCounts.clear();
 		var budget = PUMP_BUDGET_BYTES;
 		while (budget > 0) {
 			if (offset == length) {
@@ -119,7 +117,6 @@ class RelaySocketLink {
 					channel.linkClosed("relay_device_reconnected");
 					channels.remove(current.channelId);
 				}
-				pumpCounts.remove(current.channelId);
 				if (rejected.remove(current.channelId))
 					rejectedOrder.remove(current.channelId);
 			} else if (!rejected.exists(current.channelId)) {
@@ -128,7 +125,7 @@ class RelaySocketLink {
 				if (channel == null) {
 					if (channelCount() >= MAX_CHANNELS) {
 						// Isolate excess channel instead of tearing down the shared machine socket.
-						rejectChannel(current.channelId);
+						rejectChannel(current.channelId, true);
 						if (!isOpen())
 							return false;
 						frame = reader.take();
@@ -142,17 +139,13 @@ class RelaySocketLink {
 					// Isolate slow/flooding device channel instead of killing all other devices.
 					channel.linkClosed("relay_slow_consumer");
 					channels.remove(current.channelId);
-					pumpCounts.remove(current.channelId);
-					rejectChannel(current.channelId);
+					rejectChannel(current.channelId, true);
 					if (!isOpen())
 						return false;
 					frame = reader.take();
 					continue;
 				}
-				var previous = pumpCounts.get(current.channelId);
-				var count = (previous == null ? 0 : previous) + 1;
-				pumpCounts.set(current.channelId, count);
-				if (count >= PUMP_HIGH_WATER)
+				if (channel.queuedMessages() >= PUMP_HIGH_WATER)
 					highWater = true;
 				var callback = onChannel;
 				if (callback != null && newChannel) {
@@ -180,11 +173,9 @@ class RelaySocketLink {
 	**/
 	public function disconnectChannel(channelId:String):Void {
 		var channel = channels.get(channelId);
-		if (channel != null) {
+		if (channel != null)
 			channel.close();
-		} else if (isOpen()) {
-			sendPacket(RelayFrameCodec.encodeClose(channelId));
-		}
+		rejectChannel(channelId, true);
 	}
 
 	function sendPacket(packet:Bytes):Bool {
@@ -195,8 +186,8 @@ class RelaySocketLink {
 		return sent;
 	}
 
-	function rejectChannel(channelId:String):Void {
-		if (isOpen())
+	function rejectChannel(channelId:String, sendClose:Bool):Void {
+		if (sendClose && isOpen())
 			sendPacket(RelayFrameCodec.encodeClose(channelId));
 		if (!rejected.exists(channelId)) {
 			if (rejectedOrder.length >= MAX_REJECTED) {
@@ -213,19 +204,12 @@ class RelaySocketLink {
 	private function forgetChannel(channel:RelayChannel, reject:Bool):Void {
 		channels.remove(channel.channelId);
 		if (reject)
-			rejectChannel(channel.channelId);
+			rejectChannel(channel.channelId, false);
 	}
 
 	function channelCount():Int {
 		var count = 0;
 		for (_ in channels)
-			count++;
-		return count;
-	}
-
-	function rejectedCount():Int {
-		var count = 0;
-		for (_ in rejected)
 			count++;
 		return count;
 	}
@@ -241,7 +225,6 @@ class RelaySocketLink {
 		for (channel in channels)
 			channel.linkClosed(reason);
 		channels.clear();
-		pumpCounts.clear();
 	}
 
 	public function close():Void

@@ -29,12 +29,19 @@ class LiftedTooltipHost implements View {
 		// Retained anchors must recover their tooltip before being reused.
 		for (entry in lifted) entry.anchor.add(entry.tip.detach());
 		lifted.truncate(0);
-		// The overlay is a box of its own around the content (a ViewRoot's node is haxeon's to touch), as large as the window.
+		// An outer box stays the component root (with one immutable child) while the inner overlay box holds lifted tooltips,
+		// so onPatched never mutates a component root's children under verifyComponentRoots / verifyRetentionEvery.
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow();
 		style.height = LayoutAxis.grow();
-		var root = context.createNode(context.rootId("lifted-tooltip-host"), LayoutVisualKind.Box, style);
+		var outer = context.createNode(context.rootId("lifted-tooltip-frame"), LayoutVisualKind.Box, style);
+		outer.hitTestSelf = false;
+		var overlayStyle = new LayoutStyle();
+		overlayStyle.width = LayoutAxis.grow();
+		overlayStyle.height = LayoutAxis.grow();
+		var root = context.createNode(context.id("lifted-tooltip-host"), LayoutVisualKind.Box, overlayStyle);
 		root.hitTestSelf = false;
+		outer.add(root);
 		root.add(content.build(context));
 		var tooltips:Array<RenderNode> = [];
 		root.walk(function(node:RenderNode) if (node.styleType == "tooltip") tooltips.push(node));
@@ -46,7 +53,8 @@ class LiftedTooltipHost implements View {
 		// the ones lifted before stay in the overlay. Each one it made takes the place of the lifted one with its ID; a lifted
 		// one whose anchor left the tree with the component's old body goes.
 		context.onPatched = patched -> {
-			var overlay = context.currentRoot(root);
+			var currentOuter = context.currentRoot(outer);
+			var overlay = (currentOuter != outer && currentOuter.children.length > 0) ? currentOuter.children[0] : root;
 			var made:Array<RenderNode> = [];
 			patched.walk(function(node:RenderNode) if (node.styleType == "tooltip" && node.parent != overlay) made.push(node));
 			for (tip in made) {
@@ -79,7 +87,7 @@ class LiftedTooltipHost implements View {
 			}
 			lifted.truncate(kept);
 		};
-		return root;
+		return outer;
 	}
 
 	/** Whether `node` is `top` or below it. */

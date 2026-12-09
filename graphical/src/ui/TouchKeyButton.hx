@@ -80,12 +80,11 @@ class TouchKeyButton implements View {
 				if (event.button != 0) return;
 				state.cancel();
 				state.activePointer = event.pointerId;
-				state.suppressNextClick = false;
+				event.capturePointer();
 				if (state.repeatable) {
-					// Fire immediately on press, then repeat after initial delay.
-					state.suppressNextClick = true;
-					state.onTap();
+					// Let Click handle a single tap; suppress Click only once key repeat actually begins.
 					state.timer.startRepeat(REPEAT_INITIAL_DELAY, REPEAT_INTERVAL, function() {
+						state.suppressNextClick = true;
 						state.onTap();
 					});
 					state.handle = context.animations.track(state.timer);
@@ -106,14 +105,25 @@ class TouchKeyButton implements View {
 				if (event.x < b.x - POINTER_SLOP || event.x > b.x + b.width + POINTER_SLOP
 						|| event.y < b.y - POINTER_SLOP || event.y > b.y + b.height + POINTER_SLOP) {
 					state.cancel();
+					event.releasePointer();
 				}
 			});
-			var endPointer = function(event:haxeon.ui.core.UiEvent) {
+			modifier.on(UiEventKind.PointerUp, function(event:haxeon.ui.core.UiEvent) {
+				if (state.activePointer != event.pointerId) return;
+				var root = builtRoot;
+				var inside = false;
+				if (root != null && root.resolved != null) {
+					var b = root.globalBounds();
+					inside = event.x >= b.x && event.x <= b.x + b.width && event.y >= b.y && event.y <= b.y + b.height;
+				}
+				if (inside) state.stopHold() else state.cancel();
+				event.releasePointer();
+			});
+			modifier.on(UiEventKind.PointerCancel, function(event:haxeon.ui.core.UiEvent) {
 				if (state.activePointer != event.pointerId) return;
 				state.cancel();
-			};
-			modifier.on(UiEventKind.PointerUp, endPointer);
-			modifier.on(UiEventKind.PointerCancel, endPointer);
+				event.releasePointer();
+			});
 		}
 		return context.build(button, modifier);
 	}
@@ -130,13 +140,18 @@ private class TouchKeyHoldState {
 
 	public function new() {}
 
-	public function cancel():Void {
+	public function stopHold():Void {
 		activePointer = -1;
 		timer.stop();
 		if (handle != null) {
 			handle.cancel();
 			handle = null;
 		}
+	}
+
+	public function cancel():Void {
+		suppressNextClick = false;
+		stopHold();
 	}
 }
 

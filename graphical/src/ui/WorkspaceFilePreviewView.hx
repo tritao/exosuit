@@ -44,7 +44,6 @@ class WorkspaceFilePreviewView implements View {
 	public var showHeader:Bool = true;
 	/** Whether long lines wrap to the viewport width (also toggleable in-view). */
 	public var wrapLines:Bool = false;
-	var lastContext:Null<BuildContext> = null;
 
 	public function new(file:UiWorkspaceFileTab, theme:Theme, editorTheme:EditorTheme, refresh:Void->Void, fontSize:Float = 15.0) {
 		this.file = file;
@@ -56,9 +55,8 @@ class WorkspaceFilePreviewView implements View {
 
 	/** Copies the full file contents to the clipboard; returns true when text was copied. */
 	public function copyContents(?clipboard:ClipboardService):Bool {
-		var target = clipboard != null ? clipboard : (lastContext != null ? lastContext.clipboard : null);
-		if (target == null || file.loading || file.loadError != null) return false;
-		target.writeText(file.textModel.buffer.text);
+		if (clipboard == null || file.loading || file.loadError != null) return false;
+		clipboard.writeText(file.textModel.buffer.text);
 		return true;
 	}
 
@@ -66,7 +64,6 @@ class WorkspaceFilePreviewView implements View {
 		return Color.fromBytes((value >>> 24) & 255, (value >>> 16) & 255, (value >>> 8) & 255, value & 255);
 
 	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {
-		lastContext = context;
 		var isTouch = context.environment.pointer == EnvironmentPointer.Coarse
 			|| context.environment.platform == "android" || context.environment.platform == "ios";
 		var wrappedAdopted = showHeader ? context.adopted("workspace-preview-wrap:" + file.id, wrapLines) : null;
@@ -98,26 +95,6 @@ class WorkspaceFilePreviewView implements View {
 		bodyStyle.height = LayoutAxis.grow();
 		bodyStyle.background = bg;
 		var label = file.rootName + " / " + file.path + "  ·  Read-only";
-		file.textModel.updateTheme(editorTheme);
-		var searched = file.searchSelection != null;
-
-		var gutter:Null<EditorGutter> = context.fonts != null && !context.fonts.isDisposed()
-			? new EditorGutter("workspace-preview-gutter:" + file.id, file.textModel.buffer, gutterFg, bg, fontSize)
-			: null;
-		var fieldStyle = new LayoutStyle();
-		fieldStyle.width = wrapped ? LayoutAxis.grow() : LayoutAxis.fit();
-		fieldStyle.height = LayoutAxis.fit();
-		fieldStyle.padding = new Insets(6.0, 6.0, 12.0, 12.0);
-		fieldStyle.background = bg;
-		var contents = new TextField("workspace-preview:" + file.id + ":" + file.revision, "", null, fieldStyle,
-			"Read-only workspace file", new TextStyle(fontSize, FontFamily.Monospace), fg,
-			multiline:true, document:file.textModel.document(), readOnly:true,
-			wrap:wrapped ? TextWrap.WordCharacter : TextWrap.None,
-			presentationRevision:file.textModel.presentationRevision,
-			onSelectionChange:searched ? function(_) file.clearSearchSelection() : null,
-			onLayoutResolved:gutter == null ? null : function(layout, geometry) gutter.resolveTextLayout(layout, geometry),
-			selectionProvider:searched ? function():TextSelection return file.searchSelection : null,
-			colorRangeProvider:file.textModel.foregroundProvider);
 
 		var rows:Array<KeyedView> = [];
 		if (showHeader) {
@@ -172,6 +149,27 @@ class WorkspaceFilePreviewView implements View {
 			rows.push(new KeyedView("load-state", new Text(file.loading ? "Loading…" : file.loadError,
 				bodyStyle, file.loading ? theme.tokens.textSecondary : theme.tokens.danger)));
 		} else {
+			file.textModel.updateTheme(editorTheme);
+			var searched = file.searchSelection != null;
+			var gutter:Null<EditorGutter> = context.fonts != null && !context.fonts.isDisposed()
+				? new EditorGutter("workspace-preview-gutter:" + file.id, file.textModel.buffer, gutterFg, bg, fontSize)
+				: null;
+			var fieldStyle = new LayoutStyle();
+			fieldStyle.width = wrapped ? LayoutAxis.grow() : LayoutAxis.fit();
+			fieldStyle.height = LayoutAxis.fit();
+			fieldStyle.padding = new Insets(6.0, 6.0, 12.0, 12.0);
+			fieldStyle.background = bg;
+			var contents = new TextField("workspace-preview:" + file.id + ":" + file.revision, "", null, fieldStyle,
+				"Read-only workspace file", new TextStyle(fontSize, FontFamily.Monospace), fg,
+				multiline:true, document:file.textModel.document(), readOnly:true,
+				wrap:wrapped ? TextWrap.WordCharacter : TextWrap.None,
+				presentationRevision:file.textModel.presentationRevision,
+				onSelectionChange:searched ? function(_) file.clearSearchSelection() : null,
+				onLayoutResolved:gutter == null ? null : function(layout, geometry) gutter.resolveTextLayout(layout, geometry),
+				onSelectionDragScroll:function(delta) return scrollCtrl.jumpTo(scrollCtrl.offsetX, scrollCtrl.offsetY + delta),
+				selectionProvider:searched ? function():TextSelection return file.searchSelection : null,
+				colorRangeProvider:file.textModel.foregroundProvider,
+				pageHeightProvider:function() return scrollCtrl.viewportHeight);
 			var scrollStyle = new LayoutStyle();
 			scrollStyle.width = LayoutAxis.grow();
 			scrollStyle.height = LayoutAxis.grow();

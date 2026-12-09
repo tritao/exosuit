@@ -58,6 +58,7 @@ private class PhoneSheetDrag {
 	public final velocity = new VelocityTracker();
 	public var dragStartY:Float = 0.0;
 	public var dragging:Bool = false;
+	public var pointerId:Int = -1;
 	public function new() {}
 }
 
@@ -98,20 +99,24 @@ class PhoneSheet implements View {
 		var mod = new RootModifier();
 		if (focusable) mod.focusable = true;
 		mod.on(UiEventKind.PointerDown, function(event:UiEvent) {
+			if (event.button != 0 || drag.dragging) return;
 			drag.dragging = true;
+			drag.pointerId = event.pointerId;
 			drag.dragStartY = event.y;
 			drag.velocity.reset();
 			drag.velocity.add(PlatformClock.now(), event.x, event.y);
 			event.capturePointer();
 		});
 		mod.on(UiEventKind.PointerMove, function(event:UiEvent) {
-			if (!drag.dragging) return;
+			if (!drag.dragging || event.pointerId != drag.pointerId) return;
 			drag.velocity.add(PlatformClock.now(), event.x, event.y);
 			drag.dragY.value = Math.max(0.0, event.y - drag.dragStartY);
 		});
-		mod.on(UiEventKind.PointerUp, function(_:UiEvent) {
-			if (!drag.dragging) return;
+		mod.on(UiEventKind.PointerUp, function(event:UiEvent) {
+			if (!drag.dragging || event.pointerId != drag.pointerId) return;
 			drag.dragging = false;
+			drag.pointerId = -1;
+			event.releasePointer();
 			drag.velocity.compute(PlatformClock.now());
 			var dismiss = drag.dragY.value >= DISMISS_DRAG || drag.velocity.velocityY > DISMISS_VELOCITY;
 			drag.dragY.value = 0.0;
@@ -120,9 +125,12 @@ class PhoneSheet implements View {
 				onDismiss();
 			}
 		});
-		mod.on(UiEventKind.PointerCancel, function(_:UiEvent) {
+		mod.on(UiEventKind.PointerCancel, function(event:UiEvent) {
+			if (!drag.dragging || event.pointerId != drag.pointerId) return;
 			drag.dragging = false;
+			drag.pointerId = -1;
 			drag.dragY.value = 0.0;
+			event.releasePointer();
 		});
 		return mod;
 	}
@@ -174,7 +182,7 @@ class PhoneSheet implements View {
 				PhoneUi.kv("t", PhoneUi.text(title, 17.0, PhoneUi.TEXT, true))
 			], function(s) {
 				s.width = LayoutAxis.grow();
-				s.height = LayoutAxis.fit(40.0);
+				s.height = LayoutAxis.fit(44.0);
 				s.padding = new Insets(16.0, 4.0, 8.0, 8.0);
 				return s;
 			}));
@@ -184,7 +192,7 @@ class PhoneSheet implements View {
 				var clearBtn = PhoneUi.row("header-act-row", [
 					PhoneUi.kv("t", PhoneUi.text(hAction.label, 14.0, PhoneUi.ACCENT))
 				], function(s) {
-					s.height = LayoutAxis.fixed(40.0);
+					s.height = LayoutAxis.fixed(44.0);
 					s.padding = new Insets(12.0, 0.0, 16.0, 0.0);
 					return s;
 				});
@@ -335,7 +343,7 @@ class PhoneChoiceList implements View {
 		if (searchable) {
 			var fieldStyle = new LayoutStyle();
 			fieldStyle.width = LayoutAxis.stretch();
-			fieldStyle.height = LayoutAxis.fixed(40.0);
+			fieldStyle.height = LayoutAxis.fixed(44.0);
 			fieldStyle.padding = new Insets(12.0, 0.0, 8.0, 0.0);
 			fieldStyle.childGap = 8.0;
 			fieldStyle.background = PhoneUi.CHIP;
@@ -377,7 +385,7 @@ class PhoneChoiceList implements View {
 		rowViews.push(PhoneUi.kv("bottom-pad", PhoneUi.filler("bottom-pad", hasFooter ? 6.0 : 14.0)));
 
 		var available = safeHeight > 0 ? safeHeight : context.viewportHeight;
-		var chrome = 96.0 + (searchable ? 52.0 : 0.0) + (hasFooter ? 68.0 : 0.0);
+		var chrome = 100.0 + (searchable ? 56.0 : 0.0) + (hasFooter ? 68.0 : 0.0);
 		var maxListHeight = Math.max(120.0, Math.min(available * 0.65, available * 0.85 - chrome));
 
 		var scrollStyle = new LayoutStyle();

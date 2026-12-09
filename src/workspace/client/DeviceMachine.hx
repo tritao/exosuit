@@ -187,6 +187,23 @@ class DeviceMachine {
 		}
 	}
 
+	/** The OS reported no active network: drop any live socket cleanly and pause auto-reconnect until retryNow(). */
+	public function pauseForOffline():Void {
+		if (disposed)
+			return;
+		client.pause();
+		var channel = mux;
+		mux = null;
+		if (channel != null)
+			channel.close();
+		if (machineConnection != null) {
+			machineConnection = null;
+			reading = false;
+			readingSessions = false;
+			revision++;
+		}
+	}
+
 	public function connected():Bool
 		return machineConnection != null && client.current() == machineConnection;
 

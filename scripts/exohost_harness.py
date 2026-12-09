@@ -130,7 +130,8 @@ class Relay:
         self.process = subprocess.Popen(
             ["node", str(WRANGLER), "dev", "--local", "--ip", "127.0.0.1", "--port", str(self.port),
              "--persist-to", str(base / "wrangler-state"), "--var", "ALLOWED_ORIGINS:http://localhost:5173"],
-            cwd=ROOT / "relay" / "worker", stdout=self.log, stderr=subprocess.STDOUT)
+            cwd=ROOT / "relay" / "worker", stdout=self.log, stderr=subprocess.STDOUT,
+            start_new_session=(os.name != "nt"))
         def ready():
             if self.process.poll() is not None:
                 raise AssertionError("the local Worker exited:\n" + self.tail())
@@ -160,4 +161,14 @@ class Relay:
     def stop(self) -> None:
         if self.process.poll() is None:
             kill_tree(self.process.pid)
+            try:
+                self.process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                pass
+            if self.process.poll() is None:
+                try:
+                    self.process.kill()
+                    self.process.wait(timeout=5)
+                except (OSError, subprocess.TimeoutExpired):
+                    pass
         self.log.close()

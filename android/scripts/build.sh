@@ -43,7 +43,11 @@ command -v ninja >/dev/null || { echo "ninja is not on PATH: run android/scripts
 [ -x "${JAVA_HOME:-/nonexistent}/bin/java" ] || { echo "JAVA_HOME is not set: run android/scripts/setup.sh" >&2; exit 1; }
 VM_DIR="$(python3 "$REPO_ROOT/scripts/haxeon_paths.py" "$HAXEON_ROOT" | head -n 1)"
 HL="$VM_DIR/hl"; CLI="$VM_DIR/haxeon-cli.hl"
-STAGE="$BUILD_ROOT/stage"; ASSETS="$STAGE/assets"
+STAGE_ROOT="$BUILD_ROOT/stage"
+# Clean stale legacy shared stage directories (pre-variant split) so Debug binaries can never leak into Release.
+rm -rf "$STAGE_ROOT/assets" "$STAGE_ROOT/jniLibs"
+STAGE="$STAGE_ROOT/$BUILD_TYPE"
+ASSETS="$STAGE/assets"
 mkdir -p "$BUILD_ROOT"
 
 build_haxe() {
@@ -104,25 +108,11 @@ PY
 verify_16k_alignment() {
     local prebuilt="$1" libs="$2" abi="$3"
     local readelf="$prebuilt/bin/llvm-readelf"
-    if [ ! -x "$readelf" ]; then
-        echo "Warning: llvm-readelf not found at $readelf; skipping 16 KB alignment check" >&2
-        return 0
+    local extra=()
+    if [ "$BUILD_TYPE" != "release" ]; then
+        extra+=(--allow-missing-readelf)
     fi
-    local checked=0
-    for so in "$libs"/*.so; do
-        [ -f "$so" ] || continue
-        python3 - "$readelf" "$so" "$abi" <<'PY'
-import re, subprocess, sys
-readelf, so, abi = sys.argv[1:]
-out = subprocess.check_output([readelf, "-l", so], text=True)
-for line in out.splitlines():
-    m = re.match(r"^\s*LOAD\s+.*0x([0-9a-fA-F]+)\s*$", line)
-    if m and int(m.group(1), 16) < 16384:
-        sys.exit(f"ELF 16 KB alignment check failed: {so} ({abi}) has LOAD alignment 0x{m.group(1)} (< 0x4000)")
-PY
-        checked=$((checked + 1))
-    done
-    echo "16 KB ELF alignment verified ($abi): $checked shared libraries OK"
+    python3 "$HERE/verify-16k-elf.py" --readelf "$readelf" --lib-dir "$libs" --abi "$abi" "${extra[@]}"
 }
 
 build_native() {

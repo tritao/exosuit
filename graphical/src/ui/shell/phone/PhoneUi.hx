@@ -15,6 +15,7 @@ import haxeon.ui.TextStyle.TextAlignment;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
+import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiEvent.UiEventKind;
@@ -487,8 +488,12 @@ private class PhonePressable implements View {
 				longCb();
 			}));
 		}
+		var detectorMod = new RootModifier();
+		detectorMod.on(UiEventKind.PointerCancel, function(_:UiEvent) {
+			if (state.pressed.value) state.pressed.value = false;
+		});
 		var detector = new GestureDetector(key + "-gd", child, recognizers, boxStyle);
-		var content = context.withScope(new Key("content"), () -> detector.build(context));
+		var content = context.withScope(new Key("content"), () -> context.build(detector, detectorMod));
 		node.add(content);
 		if (isPressed) {
 			var scrimStyle = new LayoutStyle();
@@ -513,7 +518,7 @@ private class PhonePressable implements View {
 			if (state.pressed.value) {
 				var dx = event.x - state.startX;
 				var dy = event.y - state.startY;
-				if (dx * dx + dy * dy > 144.0) state.pressed.value = false;
+				if (dx * dx + dy * dy > 49.0) state.pressed.value = false;
 			}
 		});
 		node.on(UiEventKind.PointerUp, function(_:UiEvent) {

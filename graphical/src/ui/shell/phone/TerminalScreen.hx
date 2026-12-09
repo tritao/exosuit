@@ -11,17 +11,16 @@ import workspace.sessions.SessionIndex.SessionState;
 
 /**
 	A session full screen (docs/phone-ui/mockups/Terminal.dc.html): back, quick-switcher title (`name ▾` with amber
-	attention badge when another session needs you), `workspace · group · control`, compact Take-control pill when
-	observing, crisp vector overflow menu, and the existing view below.
+	attention badge when another session needs you), `workspace · group · control`, crisp vector overflow menu,
+	and the existing view below.
 **/
-@:access(ui.TerminalPane)
 class TerminalScreen extends PhoneUi {
 	final host:PhoneHost;
 	final title:String;
 	final entry:Null<SessionEntry>;
 	final panel:View;
 
-	public function new(host:PhoneHost, title:String, entry:Null<SessionEntry>, panel:View) {
+	public function new(host:PhoneHost, title:String, entry:Null<SessionEntry>, panel:View, ?onHideKeyboard:Void->Void) {
 		this.host = host;
 		this.title = title;
 		this.entry = entry;
@@ -30,6 +29,7 @@ class TerminalScreen extends PhoneUi {
 		if (pane != null) {
 			pane.touchKeys = true;
 			pane.enterLabel = "Send";
+			if (onHideKeyboard != null) pane.onHideKeyboard = onHideKeyboard;
 		}
 	}
 
@@ -96,29 +96,6 @@ class TerminalScreen extends PhoneUi {
 		});
 
 		var parts:Array<KeyedView> = [PhoneUi.kv("back", back), PhoneUi.kv("titles", texts)];
-
-		// Compact single-tap control-lease pill in header when observing a controllable remote terminal.
-		if (pane != null && pane.remoteBackend != null && !pane.controlling() && pane.remoteBackend.controlAction() == "Take control") {
-			var takePill = PhoneUi.row("take-pill", [
-				PhoneUi.kv("t", PhoneUi.text("Take", 12.5, PhoneUi.ACCENT_DARK))
-			], function(s) {
-				s.height = LayoutAxis.fixed(30.0);
-				s.padding = new Insets(10, 0, 10, 0);
-				s.background = PhoneUi.ACCENT_TINT;
-				s = PhoneUi.radius(s, 15.0);
-				return s;
-			});
-			var takeHit = PhoneUi.row("take-hit", [PhoneUi.kv("p", takePill)], function(s) {
-				s.height = LayoutAxis.fixed(44.0);
-				return s;
-			});
-			parts.push(PhoneUi.kv("control-pill", PhoneUi.tappableFit("take-control-pill", takeHit, function() {
-				pane.remoteBackend.activateControl();
-				pane.syncControlLayout();
-				PhoneUi.triggerHaptic(0);
-				host.refresh();
-			}, "Take terminal control", 15.0)));
-		}
 
 		var menuEntry = entry;
 		if (pane != null) {

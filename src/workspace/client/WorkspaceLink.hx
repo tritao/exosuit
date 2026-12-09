@@ -70,6 +70,7 @@ class WorkspaceLink implements WorkspaceAttachment implements WorkspaceRpcEndpoi
 	var wasReady:Bool = false;
 	/** The service is reached through a relay stream (a paired device), not its pipe on this machine. */
 	var remote:Bool = false;
+	var offlinePaused:Bool = false;
 	var disposed:Bool = false;
 	final events:EventPump;
 	/** Whether a connection that dropped is made again (asking exohost, which may start the service); false ends the link. */
@@ -436,9 +437,24 @@ class WorkspaceLink implements WorkspaceAttachment implements WorkspaceRpcEndpoi
 
 	/** The network came back or changed: a relay link dials now instead of waiting out its backoff (see RpcClient.retryNow). */
 	public function retryNow(redial:Bool):Void {
+		var wasPaused = offlinePaused;
+		offlinePaused = false;
+		var now = clock();
+		if (wasPaused) {
+			if (!wasReady) startupDeadline = now + STARTUP_MILLISECONDS;
+			deadline = now + (remote ? 20000 : 3000);
+		}
 		var current = client;
 		if (current != null) current.retryNow(redial);
-		else if (error != null && reopenDelay > 0) retryAt = clock();
+		else if (wasPaused || (error != null && reopenDelay > 0)) retryAt = now;
+	}
+
+	/** The OS reported no active network: drop any live socket cleanly and pause auto-reconnect until retryNow(). */
+	public function pauseForOffline():Void {
+		if (disposed || ended) return;
+		offlinePaused = true;
+		var current = client;
+		if (current != null) current.pause();
 	}
 
 	/**
@@ -498,6 +514,11 @@ class WorkspaceLink implements WorkspaceAttachment implements WorkspaceRpcEndpoi
 	public function poll():Void {
 		workbench.poll();
 		if (disposed || ended || serviceTarget == null) return;
+		if (offlinePaused) {
+			var current = client;
+			if (current != null) current.poll();
+			return;
+		}
 		var now = clock();
 		if (error != null) {
 			if (reopenDelay == 0 || now < retryAt) return;

@@ -54,16 +54,15 @@ static int ui_thread_registered = 0;
 
 /* One-time stdout/stderr -> logcat redirector so UIKit fprintf(stderr, ...) and native diagnostics are never lost. */
 static pthread_once_t stdio_redirect_once = PTHREAD_ONCE_INIT;
-static int stdio_pipe_read_fd = -1;
 
 static void *stdio_logcat_thread(void *arg) {
-    (void)arg;
+    int read_fd = (int)(intptr_t)arg;
     pthread_setname_np(pthread_self(), "exosuit.stdio");
     char buf[1024];
     char line[2048];
     size_t line_len = 0;
     for (;;) {
-        ssize_t n = read(stdio_pipe_read_fd, buf, sizeof(buf));
+        ssize_t n = read(read_fd, buf, sizeof(buf));
         if (n < 0) {
             if (errno == EINTR) continue;
             break;
@@ -90,6 +89,7 @@ static void *stdio_logcat_thread(void *arg) {
         line[line_len] = '\0';
         __android_log_print(ANDROID_LOG_INFO, NATIVE_STDIO_TAG, "%s", line);
     }
+    close(read_fd);
     return NULL;
 }
 
@@ -98,28 +98,43 @@ static void install_stdio_redirect_impl(void) {
     if (pipe(pfd) != 0) return;
     fcntl(pfd[0], F_SETFD, FD_CLOEXEC);
     fcntl(pfd[1], F_SETFD, FD_CLOEXEC);
-    if (dup2(pfd[1], STDOUT_FILENO) < 0 || dup2(pfd[1], STDERR_FILENO) < 0) {
+
+    /* Start the reader thread BEFORE redirecting stdout/stderr so a failed setup can never leave stdio on a broken pipe (SIGPIPE). */
+    pthread_t tid;
+    pthread_attr_t attr;
+    int started = 0;
+    if (pthread_attr_init(&attr) == 0) {
+        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+        if (pthread_create(&tid, &attr, stdio_logcat_thread, (void *)(intptr_t)pfd[0]) == 0) {
+            started = 1;
+        }
+        pthread_attr_destroy(&attr);
+    }
+    if (!started) {
         close(pfd[0]);
         close(pfd[1]);
         return;
     }
+
+    int saved_stdout = dup(STDOUT_FILENO);
+    if (saved_stdout >= 0) fcntl(saved_stdout, F_SETFD, FD_CLOEXEC);
+    if (dup2(pfd[1], STDOUT_FILENO) < 0) {
+        if (saved_stdout >= 0) close(saved_stdout);
+        close(pfd[1]);
+        return;
+    }
+    if (dup2(pfd[1], STDERR_FILENO) < 0) {
+        if (saved_stdout >= 0) {
+            dup2(saved_stdout, STDOUT_FILENO);
+            close(saved_stdout);
+        }
+        close(pfd[1]);
+        return;
+    }
+    if (saved_stdout >= 0) close(saved_stdout);
     close(pfd[1]);
     setvbuf(stdout, NULL, _IOLBF, 0);
     setvbuf(stderr, NULL, _IONBF, 0);
-    stdio_pipe_read_fd = pfd[0];
-    pthread_t tid;
-    pthread_attr_t attr;
-    if (pthread_attr_init(&attr) == 0) {
-        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-        if (pthread_create(&tid, &attr, stdio_logcat_thread, NULL) != 0) {
-            close(stdio_pipe_read_fd);
-            stdio_pipe_read_fd = -1;
-        }
-        pthread_attr_destroy(&attr);
-    } else {
-        close(stdio_pipe_read_fd);
-        stdio_pipe_read_fd = -1;
-    }
 }
 
 static void ensure_stdio_redirect(void) {
@@ -303,14 +318,76 @@ static void clear_last_error(void) {
     last_error[0] = '\0';
 }
 
+/* Decodes UTF-8 (including 4-byte supplementary characters and truncated trailing bytes) into UTF-16 for JNI NewString. */
+static jsize utf8_to_utf16(const char *src, jchar *dst, jsize dst_cap) {
+    const unsigned char *p = (const unsigned char *)src;
+    jsize out = 0;
+    while (*p && out < dst_cap) {
+        unsigned char b0 = p[0];
+        if (b0 < 0x80) {
+            dst[out++] = (jchar)b0;
+            p += 1;
+        } else if ((b0 & 0xE0) == 0xC0) {
+            unsigned char b1 = p[1];
+            if ((b1 & 0xC0) == 0x80) {
+                uint32_t cp = ((uint32_t)(b0 & 0x1F) << 6) | (uint32_t)(b1 & 0x3F);
+                if (cp >= 0x80) {
+                    dst[out++] = (jchar)cp;
+                    p += 2;
+                    continue;
+                }
+            }
+            dst[out++] = 0xFFFD;
+            p += 1;
+        } else if ((b0 & 0xF0) == 0xE0) {
+            unsigned char b1 = p[1];
+            unsigned char b2 = b1 ? p[2] : 0;
+            if ((b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80) {
+                uint32_t cp = ((uint32_t)(b0 & 0x0F) << 12) | ((uint32_t)(b1 & 0x3F) << 6) | (uint32_t)(b2 & 0x3F);
+                if (cp >= 0x800 && !(cp >= 0xD800 && cp <= 0xDFFF)) {
+                    dst[out++] = (jchar)cp;
+                    p += 3;
+                    continue;
+                }
+            }
+            dst[out++] = 0xFFFD;
+            p += 1;
+        } else if ((b0 & 0xF8) == 0xF0) {
+            unsigned char b1 = p[1];
+            unsigned char b2 = b1 ? p[2] : 0;
+            unsigned char b3 = b2 ? p[3] : 0;
+            if ((b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 && (b3 & 0xC0) == 0x80) {
+                uint32_t cp = ((uint32_t)(b0 & 0x07) << 18) | ((uint32_t)(b1 & 0x3F) << 12) |
+                              ((uint32_t)(b2 & 0x3F) << 6) | (uint32_t)(b3 & 0x3F);
+                if (cp >= 0x10000 && cp <= 0x10FFFF) {
+                    if (out + 2 > dst_cap) break;
+                    cp -= 0x10000;
+                    dst[out++] = (jchar)(0xD800 + (cp >> 10));
+                    dst[out++] = (jchar)(0xDC00 + (cp & 0x3FF));
+                    p += 4;
+                    continue;
+                }
+            }
+            dst[out++] = 0xFFFD;
+            p += 1;
+        } else {
+            dst[out++] = 0xFFFD;
+            p += 1;
+        }
+    }
+    return out;
+}
+
 static void record_hl_failure(const char *context, hl_runtime_status status, vdynamic *exception) {
     if (exception != NULL) {
+        hl_add_root(&exception);
         const uchar *ustr = hl_to_string(exception);
         const char *utf8 = ustr ? hl_to_utf8(ustr) : NULL;
         const char *msg = utf8 ? utf8 : "<null exception>";
         snprintf(last_error, sizeof(last_error), "%s threw: %s", context, msg);
         __android_log_print(ANDROID_LOG_ERROR, TAG, "%s (status %d)", last_error, (int)status);
         hl_print_uncaught_exception(exception);
+        hl_remove_root(&exception);
     } else if (status != HL_RUNTIME_OK) {
         snprintf(last_error, sizeof(last_error), "%s failed (status %d)", context, (int)status);
         __android_log_print(ANDROID_LOG_ERROR, TAG, "%s", last_error);
@@ -319,10 +396,14 @@ static void record_hl_failure(const char *context, hl_runtime_status status, vdy
 
 JNIEXPORT jstring JNICALL Java_com_exosuit_mobile_HaxeonRuntime_lastError(JNIEnv *env, jobject self) {
     (void)self;
+    jchar utf16[sizeof(last_error)];
+    jsize len = 0;
     pthread_mutex_lock(&lock);
-    jstring out = last_error[0] ? (*env)->NewStringUTF(env, last_error) : NULL;
+    if (last_error[0]) {
+        len = utf8_to_utf16(last_error, utf16, (jsize)(sizeof(utf16) / sizeof(utf16[0])));
+    }
     pthread_mutex_unlock(&lock);
-    return out;
+    return len > 0 ? (*env)->NewString(env, utf16, len) : NULL;
 }
 
 JNIEXPORT jint JNICALL Java_com_exosuit_mobile_HaxeonRuntime_load(JNIEnv *env, jobject self, jobject asset_manager, jstring override_directory) {

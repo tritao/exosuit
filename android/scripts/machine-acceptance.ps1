@@ -1,4 +1,4 @@
-﻿<#
+<#
 Acceptance run for Phase 9 on the phone (ADR 0005 section 4): the emulator app pairs ONCE with a machine (exohost),
 then sees the workspaces the owner grants it, with their groups and sessions, without pairing again.
 
@@ -186,9 +186,9 @@ function Wait-ResumeStatus([scriptblock]$test, [int]$seconds) {
     }
     return $null
 }
-# -NoTerminal: the step ends with the Workbench showing (Back closed the terminal view on the way to the app's root).
+# -NoTerminal: the step ends with the Sessions/Workbench view showing (Back closed the terminal view on the way to the app's root).
 function Finish-Resume([string]$name, [datetime]$from, [int]$limit = 60, [switch]$NoTerminal) {
-    $secs = Wait-ResumeStatus { param($s) $s.Online -and $s.Listed -and $s.Open -and ($s.Drawn -or ($NoTerminal -and (Find-PhoneElements '^Workbench$').Count -gt 0)) } $limit
+    $secs = Wait-ResumeStatus { param($s) $s.Online -and $s.Listed -and $s.Open -and ($s.Drawn -or ($NoTerminal -and (Find-PhoneElements '^(Sessions|Workbench)$').Count -gt 0)) } $limit
     $elapsed = ((Get-Date) - $from).TotalSeconds
     Start-Sleep -Seconds 1
     Shot (Join-Path $resumeDir "$name.png")
@@ -204,12 +204,16 @@ function Open-AlphaTerminal {
     if ((Find-PhoneElements '^Esc$').Count -gt 0) { return }
     $open = (Get-PhoneSnapshot).state.phone.open
     if (-not ($open -and $open.connected)) {
-        if (-not (Find-PhoneElements '^(Alpha|Beta) · ').Count) { Tap-PhoneElement '^Remote$' -role 1 -after 2 }
-        Tap-PhoneElement '^Alpha ' -role 1 -after 1
+        if (-not (Find-PhoneElements '^Alpha$' -role 1).Count -and -not (Find-PhoneElements '^(Alpha|Beta) · ').Count) {
+            if ((Find-PhoneElements '^Machines$' -role 18).Count) { Tap-PhoneElement '^Machines$' -role 18 -after 2 }
+            else { Tap-PhoneElement '^Remote$' -role 1 -after 2 }
+        }
+        Tap-PhoneElement '^Alpha(\s|$)' -role 1 -after 1
         $null = Wait-ResumeStatus { param($s) $s.Open } 30
         Start-Sleep -Seconds 3
     } else {
-        Tap-PhoneElement '^Workbench$' -role 1 -after 2
+        if ((Find-PhoneElements '^Sessions$' -role 18).Count) { Tap-PhoneElement '^Sessions$' -role 18 -after 2 }
+        else { Tap-PhoneElement '^Workbench$' -role 1 -after 2 }
     }
     Tap-PhoneElement 'Claude Code' -after 6
 }

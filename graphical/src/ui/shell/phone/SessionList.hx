@@ -137,8 +137,10 @@ class SessionList extends PhoneUi {
 		var core = host.core(), state = host.state();
 		var rm = PhoneShell.remoteMachines;
 		var unpaired = rm != null && rm.pairedMachines().length == 0;
-		var filtered = state.groups.length > 0 || state.kinds.length > 0 || state.workspaces.length > 0
-			|| StringTools.trim(state.text).length > 0 || StringTools.trim(state.sessionsSearchText).length > 0;
+		var filtered = state.groups.length > 0 || state.kinds.length > 0
+			|| (state.workspace == null
+				? (state.workspaces.length > 0 || StringTools.trim(state.text).length > 0)
+				: StringTools.trim(state.sessionsSearchText).length > 0);
 		if (unpaired) {
 			return PhoneUi.emptyCard("empty", IconName.Remote, PhoneUi.ACCENT_TINT, PhoneUi.ACCENT,
 				"No machines paired",
@@ -194,7 +196,7 @@ class SessionList extends PhoneUi {
 			parts.push(PhoneUi.kv("count", PhoneUi.text(section.entries.length + (folded ? " · folded" : ""), 12, PhoneUi.MUTED)));
 		var line = PhoneUi.row("header", parts, function(s) {
 			s.width = LayoutAxis.stretch();
-			if (collapsible) s.height = LayoutAxis.fit(40.0);
+			if (collapsible) s.height = LayoutAxis.fit(44.0);
 			s.padding = new Insets(16, collapsible ? 10 : 14, 16, collapsible ? 6 : 6);
 			s.childGap = 6;
 			return s;

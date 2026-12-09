@@ -25,7 +25,14 @@ if ($BuildType -eq 'Release' -and -not $PSBoundParameters.ContainsKey('Abi')) {
     $Abi = @('arm64-v8a')
 }
 $isRelease = $BuildType -eq 'Release'
-$stage = Join-Path $BuildRoot 'stage'
+$variant = if ($isRelease) { 'release' } else { 'debug' }
+$stageRoot = Join-Path $BuildRoot 'stage'
+# Clean stale legacy shared stage directories (pre-variant split) so Debug binaries can never leak into Release.
+foreach ($legacy in 'assets', 'jniLibs') {
+    $legacyPath = Join-Path $stageRoot $legacy
+    if (Test-Path $legacyPath) { Remove-Item -Recurse -Force $legacyPath }
+}
+$stage = Join-Path $stageRoot $variant
 $assets = Join-Path $stage 'assets'
 
 function Build-HaxeModule {
@@ -40,25 +47,11 @@ function Build-HaxeModule {
 
 function Test-Elf16KAlignment([string]$libsDir, [string]$abi) {
     $readelf = Join-Path $Ndk 'toolchains/llvm/prebuilt/windows-x86_64/bin/llvm-readelf.exe'
-    if (-not (Test-Path $readelf)) {
-        Write-Warning "llvm-readelf not found at $readelf; skipping 16 KB alignment verification"
-        return
-    }
-    $checked = 0
-    foreach ($so in Get-ChildItem $libsDir -Filter '*.so') {
-        $output = & $readelf -l $so.FullName 2>&1
-        if ($LASTEXITCODE -ne 0) { throw "llvm-readelf failed on $($so.FullName)" }
-        foreach ($line in $output) {
-            if ($line -match '^\s*LOAD\s+.*0x([0-9a-fA-F]+)\s*$') {
-                $align = [Convert]::ToInt64($Matches[1], 16)
-                if ($align -lt 16384) {
-                    throw "ELF 16 KB alignment check failed: $($so.Name) ($abi) has LOAD segment alignment 0x$($Matches[1]) (< 0x4000)"
-                }
-            }
-        }
-        $checked++
-    }
-    Write-Host "16 KB ELF alignment verified ($abi): $checked shared libraries OK"
+    $verifier = Join-Path $PSScriptRoot 'verify-16k-elf.py'
+    $argsList = @($verifier, '--readelf', $readelf, '--lib-dir', $libsDir, '--abi', $abi)
+    if (-not $isRelease) { $argsList += '--allow-missing-readelf' }
+    & python @argsList
+    if ($LASTEXITCODE -ne 0) { throw "ELF 16 KB alignment check failed for $abi" }
 }
 
 function Build-Native([string]$abi) {
@@ -103,7 +96,6 @@ if (-not $SkipApk) {
     $abiProp = $Abi -join ','
     Invoke-Guarded $env:ComSpec ('/d /s /c ""' + (Join-Path $AndroidRoot 'gradlew.bat') + '" -p "' + $AndroidRoot + '" --no-daemon "-Pexosuit.abis=' + $abiProp + '" ' + $task + '"') `
         (Join-Path $BuildRoot 'gradle.log') 1200 $AndroidRoot
-    $variant = if ($isRelease) { 'release' } else { 'debug' }
     if ($Format -eq 'Aab') {
         $artifact = Join-Path $AndroidRoot "app/build/outputs/bundle/$variant/app-$variant.aab"
         Write-Host ("AAB: $artifact ({0:N1} MB)" -f ((Get-Item $artifact).Length / 1MB))

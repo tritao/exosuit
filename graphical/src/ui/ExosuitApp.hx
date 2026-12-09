@@ -47,6 +47,7 @@ import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics.AccessibilityState;
 import haxeon.ui.theme.Theme;
 import haxeon.ui.style.StyleEnvironment.EnvironmentColorScheme;
+import haxeon.ui.style.StyleEnvironment.EnvironmentPointer;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
@@ -290,6 +291,9 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	var notificationRevision:Int = -1;
 	var viewportWidth:Float = 1280.0;
 	var viewportHeight:Float = 840.0;
+	var windowWidth:Float = 1280.0;
+	var windowHeight:Float = 840.0;
+	var lastTouchPrimary:Bool = false;
 	var responsiveRightHidden:Bool = false;
 	var desktopSidebarVisible:Bool = true;
 	var phoneLayoutActive:Bool = false;
@@ -364,6 +368,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			for (pane in editorPanes) pane.pointerModifiersChanged(modifiers);
 		};
 		ui.buildContext.environment.colorScheme = darkPalette ? EnvironmentColorScheme.Dark : EnvironmentColorScheme.Light;
+		lastTouchPrimary = touchPrimary();
+		ui.buildContext.environment.pointer = lastTouchPrimary ? EnvironmentPointer.Coarse : EnvironmentPointer.Fine;
 		desktop = fileDialogs;
 		registerSidebarDestination("files", IconName.FolderOpen, explorer.explorerPanel, new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions("Files", 0, true));
 		registerSidebarDestination("search", IconName.Search, function() return searchPanel,
@@ -525,6 +531,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		remoteFileSearch = new WorkspaceFileSearchController(function() return workspaceAttachment, requestFrame);
 		searchPanel = new WorkspaceSearchPanel(application, host, requestFrame,
 			remoteFileSearch, remoteFileTabs.openWorkspaceSearchResult, function() if (isPhoneShell()) openActiveTabInShell());
+		searchPanel.touchPrimary = lastTouchPrimary;
 		host.captureSidebar = function() {
 			if (phoneLayoutActive) {
 				var saved = sidebar.encode().split("|");
@@ -710,9 +717,9 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 
 	public function showSidebarMode(id:String):Bool {
 		if (isPhoneShell()) {
-			sidebar.select(id);
 			var target = id == "remote-access" ? "machines" : id == "workbench" ? "sessions" : id;
 			if (target == "machines" || target == "sessions" || target == "files" || target == "search") {
+				sidebar.select(id);
 				if (target == "search") searchPanel.focusQuery = true;
 				currentShell().focus(target);
 				requestFrame();
@@ -1018,11 +1025,19 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	public function focusedShellView():Null<String>
 		return shell == null ? null : shell.focusedView();
 
-	function shellViewportHeight():Float
-		return viewportHeight + (hostContext != null ? hostContext.keyboardBottom : 0.0);
+	function syncTouchPrimary(bumpFrame:Bool = true):Void {
+		var touch = touchPrimary();
+		var pointer = touch ? EnvironmentPointer.Coarse : EnvironmentPointer.Fine;
+		var changed = touch != lastTouchPrimary || ui.buildContext.environment.pointer != pointer
+			|| (searchPanel != null && searchPanel.touchPrimary != touch);
+		lastTouchPrimary = touch;
+		ui.buildContext.environment.pointer = pointer;
+		if (searchPanel != null) searchPanel.touchPrimary = touch;
+		if (changed && bumpFrame) frameTick.value = frameTick.value + 1;
+	}
 
 	function currentShell():Shell {
-		if (shell == null) swapShell(ShellSelector.choose(viewportWidth, touchPrimary(), formFactorOverride, shellViewportHeight()), false);
+		if (shell == null) swapShell(ShellSelector.choose(windowWidth, touchPrimary(), formFactorOverride, windowHeight), false);
 		return shell;
 	}
 
@@ -1031,6 +1046,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var focused = shell == null ? null : shell.focusedView();
 		if (shell != null) shell.dispose();
 		shellBack = null;
+		pruneShellViews();
 		shell = switch kind {
 			case Desktop: new DesktopShell(this);
 			case Phone: new PhoneShell(this);
@@ -1041,9 +1057,49 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				case Phone: focused == "remote-access" ? "machines" : focused == "workbench" ? "sessions" : focused;
 			};
 			var known = shellViews.get(mapped);
-			if (known != null) shell.open(known); else shell.focus(mapped);
+			if (known != null) shell.open(known);
+			else if (kind == Phone && openMappedTabInShell(mapped)) {}
+			else shell.focus(mapped);
 		}
 		if (request) requestFrame();
+	}
+
+	function pruneShellViews():Void {
+		if (!shellViews.keys().hasNext()) return;
+		var live:Map<String, Bool> = [];
+		for (pane in host.panes) for (item in pane.items) {
+			live.set(UiEditorTabs.key(item), true);
+			var agent = UiEditorTabs.agent(item);
+			if (agent != null) { live.set(agent.resource, true); live.set(agent.id, true); }
+			var terminal = UiEditorTabs.terminal(item);
+			if (terminal != null) { live.set(terminal.resourceId, true); live.set(terminal.id, true); }
+		}
+		for (terminal in host.panelTerminals) if (!terminal.disposed) {
+			live.set(terminal.resourceId, true);
+			live.set(terminal.id, true);
+		}
+		var stale:Array<String> = [];
+		for (id => view in shellViews) {
+			if (view.document == true && !live.exists(id)) stale.push(id);
+		}
+		for (id in stale) shellViews.remove(id);
+	}
+
+	function openMappedTabInShell(key:String):Bool {
+		for (pane in host.panes) for (item in pane.items) {
+			if (UiEditorTabs.key(item) != key) continue;
+			var workspaceFile = UiEditorTabs.workspaceFile(item);
+			if (workspaceFile != null) {
+				openWorkspaceFileInShell(workspaceFile.scope, workspaceFile.root, workspaceFile.path, workspaceFile.title);
+				return true;
+			}
+			if (UiEditorTabs.image(item) != null || UiEditorTabs.document(item) != null || UiEditorTabs.unsupportedFile(item) != null) {
+				openTabInShell(item, pane.id);
+				return true;
+			}
+			return false;
+		}
+		return false;
 	}
 
 	/** Shows the view in the shell (focusing it when open). */
@@ -1121,7 +1177,15 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	public function openActiveTabInShell():Void {
 		var tab = host.activeTab();
 		if (tab == null) return;
-		var paneId = host.activePane.id;
+		openTabInShell(tab, host.activePane.id);
+	}
+
+	function openTabInShell(tab:UiEditorTab, paneId:String):Void {
+		var workspaceFile = UiEditorTabs.workspaceFile(tab);
+		if (workspaceFile != null) {
+			openWorkspaceFileInShell(workspaceFile.scope, workspaceFile.root, workspaceFile.path, workspaceFile.title);
+			return;
+		}
 		var image = UiEditorTabs.image(tab);
 		if (image != null) {
 			openRemoteImageInShell(image.id, image.title);
@@ -1134,20 +1198,42 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				id: id,
 				title: unsupported.title,
 				document: true,
-				build: function() return new UnsupportedFileView(unsupported, function() requestFrame())
+				build: function():View {
+					var found:Null<UiUnsupportedFileTab> = null;
+					for (pane in host.panes) for (item in pane.items) {
+						var candidate = UiEditorTabs.unsupportedFile(item);
+						if (candidate != null && UiEditorTabs.key(item) == id) { found = candidate; break; }
+					}
+					if (found == null) return new Text("File is closed.", null, theme.tokens.textSecondary);
+					return new UnsupportedFileView(found, function() requestFrame());
+				}
 			});
 			return;
 		}
 		var doc = UiEditorTabs.document(tab);
 		if (doc != null) {
 			var id = UiEditorTabs.key(tab);
+			var docId = doc.id;
 			openView({
 				id: id,
 				title: doc.document.title,
 				document: true,
 				build: function():View {
-					configureDocumentPane(doc, paneId);
-					return new TrackedScope("document-scope:" + doc.id, function() return documentContent(doc, paneId));
+					var found:Null<UiDocumentView> = null;
+					var foundPaneId = paneId;
+					for (pane in host.panes) for (item in pane.items) {
+						var candidate = UiEditorTabs.document(item);
+						if (candidate != null && (candidate.id == docId || UiEditorTabs.key(item) == id)) {
+							found = candidate;
+							foundPaneId = pane.id;
+							break;
+						}
+					}
+					if (found == null) return new Text("File is closed.", null, theme.tokens.textSecondary);
+					var current = found;
+					var currentPaneId = foundPaneId;
+					configureDocumentPane(current, currentPaneId);
+					return new TrackedScope("document-scope:" + current.id, function() return documentContent(current, currentPaneId));
 				}
 			});
 		}
@@ -1338,6 +1424,9 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		}
 		if (hostContext != null && hostContext.repaintOnly && rootSubmitted)
 			return ui.submit(rootView, frame);
+		syncTouchPrimary(true);
+		windowWidth = Math.max(1.0, frame.width);
+		windowHeight = Math.max(1.0, frame.height);
 		// The application's viewport is the safe area: system bars, a cutout and the keyboard are not ours to draw under.
 		var safeWidth = hostContext == null ? frame.width : Math.max(1.0, frame.width - hostContext.safeLeft - hostContext.safeRight);
 		var safeHeight = hostContext == null ? frame.height : Math.max(1.0, frame.height - hostContext.safeTop - hostContext.safeBottom);
@@ -1345,7 +1434,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		viewportWidth = safeWidth;
 		viewportHeight = safeHeight;
 		// The shell follows the form factor: a change disposes the old shell and re-opens the focused view in the new one.
-		var wanted = ShellSelector.choose(viewportWidth, touchPrimary(), formFactorOverride, shellViewportHeight());
+		var wanted = ShellSelector.choose(windowWidth, touchPrimary(), formFactorOverride, windowHeight);
 		if (shell == null || shell.kind() != wanted) swapShell(wanted);
 		var desktopShell = Std.downcast(shell, DesktopShell);
 		if (desktopShell != null) desktopShell.fitWindow(widthChanged);
@@ -1863,6 +1952,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				requestFrame();
 			}
 			if (host.syncSideBySidePanes()) requestFrame();
+			pruneShellViews();
 			if (contextFiles != null && dock.isOpen("context-panel")) contextFiles.poll(now);
 			if (scopedSearch != null) scopedSearch.update(now);
 			pumpApplication();

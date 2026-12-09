@@ -106,6 +106,7 @@ class PhoneShell implements Shell implements PhoneHost {
 			tab = "machines";
 			machinesScreen.openPairing();
 		}
+		machinesScreen.syncDevices();
 		controller = new NavigationController(rootFor(tab));
 		app.shellBack = handleBack;
 	}
@@ -124,8 +125,6 @@ class PhoneShell implements Shell implements PhoneHost {
 	public function open(view:ShellView):Void {
 		var mapped = normalizeTab(view.id);
 		if (isTab(mapped)) {
-			if (mapped == "machines" && remoteMachines != null && remoteMachines.hasPrefillUrl())
-				machinesScreen.openPairing();
 			showTab(mapped);
 			return;
 		}
@@ -140,8 +139,6 @@ class PhoneShell implements Shell implements PhoneHost {
 	public function focus(id:String):Void {
 		var mapped = normalizeTab(id);
 		if (isTab(mapped)) {
-			if (mapped == "machines" && remoteMachines != null && remoteMachines.hasPrefillUrl())
-				machinesScreen.openPairing();
 			showTab(mapped);
 			return;
 		}
@@ -151,7 +148,7 @@ class PhoneShell implements Shell implements PhoneHost {
 			while (controller.top.id != entry.id) {
 				var popped = controller.top.id;
 				if (!controller.pop()) break;
-				tabScreens.remove(popped);
+				prunePopped(popped);
 			}
 			app.requestFrame();
 			return;
@@ -221,15 +218,23 @@ class PhoneShell implements Shell implements PhoneHost {
 		}
 		lastCurrentWorkspace = currentWs;
 		var scoped = phoneState.workspace;
-		if (scoped != null && currentWs == null && phoneCore.machineOnline()) {
-			var known = false;
-			for (ws in phoneCore.workspaces()) if (ws.id == scoped) { known = true; break; }
-			if (!known) {
+		if (scoped != null) {
+			var clearScope = remoteMachines != null && remoteMachines.pairedMachines().length == 0;
+			if (!clearScope && currentWs == null && phoneCore.machineOnline()) {
+				var known = false;
+				for (ws in phoneCore.workspaces()) if (ws.id == scoped) { known = true; break; }
+				if (!known) clearScope = true;
+			}
+			if (clearScope) {
 				phoneState.workspace = null;
+				phoneState.groups = [];
+				phoneState.sessionsSearchText = "";
+				phoneState.sessionsSearchOpen = false;
 				app.requestFrame();
 			}
 		}
-		dropClosedSession(false);
+		if (machinesScreen.syncDevices()) app.requestFrame();
+		dropClosedSession();
 		syncRoot();
 		var made = phoneCore.pollNew();
 		if (made != null) pushSession(made.id, made.title, entryOf(made.id), made.view);
@@ -279,7 +284,7 @@ class PhoneShell implements Shell implements PhoneHost {
 		// ExosuitApp already lays the shell out inside the safe area; insetting the bar again would pad it twice (and
 		// make it grow while the keyboard is up).
 		BottomBar.defaultBottomInset = 0.0;
-		var page = new NavigationStack("phone-stack", controller, grow());
+		var page = new NavigationStack("phone-stack", controller, grow(), back);
 		var main:Array<KeyedView> = [new KeyedView("stack", page)];
 		if (controller.depth == 1 && !keyboardOpen()) main.push(new KeyedView("bar", bottomBar()));
 		var layers = [new StackChild("main", new haxeon.ui.widgets.layout.Column("phone-main", main, grow()), 0.0, 0.0, 0, LayoutAxis.grow(), LayoutAxis.grow())];
@@ -301,6 +306,7 @@ class PhoneShell implements Shell implements PhoneHost {
 
 	public function dispose():Void {
 		tabScreens.clear();
+		docScreens.clear();
 		app.shellBack = null;
 	}
 
@@ -379,7 +385,7 @@ class PhoneShell implements Shell implements PhoneHost {
 				if (view != null) {
 					replaceSession(target.id, target.name, target, view);
 				} else {
-					pendingReplaceTop = true;
+					if (failed == null) pendingReplaceTop = true;
 					notice(failed != null ? failed : "Opening " + target.workspaceName + "…");
 				}
 				app.requestFrame();
@@ -465,8 +471,9 @@ class PhoneShell implements Shell implements PhoneHost {
 	public function scopeTo(workspaceId:Null<String>):Void {
 		closeSheet(false);
 		explicitAllWorkspaces = workspaceId == null;
-		if (workspaceId != phoneState.workspace) {
+		if (workspaceId != phoneState.workspace || workspaceId == null) {
 			phoneState.groups = [];
+			phoneState.workspaces = [];
 			phoneState.sessionsSearchText = "";
 			phoneState.sessionsSearchOpen = false;
 		}
@@ -606,17 +613,22 @@ class PhoneShell implements Shell implements PhoneHost {
 	}
 
 	public function documentMenu(title:String, path:Null<String>, readContents:Null<Void->String>, onRefresh:Null<Void->Void>):Void {
+		var isImage = path == null && readContents == null;
 		var wrapped = app.application.settings.current.wordWrap;
-		var items:Array<PhoneChoiceItem> = [
-			{id: "wrap", label: "Wrap lines", detail: wrapped ? "On" : "Off", icon: IconName.Sliders}
-		];
+		var items:Array<PhoneChoiceItem> = [];
+		if (!isImage)
+			items.push({id: "wrap", label: "Wrap lines", detail: wrapped ? "On" : "Off", icon: IconName.Sliders});
 		if (path != null && path.length > 0)
 			items.push({id: "copy-path", label: "Copy path", detail: PhoneUi.clip(path, 40), icon: IconName.Copy});
 		if (readContents != null)
 			items.push({id: "copy-contents", label: "Copy contents", icon: IconName.Copy});
 		if (onRefresh != null)
 			items.push({id: "refresh", label: "Refresh", icon: IconName.Reset});
-		showChoices("doc-menu", title, items, function() return wrapped ? ["wrap"] : [], false, function(ids) {
+		if (items.length == 0) {
+			notice("No document actions available.");
+			return;
+		}
+		showChoices("doc-menu", title, items, function() return !isImage && wrapped ? ["wrap"] : [], false, function(ids) {
 			if (ids.length == 0) return;
 			closeSheet(false);
 			switch ids[0] {
@@ -707,11 +719,19 @@ class PhoneShell implements Shell implements PhoneHost {
 		app.ui.clearFocus();
 	}
 
+	function prunePopped(entryId:String):Void {
+		tabScreens.remove(entryId);
+		if (StringTools.startsWith(entryId, DOC_PREFIX))
+			docScreens.remove(entryId.substr(DOC_PREFIX.length));
+	}
+
 	public function showTab(id:String):Void {
 		var mapped = normalizeTab(id);
 		dismissKeyboard();
+		if (mapped == "machines") machinesScreen.syncDevices();
 		tab = mapped;
 		tabScreens.clear();
+		docScreens.clear();
 		controller.replaceRoot(rootFor(mapped));
 		app.requestFrame();
 	}
@@ -719,7 +739,7 @@ class PhoneShell implements Shell implements PhoneHost {
 	public function back():Void {
 		dismissKeyboard();
 		var popped = controller.top.id;
-		if (controller.pop()) tabScreens.remove(popped);
+		if (controller.pop()) prunePopped(popped);
 		syncRoot();
 		app.requestFrame();
 	}
@@ -735,7 +755,7 @@ class PhoneShell implements Shell implements PhoneHost {
 		}
 		var popped = controller.top.id;
 		if (!controller.handleBack()) return false;
-		tabScreens.remove(popped);
+		prunePopped(popped);
 		syncRoot();
 		dismissKeyboard();
 		app.requestFrame();
@@ -851,7 +871,7 @@ class PhoneShell implements Shell implements PhoneHost {
 			while (controller.top.id != key) {
 				var popped = controller.top.id;
 				if (!controller.pop()) break;
-				tabScreens.remove(popped);
+				prunePopped(popped);
 			}
 			app.requestFrame();
 			return;
@@ -862,15 +882,14 @@ class PhoneShell implements Shell implements PhoneHost {
 		app.requestFrame();
 	}
 
-	/** `fromBuild`: called by build(), where the frame already includes the push and a tracked write (requestFrame's tick) throws. */
-	function pushSession(id:String, title:String, entry:Null<SessionEntry>, panel:View, fromBuild:Bool = false):Void {
+	function pushSession(id:String, title:String, entry:Null<SessionEntry>, panel:View):Void {
 		var key = SESSION_PREFIX + id;
 		phoneState.recordRecent(id);
 		if (controller.top.id == key) return;
-		var screen = new TerminalScreen(this, title, entry, panel);
+		var screen = new TerminalScreen(this, title, entry, panel, dismissKeyboard);
 		if (phoneCore.panelLive(panel)) tabScreens.set(key, panel); else tabScreens.remove(key);
 		controller.push({id: key, build: screen.build});
-		if (fromBuild) app.scheduleFrame(); else app.requestFrame();
+		app.requestFrame();
 	}
 
 	/** Replaces the currently pushed session screen in-place so quick-switching keeps Back returning to the list. */
@@ -882,21 +901,26 @@ class PhoneShell implements Shell implements PhoneHost {
 			tabScreens.remove(controller.top.id);
 			controller.pop();
 		}
-		var screen = new TerminalScreen(this, title, entry, panel);
+		var screen = new TerminalScreen(this, title, entry, panel, dismissKeyboard);
 		if (phoneCore.panelLive(panel)) tabScreens.set(key, panel); else tabScreens.remove(key);
 		controller.push({id: key, build: screen.build});
 		app.requestFrame();
 	}
 
 	/** A session screen on top whose tab was closed or disposed (its terminal ended, the tab was closed elsewhere) is popped. */
-	function dropClosedSession(fromBuild:Bool = false):Void {
+	function dropClosedSession():Void {
+		var dropped = false;
 		while (controller.depth > 1) {
 			var key = controller.top.id;
 			var panel = tabScreens.get(key);
-			if (panel == null || phoneCore.panelLive(panel)) return;
+			if (panel == null || phoneCore.panelLive(panel)) break;
 			tabScreens.remove(key);
 			controller.pop();
-			if (fromBuild) app.scheduleFrame(); else app.requestFrame();
+			dropped = true;
+		}
+		if (dropped) {
+			dismissKeyboard();
+			app.requestFrame();
 		}
 	}
 

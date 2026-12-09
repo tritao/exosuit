@@ -75,8 +75,6 @@ class TerminalPane implements AgentTerminalPanel {
 		Desktop panes leave it off and are unchanged.
 	**/
 	public var touchKeys:Bool = false;
-	/** When true, an enclosing screen (such as TerminalScreen) renders the control notice externally. */
-	public var externalControlStrip:Bool = false;
 	/** Optional callback invoked when the touch bar's Hide KB button is pressed (e.g. to clear UI focus). */
 	public var onHideKeyboard:Null<Void->Void> = null;
 	/** The touch row's Enter key label (PhoneShell shows "Send"). */
@@ -290,31 +288,6 @@ class TerminalPane implements AgentTerminalPanel {
 		remoteBackend.reconnectNow();
 		syncControlLayout();
 	}
-	/** True when the remote terminal currently has a control/reconnect notice to surface. */
-	public function needsControlNotice():Bool return showingControlNotice;
-	/** Display label of the primary control action ("Take control", "Resume", "Restart", "Reconnect"), or "". */
-	public function controlActionLabel():String {
-		if (controlActionText.length == 0) return "";
-		return controlActionText == "Restart Terminal" && remoteBackend != null
-			? (remoteBackend.resumesConversation() ? "Resume" : "Restart") : controlActionText;
-	}
-	/** Display label of the secondary decline action ("Not now"), or "". */
-	public function controlDeclineLabel():String return controlDeclineText;
-	/** Triggers the primary control action (Take control / Resume / Restart / Reconnect) from an external header strip. */
-	public function activateControl():Void {
-		if (remoteBackend == null) return;
-		remoteBackend.activateControl();
-		syncControlLayout();
-		if (pasteContext != null && paneNode != null) pasteContext.requestFocusAfterLayout(paneNode.id);
-		requestFrame();
-	}
-	/** Triggers the secondary decline action ("Not now") from an external header strip. */
-	public function declineControl():Void {
-		if (remoteBackend == null) return;
-		remoteBackend.declineControl();
-		syncControlLayout();
-		requestFrame();
-	}
 	/** The visible rows of the terminal as plain text, with trailing blank lines trimmed. */
 	public function visibleText():String {
 		var end = renderedRows.length;
@@ -434,7 +407,7 @@ class TerminalPane implements AgentTerminalPanel {
 
 	/** Keep the normal writable terminal quiet; show states that need attention. Cached atomically with its strings. */
 	function showControlNotice():Bool
-		return showingControlNotice && !externalControlStrip;
+		return showingControlNotice;
 
 	function bumpTouchKeys():Void
 		touchKeysRevision.value = touchKeysRevision.value + 1;
@@ -1043,7 +1016,7 @@ class TerminalPane implements AgentTerminalPanel {
 			case "right": UiKey.Right;
 			default: UiKey.Enter;
 		};
-		handleKey(new UiEvent(UiEventKind.KeyDown, targetNode.id, 0.0, 0.0, 0.0, 0.0, 0, key, modifiers));
+		handleKey(new UiEvent(UiEventKind.KeyDown, targetNode.id, 0.0, 0.0, 0.0, 0.0, 0, key, modifiers), false);
 		deliverInput(session.flushInput);
 		invalidate();
 	}
@@ -1175,8 +1148,8 @@ class TerminalPane implements AgentTerminalPanel {
 			new StackChild("grid", new Stack("terminal-rows-grid", rows, gridStyle), 0.0, 0.0, 0, LayoutAxis.grow(), LayoutAxis.grow())
 		];
 		var tokens = context.theme.tokens;
-		// Floating Jump-to-Bottom FAB whenever scrolled up in scrollback (rows scope only, zero requestFrame).
-		if (!closed && session.emulator.scrollback(-1).current > 0) {
+		// Floating Jump-to-Bottom FAB on touch hosts whenever scrolled up in scrollback (rows scope only, zero requestFrame).
+		if (touchKeys && !closed && session.emulator.scrollback(-1).current > 0) {
 			var fabStyle = new LayoutStyle();
 			fabStyle.width = LayoutAxis.fit(88.0);
 			fabStyle.height = LayoutAxis.fixed(44.0);
@@ -1583,6 +1556,7 @@ class TerminalPane implements AgentTerminalPanel {
 						palette.fontSize = committed;
 						updateFontSize();
 						resizeToViewport(resolvedWidth, resolvedHeight);
+						refreshRows(true);
 					}
 					invalidate();
 				}
@@ -1620,8 +1594,10 @@ class TerminalPane implements AgentTerminalPanel {
 					}
 					// Tapping to stop an active fling must not pop the keyboard.
 					if (!stoppedFling) {
-						context.requestFocus(node.id);
+						var needSync = context.requestFocus(node.id) && !focused;
+						if (needSync) setFocused(true);
 						context.textInput.activate(node.id);
+						if (needSync) syncTextInput();
 					}
 				}
 				return;
@@ -1922,8 +1898,8 @@ class TerminalPane implements AgentTerminalPanel {
 	static inline function isLetter(key:UiKey):Bool
 		return key.rawValue >= UiKey.A.rawValue && key.rawValue <= UiKey.Z.rawValue;
 
-	function handleKey(event:UiEvent):Void {
-		suppressedCommit = null;
+	function handleKey(event:UiEvent, clearSuppressed:Bool = true):Void {
+		if (clearSuppressed) suppressedCommit = null;
 		if (!canSendInput()) { event.preventDefault(); return; }
 		// Ctrl+Backspace deletes a word. Plain Backspace is DEL (0x7f), so it must differ: as Windows Terminal does, a
 		// Win32 key record with Ctrl held while ConPTY asked for those (DECSET 9001), else BS (0x08), as xterm sends it.

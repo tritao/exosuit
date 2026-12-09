@@ -119,11 +119,17 @@ class RemoteMachines implements WorkspaceAttachment implements WorkspaceRpcEndpo
 		touch();
 	}
 
-	/** The OS reported no active network; drop dead sockets cleanly so reconnect starts fresh once back online. */
+	/** The OS reported no active network; drop dead sockets cleanly and pause reconnects until back online. */
 	public function networkLost():Void {
 		if (disposed) return;
 		lastRedial = -1e12;
-		for (machine in machines) machine.retryNow(true);
+		for (machine in machines) {
+			machine.machine.pauseForOffline();
+			for (id in machine.links.ids()) {
+				var link = machine.links.get(id);
+				if (link != null) link.pauseForOffline();
+			}
+		}
 		touch();
 	}
 

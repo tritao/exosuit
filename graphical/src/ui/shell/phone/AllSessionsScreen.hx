@@ -33,7 +33,7 @@ class AllSessionsScreen extends PhoneUi {
 		var subtitle = "all workspaces · " + count;
 		var fieldStyle = new LayoutStyle();
 		fieldStyle.width = LayoutAxis.stretch();
-		fieldStyle.height = LayoutAxis.fixed(40);
+		fieldStyle.height = LayoutAxis.fixed(44);
 		fieldStyle.padding = new Insets(12, 0, 12, 0);
 		fieldStyle.background = PhoneUi.CHIP;
 		fieldStyle = PhoneUi.radius(fieldStyle, 10);

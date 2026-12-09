@@ -273,6 +273,10 @@ class StreamMultiplexer {
 
 	@:allow(workspace.transport.MuxStream)
 	function release(stream:MuxStream, tell:Bool):Void {
+		if (stream.id == MachineStreamFrame.MACHINE_STREAM) {
+			close();
+			return;
+		}
 		if (stream.ended)
 			return;
 		stream.end();
@@ -305,7 +309,7 @@ class StreamMultiplexer {
 				// Data for a stream we do not hold: say so once, then ignore it. A close needs no answer.
 				if ((kind == MachineStreamFrame.DATA || kind == DATA_PART) && !ended.exists(id)) {
 					markEnded(id);
-					sendFrame(MachineStreamFrame.encode(MachineStreamFrame.CLOSE, id, null), true);
+					sendFrame(MachineStreamFrame.encode(MachineStreamFrame.CLOSE, id, null), false);
 				}
 				continue;
 			}
@@ -320,6 +324,8 @@ class StreamMultiplexer {
 					release(target, true);
 			} else if (!target.deliver(MachineStreamFrame.payload(frame)))
 				release(target, true);
+			if (!isOpen())
+				break;
 		}
 		pumping = false;
 	}

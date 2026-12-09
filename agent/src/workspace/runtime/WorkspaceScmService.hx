@@ -689,7 +689,8 @@ private class WorkspaceScmBinding {
 						error == null ? "Original content is unavailable" : error.message, error != null && error.retryable);
 					return;
 				}
-				if (result.value.bytes.length > WorkspaceScmProtocol.ORIGINAL_MAX_BYTES) {
+				var maxOriginal = localOrigin ? WorkspaceScmProtocol.ORIGINAL_MAX_BYTES : WorkspaceScmProtocol.REMOTE_ORIGINAL_MAX_BYTES;
+				if (result.value.bytes.length > maxOriginal) {
 					fail(context, "too_large", "Original content exceeds the RPC response limit");
 					return;
 				}
@@ -721,8 +722,7 @@ private class WorkspaceScmBinding {
 				}
 				var record = WorkspaceScmService.applyRecord(service.workspace, request.repository,
 					request.operationId, result.value);
-				if (record.snapshot != null)
-					record.snapshot = fitSnapshot(request.repository, record.snapshot, null);
+				record = fitApplyResult(record);
 				respondSafely(context, record);
 			});
 			cancel = track(job);
@@ -801,6 +801,64 @@ private class WorkspaceScmBinding {
 		return repositories.slice(0, low);
 	}
 
+	function fitApplyResult(record:WorkspaceScmProtocol.ScmApplyResult):WorkspaceScmProtocol.ScmApplyResult {
+		var budget = maxResponseBytes();
+		if (WorkspaceScmProtocol.APPLY.encodeResponse(record).length <= budget)
+			return record;
+		var message = record.message;
+		var snapshot = record.snapshot;
+		function make(snap:Null<WorkspaceScmProtocol.WorkspaceScmSnapshot>, msg:Null<String>):WorkspaceScmProtocol.ScmApplyResult {
+			return {
+				workspace: record.workspace,
+				repository: record.repository,
+				operationId: record.operationId,
+				snapshot: snap,
+				message: msg,
+				recoveryToken: record.recoveryToken
+			};
+		}
+		if (snapshot != null) {
+			var total = 0;
+			for (group in snapshot.groups) total += group.resources.length;
+			var low = 0, high = total;
+			while (low < high) {
+				var mid = Std.int((low + high + 1) / 2);
+				if (WorkspaceScmProtocol.APPLY.encodeResponse(make(sliceSnapshot(snapshot, mid), message)).length <= budget)
+					low = mid;
+				else
+					high = mid - 1;
+			}
+			snapshot = sliceSnapshot(snapshot, low);
+		}
+		var fitted = make(snapshot, message);
+		if (WorkspaceScmProtocol.APPLY.encodeResponse(fitted).length <= budget)
+			return fitted;
+		if (message != null && message.length > 0) {
+			var low = 0, high = message.length;
+			while (low < high) {
+				var mid = Std.int((low + high + 1) / 2);
+				var candidate = mid < message.length ? message.substr(0, mid) + "…" : message;
+				if (WorkspaceScmProtocol.APPLY.encodeResponse(make(snapshot, candidate)).length <= budget)
+					low = mid;
+				else
+					high = mid - 1;
+			}
+			fitted = make(snapshot, low < message.length ? message.substr(0, low) + "…" : message);
+		}
+		return fitted;
+	}
+
+	static function sliceSnapshot(snapshot:WorkspaceScmProtocol.WorkspaceScmSnapshot, limit:Int):WorkspaceScmProtocol.WorkspaceScmSnapshot {
+		var remaining = limit;
+		var groups:Array<WorkspaceScmProtocol.WorkspaceScmGroup> = [];
+		for (group in snapshot.groups) {
+			var take = remaining <= 0 ? 0 : (group.resources.length <= remaining ? group.resources.length : remaining);
+			remaining -= take;
+			groups.push({id: group.id, resources: take == 0 ? [] : group.resources.slice(0, take)});
+		}
+		return {revision: snapshot.revision, head: snapshot.head, groups: groups, truncated: true};
+	}
+
 	function fitSnapshot(repository:String, snapshot:WorkspaceScmProtocol.WorkspaceScmSnapshot,
 			error:Null<WorkspaceScmProtocol.WorkspaceScmError>):WorkspaceScmProtocol.WorkspaceScmSnapshot {
 		var budget = maxResponseBytes();
@@ -808,25 +866,15 @@ private class WorkspaceScmBinding {
 			return snapshot;
 		var total = 0;
 		for (group in snapshot.groups) total += group.resources.length;
-		function sliceSnapshot(limit:Int):WorkspaceScmProtocol.WorkspaceScmSnapshot {
-			var remaining = limit;
-			var groups:Array<WorkspaceScmProtocol.WorkspaceScmGroup> = [];
-			for (group in snapshot.groups) {
-				var take = remaining <= 0 ? 0 : (group.resources.length <= remaining ? group.resources.length : remaining);
-				remaining -= take;
-				groups.push({id: group.id, resources: take == 0 ? [] : group.resources.slice(0, take)});
-			}
-			return {revision: snapshot.revision, head: snapshot.head, groups: groups, truncated: true};
-		}
 		var low = 0, high = total;
 		while (low < high) {
 			var mid = Std.int((low + high + 1) / 2);
-			if (WorkspaceScmProtocol.SNAPSHOT.encodeResponse({workspace: service.workspace, repository: repository, snapshot: sliceSnapshot(mid), error: error}).length <= budget)
+			if (WorkspaceScmProtocol.SNAPSHOT.encodeResponse({workspace: service.workspace, repository: repository, snapshot: sliceSnapshot(snapshot, mid), error: error}).length <= budget)
 				low = mid;
 			else
 				high = mid - 1;
 		}
-		return sliceSnapshot(low);
+		return sliceSnapshot(snapshot, low);
 	}
 
 	function fitBranches(repository:String, branches:Array<WorkspaceScmProtocol.WorkspaceScmBranch>):Array<WorkspaceScmProtocol.WorkspaceScmBranch> {

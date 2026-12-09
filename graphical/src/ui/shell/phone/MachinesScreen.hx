@@ -45,43 +45,52 @@ class MachinesScreen extends PhoneUi implements View {
 		pairingOpen = true;
 	}
 
+	/** Syncs pairing completion and deep-link prefill URL outside `body()`; returns true if screen state changed. */
+	public function syncDevices():Bool {
+		var devices = remote();
+		var pairedList:Null<Array<PairedMachineCard>> = devices == null ? null : devices.pairedMachines();
+		if (devices == null || pairedList == null) return false;
+		var changed = false;
+		if (devices != lastDevices) {
+			lastDevices = devices;
+			lastPairedKeys = [];
+			hasPairedSnapshot = false;
+			pairingWasActive = false;
+		}
+		var activeNow = devices.pairingActive();
+		var hasNewPairing = false;
+		if (hasPairedSnapshot) {
+			for (m in pairedList) {
+				if (!lastPairedKeys.exists(m.machineId + ":" + m.deviceId)) {
+					hasNewPairing = true;
+					break;
+				}
+			}
+		}
+		// Clear the URL only when a pairing actually succeeds (a new or replaced machine:device pairing appeared),
+		// preserving it on failed or cancelled attempts.
+		if (pairingWasActive && !activeNow && hasNewPairing && devices.panelError() == null) {
+			if (pairingUrl.length > 0 || pairingOpen) changed = true;
+			pairingUrl = "";
+			pairingOpen = false;
+		}
+		lastPairedKeys = [for (m in pairedList) (m.machineId + ":" + m.deviceId) => true];
+		hasPairedSnapshot = true;
+		pairingWasActive = activeNow;
+
+		var prefilled = devices.takePrefillUrl();
+		if (prefilled != null && prefilled.length > 0) {
+			pairingUrl = prefilled;
+			pairingOpen = true;
+			changed = true;
+		}
+		return changed;
+	}
+
 	public function body(context:BuildContext):ViewRoot {
 		var cards:Array<KeyedView> = [];
 		var devices = remote();
 		var pairedList:Null<Array<PairedMachineCard>> = devices == null ? null : devices.pairedMachines();
-		if (devices != null && pairedList != null) {
-			if (devices != lastDevices) {
-				lastDevices = devices;
-				lastPairedKeys = [];
-				hasPairedSnapshot = false;
-				pairingWasActive = false;
-			}
-			var activeNow = devices.pairingActive();
-			var hasNewPairing = false;
-			if (hasPairedSnapshot) {
-				for (m in pairedList) {
-					if (!lastPairedKeys.exists(m.machineId + ":" + m.deviceId)) {
-						hasNewPairing = true;
-						break;
-					}
-				}
-			}
-			// Clear the URL only when a pairing actually succeeds (a new or replaced machine:device pairing appeared),
-			// preserving it on failed or cancelled attempts.
-			if (pairingWasActive && !activeNow && hasNewPairing && devices.panelError() == null) {
-				pairingUrl = "";
-				pairingOpen = false;
-			}
-			lastPairedKeys = [for (m in pairedList) (m.machineId + ":" + m.deviceId) => true];
-			hasPairedSnapshot = true;
-			pairingWasActive = activeNow;
-
-			var prefilled = devices.takePrefillUrl();
-			if (prefilled != null && prefilled.length > 0) {
-				pairingUrl = prefilled;
-				pairingOpen = true;
-			}
-		}
 		if (devices == null || pairedList == null) cards.push(PhoneUi.kv("this-machine", thisMachine()));
 		else for (machine in pairedList) {
 			var key = machine.machineId + ":" + machine.deviceId;

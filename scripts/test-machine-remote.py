@@ -7,7 +7,7 @@ tests/machine-remote: two workspaces under one exohost, a fake device that pairs
 workspace A only, sees A (not B) in the directory, opens A and reads its catalog; granting B makes B appear and
 openable; dropping B closes its stream; the device reconnects; revoking it ends its channel and refuses a new one.
 
-Build first: agent, exohost and tests/machine-remote (scripts/haxeon_cli.py build --project tests/machine-remote/haxeon.json).
+Build first: agent and exohost (tests/machine-remote is built automatically via test_driver.build_test).
 This script only starts the processes and checks the test program's exit code; the scenario is in Haxe.
 Every process it starts is stopped at the end, including the workspace services exohost started.
 """
@@ -22,6 +22,7 @@ import tempfile
 SCRIPTS = Path(__file__).resolve().parent
 sys.path.insert(0, str(SCRIPTS))
 import exohost_harness as harness  # noqa: E402
+import test_driver  # noqa: E402
 
 ROOT = harness.ROOT
 TEST = ROOT / "tests" / "machine-remote" / "build" / "host" / "main.hl"
@@ -42,8 +43,10 @@ def main() -> int:
     assert any(harness.WORKERD.glob("bin/workerd*")), (
         f"workerd's binary is missing under {harness.WORKERD}: `npm ci --no-audit --no-fund` in relay/worker; if npm blocked its install "
         "script, `npm install-scripts approve workerd` then `npm rebuild workerd`")
-    for built in (harness.EXOHOST, harness.AGENT, TEST):
+    for built in (harness.EXOHOST, harness.AGENT):
         assert built.is_file(), f"build first: {built}"
+    runner = test_driver.build_test("machine-remote")
+    assert TEST.is_file(), f"build failed: {TEST}"
     with tempfile.TemporaryDirectory(prefix="machine-remote-", ignore_cleanup_errors=True) as temporary:
         base = Path(temporary)
         credentials = base / "credentials"; credentials.mkdir()
@@ -61,7 +64,7 @@ def main() -> int:
             environment = dict(exohost.environment)
             variable = "PATH" if os.name == "nt" else "DYLD_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH"
             environment[variable] = os.pathsep.join([str(path) for path in native] + [environment[variable]])
-            result = subprocess.run([str(harness.HL), str(TEST), "--origin", relay.origin, "--folder-a", str(folder_a), "--folder-b", str(folder_b)],
+            result = subprocess.run([*runner, "--origin", relay.origin, "--folder-a", str(folder_a), "--folder-b", str(folder_b)],
                                     env=environment, capture_output=True, text=True, timeout=300)
             sys.stdout.write(result.stdout)
             if result.returncode != 0:

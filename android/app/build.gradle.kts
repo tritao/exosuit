@@ -2,8 +2,9 @@ plugins {
     id("com.android.application")
 }
 
-// Written by scripts/build.ps1: ui.hl, ui.hli, ui.entries, fonts, and one jniLibs/<abi> per built ABI.
-val stage = rootProject.file("build/stage")
+// Written by scripts/build.ps1 or scripts/build.sh into per-variant subdirectories (debug/ and release/)
+// so Debug binaries (EXOSUIT_ALLOW_LIVE_PATCH=1) can never leak into Release builds.
+val stageRoot = rootProject.file("build/stage")
 val requestedAbis = (findProperty("exosuit.abis") as? String)
     ?.split(",")
     ?.map { it.trim() }
@@ -82,9 +83,13 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = true
     }
-    sourceSets.getByName("main") {
-        assets.directories.add(stage.resolve("assets").absolutePath)
-        jniLibs.directories.add(stage.resolve("jniLibs").absolutePath)
+    sourceSets.getByName("debug") {
+        assets.directories.add(stageRoot.resolve("debug/assets").absolutePath)
+        jniLibs.directories.add(stageRoot.resolve("debug/jniLibs").absolutePath)
+    }
+    sourceSets.getByName("release") {
+        assets.directories.add(stageRoot.resolve("release/assets").absolutePath)
+        jniLibs.directories.add(stageRoot.resolve("release/jniLibs").absolutePath)
     }
 }
 

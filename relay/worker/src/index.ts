@@ -109,7 +109,10 @@ const HEX_32_BYTES = /^[0-9a-f]{64}$/;
 const worker = {
   async fetch(request: Request, env: Env): Promise<Response> {
     const route = parseRoute(new URL(request.url).pathname);
-    if (!route) return jsonResponse({ error: "not_found" }, 404);
+    if (!route) {
+      await discardBody(request);
+      return jsonResponse({ error: "not_found" }, 404);
+    }
 
     const origin = request.headers.get("Origin");
     const isTicketRoute = route.action === "tickets";
@@ -168,7 +171,10 @@ export class MachineRelay extends DurableObject<Env> {
 
   async fetch(request: Request): Promise<Response> {
     const route = parseRoute(new URL(request.url).pathname);
-    if (!route) return jsonResponse({ error: "not_found" }, 404);
+    if (!route) {
+      await discardBody(request);
+      return jsonResponse({ error: "not_found" }, 404);
+    }
 
     if (route.action === "register" && request.method === "POST") {
       return this.registerMachine(request, route.machineId);
@@ -179,6 +185,7 @@ export class MachineRelay extends DurableObject<Env> {
 
     if (!(await this.authorizeMachine(request))) {
       if (route.action === "connect" && request.headers.has("Authorization")) {
+        await discardBody(request);
         return jsonResponse({ error: "unauthorized" }, 401);
       }
       if (["pairings", "devices"].includes(route.action)) {
@@ -222,18 +229,21 @@ export class MachineRelay extends DurableObject<Env> {
     if (attachment.ended) return;
 
     if (typeof message === "string") {
+      this.channelEnded(socket);
       closeSocket(socket, 1003, "binary frames required");
       return;
     }
 
     const bytes = new Uint8Array(message);
     if (bytes.byteLength > MAX_FRAME_BYTES) {
+      this.channelEnded(socket);
       closeSocket(socket, 1009, "frame too large");
       return;
     }
     const closing = attachment.role === "machine" && bytes[0] === CLOSE_ENVELOPE;
     if (bytes.byteLength < FRAME_HEADER_BYTES || (bytes[0] !== DATA_ENVELOPE && !closing) ||
       (closing && bytes.byteLength !== FRAME_HEADER_BYTES)) {
+      this.channelEnded(socket);
       closeSocket(socket, 1002, "invalid frame envelope");
       return;
     }
@@ -244,6 +254,7 @@ export class MachineRelay extends DurableObject<Env> {
       return;
     }
     if (attachment.role !== "machine" && channelId !== attachment.channelId) {
+      this.channelEnded(socket);
       closeSocket(socket, 1008, "channel mismatch");
       return;
     }
@@ -251,7 +262,7 @@ export class MachineRelay extends DurableObject<Env> {
     if (attachment.role !== "machine") {
       const machine = this.activeMachineSocket(socket);
       if (!machine) return;
-      sendFrame(machine, bytes);
+      this.sendFrame(machine, bytes);
       return;
     }
 
@@ -259,7 +270,7 @@ export class MachineRelay extends DurableObject<Env> {
       if (candidate === socket) continue;
       const candidateAttachment = readAttachment(candidate);
       if (candidateAttachment && candidateAttachment.role !== "machine" && candidateAttachment.ended !== true) {
-        sendFrame(candidate, bytes);
+        this.sendFrame(candidate, bytes);
         return;
       }
     }
@@ -313,7 +324,16 @@ export class MachineRelay extends DurableObject<Env> {
     });
     if (successor) return;
     const machine = this.activeMachineSocket(socket);
-    if (machine) sendFrame(machine, resetFrame(attachment.channelId));
+    if (machine) this.sendFrame(machine, resetFrame(attachment.channelId));
+  }
+
+  private sendFrame(socket: WebSocket, bytes: Uint8Array): void {
+    try {
+      socket.send(bytes);
+    } catch {
+      this.channelEnded(socket);
+      closeSocket(socket, 1011, "relay delivery failed");
+    }
   }
 
   private closeAttachedClients(): void {
@@ -535,7 +555,10 @@ export class MachineRelay extends DurableObject<Env> {
   }
 
   private async registerDevice(request: Request, deviceId: string): Promise<Response> {
-    if (!isHexId(deviceId)) return jsonResponse({ error: "invalid_device_id" }, 400);
+    if (!isHexId(deviceId)) {
+      await discardBody(request);
+      return jsonResponse({ error: "invalid_device_id" }, 400);
+    }
     const parsed = await readJson<DeviceRequest>(request);
     if (!parsed.ok) return parsed.response;
     if (!isHexSecret(parsed.value.token)) return jsonResponse({ error: "invalid_device" }, 400);
@@ -722,14 +745,6 @@ export class MachineRelay extends DurableObject<Env> {
       if (attachment.role === "pairing" && existing.length > 0) {
         return jsonResponse({ error: "channel_already_connected" }, 409);
       }
-      if (attachment.role === "device" && existing.length > 0) {
-        for (const socket of existing) {
-          const current = readAttachment(socket);
-          if (current) markEnded(socket, current);
-          closeSocket(socket, 1012, "device reconnected");
-        }
-      }
-
       const clientCount = this.ctx.getWebSockets("client").filter((socket) => {
         if (existing.includes(socket)) return false;
         const current = readAttachment(socket);
@@ -739,9 +754,17 @@ export class MachineRelay extends DurableObject<Env> {
         return jsonResponse({ error: "connection_limit" }, 429);
       }
 
+      if (attachment.role === "device" && existing.length > 0) {
+        for (const socket of existing) {
+          const current = readAttachment(socket);
+          if (current) markEnded(socket, current);
+          closeSocket(socket, 1012, "device reconnected");
+        }
+      }
+
       if (attachment.role === "device" && attachment.deviceId) {
         const machine = this.activeMachineSocket();
-        if (machine) sendFrame(machine, resetFrame(attachment.deviceId));
+        if (machine) this.sendFrame(machine, resetFrame(attachment.deviceId));
       }
     }
 
@@ -886,6 +909,7 @@ function isWebSocketUpgrade(request: Request): boolean {
 async function readJson<T>(request: Request): Promise<JsonRead<T> | JsonReadError> {
   const mediaType = (request.headers.get("Content-Type") ?? "").split(";", 1)[0].trim().toLowerCase();
   if (mediaType !== "application/json") {
+    await discardBody(request);
     return { ok: false, response: jsonResponse({ error: "json_required" }, 415) };
   }
   if (!request.body) return { ok: false, response: jsonResponse({ error: "invalid_json" }, 400) };
@@ -932,7 +956,11 @@ async function sha256Hex(value: string): Promise<string> {
 
 /** The proven-registration fields; null for a plain registration (no JSON body, or one without a proof); or an error. */
 async function readProvenRegistration(request: Request): Promise<ProvenRegistration | null | Response> {
-  if (!request.body || !request.headers.get("Content-Type")) return null;
+  if (!request.body) return null;
+  if (!request.headers.get("Content-Type")) {
+    await discardBody(request);
+    return null;
+  }
   const parsed = await readJson<ProvenRegistration>(request);
   if (!parsed.ok) return parsed.response;
   return parsed.value.proof === undefined ? null : parsed.value;
@@ -1046,14 +1074,6 @@ function closeSocket(socket: WebSocket, code: number, reason: string): void {
     socket.close(code, reason);
   } catch {
     // The peer may have disconnected between enumeration and close.
-  }
-}
-
-function sendFrame(socket: WebSocket, bytes: Uint8Array): void {
-  try {
-    socket.send(bytes);
-  } catch {
-    closeSocket(socket, 1011, "relay delivery failed");
   }
 }
 

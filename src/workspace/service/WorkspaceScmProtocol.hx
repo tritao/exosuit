@@ -187,8 +187,9 @@ typedef ScmBranchesRequest = WorkspaceRepositoryRequest;
 
 /** Permanent workspace SCM method IDs. Reserve 160–168; do not reuse them. */
 class WorkspaceScmProtocol {
-	/** Bounded below MachineStreamFrame.MAX_PAYLOAD (65487) with headroom for MessagePack and RPC framing. */
-	public static inline final ORIGINAL_MAX_BYTES = 49152;
+	/** Local pipes allow up to 256 KiB; remote relay streams cap RPC frames at 65487 B with envelope headroom. */
+	public static inline final ORIGINAL_MAX_BYTES = 131072;
+	public static inline final REMOTE_ORIGINAL_MAX_BYTES = 49152;
 	public static inline final READ = "workspace.scm.read";
 	public static inline final WRITE = "workspace.scm.write";
 	public static inline final REMOTE = "workspace.scm.remote";

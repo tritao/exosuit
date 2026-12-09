@@ -143,6 +143,10 @@ class RpcTerminalBackend implements TerminalBackend {
       retry();
       return;
     }
+    if (writing) {
+      fail("Terminal input delivery uncertain after disconnect");
+      return;
+    }
     if (releaseEvents != null) { releaseEvents(); releaseEvents = null; }
     connection = null;
     attachEpoch++;
@@ -325,12 +329,14 @@ class RpcTerminalBackend implements TerminalBackend {
     var epoch = attachEpoch;
     if (closed || !attached || !synchronized || !restartable || controlPending || c == null || !c.isOpen() || !hasControlGrant()) return;
     controlPending = true; restartError = null;
+    notifyControlChanged();
     var owner = instance;
     WorkspaceTerminalRestart.request(c,owner,terminalId,theme,
       function() return !closed && current(c, epoch) && instance == owner && hasControlGrant(), function(info) {
       if (closed || !current(c, epoch)) return;
       controlPending = false;
       if (!observe(info)) return;
+      notifyControlChanged();
       replayDirty = true; nextRead = 0;
     }, function(error) {
       if (closed || !current(c, epoch)) return;
@@ -340,7 +346,7 @@ class RpcTerminalBackend implements TerminalBackend {
       if (error.code() != "terminal_running") restartError = WorkspaceTerminalRestart.message(error);
       if (error.code() == "unknown_method" || error.code() == "unsupported") restartable = false;
       notifyControlChanged();
-    });
+    }, rpcTimeout(5000, 15000));
   }
   function setControl(claim:Bool, takeover:Bool = false):Void {
     var c = connection;

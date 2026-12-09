@@ -107,8 +107,8 @@ class PhoneChrome extends PhoneUi {
 	/** The round accent "+" button (44x44 hit target). */
 	public static function newButton(host:PhoneHost):View
 		return PhoneUi.tappableFit("new-session",
-			PhoneUi.tile("new-tile", 40, 20, PhoneUi.ACCENT, PhoneUi.icon("plus", IconName.Plus, 19, PhoneUi.WHITE)),
-			host.newSession, "New session", 20.0);
+			PhoneUi.tile("new-tile", 44, 22, PhoneUi.ACCENT, PhoneUi.icon("plus", IconName.Plus, 20, PhoneUi.WHITE)),
+			host.newSession, "New session", 22.0);
 
 	/** Reusable 44x44 header icon button with rounded press highlight. */
 	public static function iconButton(key:String, iconName:IconName, onTap:Void->Void, accessibilityLabel:String,

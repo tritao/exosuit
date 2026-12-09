@@ -30,6 +30,7 @@ workspace-catalog         all      haxeon   300      -                  tests/wo
 scm-git                   all      haxeon   300      -                  tests/scm-git/haxeon.json
 scm-watch                 all      haxeon   300      -                  tests/scm-watch/haxeon.json
 workspace-transport       posix    bash     600      -                  scripts/test-workspace-transport.sh                   # Bash wrapper around python3/wrangler (covered on POSIX and CI)
+workspace-transport-noise windows  python   300      -                  -c                                                    import sys; sys.path.insert(0, 'scripts'); import test_driver; sys.exit(test_driver.haxeon(['run', '--project', 'tests/workspace-transport/haxeon.json', *test_driver.MODE, '--', '--noise-only'], check=False))
 workspace-scm             all      python   600      -                  scripts/test-workspace-scm.py
 relay                     posix    bash     600      -                  scripts/test-relay.sh                                 # Bash wrapper around npm in relay/worker (covered on POSIX and CI relay-worker job)
 workspace-persistence     posix    bash     600      -                  scripts/test-workspace-persistence.sh                 # Bash scripts that build with cc

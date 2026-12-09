@@ -113,7 +113,7 @@ class WorkspaceSearchPanel implements View {
 	static function mobileResultCard(key:String, primaryTitle:String, parentDir:String, snippetText:String,
 			tokens:ThemeTokens, onClick:Void->Void, accessibilityLabel:String):Button {
 		var line1Children:Array<KeyedView> = [
-			new KeyedView("file", new Text(primaryTitle, null, tokens.textPrimary,
+			new KeyedView("file", new MiddleEllipsisText(key + "-file", primaryTitle, false,
 				new TextStyleOverride(null, 14.0, null, TextWrap.None, null, null, null, tokens.textPrimary)))
 		];
 		if (parentDir.length > 0) {
@@ -124,6 +124,7 @@ class WorkspaceSearchPanel implements View {
 		line1Style.width = LayoutAxis.grow();
 		line1Style.childGap = 6.0;
 		line1Style.childAlignY = LayoutAlignmentY.Center;
+		line1Style.clipHorizontal = true;
 
 		var trimmedSnippet = StringTools.trim(snippetText);
 		var line2 = new MiddleEllipsisText(key + "-snippet", trimmedSnippet.length > 0 ? trimmedSnippet : parentDir, false,
@@ -316,7 +317,14 @@ class WorkspaceSearchPanel implements View {
 		if (!remoteActive && previewVisible && snapshot != null) {
 			if (observedPreview != snapshot) { observedPreview = snapshot; previewOffsets.clear(); }
 			rows.push(new KeyedView("summary", new Text(snapshot.matchCount + " replacements in " + snapshot.files.length + " files")));
-			rows.push(new KeyedView("apply", new Button("Apply preview", null, function() {
+			var applyBtnStyle:Null<LayoutStyle> = null;
+			if (touch) {
+				var as = new LayoutStyle();
+				as.width = LayoutAxis.grow();
+				as.height = LayoutAxis.fixed(TOUCH_CHIP_HEIGHT);
+				applyBtnStyle = as;
+			}
+			rows.push(new KeyedView("apply", new Button("Apply preview", applyBtnStyle, function() {
 				if (application.search.replacementPreview != snapshot || search.generation != snapshot.searchGeneration) return;
 				application.search.applyWorkspaceReplacement(); previewVisible = false; this.search(queryValue);
 			}, "workspace-search-apply")));

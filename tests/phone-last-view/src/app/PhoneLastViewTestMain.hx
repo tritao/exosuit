@@ -112,6 +112,8 @@ class PhoneLastViewTestMain {
 		var app = new ui.ExosuitApp(fonts, ui.ExosuitPalette.theme(false), null, null, null, null, false, null,
 			function(id, cwd, restored, requestFrame, palette, group, directory)
 				return ui.TerminalPane.openRemote(function() return endpoint, id, cwd, restored, requestFrame, palette, group, directory, fonts, true));
+		app.ui.diagnose(haxeon.ui.core.UiDiagnostics.parse(Sys.getEnv));
+		app.ui.verifyRetentionEvery = 1;
 		// As on the phone: the app is on screen (at phone width) before the workspace's Workbench attaches.
 		app.submit(new haxeon.ui.LayoutFrame(390, 800));
 		app.attachWorkbench(client);

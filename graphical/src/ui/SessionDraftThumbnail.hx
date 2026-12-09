@@ -32,16 +32,25 @@ class SessionDraftThumbnail implements View {
 private class SessionDraftThumbnailState {
  public var image:Null<Image>;
  public function new(bytes:Bytes) {
-  try {
-   var pixels = Bytes.alloc(96*96*4);
-   var size = decodeDraftThumbnail(DraftThumbnailBytes.data(bytes), bytes.length, DraftThumbnailBytes.data(pixels), pixels.length);
-   var width = size >>> 16, height = size & 65535;
-   if (width > 0 && height > 0 && width <= 96 && height <= 96) {
-    image = Image.create(width, height, ImageFormat.Rgba8, pixels.sub(0,width*height*4));
+  if (SessionImageProbe.dimensions(bytes) == null) return;
+  if (SessionImageProbe.nativeDecoderAvailable()) {
+   var pixels = Bytes.alloc(96 * 96 * 4);
+   var size = 0;
+   var nativeCalled = false;
+   try {
+    size = decodeDraftThumbnail(DraftThumbnailBytes.data(bytes), bytes.length, DraftThumbnailBytes.data(pixels), pixels.length);
+    nativeCalled = true;
+   } catch (_:Dynamic) {
+    SessionImageProbe.markNativeDecoderUnavailable();
+   }
+   if (nativeCalled) {
+    var width = size >>> 16, height = size & 65535;
+    if (width > 0 && height > 0 && width <= 96 && height <= 96)
+     image = Image.create(width, height, ImageFormat.Rgba8, pixels.sub(0, width * height * 4));
     return;
    }
-  } catch (_:Dynamic) image = null;
-  if (image == null) image = SessionImageProbe.decode(bytes);
+  }
+  image = SessionImageProbe.decode(bytes);
  }
  public function dispose():Void { if (image != null) image.dispose(); image = null; }
 }

@@ -31,9 +31,12 @@ class PhoneCore {
 	final fixturePath:Null<String>;
 	var cachedIndex:Null<SessionIndex> = null;
 	var cachedMachineObj:Null<ui.WorkbenchMachine> = null;
+	var cachedClientObj:Null<WorkspaceWorkbenchClient> = null;
 	var cachedMachineRev:Int = -1;
+	var cachedWatchRev:Int = -1;
 	var cachedClientTermRev:Int = -1;
 	var cachedClientAgentRev:Int = -1;
+	var lastLinkTouchAt:Float = 0.0;
 	static inline final WAIT_SECONDS = 20.0;
 
 	public function new(app:ExosuitApp) {
@@ -101,19 +104,39 @@ class PhoneCore {
 		var machine = app.workbenchMachine();
 		if (machine == null) return emptyIndex;
 		var view = machine.view();
+		var watchRev = view.watchRevision == null ? -1 : view.watchRevision;
 		var client = app.workbenchClient;
 		var termRev = client == null ? -1 : client.terminalCatalogRevision();
 		var agentRev = client == null ? -1 : client.agentService().agentRevision();
-		if (cachedIndex != null && cachedMachineObj == machine && cachedMachineRev == view.revision
+		if (cachedIndex != null && cachedMachineObj == machine && cachedClientObj == client
+			&& cachedMachineRev == view.revision && cachedWatchRev == watchRev
 			&& cachedClientTermRev == termRev && cachedClientAgentRev == agentRev) {
+			var now = Sys.time();
+			if (now - lastLinkTouchAt >= 1.0) {
+				lastLinkTouchAt = now;
+				touchRunningLinks(machine, view);
+			}
 			return cachedIndex;
 		}
 		cachedMachineObj = machine;
+		cachedClientObj = client;
 		cachedMachineRev = view.revision;
+		cachedWatchRev = watchRev;
 		cachedClientTermRev = termRev;
 		cachedClientAgentRev = agentRev;
+		lastLinkTouchAt = Sys.time();
 		cachedIndex = machine.sessionIndex();
 		return cachedIndex;
+	}
+
+	static function touchRunningLinks(machine:ui.WorkbenchMachine, view:ui.WorkbenchMachineView):Void {
+		var state = view.machine;
+		var watched = view.watched;
+		if (state == null || watched == null) return;
+		for (entry in state.workspaces) {
+			var known = watched.get(entry.id);
+			if (known != null && known.running) machine.readLink(entry);
+		}
 	}
 
 	public function sessionCount(workspace:Null<String>):Int {
@@ -247,7 +270,7 @@ class PhoneCore {
 	}
 
 	public function existingPanel(id:String):Null<View> {
-		for (tab in app.host.allTerminalTabs()) if (tab.remote && !tab.disposed && tab.resourceId == id) return tab.panel;
+		for (tab in app.host.allTerminalTabs()) if (!tab.disposed && (tab.resourceId == id || tab.id == id)) return tab.panel;
 		for (pane in app.host.panes) for (item in pane.items) {
 			var agent = UiEditorTabs.agent(item);
 			if (agent != null && agent.resource == id) return agent.panel;
@@ -256,7 +279,7 @@ class PhoneCore {
 	}
 
 	public function existingTitle(id:String):Null<String> {
-		for (tab in app.host.allTerminalTabs()) if (tab.remote && !tab.disposed && tab.resourceId == id) return tab.title;
+		for (tab in app.host.allTerminalTabs()) if (!tab.disposed && (tab.resourceId == id || tab.id == id)) return tab.title;
 		for (pane in app.host.panes) for (item in pane.items) {
 			var agent = UiEditorTabs.agent(item);
 			if (agent != null && agent.resource == id) return agent.title;

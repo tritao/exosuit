@@ -178,15 +178,17 @@ class MachineRemote implements MachineSessionHost {
 	}
 
 	function teardown():Void {
+		// Dispose the relay socket before closing sessions or pending pairings so host shutdown/quit
+		// reports 1012 machine_disconnected rather than 4001 disconnected_by_host.
+		if (host != null)
+			host.dispose();
+		host = null;
 		for (session in sessions)
 			session.close();
 		sessions.truncate(0);
 		if (manager != null)
 			manager.dispose();
 		manager = null;
-		if (host != null)
-			host.dispose();
-		host = null;
 		if (identity != null)
 			identity.dispose();
 		identity = null;
