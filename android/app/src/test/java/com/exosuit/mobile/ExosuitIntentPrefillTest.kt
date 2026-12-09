@@ -14,7 +14,7 @@ class ExosuitIntentPrefillTest {
     @Test
     fun deepLinkExtractsEncodedWssUrl() {
         val uri = "exosuit://pair?u=wss%3A%2F%2Frelay.example.com%2Fpair%3Fcode%3Dabc%26tok%3D123"
-        val extracted = ExosuitActivity.extractPrefillText(
+        val extracted = PairingIntentParser.extractPrefillText(
             action = Intent.ACTION_VIEW,
             dataUri = uri,
             extraText = null,
@@ -25,7 +25,7 @@ class ExosuitIntentPrefillTest {
     @Test
     fun deepLinkExtractsUnencodedWsUrlAmongOtherQueryParams() {
         val uri = "exosuit://pair/?source=qr&u=ws://10.0.2.2:8080/pair&v=1#ignored"
-        val extracted = ExosuitActivity.extractPrefillText(
+        val extracted = PairingIntentParser.extractPrefillText(
             action = Intent.ACTION_VIEW,
             dataUri = uri,
             extraText = null,
@@ -50,7 +50,7 @@ class ExosuitIntentPrefillTest {
         for (uri in invalidUris) {
             assertNull(
                 "Expected null for URI: $uri",
-                ExosuitActivity.extractPrefillText(
+                PairingIntentParser.extractPrefillText(
                     action = Intent.ACTION_VIEW,
                     dataUri = uri,
                     extraText = null,
@@ -62,7 +62,7 @@ class ExosuitIntentPrefillTest {
     @Test
     fun actionSendExtractsFirstWsOrWssLinkFromSharedText() {
         val shared = "Open https://example.com or join wss://relay.example.com/p?id=1 (backup ws://backup.local/p)"
-        val extracted = ExosuitActivity.extractPrefillText(
+        val extracted = PairingIntentParser.extractPrefillText(
             action = Intent.ACTION_SEND,
             dataUri = null,
             extraText = shared,
@@ -73,11 +73,11 @@ class ExosuitIntentPrefillTest {
     @Test
     fun actionSendAcceptsExact4096CharLinkAndRejects4097Chars() {
         val prefix = "wss://relay.example.com/pair?t="
-        val exactMax = prefix + "a".repeat(ExosuitActivity.MAX_PREFILL_CHARS - prefix.length)
-        assertEquals(ExosuitActivity.MAX_PREFILL_CHARS, exactMax.length)
+        val exactMax = prefix + "a".repeat(PairingIntentParser.MAX_PREFILL_CHARS - prefix.length)
+        assertEquals(PairingIntentParser.MAX_PREFILL_CHARS, exactMax.length)
         assertEquals(
             exactMax,
-            ExosuitActivity.extractPrefillText(
+            PairingIntentParser.extractPrefillText(
                 action = Intent.ACTION_SEND,
                 dataUri = null,
                 extraText = "Invite: $exactMax",
@@ -85,9 +85,9 @@ class ExosuitIntentPrefillTest {
         )
 
         val overMax = exactMax + "b"
-        assertEquals(ExosuitActivity.MAX_PREFILL_CHARS + 1, overMax.length)
+        assertEquals(PairingIntentParser.MAX_PREFILL_CHARS + 1, overMax.length)
         assertNull(
-            ExosuitActivity.extractPrefillText(
+            PairingIntentParser.extractPrefillText(
                 action = Intent.ACTION_SEND,
                 dataUri = null,
                 extraText = overMax,
@@ -98,9 +98,9 @@ class ExosuitIntentPrefillTest {
     @Test
     fun deepLinkAlsoEnforces4096CharCap() {
         val prefix = "wss://relay.example.com/pair?t="
-        val overMax = prefix + "x".repeat(ExosuitActivity.MAX_PREFILL_CHARS - prefix.length + 1)
+        val overMax = prefix + "x".repeat(PairingIntentParser.MAX_PREFILL_CHARS - prefix.length + 1)
         assertNull(
-            ExosuitActivity.extractPrefillText(
+            PairingIntentParser.extractPrefillText(
                 action = Intent.ACTION_VIEW,
                 dataUri = "exosuit://pair?u=$overMax",
                 extraText = null,
@@ -113,7 +113,7 @@ class ExosuitIntentPrefillTest {
         val literalPlusUri = "exosuit://pair?u=wss://relay.example.com/pair?sig=a+b+c&v=1"
         assertEquals(
             "wss://relay.example.com/pair?sig=a+b+c",
-            ExosuitActivity.extractPrefillText(
+            PairingIntentParser.extractPrefillText(
                 action = Intent.ACTION_VIEW,
                 dataUri = literalPlusUri,
                 extraText = null,
@@ -123,7 +123,7 @@ class ExosuitIntentPrefillTest {
         val encodedPlusUri = "exosuit://pair?u=wss%3A%2F%2Frelay.example.com%2Fpair%3Fsig%3Da%2Bb%2Fc%3D%3D"
         assertEquals(
             "wss://relay.example.com/pair?sig=a+b/c==",
-            ExosuitActivity.extractPrefillText(
+            PairingIntentParser.extractPrefillText(
                 action = Intent.ACTION_VIEW,
                 dataUri = encodedPlusUri,
                 extraText = null,
@@ -133,12 +133,12 @@ class ExosuitIntentPrefillTest {
 
     @Test
     fun deepLinkRejectsUriExceedingScanLimit() {
-        val pad = "p".repeat(ExosuitActivity.MAX_PREFILL_SCAN_CHARS)
+        val pad = "p".repeat(PairingIntentParser.MAX_PREFILL_SCAN_CHARS)
         val oversizedUri = "exosuit://pair?pad=$pad&u=wss://relay.example.com/pair"
-        assertTrue(oversizedUri.length > ExosuitActivity.MAX_PREFILL_SCAN_CHARS)
-        assertNull(ExosuitActivity.parsePairDeepLinkParam(oversizedUri))
+        assertTrue(oversizedUri.length > PairingIntentParser.MAX_PREFILL_SCAN_CHARS)
+        assertNull(PairingIntentParser.parsePairDeepLinkParam(oversizedUri))
         assertNull(
-            ExosuitActivity.extractPrefillText(
+            PairingIntentParser.extractPrefillText(
                 action = Intent.ACTION_VIEW,
                 dataUri = oversizedUri,
                 extraText = null,
@@ -148,8 +148,8 @@ class ExosuitIntentPrefillTest {
 
     @Test
     fun actionSendIgnoresLinkPastScanLimit() {
-        val leadingChatter = "a ".repeat(ExosuitActivity.MAX_PREFILL_SCAN_CHARS / 2 + 10)
-        val extracted = ExosuitActivity.extractPrefillText(
+        val leadingChatter = "a ".repeat(PairingIntentParser.MAX_PREFILL_SCAN_CHARS / 2 + 10)
+        val extracted = PairingIntentParser.extractPrefillText(
             action = Intent.ACTION_SEND,
             dataUri = null,
             extraText = leadingChatter + "wss://relay.example.com/pair",
@@ -160,12 +160,12 @@ class ExosuitIntentPrefillTest {
     @Test
     fun actionSendRejectsLinkTruncatedAtScanLimitBoundary() {
         val prefix = "wss://relay.example.com/pair?t="
-        val leadLen = ExosuitActivity.MAX_PREFILL_SCAN_CHARS - prefix.length - 8
+        val leadLen = PairingIntentParser.MAX_PREFILL_SCAN_CHARS - prefix.length - 8
         val leading = "a ".repeat(leadLen / 2)
         val raw = leading + prefix + "z".repeat(64)
-        assertTrue(raw.length > ExosuitActivity.MAX_PREFILL_SCAN_CHARS)
+        assertTrue(raw.length > PairingIntentParser.MAX_PREFILL_SCAN_CHARS)
         assertNull(
-            ExosuitActivity.extractPrefillText(
+            PairingIntentParser.extractPrefillText(
                 action = Intent.ACTION_SEND,
                 dataUri = null,
                 extraText = raw,
@@ -176,10 +176,10 @@ class ExosuitIntentPrefillTest {
     @Test
     fun actionSendAcceptsCompleteLinkBeforeScanLimitInLongMessage() {
         val link = "wss://relay.example.com/pair?t=ok"
-        val raw = "Invite: $link " + "x".repeat(ExosuitActivity.MAX_PREFILL_SCAN_CHARS)
+        val raw = "Invite: $link " + "x".repeat(PairingIntentParser.MAX_PREFILL_SCAN_CHARS)
         assertEquals(
             link,
-            ExosuitActivity.extractPrefillText(
+            PairingIntentParser.extractPrefillText(
                 action = Intent.ACTION_SEND,
                 dataUri = null,
                 extraText = raw,
@@ -193,24 +193,37 @@ class ExosuitIntentPrefillTest {
         for (sample in samples) {
             assertNull(
                 "Expected null for ACTION_SEND sample: $sample",
-                ExosuitActivity.extractPrefillText(Intent.ACTION_SEND, null, sample),
+                PairingIntentParser.extractPrefillText(Intent.ACTION_SEND, null, sample),
             )
             assertNull(
                 "Expected null for fallback prefill sample: $sample",
-                ExosuitActivity.extractPrefillText(Intent.ACTION_MAIN, null, null, sample),
+                PairingIntentParser.extractPrefillText(Intent.ACTION_MAIN, null, null, sample),
             )
         }
     }
 
     @Test
     fun fallbackActionUsesRestartCarriedPrefillExtra() {
-        val extracted = ExosuitActivity.extractPrefillText(
+        val extracted = PairingIntentParser.extractPrefillText(
             action = null,
             dataUri = null,
             extraText = null,
             prefillExtra = "wss://relay.example.com/restart?k=9",
         )
         assertEquals("wss://relay.example.com/restart?k=9", extracted)
+    }
+
+    @Test
+    fun activityCompanionForwardsPrefillHelpersToParser() {
+        val uri = "exosuit://pair?u=wss%3A%2F%2Frelay.example.com%2Fpair%3Fsig%3Da%2Bb"
+        assertEquals(PairingIntentParser.MAX_PREFILL_CHARS, ExosuitActivity.MAX_PREFILL_CHARS)
+        assertEquals(PairingIntentParser.MAX_PREFILL_SCAN_CHARS, ExosuitActivity.MAX_PREFILL_SCAN_CHARS)
+        assertEquals("a+b", ExosuitActivity.percentDecodeRfc3986("a%2Bb"))
+        assertEquals("wss://relay.example.com/pair?sig=a+b", ExosuitActivity.parsePairDeepLinkParam(uri))
+        assertEquals(
+            "wss://relay.example.com/pair?sig=a+b",
+            ExosuitActivity.extractPrefillText(Intent.ACTION_VIEW, uri, null),
+        )
     }
 
     @Test

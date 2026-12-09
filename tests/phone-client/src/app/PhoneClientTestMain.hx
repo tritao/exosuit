@@ -215,26 +215,38 @@ class PhoneClientTestMain {
 		return found;
 	}
 
-	static function main():Int {
+	static function withCleanup(cleanup:Void->Void, body:Void->Void):Void {
+		try {
+			body();
+		} catch (error:Dynamic) {
+			cleanup();
+			throw error;
+		}
+		cleanup();
+	}
+
+	static function withTempDir(body:String->Void):Void {
 		var base = Sys.getEnv("TEMP");
 		if (base == null || base.length == 0) base = Sys.getEnv("TMPDIR");
 		if (base == null || base.length == 0) base = "/tmp";
-		var folder = base + "/exosuit-phone-client-" + Std.int(Sys.time() * 1000) + "-" + Std.random(1000000);
+		var folder = base + "/exosuit-phone-client-" + Std.int(Sys.time()) + "-" + Std.random(1000000);
 		FileSystem.createDirectory(folder);
+		withCleanup(function() removeTree(folder), function() body(folder));
+	}
+
+	static function main():Int {
 		try {
-			testPairingLink();
-			testPhoneCredentials();
-			testDevicePairing();
-			testDeviceMachineAndRemoteMachines();
-			testPhoneShellAndCore(folder);
+			withTempDir(function(folder) {
+				testPairingLink();
+				testPhoneCredentials();
+				testDevicePairing();
+				testDeviceMachineAndRemoteMachines();
+				testPhoneShellAndCore(folder);
+			});
 		} catch (error:Dynamic) {
-			PhoneShell.remoteMachines = null;
-			removeTree(folder);
 			Sys.println("FAIL: " + Std.string(error) + haxe.CallStack.toString(haxe.CallStack.exceptionStack()));
 			return 1;
 		}
-		PhoneShell.remoteMachines = null;
-		removeTree(folder);
 		Sys.println("PASS: phone client PairingLink, PhoneCredentials, DevicePairing, DeviceMachine, RemoteMachines, PhoneCore, PhoneShell and MachinesScreen");
 		return 0;
 	}
@@ -273,7 +285,7 @@ class PhoneClientTestMain {
 		require(explicitLoopback != null && explicitLoopback.origin == "http://127.0.0.1:8787",
 			"ws://127.0.0.1 must parse when allowLoopbackHttp=true");
 		var priorLoopback = Sys.getEnv("EXOSUIT_RELAY_ALLOW_LOOPBACK_HTTP");
-		try {
+		withCleanup(function() Sys.putEnv("EXOSUIT_RELAY_ALLOW_LOOPBACK_HTTP", priorLoopback == null ? "" : priorLoopback), function() {
 			Sys.putEnv("EXOSUIT_RELAY_ALLOW_LOOPBACK_HTTP", "");
 			#if !debug
 			require(PairingLink.parse(loopbackUrl) == null,
@@ -287,11 +299,7 @@ class PhoneClientTestMain {
 			require(loopbackHost.origin == "http://localhost:8787" && loopbackHost.machineKey == null,
 				"ws://localhost without #mk= must parse as legacy link");
 			require(loopbackHost.admits(otherKeys.publicKey), "legacy link without #mk= admits any key (code check only)");
-		} catch (error:Dynamic) {
-			Sys.putEnv("EXOSUIT_RELAY_ALLOW_LOOPBACK_HTTP", priorLoopback == null ? "" : priorLoopback);
-			throw error;
-		}
-		Sys.putEnv("EXOSUIT_RELAY_ALLOW_LOOPBACK_HTTP", priorLoopback == null ? "" : priorLoopback);
+		});
 
 		// Raw exosuit:// deep-link scheme must not pass PairingLink.parse directly.
 		require(PairingLink.parse('exosuit://pair?u=wss%3A%2F%2Frelay.example%2Fv1%2Fmachines%2F${relayId}%2Fpair%2F${deviceId}%3Fsecret%3D${secret}%23mk%3D${fp}') == null,
@@ -515,7 +523,10 @@ class PhoneClientTestMain {
 			return {server: serverTransport, serverShake: serverShake, pair: pair, devicePriv: deviceKeys.privateKey};
 		}
 
-		try {
+		withCleanup(function() {
+			hub.dispose();
+			runtime.dispose();
+		}, function() {
 			var store = new MemoryPairedStore();
 			var pairing = new DevicePairing(hub, clock, store);
 			var lastFailure:Null<String> = null;
@@ -567,6 +578,42 @@ class PhoneClientTestMain {
 				"pairing-confirmed receipt did not match approval challenge");
 			doneTransport.close();
 			srv1.close();
+
+			// 3b (reverse order). pairing-approved arriving before confirmCode() waits, then completes cleanly on confirmCode().
+			lastFailure = null;
+			pairedDevice = null;
+			pairedTransport = null;
+			var runRev = driveNoise(pairing, validUrl, machineKeys.privateKey);
+			var srvRev = runRev.server;
+			if (srvRev == null) throw "server handshake for reverse-order approval case did not finish";
+			var revChallenge = repeat("6", 64);
+			var revToken = repeat("5", 64);
+			require(srvRev.send(Bytes.ofString(Json.stringify({
+				version: 1, type: "pairing-approved", deviceId: deviceId,
+				challenge: revChallenge, deviceToken: revToken, grants: [MachineDirectoryProtocol.CAPABILITY]
+			}))), "server could not send pre-confirmation approval");
+			pairing.poll();
+			require(pairing.active && !pairing.codeConfirmed && pairedDevice == null && pairedTransport == null && lastFailure == null,
+				"approval arriving before confirmCode() must wait for user confirmation");
+			require(pairing.status.indexOf("Confirm the matching code") >= 0,
+				"pre-confirmation approval must prompt user to confirm matching code");
+			require(srvRev.receive() == null && store.paired()[0].deviceToken == token,
+				"pre-confirmation approval must not store credentials or send receipt before confirmCode()");
+			pairing.confirmCode();
+			var revDoneTransport = pairedTransport;
+			if (pairedDevice == null || revDoneTransport == null)
+				throw "confirmCode() after pre-received approval must complete pairing and hand off transport";
+			require(lastFailure == null && !pairing.active,
+				"confirmCode() after pre-received approval must complete pairing without error");
+			require(store.paired().length == 1 && store.paired()[0].deviceToken == revToken,
+				"reverse-order pairing must persist updated device credentials");
+			var revReceiptBytes = srvRev.receive();
+			if (revReceiptBytes == null) throw "machine must receive encrypted pairing-confirmed receipt after reverse-order confirmCode()";
+			var revReceipt:Dynamic = Json.parse(revReceiptBytes.toString());
+			require(revReceipt.type == "pairing-confirmed" && revReceipt.deviceId == deviceId && revReceipt.challenge == revChallenge,
+				"reverse-order pairing-confirmed receipt did not match approval challenge");
+			revDoneTransport.close();
+			srvRev.close();
 
 			// 3c. #mk= mismatch rejects immediately before showing code or storing credentials.
 			var wrongMachineKeys = NoiseSession.generateKeypair();
@@ -649,19 +696,14 @@ class PhoneClientTestMain {
 			wipe(machineKeys.privateKey);
 			wipe(wrongMachineKeys.privateKey);
 			wipe(run1.devicePriv);
+			wipe(runRev.devicePriv);
 			wipe(runMismatch.devicePriv);
 			wipe(runChanged.devicePriv);
 			wipe(runBadApproval.devicePriv);
 			wipe(runStoreFail.devicePriv);
 			wipe(runClosed.devicePriv);
 			wipe(runTimeout.devicePriv);
-		} catch (error:Dynamic) {
-			hub.dispose();
-			runtime.dispose();
-			throw error;
-		}
-		hub.dispose();
-		runtime.dispose();
+		});
 	}
 
 	// ---- 4. DeviceMachine & RemoteMachines lifecycle, refusal, offline/online, forget
@@ -780,7 +822,7 @@ class PhoneClientTestMain {
 
 		// RemoteMachines: unreadable vault, damaged pairing, invalid pairing URL, and forget cleanup.
 		var runtime = Runtime.start();
-		try {
+		withCleanup(function() runtime.dispose(), function() {
 			var emptyStore = new MemoryPairedStore();
 			var unreadableRemote = new RemoteMachines(runtime.events, clock, emptyStore, function() {});
 			unreadableRemote.connectSaved(true);
@@ -822,11 +864,7 @@ class PhoneClientTestMain {
 			goodRemote.dispose();
 			wipe(machineKeys.privateKey);
 			wipe(deviceKeys.privateKey);
-		} catch (error:Dynamic) {
-			runtime.dispose();
-			throw error;
-		}
-		runtime.dispose();
+		});
 	}
 
 	// ---- 5. PhoneCore, PhoneShell, MachinesScreen & SessionList
@@ -929,7 +967,16 @@ class PhoneClientTestMain {
 			return root;
 		}
 
-		try {
+		withCleanup(function() {
+			PhoneShell.remoteMachines = null;
+			app.detachWorkbench(client);
+			app.dispose();
+			client.dispose();
+			conn.close();
+			server.close();
+			runtime.dispose();
+			fonts.dispose();
+		}, function() {
 			// Empty state renders cleanly with bottom navigation tabs.
 			var emptyRoot = submitPhone();
 			app.focusView("sessions");
@@ -1088,22 +1135,6 @@ class PhoneClientTestMain {
 			if (createdClaude == null) throw "P0-9 regression: PhoneCore.create(Claude) in terminal session mode did not resolve via pollNew()";
 			require(core.panelLive(createdClaude.view),
 				"P0-9 regression: PhoneCore.create(Claude) -> pollNew() must return a live view");
-		} catch (error:Dynamic) {
-			app.detachWorkbench(client);
-			app.dispose();
-			client.dispose();
-			conn.close();
-			server.close();
-			runtime.dispose();
-			fonts.dispose();
-			throw error;
-		}
-		app.detachWorkbench(client);
-		app.dispose();
-		client.dispose();
-		conn.close();
-		server.close();
-		runtime.dispose();
-		fonts.dispose();
+		});
 	}
 }

@@ -2,6 +2,7 @@ package workspace.client;
 
 import haxe.io.Bytes;
 import workspace.transport.MachineKeys;
+import workspace.transport.RelayMachineEndpoint;
 
 /**
 	A one-time pairing link as the machine's Remote Access panel shows it:
@@ -24,17 +25,6 @@ class PairingLink {
 		this.relayId = relayId;
 		this.deviceId = deviceId;
 		this.machineKey = machineKey;
-	}
-
-	/** Cleartext loopback ws:// is allowed only in debug builds or when explicitly opted in by test harnesses. */
-	public static function loopbackHttpAllowed():Bool {
-		#if debug
-		return true;
-		#elseif sys
-		return Sys.getEnv("EXOSUIT_RELAY_ALLOW_LOOPBACK_HTTP") == "1";
-		#else
-		return false;
-		#end
 	}
 
 	public static function parse(text:Null<String>, ?allowLoopbackHttp:Bool):Null<PairingLink> {
@@ -63,7 +53,7 @@ class PairingLink {
 		var portNumber = port == null ? null : Std.parseInt(port);
 		if (port != null && (portNumber == null || portNumber > 65535 || portNumber < 1))
 			return null;
-		var loopbackAllowed = allowLoopbackHttp != null ? allowLoopbackHttp : loopbackHttpAllowed();
+		var loopbackAllowed = allowLoopbackHttp != null ? allowLoopbackHttp : RelayMachineEndpoint.loopbackHttpAllowed();
 		if (scheme != "wss" && (!loopbackAllowed || (host != "localhost" && host != "127.0.0.1")))
 			return null;
 		var origin = (scheme == "wss" ? "https" : "http") + "://" + host + (port == null ? "" : ":" + port);

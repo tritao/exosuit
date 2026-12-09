@@ -42,6 +42,17 @@ class StreamMultiplexerTests {
 			bytes.set(index, 0);
 	}
 
+	static function drainCloseCount(transport:MemoryTransport, streamId:Int):Int {
+		var count = 0;
+		while (true) {
+			var frame = transport.receive();
+			if (frame == null) break;
+			if (MachineStreamFrame.kind(frame) == MachineStreamFrame.CLOSE && MachineStreamFrame.stream(frame) == streamId)
+				count++;
+		}
+		return count;
+	}
+
 	static function noisePair(maxBytes:Int = 4 * 1024 * 1024, maxMessages:Int = 256):{
 		server:NoiseMessageTransport,
 		client:NoiseMessageTransport,
@@ -447,13 +458,7 @@ class StreamMultiplexerTests {
 		require(pair.client.send(MachineStreamFrame.encode(MachineStreamFrame.DATA, 4200, Bytes.ofString("late"))),
 			"failed to send DATA for recently closed stream 4200");
 		serverMux.poll();
-		var recentCloseCount = 0;
-		while (true) {
-			var frame = pair.client.receive();
-			if (frame == null) break;
-			if (MachineStreamFrame.kind(frame) == MachineStreamFrame.CLOSE && MachineStreamFrame.stream(frame) == 4200)
-				recentCloseCount++;
-		}
+		var recentCloseCount = drainCloseCount(pair.client, 4200);
 		require(recentCloseCount == 0,
 			"recently closed stream 4200 should still be in ended (expected 0 CLOSE frames, got " + recentCloseCount + ")");
 
@@ -462,13 +467,7 @@ class StreamMultiplexerTests {
 		require(pair.client.send(MachineStreamFrame.encode(MachineStreamFrame.DATA, 1, Bytes.ofString("evicted"))),
 			"failed to send DATA for evicted stream 1");
 		serverMux.poll();
-		var evictedCloseCount = 0;
-		while (true) {
-			var frame = pair.client.receive();
-			if (frame == null) break;
-			if (MachineStreamFrame.kind(frame) == MachineStreamFrame.CLOSE && MachineStreamFrame.stream(frame) == 1)
-				evictedCloseCount++;
-		}
+		var evictedCloseCount = drainCloseCount(pair.client, 1);
 		require(evictedCloseCount == 1,
 			"evicted stream 1 should no longer be in ended (expected 1 fresh CLOSE frame, got " + evictedCloseCount + ")");
 		var reopenedEvicted = serverMux.open(2);
@@ -484,25 +483,13 @@ class StreamMultiplexerTests {
 		require(pair.client.send(MachineStreamFrame.encode(MachineStreamFrame.DATA, unknownId, Bytes.ofString("a"))),
 			"failed to send first unknown-stream DATA frame");
 		serverMux.poll();
-		var firstCloseCount = 0;
-		while (true) {
-			var frame = pair.client.receive();
-			if (frame == null) break;
-			if (MachineStreamFrame.kind(frame) == MachineStreamFrame.CLOSE && MachineStreamFrame.stream(frame) == unknownId)
-				firstCloseCount++;
-		}
+		var firstCloseCount = drainCloseCount(pair.client, unknownId);
 		require(firstCloseCount == 1, "expected exactly 1 CLOSE frame for first unknown-stream DATA, got " + firstCloseCount);
 
 		require(pair.client.send(MachineStreamFrame.encode(MachineStreamFrame.DATA, unknownId, Bytes.ofString("b"))),
 			"failed to send second unknown-stream DATA frame");
 		serverMux.poll();
-		var secondCloseCount = 0;
-		while (true) {
-			var frame = pair.client.receive();
-			if (frame == null) break;
-			if (MachineStreamFrame.kind(frame) == MachineStreamFrame.CLOSE && MachineStreamFrame.stream(frame) == unknownId)
-				secondCloseCount++;
-		}
+		var secondCloseCount = drainCloseCount(pair.client, unknownId);
 		require(secondCloseCount == 0,
 			"ended map stopped recording new closed ids after 1024 streams (sent " + secondCloseCount + " duplicate CLOSE frames)");
 

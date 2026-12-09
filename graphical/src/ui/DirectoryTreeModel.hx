@@ -242,21 +242,25 @@ class DirectoryTreeModel implements ExplorerTreeModel {
 			new TextStyleOverride(null, fontSize, null, TextWrap.None, null, null, null, theme.tokens.textPrimary));
 	}
 
+	function centeredTouchRow(id:String, content:View, height:Float):View {
+		var rowStyle = new LayoutStyle();
+		rowStyle.width = LayoutAxis.grow();
+		rowStyle.height = LayoutAxis.fixed(height);
+		rowStyle.childAlignY = LayoutAlignmentY.Center;
+		return new Row(id, [new KeyedView("label", content)], rowStyle);
+	}
+
 	public function buildItemWithIcons(key:String, expanded:Bool, atlas:SetiIconAtlas, dark:Bool):View {
 		track();
 		var height = rowHeight();
-		if (roots.indexOf(key) >= 0 && !sys.FileSystem.exists(key)) return new haxeon.ui.widgets.text.Text(baseName(key) + " (unavailable)", null, theme.tokens.textSecondary);
+		if (roots.indexOf(key) >= 0 && !sys.FileSystem.exists(key)) {
+			var unavailableView = new haxeon.ui.widgets.text.Text(baseName(key) + " (unavailable)", null, theme.tokens.textSecondary);
+			return touchPrimary ? centeredTouchRow("explorer-unavailable", unavailableView, height) : unavailableView;
+		}
 		if (isSyntheticRow(key)) {
 			var labelView = new MiddleEllipsisText("filename", rowLabel(key), false,
 				new TextStyleOverride(null, fontSize, null, TextWrap.None, null, null, null, theme.tokens.textSecondary));
-			if (touchPrimary) {
-				var syntheticStyle = new LayoutStyle();
-				syntheticStyle.width = LayoutAxis.grow();
-				syntheticStyle.height = LayoutAxis.fixed(height);
-				syntheticStyle.childAlignY = LayoutAlignmentY.Center;
-				return new Row("explorer-synthetic", [new KeyedView("label", labelView)], syntheticStyle);
-			}
-			return labelView;
+			return touchPrimary ? centeredTouchRow("explorer-synthetic", labelView, height) : labelView;
 		}
 		var name = baseName(key), directory = isKnownDirectory(key);
 		var style = new LayoutStyle();

@@ -8,9 +8,6 @@ import haxeon.ui.LayoutStyle.LayoutDirection;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.LayoutStyle.LayoutAlignmentY;
-import haxeon.ui.animation.Animation.DelayedAnimation;
-import haxeon.ui.animation.AnimationScheduler;
-import haxeon.ui.animation.AnimationScheduler.AnimationHandle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.ClipboardService;
 import haxeon.ui.core.TextStyleOverride;
@@ -71,7 +68,7 @@ class WorkspaceFilePreviewView implements View {
 		wrapLines = wrapped;
 		var copiedState = context.state(context.id("workspace-preview-copied:" + file.id), false);
 		var copyTimer = context.resourceState(context.id("workspace-preview-copy-timer:" + file.id),
-			function() return new PreviewCopyTimer(), function(t) t.cancel()).value;
+			function() return new OneShotUiTimer(), function(t) t.cancel()).value;
 		var scrollCtrl = context.resourceState(context.id("workspace-preview-scroll-ctrl:" + file.id),
 			function() return new ScrollController(), function(_) {}).value;
 
@@ -191,45 +188,5 @@ class WorkspaceFilePreviewView implements View {
 			}
 		}
 		return new Column("workspace-file-preview:" + file.id, rows, outer).build(context);
-	}
-}
-
-/** One-shot timer resetting the 2-second Check icon feedback after copying file contents. */
-private class PreviewCopyTimer implements DelayedAnimation {
-	var handle:Null<AnimationHandle> = null;
-	var remaining:Float = 0.0;
-	var active:Bool = false;
-	var onDone:Null<Void->Void> = null;
-
-	public function new() {}
-
-	public function schedule(scheduler:AnimationScheduler, seconds:Float, done:Void->Void):Void {
-		cancel();
-		remaining = seconds;
-		onDone = done;
-		active = true;
-		handle = scheduler.track(this);
-	}
-
-	public function cancel():Void {
-		active = false;
-		remaining = 0.0;
-		onDone = null;
-		if (handle != null) { handle.cancel(); handle = null; }
-	}
-
-	public function delaySeconds():Float return active && remaining > 0.0 ? remaining : 0.0;
-
-	public function advance(deltaSeconds:Float):Bool {
-		if (!active) return false;
-		remaining -= deltaSeconds;
-		if (remaining > 0.0) return true;
-		var done = onDone;
-		active = false;
-		remaining = 0.0;
-		onDone = null;
-		handle = null;
-		if (done != null) done();
-		return false;
 	}
 }

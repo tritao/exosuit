@@ -80,7 +80,8 @@ function Get-NativeStamp {
     $extensions = '.c', '.h', '.cpp', '.cc', '.hpp', '.txt', '.cmake', '.kt', '.java', '.xml', '.ttf', '.pro'
     $lines = [Collections.Generic.List[string]]::new()
     foreach ($file in 'android/build.gradle.kts', 'android/app/build.gradle.kts', 'android/nativekit/build.gradle.kts',
-        'android/app/proguard-rules.pro', 'android/nativekit/consumer-rules.pro', 'android/settings.gradle.kts', 'android/gradle.properties') {
+        'android/app/proguard-rules.pro', 'android/nativekit/consumer-rules.pro', 'android/settings.gradle.kts', 'android/gradle.properties',
+        'uikit-native/thumbnail.cpp') {
         $path = Join-Path $RepoRoot $file
         if (Test-Path $path) { $lines.Add("$file " + (Get-Item $path).Length + ' ' + (Get-Item $path).LastWriteTimeUtc.Ticks) }
     }

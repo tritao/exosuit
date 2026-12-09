@@ -91,9 +91,11 @@ enum ChipTrailing { None; Chevron; Clear(onClear:Void->Void); }
 workspaces, machine client, views, commands) and holds one `shell:Shell`.
 
 - `DesktopShell`: today's dock, rail, tabs, status bar and `ResponsiveLayout`, moved without behaviour change.
-- `ShellSelector.choose(width:Float, touchPrimary:Bool, override:Null<String>):ShellKind`: `Phone` when
-  `override == "phone"`, or `touchPrimary && width < 600`; `Desktop` when `override == "desktop"` or otherwise.
-  Re-evaluated on every resize; a change swaps the shell, re-opening `focusedView()` in the new one.
+- `ShellSelector.choose(width:Float, touchPrimary:Bool, override:Null<String>, height:Float = 0.0):ShellKind`:
+  `Phone` when `override == "phone"`, or `touchPrimary && shortest < 600` (where `shortest` is `min(width, height)`
+  when `height > 0`, else `width`, so a phone rotated to landscape stays in `PhoneShell` while tablets and unfolded
+  folds `>= 600x600` use `DesktopShell`); `Desktop` when `override == "desktop"` or otherwise. Re-evaluated on every
+  resize; a change swaps the shell, re-opening `focusedView()` in the new one.
 - Desktop override: `EXOSUIT_FORM_FACTOR=phone` makes the desktop app open a 412x915 window, set `touchPrimary`
   and `Density.Touch`, and choose `PhoneShell`. Mouse input is then delivered as touch (pointer id 0) so the
   phone gestures work with a mouse.

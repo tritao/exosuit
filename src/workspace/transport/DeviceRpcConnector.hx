@@ -146,17 +146,6 @@ class DeviceRpcConnector implements RpcConnector {
 	final pending:Array<DeviceConnectAttempt> = [];
 	var disposed:Bool = false;
 
-	/** Cleartext loopback http:// is allowed only in debug builds or when explicitly opted in by test harnesses. */
-	public static function loopbackHttpAllowed():Bool {
-		#if debug
-		return true;
-		#elseif sys
-		return Sys.getEnv("EXOSUIT_RELAY_ALLOW_LOOPBACK_HTTP") == "1";
-		#else
-		return false;
-		#end
-	}
-
 	public function new(events:EventPump, hub:NativeRpcHub, clock:Void->Float,
 		endpoint:RelayMachineEndpoint, machineId:String, deviceId:String, deviceToken:String,
 		privateKey:Bytes, machineKey:Bytes, ?first:MessageTransport, ?allowLoopbackHttp:Bool) {
@@ -167,7 +156,7 @@ class DeviceRpcConnector implements RpcConnector {
 			|| !RelaySocketTicket.isToken(deviceToken)
 			|| first != null && !first.isOpen())
 			throw "Invalid authenticated device connector configuration";
-		var loopbackAllowed = allowLoopbackHttp != null ? allowLoopbackHttp : loopbackHttpAllowed();
+		var loopbackAllowed = allowLoopbackHttp != null ? allowLoopbackHttp : RelayMachineEndpoint.loopbackHttpAllowed();
 		if (endpoint.isLoopbackHttp && !loopbackAllowed)
 			throw "relay_loopback_disabled";
 		this.hub = hub;

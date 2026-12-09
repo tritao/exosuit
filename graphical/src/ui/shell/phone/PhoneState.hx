@@ -5,7 +5,6 @@ import workspace.sessions.SessionIndex.SessionKind;
 import workspace.sessions.SessionIndex.SessionQuery;
 import workspace.sessions.SessionIndex.SessionSection;
 import workspace.sessions.SessionIndex.SessionSectioning;
-import workspace.sessions.SessionIndex.SessionState;
 
 /**
 	The list filters and per-revision query caches. They live in PhoneShell, not in a screen, so leaving a terminal
@@ -29,19 +28,13 @@ class PhoneState {
 	/** Most-recently-opened session IDs (newest first) for the quick session switcher. */
 	public final recentSessionIds:Array<String> = [];
 
-	// ---- Query & count caches keyed by (index reference, index.revision, filter key)
+	// ---- Query caches keyed by (index reference, index.revision, filter key)
 	var cachedQueryIndex:Null<SessionIndex> = null;
 	var cachedQueryRev:Int = -1;
 	var cachedSessionsKey:String = "";
 	var cachedSessionsResult:Null<Array<SessionSection>> = null;
 	var cachedAllKey:String = "";
 	var cachedAllResult:Null<Array<SessionSection>> = null;
-
-	var cachedCountIndex:Null<SessionIndex> = null;
-	var cachedCountRev:Int = -1;
-	var cachedTotalCount:Int = 0;
-	var cachedAttentionCount:Int = 0;
-	final cachedWorkspaceCounts:Map<String, Int> = [];
 
 	public function new() {}
 
@@ -107,33 +100,8 @@ class PhoneState {
 		return cachedAllResult;
 	}
 
-	function ensureCountCache(index:SessionIndex):Void {
-		if (cachedCountIndex == index && cachedCountRev == index.revision) return;
-		cachedCountIndex = index;
-		cachedCountRev = index.revision;
-		cachedWorkspaceCounts.clear();
-		var total = 0;
-		var attention = 0;
-		for (entry in index.entries) {
-			total++;
-			if (entry.state == SessionState.Attention) attention++;
-			var prev = cachedWorkspaceCounts.get(entry.workspaceId);
-			cachedWorkspaceCounts.set(entry.workspaceId, prev == null ? 1 : prev + 1);
-		}
-		cachedTotalCount = total;
-		cachedAttentionCount = attention;
-	}
-
 	public function sessionCount(index:SessionIndex, workspaceId:Null<String>):Int {
-		ensureCountCache(index);
-		if (workspaceId == null) return cachedTotalCount;
-		var n = cachedWorkspaceCounts.get(workspaceId);
-		return n == null ? 0 : n;
-	}
-
-	public function attentionCount(index:SessionIndex):Int {
-		ensureCountCache(index);
-		return cachedAttentionCount;
+		return PhoneCore.sessionCountIn(index, workspaceId);
 	}
 
 	public static function sectioningLabel(value:SessionSectioning):String

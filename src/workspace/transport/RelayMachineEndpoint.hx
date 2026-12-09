@@ -6,6 +6,17 @@ class RelayMachineEndpoint {
 	public final machineId:String;
 	public final isLoopbackHttp:Bool;
 
+	/** Cleartext loopback http:// and ws:// are allowed only in debug builds or when explicitly opted in by test harnesses. */
+	public static function loopbackHttpAllowed():Bool {
+		#if debug
+		return true;
+		#elseif sys
+		return Sys.getEnv("EXOSUIT_RELAY_ALLOW_LOOPBACK_HTTP") == "1";
+		#else
+		return false;
+		#end
+	}
+
 	public function new(origin:String, machineId:String) {
 		var value = origin != null && StringTools.endsWith(origin, "/") ? origin.substr(0, origin.length - 1) : origin;
 		var pattern = ~/^(https?):\/\/([A-Za-z0-9.-]+)(?::([0-9]{1,5}))?$/i;

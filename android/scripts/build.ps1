@@ -63,7 +63,7 @@ function Build-Native([string]$abi) {
     $configure = '"' + (Join-Path $AndroidRoot 'native').Replace('\', '/') + '" -B "' + $out.Replace('\', '/') + '" -G Ninja "-DCMAKE_MAKE_PROGRAM=' + $Ninja.Replace('\', '/') +
         '" "-DCMAKE_TOOLCHAIN_FILE=' + $toolchain + '" -DANDROID_ABI=' + $abi +
         ' -DANDROID_PLATFORM=android-30 -DANDROID_STL=c++_shared -DCMAKE_BUILD_TYPE=Release' +
-        ' -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384"' +
+        ' -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON' +
         ' -DEXOSUIT_ALLOW_LIVE_PATCH=' + $livePatch
     Invoke-Guarded $Cmake $configure (Join-Path $out 'configure.log') 600
     Invoke-Guarded $Cmake ('--build "' + $out + '" --parallel 4') (Join-Path $out 'build.log') 1800

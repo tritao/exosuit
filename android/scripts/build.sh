@@ -128,7 +128,7 @@ build_native() {
     cmake "$ANDROID_ROOT/native" -B "$out" -G Ninja "-DCMAKE_MAKE_PROGRAM=$(command -v ninja)" \
         "-DCMAKE_TOOLCHAIN_FILE=$NDK/build/cmake/android.toolchain.cmake" -DANDROID_ABI="$abi" -DANDROID_PLATFORM=android-30 \
         -DANDROID_STL=c++_shared -DCMAKE_BUILD_TYPE=Release \
-        -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON "-DCMAKE_SHARED_LINKER_FLAGS=-Wl,-z,max-page-size=16384" \
+        -DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON \
         -DEXOSUIT_ALLOW_LIVE_PATCH="$live_patch" > "$out/configure.log" 2>&1 || { tail -40 "$out/configure.log" >&2; exit 1; }
     cmake --build "$out" --parallel 4 > "$out/build.log" 2>&1 || { tail -60 "$out/build.log" >&2; exit 1; }
     cp -f "$out"/libs/*.so "$libs/"

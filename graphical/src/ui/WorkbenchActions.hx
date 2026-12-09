@@ -363,11 +363,6 @@ class WorkbenchActions {
 		app.requestFrame();
 	}
 	function showWorkbenchMenu(items:Array<MenuItem>, event:UiEvent, valid:Void->Bool):Void {
-		showWorkbenchMenuTitled(null, items, event, valid, null);
-	}
-
-	function showWorkbenchMenuTitled(explicitTitle:Null<String>, items:Array<MenuItem>, event:UiEvent, valid:Void->Bool,
-			?explicitSelected:Array<String>):Void {
 		if (app.isPhoneShell()) {
 			var triggerLabel:Null<String> = null;
 			var triggerValue:Null<String> = null;
@@ -384,7 +379,7 @@ class WorkbenchActions {
 			}
 			var choices:Array<ui.shell.Shell.ShellChoice> = [];
 			var byId:Map<String, MenuItem> = [];
-			var selected:Array<String> = explicitSelected != null ? explicitSelected.copy() : [];
+			var selected:Array<String> = [];
 			for (item in items) {
 				if (!item.enabled) continue;
 				var label = item.label;
@@ -414,8 +409,7 @@ class WorkbenchActions {
 				}
 			}
 			if (choices.length == 0) return;
-			var title = explicitTitle != null && explicitTitle.length > 0
-				? explicitTitle : workbenchMenuTitle(triggerLabel, items);
+			var title = workbenchMenuTitle(triggerLabel, items);
 			app.currentShell().choose(title, choices, selected, false, function(ids) {
 				if (ids.length == 0 || !valid()) return;
 				var picked = byId.get(ids[0]);

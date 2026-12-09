@@ -29,6 +29,7 @@ class WorkspaceRelayHost implements WorkspacePairingRelay {
 	final connector:RelayMachineConnector;
 	public final endpoint:RelayMachineEndpoint;
 	final machineToken:String;
+	final wallClockMs:Void->Float;
 	var link:Null<RelaySocketLink>;
 	var permanentFailure:Bool = false;
 	var disposed:Bool = false;
@@ -36,11 +37,12 @@ class WorkspaceRelayHost implements WorkspacePairingRelay {
 	var lastPollMono:Float = 0;
 	var lastPollWall:Float = 0;
 
-	public function new(events:EventPump, hub:NativeRpcHub, endpoint:RelayMachineEndpoint, machineToken:String, allowLoopbackHttp:Bool = false) {
+	public function new(events:EventPump, hub:NativeRpcHub, endpoint:RelayMachineEndpoint, machineToken:String, allowLoopbackHttp:Bool = false, ?wallClockMs:Void->Float) {
 		if (endpoint == null || !RelaySocketTicket.isToken(machineToken))
 			throw "Invalid relay credentials";
 		this.endpoint = endpoint;
 		this.machineToken = machineToken;
+		this.wallClockMs = wallClockMs != null ? wallClockMs : function() return Date.now().getTime();
 		connector = new RelayMachineConnector(events, hub, allowLoopbackHttp);
 		dialer = new RelayMachineDialer(connector, 1000, MAX_RETRY_MILLISECONDS);
 	}
@@ -98,7 +100,7 @@ class WorkspaceRelayHost implements WorkspacePairingRelay {
 		dialer.cancel();
 		dialer.connected();
 		lastPollMono = now;
-		lastPollWall = Date.now().getTime();
+		lastPollWall = wallClockMs();
 		hasPolled = true;
 		connect();
 	}
@@ -107,7 +109,7 @@ class WorkspaceRelayHost implements WorkspacePairingRelay {
 	public function poll(now:Float):Void {
 		if (disposed || permanentFailure)
 			return;
-		var wallNow = Date.now().getTime();
+		var wallNow = wallClockMs();
 		if (hasPolled) {
 			var monoDelta = now - lastPollMono;
 			var wallDelta = wallNow - lastPollWall;

@@ -6,9 +6,6 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.TextStyle;
-import haxeon.ui.animation.Animation.DelayedAnimation;
-import haxeon.ui.animation.AnimationScheduler;
-import haxeon.ui.animation.AnimationScheduler.AnimationHandle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.style.StyleEnvironment.EnvironmentPointer;
 import haxeon.ui.core.RenderNode;
@@ -59,7 +56,7 @@ class SessionDiffView implements View {
     var tokens = context.theme.tokens, rows:Array<KeyedView> = [];
     var isTouch = touch || context.environment.pointer == EnvironmentPointer.Coarse;
     var copiedState = context.state(context.id("diff-copied"), false);
-    var copyTimer = context.resourceState(context.id("diff-copy-timer"), function() return new DiffCopyTimer(), function(t) t.cancel()).value;
+    var copyTimer = context.resourceState(context.id("diff-copy-timer"), function() return new OneShotUiTimer(), function(t) t.cancel()).value;
     var isCopied = copiedState.value == true;
     var copy = action("", function() {
       context.clipboard.writeText(copySource);
@@ -152,45 +149,5 @@ class SessionDiffView implements View {
     }
     var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.childGap = 4;
     return new Column("session-diff", rows, style).build(context);
-  }
-}
-
-/** One-shot timer resetting the 2-second Check icon feedback after copying a diff. */
-private class DiffCopyTimer implements DelayedAnimation {
-  var handle:Null<AnimationHandle> = null;
-  var remaining:Float = 0.0;
-  var active:Bool = false;
-  var onDone:Null<Void->Void> = null;
-
-  public function new() {}
-
-  public function schedule(scheduler:AnimationScheduler, seconds:Float, done:Void->Void):Void {
-    cancel();
-    remaining = seconds;
-    onDone = done;
-    active = true;
-    handle = scheduler.track(this);
-  }
-
-  public function cancel():Void {
-    active = false;
-    remaining = 0.0;
-    onDone = null;
-    if (handle != null) { handle.cancel(); handle = null; }
-  }
-
-  public function delaySeconds():Float return active && remaining > 0.0 ? remaining : 0.0;
-
-  public function advance(deltaSeconds:Float):Bool {
-    if (!active) return false;
-    remaining -= deltaSeconds;
-    if (remaining > 0.0) return true;
-    var done = onDone;
-    active = false;
-    remaining = 0.0;
-    onDone = null;
-    handle = null;
-    if (done != null) done();
-    return false;
   }
 }

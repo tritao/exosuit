@@ -491,6 +491,10 @@ class WorkspacePairingManager {
 			complete("revocation_in_progress");
 			return;
 		}
+		dispatchRelayRevocation(deviceId, state, complete);
+	}
+
+	function dispatchRelayRevocation(deviceId:String, state:PendingRevocation, ?complete:Null<String>->Void):Void {
 		state.inFlight = true;
 		relay.revokeDevice(deviceId, function(error) {
 			if (error == null) {
@@ -504,7 +508,8 @@ class WorkspacePairingManager {
 					current.delayMs = Math.min(current.delayMs * 2, REVOCATION_MAX_DELAY_MS);
 				}
 			}
-			complete(error);
+			if (complete != null)
+				complete(error);
 		});
 	}
 
@@ -535,20 +540,7 @@ class WorkspacePairingManager {
 					var pendingRevocation = relayRevocations.get(deviceId);
 					if (pendingRevocation == null || pendingRevocation.inFlight || now < pendingRevocation.nextAttempt)
 						continue;
-					pendingRevocation.inFlight = true;
-					relay.revokeDevice(deviceId, function(error) {
-						if (error == null) {
-							relayRevocations.remove(deviceId);
-							persistRevocations();
-						} else {
-							var current = relayRevocations.get(deviceId);
-							if (current != null) {
-								current.inFlight = false;
-								current.nextAttempt = clock() + current.delayMs;
-								current.delayMs = Math.min(current.delayMs * 2, REVOCATION_MAX_DELAY_MS);
-							}
-						}
-					});
+					dispatchRelayRevocation(deviceId, pendingRevocation);
 				}
 			var latest = store.loadDevices();
 			for (deviceId in [for (key in active.keys()) key]) {

@@ -9,6 +9,7 @@ import workspace.service.WorkspaceTerminalProtocol.TerminalRecord;
 import workspace.sessions.SessionIndex;
 import workspace.sessions.SessionIndex.SessionEntry;
 import workspace.sessions.SessionIndex.SessionKind;
+import workspace.sessions.SessionIndex.SessionState;
 
 /** A group the person can move a session to; `depth` indents it in the sheet. */
 typedef PhoneGroup = {id:String, name:String, depth:Int}
@@ -139,27 +140,15 @@ class PhoneCore {
 		}
 	}
 
-	public function sessionCount(workspace:Null<String>):Int {
-		var idx = index();
-		if (cachedCountIndex != idx || cachedCountRev != idx.revision) rebuildCounts(idx);
-		if (workspace == null) return cachedTotalSessions;
-		var n = cachedWorkspaceSessions.get(workspace);
-		return n == null ? 0 : n;
-	}
+	/** Canonical per-revision session & attention count cache shared by PhoneCore and PhoneState. */
+	static var cachedCountIndex:Null<SessionIndex> = null;
+	static var cachedCountRev:Int = -1;
+	static var cachedTotalSessions:Int = 0;
+	static var cachedAttentionSessions:Int = 0;
+	static final cachedWorkspaceSessions:Map<String, Int> = [];
 
-	public function attentionCount():Int {
-		var idx = index();
-		if (cachedCountIndex != idx || cachedCountRev != idx.revision) rebuildCounts(idx);
-		return cachedAttentionSessions;
-	}
-
-	var cachedCountIndex:Null<SessionIndex> = null;
-	var cachedCountRev:Int = -1;
-	var cachedTotalSessions:Int = 0;
-	var cachedAttentionSessions:Int = 0;
-	final cachedWorkspaceSessions:Map<String, Int> = [];
-
-	function rebuildCounts(idx:SessionIndex):Void {
+	static function ensureCountCache(idx:SessionIndex):Void {
+		if (cachedCountIndex == idx && cachedCountRev == idx.revision) return;
 		cachedCountIndex = idx;
 		cachedCountRev = idx.revision;
 		cachedWorkspaceSessions.clear();
@@ -167,12 +156,28 @@ class PhoneCore {
 		var attention = 0;
 		for (entry in idx.entries) {
 			total++;
-			if (entry.state == workspace.sessions.SessionIndex.SessionState.Attention) attention++;
+			if (entry.state == SessionState.Attention) attention++;
 			var prev = cachedWorkspaceSessions.get(entry.workspaceId);
 			cachedWorkspaceSessions.set(entry.workspaceId, prev == null ? 1 : prev + 1);
 		}
 		cachedTotalSessions = total;
 		cachedAttentionSessions = attention;
+	}
+
+	public static function sessionCountIn(idx:SessionIndex, workspace:Null<String>):Int {
+		ensureCountCache(idx);
+		if (workspace == null) return cachedTotalSessions;
+		var n = cachedWorkspaceSessions.get(workspace);
+		return n == null ? 0 : n;
+	}
+
+	public function sessionCount(workspace:Null<String>):Int {
+		return sessionCountIn(index(), workspace);
+	}
+
+	public function attentionCount():Int {
+		ensureCountCache(index());
+		return cachedAttentionSessions;
 	}
 
 	/** Opens a workspace in the window (its link is made behind it). */
