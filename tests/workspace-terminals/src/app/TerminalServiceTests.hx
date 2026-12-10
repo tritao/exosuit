@@ -323,7 +323,7 @@ class TerminalServiceTests {
     };
     var viewerInfo:Null<TerminalInfo> = null;
     RpcCalls.call(viewer, WorkspaceTerminalProtocol.OPEN, {workspace: "w", instance: "instance", id: "bounded",
-      create: false, columns: 80, rows: 24}, 1000, function(info) viewerInfo = info, function(e) throw e.code());
+      create: false, watch: true, columns: 80, rows: 24}, 1000, function(info) viewerInfo = info, function(e) throw e.code());
     deadline = clock() + 2000;
     while (viewerInfo == null) {
       require(clock() < deadline, "Read-only viewer did not attach");
@@ -358,9 +358,33 @@ class TerminalServiceTests {
       function(e) error = e.code());
     viewerStep(); viewerStep();
     require(error == "terminal_controlled", "Transferred controller retained input access");
+    // Register a trailing watcher after `viewer` so closing `viewer` exercises the in-place shift (`keep != i`) in `notifyChanges`.
+    var trailingPeer = MemoryTransport.pair();
+    var trailing = new RpcConnection(trailingPeer.client, new ClockTimeSource(clock)),
+      trailingServer = new RpcConnection(trailingPeer.server, new ClockTimeSource(clock));
+    manager.bind(trailingServer, [WorkspaceTerminalProtocol.READ]);
+    var trailingChanges = 0;
+    trailing.onNotification(WorkspaceTerminalProtocol.CHANGED, WorkspaceTerminalProtocol.decodeChange, function(event) {
+      require(event.workspace == "w" && event.instance == "instance" && event.id == "bounded", "Trailing watcher scope mismatch");
+      trailingChanges++;
+    });
+    var trailingOpened = false;
+    RpcCalls.call(trailing, WorkspaceTerminalProtocol.OPEN, {workspace: "w", instance: "instance", id: "bounded",
+      create: false, watch: true, columns: 80, rows: 24}, 1000, function(_) trailingOpened = true, function(e) throw e.code());
+    deadline = clock() + 2000;
+    while (!trailingOpened) {
+      require(clock() < deadline, "Trailing watcher did not attach");
+      trailing.poll(); trailingServer.poll(); manager.poll(); trailing.poll();
+    }
+    var changesBeforeRecovery = changes;
+    var trailingBeforeClose = trailingChanges;
     viewer.close();
-    manager.poll();
     viewerServer.poll();
+    manager.poll();
+    client.poll();
+    trailing.poll();
+    var trailingAfterShift = trailingChanges;
+    require(trailingAfterShift > trailingBeforeClose, "Trailing watcher was not notified when preceding closed watcher was shifted out");
     var recovered:Null<TerminalInfo> = null;
     RpcCalls.call(client, WorkspaceTerminalProtocol.SET_CONTROL, {workspace: "w", instance: "instance", id: "bounded",
       claim: true, takeover: false}, 1000, function(info) recovered = info, function(e) throw e.code());
@@ -368,9 +392,31 @@ class TerminalServiceTests {
     while (recovered == null) {
       require(clock() < deadline, "Controller lease did not recover after disconnect");
       viewerStep();
+      trailing.poll();
     }
     require(recovered.controller == true, "Disconnected controller did not release its lease");
+    require(changes > changesBeforeRecovery, "Surviving watcher lost notifications after a closed watcher was compacted");
+    require(trailingChanges > trailingAfterShift, "Shifted trailing watcher lost subsequent notifications after compaction");
+    trailing.close();
+    trailingServer.close();
     viewerServer.close();
+    // A cancelled snapshot waiter is pruned without dropping a live waiter queued behind it.
+    var cancelledShot = client.call(WorkspaceTerminalProtocol.SNAPSHOT,
+      {workspace: "w", instance: "instance", id: "bounded", token: 0}, 3000);
+    var liveShot:Null<TerminalScreenSnapshot> = null;
+    RpcCalls.call(client, WorkspaceTerminalProtocol.SNAPSHOT,
+      {workspace: "w", instance: "instance", id: "bounded", token: 0}, 3000,
+      function(value) liveShot = value, function(e) throw e.code());
+    client.poll();
+    server.poll();
+    cancelledShot.cancel();
+    client.poll();
+    server.poll();
+    deadline = clock() + 3000;
+    while (liveShot == null) {
+      require(clock() < deadline, "Live snapshot after cancelled waiter timed out");
+      step();
+    }
     done = false;
     RpcCalls.call(client, WorkspaceTerminalProtocol.TERMINATE,
       {workspace: "w", instance: "instance", id: "bounded"}, 1000, function(_) done = true, function(e) {

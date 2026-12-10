@@ -8,6 +8,17 @@ import workspace.service.WorkspaceAgentPersistence;
 import workspace.service.WorkspaceAgentProtocol;
 import workspace.service.WorkspaceErrorCodes;
 
+private typedef WatchedSession = {
+ var revision:Int;
+ var dirty:Bool;
+ var sentAt:Float;
+}
+
+private typedef AgentWatcher = {
+ var connection:RpcConnection;
+ var sessions:Map<String, WatchedSession>;
+}
+
 /**
  * Workspace authorization, provider routing and resource limits; adapters own only their protocols.
  *
@@ -17,22 +28,28 @@ import workspace.service.WorkspaceErrorCodes;
  */
 @:access(haxeon.rpc.RpcConnection)
 class WorkspaceAgentService implements WorkspaceAgents {
+ /** Minimum spacing between CHANGED hints for the same watched session on one connection. */
+ public static inline final NOTIFY_MS:Float = 150.0;
+
  final workspace:String;
  final instance:String;
  final root:String;
  final factories:Array<AgentProviderFactory>;
+ final clock:Void->Float;
  /** Built providers, in the order of `factories`. */
  final providers:Array<LocalAgentProvider> = [];
  final registry:Map<String,LocalAgentProvider> = [];
  /** The provider of each saved session, read once at start. */
  final saved:Map<String,String> = [];
+ final watchers:Array<AgentWatcher> = [];
  final imageStorageIdentity:Null<String>;
  var staging:Null<AgentImageStaging>;
  public var status(get,never):String;
  function get_status():String return [for(provider in providers) provider.summary()].join("; ");
 
- public function new(workspace:String,instance:String,root:String,factories:Array<AgentProviderFactory>,?persistence:WorkspaceAgentPersistence, ?imageStorageIdentity:String) {
+ public function new(workspace:String,instance:String,root:String,factories:Array<AgentProviderFactory>,?persistence:WorkspaceAgentPersistence, ?imageStorageIdentity:String, ?clock:Void->Float) {
   this.workspace=workspace;this.instance=instance;this.root=root;this.factories=factories.copy();this.imageStorageIdentity=imageStorageIdentity;
+  this.clock = clock != null ? clock : function() return Sys.time() * 1000;
   var kinds:Map<String,Bool>=[];
   for(factory in factories) {
    if(factory.kind == null || factory.kind == "" || kinds.exists(factory.kind)) throw "Duplicate or invalid agent provider";
@@ -131,7 +148,36 @@ class WorkspaceAgentService implements WorkspaceAgents {
    var more=found.length>6;
    if(more) found.truncate(6);
    ctx.respond({instance:instance,root:root,records:found,status:status,
-    canMove:true,canRename:true,nativeRenameProviders:[for(p in providers) if(p.nativeNamingSupported()) p.driverKind()],providers:[for(f in factories) f.kind],next:more ? found[found.length-1].id : null});
+    canMove:true,canRename:true,nativeRenameProviders:[for(p in providers) if(p.nativeNamingSupported()) p.driverKind()],providers:[for(f in factories) f.kind],next:more ? found[found.length-1].id : null,notifications:true});
+  });
+  connection.register(WorkspaceAgentProtocol.WATCH,function(q,ctx) {
+   if(!allowed(q.workspace,q.instance,false)) {ctx.fail(Remote("unauthorized", "Agent watch denied", false));return;}
+   if(q.ids == null || q.ids.length > 32) {ctx.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid agent watch list", false));return;}
+   for(id in q.ids) if(id == null || id.length == 0 || id.length > 128) {
+    ctx.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid agent watch id", false));return;
+   }
+   if(q.ids.length == 0) {
+    removeWatcher(connection);
+    ctx.respond({watching:true,count:0});
+    return;
+   }
+   var existingWatcher = findWatcher(connection);
+   var watcher:AgentWatcher = existingWatcher != null ? existingWatcher : {connection:connection,sessions:[]};
+   if(existingWatcher == null) watchers.push(watcher);
+   var next:Map<String, WatchedSession> = [];
+   var count = 0;
+   for(id in q.ids) {
+    if(next.exists(id)) continue;
+    var existing = watcher.sessions.get(id);
+    if(existing != null) {
+     next.set(id,existing);
+    } else {
+     next.set(id,{revision:AgentViewChanges.revision(id),dirty:false,sentAt:-1000.0});
+    }
+    count++;
+   }
+   watcher.sessions = next;
+   ctx.respond({watching:true,count:count});
   });
   connection.register(WorkspaceAgentProtocol.CREATE,function(q,ctx) {
    if(!allowed(q.workspace,q.instance,true)) {ctx.fail(Remote("unauthorized", "Agent creation denied", false));return;}
@@ -160,6 +206,16 @@ class WorkspaceAgentService implements WorkspaceAgents {
     var paths = images().resolve(q.id, q.imageIds);
     if (paths == null) {ctx.fail(Remote("image_unavailable", "An image expired or is unavailable. Remove it and upload it again.", false));return;}
     (cast provider:CodexProvider).actionWithImages(q,ctx,paths,function(thread) return images().pin(q.id,thread,q.imageIds),function() images().unpin(q.id,q.imageIds)); return;
+   }
+   if(q.action == "read" && q.after == null) {
+    var watcher = findWatcher(connection);
+    if(watcher != null) {
+     var state = watcher.sessions.get(q.id);
+     if(state != null) {
+      state.revision = AgentViewChanges.revision(q.id);
+      state.dirty = false;
+     }
+    }
    }
    provider.action(q,ctx);
   }
@@ -318,7 +374,54 @@ class WorkspaceAgentService implements WorkspaceAgents {
      || record.state == "disconnected" || record.state == "reconnecting" || record.state == "reconnect-failed";
    return true;
   });
+  if(watchers.length > 0) pollWatchers();
  }
+ function findWatcher(connection:RpcConnection):Null<AgentWatcher> {
+  for(w in watchers) if(w.connection == connection) return w;
+  return null;
+ }
+ function removeWatcher(connection:RpcConnection):Void {
+  var i = watchers.length;
+  while(i-- > 0) if(watchers[i].connection == connection) watchers.splice(i,1);
+ }
+ function pollWatchers():Void {
+  var i = watchers.length;
+  while(i-- > 0) if(!watchers[i].connection.isOpen()) watchers.splice(i,1);
+  if(watchers.length == 0) return;
+  var now = clock();
+  for(w in watchers) {
+   if(!w.connection.isOpen()) continue;
+   for(id => state in w.sessions) {
+    var rev = AgentViewChanges.revision(id);
+    if(rev != state.revision) {
+     state.revision = rev;
+     state.dirty = true;
+    }
+    if(state.dirty && now - state.sentAt >= NOTIFY_MS) {
+     if(w.connection.notify(WorkspaceAgentProtocol.CHANGED,
+       {workspace:workspace,instance:instance,id:id,revision:state.revision}, WorkspaceAgentProtocol.encodeChange)) {
+      state.dirty = false;
+      state.sentAt = now;
+     }
+    }
+   }
+  }
+ }
+ /** Seconds until the earliest pending coalesced CHANGED notification, or -1.0 when none is pending. */
+ public function nextNotifyIn(nowMs:Float):Float {
+  var soonest:Float = -1.0;
+  for(w in watchers) {
+   if(!w.connection.isOpen()) continue;
+   for(state in w.sessions) {
+    if(!state.dirty) continue;
+    var remainingMs = NOTIFY_MS - (nowMs - state.sentAt);
+    var remainingSec = remainingMs <= 0.0 ? 0.0 : remainingMs / 1000.0;
+    if(soonest < 0.0 || remainingSec < soonest) soonest = remainingSec;
+   }
+  }
+  return soonest;
+ }
+ public function watcherCount():Int return watchers.length;
  public function groupIsEmpty(group:String):Bool {
   for(r in records()) if(r.group == group) return false;
   return true;
@@ -329,5 +432,5 @@ class WorkspaceAgentService implements WorkspaceAgents {
  public function updateActivityCount():Int {
   var count=0;for(p in providers) count+=p.updateActivityCount();return count;
  }
- public function dispose():Void {for(p in providers) p.dispose(); var made=staging; if(made != null) made.dispose();}
+ public function dispose():Void {watchers.truncate(0);for(p in providers) p.dispose(); var made=staging; if(made != null) made.dispose();}
 }

@@ -117,15 +117,17 @@ private class WorkspaceStreamConnector implements RpcConnector {
 	A paired machine as the device sees it (ADR 0005 section 4): the directory of the workspaces granted to this device,
 	and a way to open a stream to each. It dials the machine's channel through `channel` (a connector whose transport is
 	already Noise-authenticated, such as `DeviceRpcConnector`), runs the machine protocol on stream 0 under an RpcClient
-	(so it reconnects with backoff), reads DIRECTORY when connected and whenever CHANGED arrives (grants, names, a
-	service starting or stopping), and again every REFRESH_MS, which also finds a relay session that died unnoticed.
+	(so it reconnects with backoff), and reads DIRECTORY + SESSIONS when connected, whenever CHANGED arrives (grants,
+	names, a service starting or stopping), and on explicit refresh/foreground wake. When the machine negotiates
+	`MachineDirectoryProtocol.PUSH_CAPABILITY`, idle polling is disabled while healthy so cellular radios can enter DRX
+	sleep and Cloudflare Durable Objects can hibernate; legacy peers without it fall back to `REFRESH_MS`.
 
 	`openService(id, start)` makes the device's ServiceOpener for WorkspaceLink: it opens a stream to the workspace and
 	names the service exohost forwarded it to; its connector issues OPEN again on every reconnect, never starting the service. A reconnect of the channel ends
 	every stream, so the links above reconnect through OPEN again; nothing replays.
 **/
 class DeviceMachine {
-	/** Idle refresh interval (60 s so cellular radios can enter DRX sleep and Cloudflare DOs can hibernate). */
+	/** Fallback refresh interval for legacy machines without push capability, and retry interval after transient read errors. */
 	public static inline final REFRESH_MS = 60000.0;
 	static inline final CALL_TIMEOUT = 12000;
 	/** OPEN starts an idle workspace's service, which exohost gives ExohostServices.START_SECONDS (30 s); the answer gets more. */
@@ -144,8 +146,11 @@ class DeviceMachine {
 	/** The sessions of the readable running workspaces, from the machine's SESSIONS answer; null until the first one. */
 	public var sessions(default, null):Null<Array<workspace.sessions.SessionIndex.SessionEntry>> = null;
 	var readingSessions = false;
+	var sessionsDirty = false;
 	/** The terminal error code when the machine refused this device for good (revoked, bad identity); null otherwise. */
 	public var refusal(default, null):Null<String>;
+	/** True when the current connection negotiated push-based directory updates (disabling idle timer polling). */
+	public var pushEnabled(default, null):Bool = false;
 
 	final client:RpcClient;
 	final channel:RpcConnector;
@@ -155,7 +160,8 @@ class DeviceMachine {
 	var machineConnection:Null<RpcConnection>;
 	var reading = false;
 	var dirty = false;
-	var refreshAt:Float = 0;
+	/** Next scheduled poll timestamp in ms, or < 0 when idle push mode has no timer armed. */
+	var refreshAt:Float = -1.0;
 	var disposed = false;
 
 	public function new(channel:RpcConnector, relayId:String, clock:Void->Float, random:Void->Float, ?pump:Void->Void) {
@@ -163,17 +169,18 @@ class DeviceMachine {
 		this.channel = channel;
 		this.clock = clock;
 		this.pump = pump;
-		var capabilities = [MachineDirectoryProtocol.CAPABILITY];
+		var offered = [MachineDirectoryProtocol.CAPABILITY, MachineDirectoryProtocol.PUSH_CAPABILITY];
+		var required = [MachineDirectoryProtocol.CAPABILITY];
 		client = new RpcClient(new MachineStreamConnector(this, channel), new ClockTimeSource(clock), random,
-			new RpcPeerOptions("exosuit-editor/1", capabilities, capabilities, 12000, MachineStreamFrame.MAX_PAYLOAD, 16, 1048576),
-			function(connection, _, _) established(connection));
+			new RpcPeerOptions("exosuit-editor/1", offered, required, 12000, MachineStreamFrame.MAX_PAYLOAD, 16, 1048576),
+			function(connection, _, capabilities) established(connection, capabilities));
 	}
 
 	/** Triggers an immediate DIRECTORY + SESSIONS refresh when connected (e.g. explicit refresh or foreground wake). */
 	public function refresh():Void {
 		var connection = machineConnection;
 		if (!disposed && connection != null && connected()) {
-			refreshAt = clock();
+			refreshAt = -1.0;
 			read(connection);
 		}
 	}
@@ -198,8 +205,12 @@ class DeviceMachine {
 			channel.close();
 		if (machineConnection != null) {
 			machineConnection = null;
+			pushEnabled = false;
+			refreshAt = -1.0;
 			reading = false;
+			dirty = false;
 			readingSessions = false;
+			sessionsDirty = false;
 			revision++;
 		}
 	}
@@ -265,8 +276,14 @@ class DeviceMachine {
 		return next.machineStream();
 	}
 
-	function established(connection:RpcConnection):Void {
+	function established(connection:RpcConnection, capabilities:Array<String>):Void {
 		machineConnection = connection;
+		pushEnabled = capabilities != null && capabilities.indexOf(MachineDirectoryProtocol.PUSH_CAPABILITY) >= 0;
+		refreshAt = -1.0;
+		reading = false;
+		dirty = false;
+		readingSessions = false;
+		sessionsDirty = false;
 		refusal = null;
 		connection.onNotification(MachineDirectoryProtocol.CHANGED, MachineDirectoryProtocol.decodeChange, function(change) {
 			if (machineConnection != connection)
@@ -280,13 +297,16 @@ class DeviceMachine {
 
 	/** Reads SESSIONS after each directory read; an older machine without it leaves `sessions` null. */
 	function readSessions(connection:RpcConnection):Void {
-		if (readingSessions)
+		if (readingSessions) {
+			sessionsDirty = true;
 			return;
+		}
 		readingSessions = true;
+		sessionsDirty = false;
 		RpcCalls.call(connection, MachineDirectoryProtocol.SESSIONS, {machine: machineId}, CALL_TIMEOUT, function(value) {
-			readingSessions = false;
 			if (machineConnection != connection)
 				return;
+			readingSessions = false;
 			var listed:Array<workspace.sessions.SessionIndex.SessionEntry> = [];
 			for (entry in value.sessions)
 				listed.push({id: entry.id, name: entry.name, machineId: machineId == null ? "" : machineId, workspaceId: entry.workspace,
@@ -295,8 +315,14 @@ class DeviceMachine {
 					lastActive: entry.lastActive, last: entry.last});
 			sessions = listed;
 			revision++;
+			if (sessionsDirty)
+				readSessions(connection);
 		}, function(_) {
+			if (machineConnection != connection)
+				return;
 			readingSessions = false;
+			if (sessionsDirty)
+				readSessions(connection);
 		});
 	}
 
@@ -311,7 +337,7 @@ class DeviceMachine {
 			if (machineConnection != connection)
 				return;
 			reading = false;
-			refreshAt = clock() + REFRESH_MS;
+			refreshAt = pushEnabled ? -1.0 : clock() + REFRESH_MS;
 			// The first answer names the machine; it must be the one this device paired with, and every later answer the same one.
 			if (!answersFor(value, relayId, machineId)) {
 				error = "The machine answered for another machine id";
@@ -433,9 +459,14 @@ class DeviceMachine {
 		var connection = machineConnection;
 		if (connection != null && client.current() != connection) {
 			machineConnection = null;
+			pushEnabled = false;
+			refreshAt = -1.0;
 			reading = false;
+			dirty = false;
+			readingSessions = false;
+			sessionsDirty = false;
 			revision++;
-		} else if (connection != null && !reading && clock() >= refreshAt)
+		} else if (connection != null && !reading && refreshAt >= 0 && clock() >= refreshAt)
 			read(connection);
 	}
 
@@ -449,5 +480,11 @@ class DeviceMachine {
 		if (channel != null)
 			channel.close();
 		machineConnection = null;
+		pushEnabled = false;
+		refreshAt = -1.0;
+		reading = false;
+		dirty = false;
+		readingSessions = false;
+		sessionsDirty = false;
 	}
 }

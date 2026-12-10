@@ -59,5 +59,6 @@ class AgentContentStorageTest {
   rejected=false;try new WorkspaceSqliteStore(path,"other",seed,"/fixture") catch(_:Dynamic) rejected=true;
   require(rejected,"Content database accepted another workspace identity");
   Sys.println("PASS: SQLite response archive reopen, scope, UTF-8, quotas, legacy deletion and versioned v8 extension");
+  AgentContentCacheTest.run();
  }
 }

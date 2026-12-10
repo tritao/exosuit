@@ -36,6 +36,7 @@ class CommandBridge {
 	public static function install(target:UiCommandRegistry, source:CommandRegistry, keymap:Keymap, context:CommandContext):Void {
 		for (id in target.ids())
 			if (StringTools.startsWith(id, "exosuit.") && !source.contains(id.substring(8))) target.unregister(id);
+		var added:Array<Command> = [];
 		for (command in source.all()) {
 			if (layoutOnlyCommands.indexOf(command.name) >= 0 || duplicates.indexOf(command.name) >= 0) continue;
 			var name = command.name;
@@ -48,8 +49,9 @@ class CommandBridge {
 			}, shortcuts.length == 0 ? null : shortcuts[0], function() return source.isValid(name, context));
 			bridged.repeatable = ["doc:tab", "doc:indent", "doc:unindent", "doc:backspace", "doc:delete", "doc:newline"].indexOf(name) >= 0;
 			for (shortcut in shortcuts) bridged.addShortcut(shortcut);
-			target.register(bridged);
+			added.push(bridged);
 		}
+		if (added.length > 0) target.registerAll(added);
 		refreshShortcuts(target, source, keymap);
 	}
 

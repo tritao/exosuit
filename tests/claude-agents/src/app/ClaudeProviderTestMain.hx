@@ -243,6 +243,36 @@ class ClaudeProviderTestMain {
   require(callbacks==2,"Pending request limit was not enforced");
   t.close("Fixture shutdown");require(callbacks==34,"Control callbacks were lost or completed twice");
   t.close("Duplicate shutdown");require(callbacks==34,"Close completed callbacks twice");
+  // Reentrant timeout expiry: closing or issuing a new request inside a timeout callback must not double-complete or corrupt pending counts.
+  var reentrantClose=new workspace.provider.ClaudeTransport(silent),firstCount=0,secondCount=0,timedOutCount=0,closedCount=0,closedReentrant=false;
+  function onReentrantTimeout(r:language.JsonRpcResponse,which:Int):Void {
+   if(which==1) firstCount++; else secondCount++;
+   if(r.error == "Reentrant timeout close") closedCount++;
+   else {
+    require(r.error != null && r.error.indexOf("timed out")>=0,"Unexpected timeout error: "+r.error);
+    timedOutCount++;
+    if(!closedReentrant) {closedReentrant=true;reentrantClose.close("Reentrant timeout close");}
+   }
+  }
+  reentrantClose.request("initialize",{},0,function(r) onReentrantTimeout(r,1));
+  reentrantClose.request("set_model",{model:"fixture"},0,function(r) onReentrantTimeout(r,2));
+  reentrantClose.poll(60001);
+  reentrantClose.poll(60002);
+  require(firstCount==1 && secondCount==1 && timedOutCount==1 && closedCount==1,"Reentrant close during timeout completed callbacks incorrectly");
+  var reentrantReq=new workspace.provider.ClaudeTransport(silent),chained=0,followed=0;
+  reentrantReq.request("initialize",{},0,function(r) {
+   require(r.error != null,"Missing initial timeout");chained++;
+   reentrantReq.request("set_model",{model:"fixture"},60001,function(r2) {
+    require(r2.error != null,"Missing follow-up timeout");followed++;
+   });
+  });
+  reentrantReq.poll(60001);
+  require(chained==1 && followed==0,"Follow-up request timed out prematurely");
+  reentrantReq.poll(60002);
+  require(chained==1 && followed==0,"Initial timeout fired twice or follow-up expired early");
+  reentrantReq.poll(120002);
+  require(chained==1 && followed==1,"Follow-up request issued during timeout did not expire");
+  reentrantReq.close("Fixture shutdown");
   processes.release(silent);
   var silentQueue=processes.start(python,[script,"--session-id","11111111-1111-4111-a111-111111111111","--silent"],root);
   var bounded=new workspace.provider.ClaudeTransport(silentQueue);

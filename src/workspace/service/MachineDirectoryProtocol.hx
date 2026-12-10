@@ -105,6 +105,8 @@ import workspace.service.WorkspaceCatalogProtocol.WorkspaceRef;
 class MachineDirectoryProtocol {
 	public static inline final APPLICATION = "exosuit-machine/1";
 	public static inline final CAPABILITY = "machine.directory";
+	/** Advertised by exohost when CHANGED notifications cover all directory/grant/service/name updates so idle clients need not poll. */
+	public static inline final PUSH_CAPABILITY = "machine.directory.push";
 	public static inline final RUNNING = "running";
 	public static inline final IDLE = "idle";
 	/** Streams a device may hold open at once, the machine stream included. */

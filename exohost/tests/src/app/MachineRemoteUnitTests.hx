@@ -6,6 +6,7 @@ import haxeon.rpc.MessageTransport;
 import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcHandshake;
 import haxeon.rpc.RpcPeerOptions;
+import exohost.MachineCatalog;
 import exohost.remote.MachineDeviceSession;
 import exohost.remote.MachineDeviceStore;
 import exohost.remote.MachineRelayIds;
@@ -46,6 +47,8 @@ class MachineRemoteUnitTests {
 		relayCredentialMigration();
 		forwardedIntro();
 		machineDeviceSession();
+		pushCapabilityAndIdleSilence();
+		deleteWorkspaceRevisionMonotonic();
 		sessionsResponseFit();
 		streamMultiplexerFragmentationAndClose();
 		return failures;
@@ -426,6 +429,149 @@ class MachineRemoteUnitTests {
 		check(!session.isOpen(), "closing the session closes the channel");
 	}
 
+	/** Push capability negotiation, immediate CHANGED notifications on revision bumps, and zero notifications while idle. */
+	static function pushCapabilityAndIdleSilence():Void {
+		granted = ["w1" => MachineGrants.preset("read")];
+		revision = 10;
+		servicePipes = [];
+		var host = new FakeMachine();
+		var channel = MemoryTransport.pair();
+		var clock = function() return Sys.time() * 1000;
+		var session = new MachineDeviceSession("dev", channel.server, host, clock);
+		var streams = new StreamMultiplexer(channel.client);
+		var offered = [MachineDirectoryProtocol.CAPABILITY, MachineDirectoryProtocol.PUSH_CAPABILITY];
+		var options = new RpcPeerOptions("test/1", offered, [MachineDirectoryProtocol.CAPABILITY], 5000, 65000, 16, 400000);
+		var shake = RpcHandshake.client(streams.machineStream(), new ClockTimeSource(clock), options, offered);
+		var device:Null<RpcConnection> = null;
+		var negotiated:Array<String> = [];
+		function pump(until:Void->Bool):Bool {
+			var deadline = Sys.time() + 3;
+			while (!until() && Sys.time() < deadline) {
+				streams.poll();
+				session.poll();
+				if (device == null) {
+					shake.poll();
+					if (shake.isFinished()) {
+						device = shake.connection;
+						negotiated = shake.capabilities();
+					}
+				} else
+					device.poll(32, 400000);
+			}
+			return until();
+		}
+		check(pump(function() return device != null), "push-capable device completes machine handshake");
+		if (device == null) return;
+		check(negotiated.indexOf(MachineDirectoryProtocol.PUSH_CAPABILITY) >= 0,
+			"MachineDeviceSession negotiates machine.directory.push with push-capable clients");
+		var notifications:Array<Int> = [];
+		device.onNotification(MachineDirectoryProtocol.CHANGED, MachineDirectoryProtocol.decodeChange, function(change) {
+			notifications.push(change.revision);
+		});
+		var gotDir = false;
+		RpcCalls.call(device, MachineDirectoryProtocol.DIRECTORY, {machine: null}, 2000, function(_) gotDir = true, function(_) {});
+		check(pump(function() return gotDir), "initial DIRECTORY succeeds");
+		// Idle polling must emit zero CHANGED notifications.
+		for (_ in 0...60) {
+			streams.poll();
+			session.poll();
+			device.poll(32, 400000);
+		}
+		check(notifications.length == 0, "idle MachineDeviceSession emits zero CHANGED notifications");
+		// Revision bump pushes CHANGED immediately.
+		revision = 11;
+		check(pump(function() return notifications.length == 1 && notifications[0] == 11),
+			"revision bump immediately pushes CHANGED with new revision");
+		// Further idle ticks emit nothing more.
+		for (_ in 0...40) {
+			streams.poll();
+			session.poll();
+			device.poll(32, 400000);
+		}
+		check(notifications.length == 1, "no duplicate CHANGED notifications after revision is delivered");
+		session.close();
+		streams.close();
+	}
+
+	/** Deleting a granted revision==1 workspace (and renaming the machine) strictly bumps revision and pushes CHANGED. */
+	static function deleteWorkspaceRevisionMonotonic():Void {
+		var base = tempBase("exohost-rev-monotonic");
+		try {
+			sys.FileSystem.createDirectory(base);
+			var catalog = new MachineCatalog(haxe.io.Path.join([base, "machine.json"]));
+			var store = new MachineDeviceStore(haxe.io.Path.join([base, "machine-devices.json"]));
+			var key = Bytes.alloc(32);
+			key.set(0, 3);
+			store.saveDevice({deviceId: "dev", staticPublicKey: key, grants: [MachineDirectoryProtocol.CAPABILITY], revoked: false});
+			var ws = catalog.create("Alpha", []);
+			check(ws.revision == 1, "newly created workspace starts at revision 1");
+			var grantsMap = new Map<String, Array<String>>();
+			grantsMap.set(ws.id, MachineGrants.preset("read"));
+			store.setGrants("dev", grantsMap);
+			var host = new CatalogBackedMachine(catalog, store);
+			var channel = MemoryTransport.pair();
+			var clock = function() return Sys.time() * 1000;
+			var session = new MachineDeviceSession("dev", channel.server, host, clock);
+			var streams = new StreamMultiplexer(channel.client);
+			var offered = [MachineDirectoryProtocol.CAPABILITY, MachineDirectoryProtocol.PUSH_CAPABILITY];
+			var options = new RpcPeerOptions("test/1", offered, [MachineDirectoryProtocol.CAPABILITY], 5000, 65000, 16, 400000);
+			var shake = RpcHandshake.client(streams.machineStream(), new ClockTimeSource(clock), options, offered);
+			var device:Null<RpcConnection> = null;
+			function pump(until:Void->Bool):Bool {
+				var deadline = Sys.time() + 3;
+				while (!until() && Sys.time() < deadline) {
+					streams.poll();
+					session.poll();
+					if (device == null) {
+						shake.poll();
+						if (shake.isFinished()) device = shake.connection;
+					} else
+						device.poll(32, 400000);
+				}
+				return until();
+			}
+			check(pump(function() return device != null), "catalog-backed device completes handshake");
+			var conn = device;
+			if (conn == null) {
+				session.close();
+				streams.close();
+				try removeTree(base) catch (_:Dynamic) {}
+				return;
+			}
+			var changes:Array<Int> = [];
+			conn.onNotification(MachineDirectoryProtocol.CHANGED, MachineDirectoryProtocol.decodeChange, function(c) changes.push(c.revision));
+			var dir:Null<MachineDirectory> = null;
+			RpcCalls.call(conn, MachineDirectoryProtocol.DIRECTORY, {machine: null}, 2000, function(v) dir = v, function(_) {});
+			check(pump(function() return dir != null), "initial catalog-backed DIRECTORY succeeds");
+			var initialDir = dir;
+			check(initialDir != null && initialDir.workspaces.length == 1, "granted revision==1 workspace appears in directory");
+			var revBeforeDelete = host.revision();
+			var catalogRevBeforeDelete = catalog.revision;
+			// Exact sequence ExohostDaemon runs on workspace-delete: delete from catalog, then forgetWorkspace in remote store.
+			catalog.delete(ws.id);
+			host.workspaceDeleted(ws.id);
+			check(catalog.revision > catalogRevBeforeDelete, "MachineCatalog.delete strictly bumps catalog.revision");
+			check(host.revision() > revBeforeDelete, "deleting a granted revision==1 workspace strictly bumps host revision (no cancellation)");
+			check(pump(function() return changes.length == 1 && changes[0] == host.revision()),
+				"deleting a granted revision==1 workspace immediately pushes CHANGED");
+			dir = null;
+			RpcCalls.call(conn, MachineDirectoryProtocol.DIRECTORY, {machine: null}, 2000, function(v) dir = v, function(_) {});
+			check(pump(function() return dir != null), "post-delete DIRECTORY succeeds");
+			var afterDeleteDir = dir;
+			check(afterDeleteDir != null && afterDeleteDir.workspaces.length == 0, "deleted workspace is gone from directory");
+			// Renaming the machine also strictly bumps catalog.revision and pushes CHANGED.
+			var revBeforeRename = host.revision();
+			catalog.renameMachine("RenamedBox");
+			check(host.revision() > revBeforeRename, "MachineCatalog.renameMachine strictly bumps revision");
+			check(pump(function() return changes.length == 2 && changes[1] == host.revision()),
+				"renaming the machine immediately pushes CHANGED");
+			session.close();
+			streams.close();
+		} catch (error:Dynamic)
+			check(false, "deleteWorkspaceRevisionMonotonic: " + Std.string(error));
+		try removeTree(base) catch (_:Dynamic) {}
+	}
+
 	/** Oversized SESSIONS replies are bounded below MachineStreamFrame.MAX_PAYLOAD instead of throwing. */
 	static function sessionsResponseFit():Void {
 		var entries:Array<workspace.service.MachineDirectoryProtocol.MachineSessionEntry> = [];
@@ -538,4 +684,50 @@ private class FakeMachine implements MachineSessionHost {
 		MachineRemoteUnitTests.addPipe(pipe.client);
 		done(pipe.server, {endpoint: "", generation: StringTools.lpad("", "a", 32), root: "/w/" + workspace}, null);
 	}
+}
+
+/** Real MachineCatalog + MachineDeviceStore host mirror of MachineRemote.revision() for monotonic delete/rename tests. */
+private class CatalogBackedMachine implements MachineSessionHost {
+	final catalog:MachineCatalog;
+	final store:MachineDeviceStore;
+	var version:Int = 0;
+
+	public function new(catalog:MachineCatalog, store:MachineDeviceStore) {
+		this.catalog = catalog;
+		this.store = store;
+	}
+
+	public function workspaceDeleted(workspace:String):Void {
+		if (store.forgetWorkspace(workspace))
+			version++;
+	}
+
+	public function machineId():String
+		return catalog.state.id;
+
+	public function revision():Int
+		return version + catalog.revision;
+
+	public function grantsFor(deviceId:String, workspace:String):Null<Array<String>>
+		return store.grantsFor(deviceId, workspace);
+
+	public function directory(deviceId:String):MachineDirectory {
+		var listed:Array<workspace.service.MachineDirectoryProtocol.MachineWorkspaceEntry> = [];
+		for (entry in catalog.state.workspaces) {
+			var grants = store.grantsFor(deviceId, entry.id);
+			if (grants != null)
+				listed.push({workspace: entry.id, name: entry.name, status: MachineDirectoryProtocol.IDLE, grants: grants});
+		}
+		return {machine: catalog.state.id, name: catalog.state.name, revision: revision(), workspaces: listed, relay: null};
+	}
+
+	public function listSessions(deviceId:String):exohost.remote.DeferredReply {
+		var reply = new exohost.remote.DeferredReply();
+		reply.resolve({ok: true, sessions: [], unavailable: []});
+		return reply;
+	}
+
+	public function openService(deviceId:String, workspace:String, grants:Array<String>, start:Bool,
+			done:(Null<MessageTransport>, Null<workspace.client.OpenedService>, Null<String>) -> Void):Void
+		done(null, null, "workspace_unavailable");
 }

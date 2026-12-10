@@ -78,7 +78,11 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
   ctx.fail(Remote("unsupported_operation", "Session discovery is not supported by this provider", false));
  }
  public function driverKind():String return "pi";
- public function summary():String return "Pi: " + [for(s in sessions) true].length + " sessions";
+ public function summary():String {
+  var count = 0;
+  for(_ in sessions) count++;
+  return "Pi: " + count + " sessions";
+ }
  final directories:WorkspaceDirectories;
  final groups:Void->Array<WorkspaceGroup>;
  final processes:ProcessManager;
@@ -134,6 +138,7 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
    if(history == null || history.items.length == 0) return;
    var items=AgentTranscript.merge(history.items,s.conversation.snapshot());
    s.conversation=new AgentConversation("Pi",items,new AgentResponseArchive("pi",s.record.id,persistence),true,history.omitted);
+   AgentViewChanges.mark(s.record.id);
   } catch(_:Dynamic) {}
  }
  /** A message typed into a stopped session starts Pi again in the same conversation and is sent once it is ready. */
@@ -156,6 +161,7 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
    (cast s.record.replay:Array<AgentActivityItem>).shift();
   if(MessagePack.encode(s.record).length>16384) throw "Pi input state exceeds storage bound";
   if(persistence != null) try persistence.saveAgent(s.record) catch(e:Dynamic) {storageFailed=true;throw e;}
+  AgentViewChanges.mark(s.record.id);
  }
  function view(s:PiSession,?before:Int):AgentView {
   var pending:Array<AgentRequest>=[for(id=>d in s.dialogs) {id:id,method:d.method == "confirm" ? "item/commandExecution/requestApproval" : "item/tool/requestUserInput",
@@ -185,6 +191,7 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
   if(t != null) t.close(reason);
   if(s.process != null) {processes.release(s.process);s.process=null;}
   try save(s) catch(_:Dynamic) {}
+  AgentViewChanges.mark(s.record.id);
  }
  function request(s:PiSession,method:String,params:Dynamic,done:Dynamic->Void):Void {
   var t=s.transport;if(t == null) return;
@@ -196,17 +203,18 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
  }
  function refreshCommands(s:PiSession):Void {
   var t=s.transport;if(t == null || s.commandsLoading) return;
-  s.commandsLoading=true;s.commandsError=null;
+  s.commandsLoading=true;s.commandsError=null;AgentViewChanges.mark(s.record.id);
   t.request("get_commands",{},clock(),function(r) {
    if(s.transport != t) return;
    s.commandsLoading=false;
-   if(r.error != null) {s.commandsError="Pi command discovery failed: "+r.error;return;}
+   if(r.error != null) {s.commandsError="Pi command discovery failed: "+r.error;AgentViewChanges.mark(s.record.id);return;}
    try s.commands=PiCommands.parse(r.result) catch(e:Dynamic) s.commandsError=Std.string(e);
+   AgentViewChanges.mark(s.record.id);
   });
  }
  function launch(s:PiSession):Void {
   if(s.transport != null) return;
-  if(s.broken != null) {s.error=s.broken;return;}
+  if(s.broken != null) {s.error=s.broken;AgentViewChanges.mark(s.record.id);return;}
   importTranscript(s);
   if(s.record.thread != "" && !FileSystem.exists(s.record.thread) && s.record.nativeSessionRequired == true) {fail(s,"Pi session file is missing; refusing to create a replacement conversation");return;}
   try {
@@ -216,7 +224,7 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
    if(!FileSystem.exists(extension) || File.getContent(extension) != source) File.saveContent(extension,source);
    var args=prefix.concat(["--mode","rpc","--extension",extension]);
    if(s.record.thread != "") args=args.concat(["--session",s.record.thread]);
-   s.record.state="reconnecting";s.error=null;s.policyReady=false;
+   s.record.state="reconnecting";s.error=null;s.policyReady=false;AgentViewChanges.mark(s.record.id);
    s.process=processes.start(executable,args,s.record.cwd);
    var t=new PiTransport(s.process);s.transport=t;
    t.notification=function(type,v) event(s,type,v);
@@ -246,7 +254,7 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
       var waiting=s.resumePrompt;s.resumePrompt=null;
       if(waiting != null) {
        if(!s.busy && !s.dialogs.keys().hasNext()) startRun(s,waiting);
-       else {s.error="Your message was not sent: Pi was waiting for an answer when it became ready. Send it again.";}
+       else {s.error="Your message was not sent: Pi was waiting for an answer when it became ready. Send it again.";AgentViewChanges.mark(s.record.id);}
       }
      }
      function thinking():Void {
@@ -278,7 +286,8 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
   request(s,"get_state",{},function(state) {
    if(str(state,"sessionFile") != s.record.thread) {fail(s,"Pi changed its native conversation unexpectedly");return;}
    var model=Reflect.field(state,"model");
-   s.currentModel=str(model,"provider")+"/"+str(model,"id");s.currentEffort=str(state,"thinkingLevel");done();
+   s.currentModel=str(model,"provider")+"/"+str(model,"id");s.currentEffort=str(state,"thinkingLevel");
+   AgentViewChanges.mark(s.record.id);done();
   });
  }
  function setModel(s:PiSession,model:String,done:Void->Void):Void {
@@ -307,7 +316,9 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
    s.conversation.put("notice-"+(++s.serial),s.record.turn == null ? "session" : s.record.turn,"system","Pi",str(v,"message"),"","completed");return;
   }
   if(method != "confirm" && method != "select" && method != "input" && method != "editor") return;
-  if(!valid(nativeId,256) || [for(_ in s.dialogs) true].length >= 16) {fail(s,"Invalid or excessive Pi dialogs");return;}
+  var dialogCount = 0;
+  for(_ in s.dialogs) dialogCount++;
+  if(!valid(nativeId,256) || dialogCount >= 16) {fail(s,"Invalid or excessive Pi dialogs");return;}
   var detail=str(v,"title")+"\n"+str(v,"message"),options:Array<String>=[],raw:Dynamic=Reflect.field(v,"options");
   if(method == "input") detail += "\n"+str(v,"placeholder");
   if(method == "editor") detail += "\n"+str(v,"prefill");
@@ -325,6 +336,7 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
   var expires=Std.isOfType(timeout,Float) && timeout != 0 ? clock()+Math.max(0,timeout) : Math.POSITIVE_INFINITY;
   s.dialogs.set(id,{nativeId:nativeId,method:method,detail:detail.substring(0,2048),reviewable:detail.length<=2048,options:options,expires:expires});
   s.record.state="needs-attention";
+  AgentViewChanges.mark(s.record.id);
  }
  function settle(s:PiSession):Void {
   if(!s.busy || s.pendingPrompts!=0 || !s.settled || s.settling || s.dialogs.keys().hasNext() || s.inputs.hasNativeOperation()) return;
@@ -412,6 +424,7 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
    }
   }
   s.nativePending=result;s.nativeKnown=true;
+  AgentViewChanges.mark(s.record.id);
   if(result.length==0) {
    s.inputs.nativeEmpty();
    try save(s) catch(_:Dynamic) fail(s,"Pi queue state could not be saved");
@@ -480,7 +493,7 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
  function event(s:PiSession,type:String,v:Dynamic):Void {
   if(type == "queue_update") {nativeQueue(s,v);return;}
   if(type == "extension_ui_request") {dialog(s,v);return;}
-  if(type == "extension_error") {s.error="Pi extension failed: "+str(v,"error");return;}
+  if(type == "extension_error") {s.error="Pi extension failed: "+str(v,"error");AgentViewChanges.mark(s.record.id);return;}
   var turn=s.record.turn;if(turn == null) return;
   switch(type) {
    case "agent_start": s.revision++;s.settled=false;
@@ -500,7 +513,7 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
     }
    case "message_end":
     var m=Reflect.field(v,"message");
-    if(str(m,"role") == "assistant" && str(m,"stopReason") == "error") s.error=str(m,"errorMessage");
+    if(str(m,"role") == "assistant" && str(m,"stopReason") == "error") {s.error=str(m,"errorMessage");AgentViewChanges.mark(s.record.id);}
    case "tool_execution_start", "tool_execution_update", "tool_execution_end":
     var id=str(v,"toolCallId");if(!valid(id,256)) {fail(s,"Invalid Pi tool identity");return;}
     var output=Reflect.field(v,type == "tool_execution_update" ? "partialResult" : "result");
@@ -520,8 +533,17 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
    var t=s.transport;
    if(t != null) {
     t.poll(clock());if(t.failure != null && s.transport == t) fail(s,t.failure);
-    for(id in [for(id=>d in s.dialogs) if(clock() >= d.expires) id]) s.dialogs.remove(id);
-    if(s.ready && s.record.state == "needs-attention" && !s.dialogs.keys().hasNext()) s.record.state=s.busy ? "working" : "idle";
+    var expired:Null<Array<String>> = null;
+    for(id=>d in s.dialogs) {
+     if(clock() >= d.expires) {
+      if(expired == null) expired = [];
+      expired.push(id);
+     }
+    }
+    var dialogsChanged = false;
+    if(expired != null) {for(id in expired) s.dialogs.remove(id); dialogsChanged = true;}
+    if(s.ready && s.record.state == "needs-attention" && !s.dialogs.keys().hasNext()) {s.record.state=s.busy ? "working" : "idle"; dialogsChanged = true;}
+    if(dialogsChanged) AgentViewChanges.mark(s.record.id);
     drain(s);
    }
   }
@@ -591,12 +613,12 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
    if(s.busy || s.dialogs.keys().hasNext() || s.inputs.pending().length>0) {error(WorkspaceErrorCodes.AGENT_BUSY, "Stop Pi and remove its pending inputs before removing this session");return;}
    var result=view(s);
    try {if(persistence != null) persistence.removeAgent(q.id);} catch(_:Dynamic) {storageFailed=true;error("storage_unavailable","Pi removal failed");return;}
-   if(s.process != null) processes.release(s.process);sessions.remove(q.id);ctx.respond(result);return;
+   if(s.process != null) processes.release(s.process);sessions.remove(q.id);AgentViewChanges.forget(q.id);ctx.respond(result);return;
   }
   if(q.action == "prompt" && promptResumes(s)) {
    if(q.text==null || q.text.length>8192 || StringTools.trim(q.text)=="") {error(WorkspaceErrorCodes.INVALID_INPUT, "A message of at most 8192 bytes is required");return;}
    if(q.imageIds!=null && q.imageIds.length>0) {error(WorkspaceErrorCodes.AGENT_DISCONNECTED, "Resume this Pi session before sending images");return;}
-   s.resumePrompt=q.text;launch(s);ctx.respond(view(s));return;
+   s.resumePrompt=q.text;launch(s);AgentViewChanges.mark(s.record.id);ctx.respond(view(s));return;
   }
   var t=s.transport;
   if(t == null) {error(WorkspaceErrorCodes.AGENT_DISCONNECTED, "Explicitly resume this Pi session before sending requests");return;}
@@ -613,6 +635,7 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
    } else {error(WorkspaceErrorCodes.INVALID_INPUT, "Unsupported Pi dialog response");return;}
    if(!t.send(response)) {error("backpressure","Pi response was not queued");return;}
    s.dialogs.remove(q.request);s.record.state=s.dialogs.keys().hasNext() ? "needs-attention" : s.busy ? "working" : s.ready ? "idle" : "reconnecting";
+   AgentViewChanges.mark(s.record.id);
    ctx.respond(view(s));return;
   }
   if(q.action == "stop") {
@@ -641,7 +664,7 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
    if(s.busy || s.dialogs.keys().hasNext()) {error(WorkspaceErrorCodes.AGENT_BUSY, "Wait for Pi to finish");return;}
    var model=q.model == null ? s.currentModel : q.model;
    if(model == null || !modelId(model) || !effortSupported(s,model,q.effort)) {error(WorkspaceErrorCodes.INVALID_INPUT, "Unsupported Pi model or thinking level");return;}
-   s.busy=true;s.record.state="reconnecting";
+   s.busy=true;s.record.state="reconnecting";AgentViewChanges.mark(s.record.id);
    function done():Void {
     s.busy=false;s.record.state="idle";
     try save(s) catch(_:Dynamic) fail(s,"Pi settings could not be saved");
@@ -667,7 +690,15 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
   if(!startRun(s,q.text,null,q.imageIds,directTurn)) {error("image_unavailable","Pi input could not be prepared");return;}
   ctx.respond(view(s));
  }
- public function activeCount():Int return [for(s in sessions) if(s.busy || s.dialogs.keys().hasNext() || (s.inputs.next()!=null && s.record.queuePaused!=true)) true].length;
- public function updateActivityCount():Int return [for(s in sessions) if(s.transport != null) true].length;
+ public function activeCount():Int {
+  var n = 0;
+  for(s in sessions) if(s.busy || s.dialogs.keys().hasNext() || (s.inputs.next()!=null && s.record.queuePaused!=true)) n++;
+  return n;
+ }
+ public function updateActivityCount():Int {
+  var n = 0;
+  for(s in sessions) if(s.transport != null) n++;
+  return n;
+ }
  public function dispose():Void {for(s in sessions) if(s.transport != null) fail(s,"Workspace daemon closed; explicitly resume Pi");}
 }

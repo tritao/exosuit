@@ -37,6 +37,7 @@
 #define REQUEST_CAPACITY (256 * 1024)
 #define FRAME_HAS_REQUEST_BIT 0x40000000
 #define FRAME_WAKE_MASK 0x3FFFFFFF
+#define FRAME_WAKE_IDLE 0x3FFFFFFF
 
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
 static hl_runtime_module *module;
@@ -44,6 +45,7 @@ static int entries[ENTRY_COUNT] = {-1, -1, -1, -1};
 static int hooks[2] = {-1, -1};
 static int runtime_ready;
 static vbyte *request_buffer;
+static vdynamic *request_buffer_box;
 static vdynamic *frame_time_box;
 static int maybe_has_request = 1;
 static char last_error[1024];
@@ -517,7 +519,8 @@ JNIEXPORT jlong JNICALL Java_com_exosuit_mobile_HaxeonRuntime_frame(JNIEnv *env,
             answer = -1;
         } else {
             maybe_has_request = (code & FRAME_HAS_REQUEST_BIT) != 0 ? 1 : 0;
-            answer = (jlong)(code & FRAME_WAKE_MASK);
+            int wake = code & FRAME_WAKE_MASK;
+            answer = wake == FRAME_WAKE_IDLE ? -1 : (jlong)wake;
         }
         leave_hl_thread(registered, was_ui);
     }
@@ -577,14 +580,16 @@ JNIEXPORT jbyteArray JNICALL Java_com_exosuit_mobile_HaxeonRuntime_takeRequest(J
             request_buffer = hl_alloc_bytes(REQUEST_CAPACITY);
             hl_add_root(&request_buffer);
         }
+        if (!request_buffer_box) {
+            request_buffer_box = hl_alloc_dynamic(&hlt_bytes);
+            hl_add_root(&request_buffer_box);
+            request_buffer_box->v.bytes = request_buffer;
+        }
         request_buffer[0] = (vbyte)(REQUEST_CAPACITY >> 24); request_buffer[1] = (vbyte)(REQUEST_CAPACITY >> 16);
         request_buffer[2] = (vbyte)(REQUEST_CAPACITY >> 8); request_buffer[3] = (vbyte)REQUEST_CAPACITY;
-        vdynamic *box = hl_alloc_dynamic(&hlt_bytes);
-        hl_add_root(&box);
-        box->v.bytes = request_buffer;
         vdynamic *exception = NULL;
         int length = 0;
-        hl_runtime_status status = hl_runtime_module_call_i32_object(module, entries[ENTRY_REQUEST], box, &length, &exception);
+        hl_runtime_status status = hl_runtime_module_call_i32_object(module, entries[ENTRY_REQUEST], request_buffer_box, &length, &exception);
         if (status != HL_RUNTIME_OK) {
             record_hl_failure("UiBridge.takeHostRequest", status, exception);
             maybe_has_request = 0;
@@ -595,7 +600,6 @@ JNIEXPORT jbyteArray JNICALL Java_com_exosuit_mobile_HaxeonRuntime_takeRequest(J
         } else {
             maybe_has_request = 0;
         }
-        hl_remove_root(&box);
         leave_hl_thread(registered, was_ui);
     }
     pthread_mutex_unlock(&lock);

@@ -286,13 +286,21 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
   }
   /** Lets go of the journal of every ended terminal that no view read for UNLOAD_SECONDS. */
   function unloadEnded(now:Float):Void {
-    for (id in [for (id in terminals.keys()) id]) {
-      var t = terminals.get(id);
+    var toUnload:Null<Array<String>> = null;
+    for (id => t in terminals) {
       if (t.state == "running" || t.state == "starting" || !catalog.exists(id) || t.waiting.length > 0
           || now - t.used < unloadSeconds || snapshotPages.holds(id)) continue;
-      unloaded.set(id, {cursor: t.replay.endCursor, offset: t.replay.endOffset});
-      if (t.backend != null) { t.backend.close(); t.backend = null; }
-      terminals.remove(id);
+      if (toUnload == null) toUnload = [];
+      toUnload.push(id);
+    }
+    if (toUnload != null) {
+      for (id in toUnload) {
+        var t = terminals.get(id);
+        if (t == null) continue;
+        unloaded.set(id, {cursor: t.replay.endCursor, offset: t.replay.endOffset});
+        if (t.backend != null) { t.backend.close(); t.backend = null; }
+        terminals.remove(id);
+      }
     }
   }
   /**
@@ -303,7 +311,12 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     if (adoptChecksLeft <= 0 || now < nextAdoptCheck) return;
     adoptChecksLeft--;
     nextAdoptCheck = now + ADOPT_RETRY_SECONDS;
-    for (record in [for (r in catalog) if (r.state == "lost") r]) if (hosts.hostRuns(record.id)) adoptRecord(record);
+    var lost:Null<Array<TerminalRecord>> = null;
+    for (r in catalog) if (r.state == "lost") {
+      if (lost == null) lost = [];
+      lost.push(r);
+    }
+    if (lost != null) for (record in lost) if (hosts.hostRuns(record.id)) adoptRecord(record);
   }
 
   public function snapshot():TerminalCatalog {
@@ -441,9 +454,10 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
 
   /** Answers the views waiting for a terminal whose host will not send its screen any more. */
   function answerWaiting(t:RuntimeTerminal):Void {
+    t.history = null;
+    if (t.waiting.length == 0) return;
     var waiting = t.waiting.copy();
     t.waiting.truncate(0);
-    t.history = null;
     for (request in waiting) answerFromLastScreen(t, request);
   }
 
@@ -589,8 +603,15 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     connection.register(WorkspaceTerminalProtocol.UNWATCH, function(r, c) {
       if (!read) { c.fail(error("unauthorized")); return; }
       if (!valid(r.workspace, r.instance, r.id)) { c.fail(error("invalid_request")); return; }
-      for (watch in watchers.copy())
-        if (watch.connection == connection && watch.id == r.id) watchers.remove(watch);
+      var keep = 0;
+      for (i in 0...watchers.length) {
+        var watch = watchers[i];
+        if (watch.connection != connection || watch.id != r.id) {
+          if (keep != i) watchers[keep] = watch;
+          keep++;
+        }
+      }
+      if (keep < watchers.length) watchers.truncate(keep);
       c.respond(r);
     });
     connection.register(WorkspaceTerminalProtocol.OPEN, function(r, c) {
@@ -631,7 +652,9 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
           record.state = "starting";
           record.revision += 1;
         } else {
-          if ([for (_ in catalog) 1].length >= 256) {
+          var catalogCount = 0;
+          for (_ in catalog) catalogCount++;
+          if (catalogCount >= 256) {
             c.fail(error("catalog_limit"));
             return;
           }
@@ -971,36 +994,78 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       if (watch.connection == connection && watch.id == id) watch.notified = false;
   }
   function notifyChanges():Void {
+    if (watchers.length == 0) return;
     var now = Sys.time();
-    for (watch in watchers.copy()) {
+    var toNotify:Null<Array<{connection:RpcConnection, id:String}>> = null;
+    var keep = 0;
+    for (i in 0...watchers.length) {
+      var watch = watchers[i];
       var connection = watch.connection;
-      if (!connection.isOpen()) { watchers.remove(watch); continue; }
+      if (!connection.isOpen()) continue;
       var t = terminals.get(watch.id);
       // Letting go of an ended terminal changes nothing a view shows: its watch stays, quiet.
-      if (t == null && unloaded.exists(watch.id)) continue;
+      if (t == null && unloaded.exists(watch.id)) {
+        if (keep != i) watchers[keep] = watch;
+        keep++;
+        continue;
+      }
       var stamp = t == null ? "missing" : changeStamp(t, connection);
-      if (stamp == watch.stamp) continue;
+      if (stamp == watch.stamp) {
+        if (keep != i) watchers[keep] = watch;
+        keep++;
+        continue;
+      }
       var controlNow = t == null ? "missing" : controlStamp(t, connection);
       var controlChanged = controlNow != watch.controlStamp;
       // One unanswered CHANGED per view, except control ownership transitions which must repaint immediately.
-      if (watch.paced && !controlChanged && watch.notified && now >= watch.notifiedAt && now - watch.notifiedAt < PACED_RENOTIFY_SECONDS) continue;
+      if (watch.paced && !controlChanged && watch.notified && now >= watch.notifiedAt && now - watch.notifiedAt < PACED_RENOTIFY_SECONDS) {
+        if (keep != i) watchers[keep] = watch;
+        keep++;
+        continue;
+      }
       watch.stamp = stamp;
       watch.controlStamp = controlNow;
       watch.notified = true;
       watch.notifiedAt = now;
-      connection.notify(WorkspaceTerminalProtocol.CHANGED,
-        {workspace:workspace, instance:instance, id:watch.id}, WorkspaceTerminalProtocol.encodeChange);
-      if (t == null) watchers.remove(watch);
+      if (toNotify == null) toNotify = [];
+      toNotify.push({connection: connection, id: watch.id});
+      if (t != null) {
+        if (keep != i) watchers[keep] = watch;
+        keep++;
+      }
+    }
+    if (keep < watchers.length) watchers.truncate(keep);
+    if (toNotify != null) {
+      for (item in toNotify)
+        if (item.connection.isOpen())
+          item.connection.notify(WorkspaceTerminalProtocol.CHANGED,
+            {workspace:workspace, instance:instance, id:item.id}, WorkspaceTerminalProtocol.encodeChange);
     }
   }
   public function poll():Void {
-    for (id in [for (id in controllers.keys()) id]) controller(id);
+    var closedControllers:Null<Array<String>> = null;
+    for (id => owner in controllers) {
+      if (!owner.isOpen()) {
+        if (closedControllers == null) closedControllers = [];
+        closedControllers.push(id);
+      }
+    }
+    if (closedControllers != null) for (id in closedControllers) clearController(id);
     var now = Sys.time();
     snapshotPages.prune(now);
-    for (t in [for (t in terminals) t]) {
+    for (t in terminals) {
       // A view that stopped waiting (its call expired or its connection closed) is not answered.
-      for (request in t.waiting.copy())
-        if (!request.connection.isOpen() || request.context.isCancelled()) t.waiting.remove(request);
+      if (t.waiting.length > 0) {
+        var keep = 0;
+        for (i in 0...t.waiting.length) {
+          var request = t.waiting[i];
+          if (request.connection.isOpen() && !request.context.isCancelled()) {
+            if (keep != i) t.waiting[keep] = request;
+            keep++;
+          }
+        }
+        if (keep < t.waiting.length) t.waiting.truncate(keep);
+      }
       var backend = t.backend;
       if (t.state != "running" || backend == null) continue;
       try backend.pollEvents(function(event) {
@@ -1023,11 +1088,14 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         } else if (event.kind == "history") {
           t.history = event.data;
         } else if (event.kind == "snapshot") {
-          var history = t.history == null ? Bytes.alloc(0) : t.history;
+          var rawHistory = t.history;
           t.history = null;
-          var waiting = t.waiting.copy();
-          t.waiting.truncate(0);
-          for (request in waiting) answerSnapshot(t, request, history, event.data);
+          if (t.waiting.length > 0) {
+            var history = rawHistory == null ? Bytes.alloc(0) : rawHistory;
+            var waiting = t.waiting.copy();
+            t.waiting.truncate(0);
+            for (request in waiting) answerSnapshot(t, request, history, event.data);
+          }
         }
       }) catch (failure:Dynamic) {
         // The fault is this service's: the program is not ended for it. The host keeps it and it is taken back later.

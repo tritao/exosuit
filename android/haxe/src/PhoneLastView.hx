@@ -37,6 +37,8 @@ class PhoneLastView {
 	var savedControlling = false;
 	var terminalShown = false;
 	var holdUntilOpen = false;
+	/** Reused scratch list for terminal lookups so polling allocates no temporary arrays. */
+	final terminalTabs:Array<ui.UiTerminalTab> = [];
 
 	public function new(filesRoot:String, remote:RemoteViewSource, app:ExosuitApp, clock:Void->Float) {
 		this.path = filesRoot + "/last-view.json";
@@ -66,17 +68,19 @@ class PhoneLastView {
 	}
 
 	public function poll():Void {
-		releaseKeyboard();
+		var phoneShell = app.isPhoneShell();
+		var focused = phoneShell ? app.focusedShellView() : null;
+		var focusedPane = focused != null ? terminalPane(focused) : null;
+		releaseKeyboard(phoneShell, focusedPane);
 		if (pending != null) restore();
-		else save();
+		else save(phoneShell, focused, focusedPane);
 	}
 
 	/** Closing the terminal view must close the soft keyboard: the terminal's blur does not run when its view leaves the tree. */
-	function releaseKeyboard():Void {
+	function releaseKeyboard(phoneShell:Bool, focusedPane:Null<ui.TerminalPane>):Void {
 		var shown = false;
-		if (app.isPhoneShell()) {
-			var focused = app.focusedShellView();
-			shown = focused != null && terminalPane(focused) != null;
+		if (phoneShell) {
+			shown = focusedPane != null;
 		} else {
 			var tab = app.host.activeTab();
 			shown = tab != null && UiEditorTabs.terminal(tab) != null && !app.sidebar.visible;
@@ -100,9 +104,14 @@ class PhoneLastView {
 	/** The pane of an open workspace terminal, wherever it is shown: an editor tab, or the terminal panel when the Workbench
 	    was not the sidebar's page as it opened. */
 	function terminalPane(id:String):Null<ui.TerminalPane> {
-		for (tab in app.host.allTerminalTabs())
-			if (tab.remote && !tab.disposed && tab.resourceId == id && Std.isOfType(tab.panel, ui.TerminalPane)) return cast tab.panel;
-		return null;
+		var found:Null<ui.TerminalPane> = null;
+		for (tab in app.host.collectTerminalTabs(terminalTabs))
+			if (tab.remote && !tab.disposed && tab.resourceId == id && Std.isOfType(tab.panel, ui.TerminalPane)) {
+				found = cast tab.panel;
+				break;
+			}
+		terminalTabs.truncate(0);
+		return found;
 	}
 
 	function restore():Void {
@@ -144,7 +153,7 @@ class PhoneLastView {
 		} else give_up();
 	}
 
-	function save():Void {
+	function save(phoneShell:Bool, focused:Null<String>, focusedPane:Null<ui.TerminalPane>):Void {
 		var open = remote.openView();
 		if (holdUntilOpen) {
 			if (open == null) return;
@@ -155,14 +164,12 @@ class PhoneLastView {
 		var workspace:Null<String> = open != null ? open.workspace : null;
 		var kind = "", id = "", controlling = false;
 		if (open != null) {
-			if (app.isPhoneShell()) {
-				var focused = app.focusedShellView();
+			if (phoneShell) {
 				if (focused != null) {
-					var pane = terminalPane(focused);
-					if (pane != null) {
+					if (focusedPane != null) {
 						kind = "terminal";
 						id = focused;
-						controlling = pane.controlling() || pane.controlOfferOpen();
+						controlling = focusedPane.controlling() || focusedPane.controlOfferOpen();
 					} else {
 						for (editorPane in app.host.panes) for (item in editorPane.items) {
 							var agent = UiEditorTabs.agent(item);

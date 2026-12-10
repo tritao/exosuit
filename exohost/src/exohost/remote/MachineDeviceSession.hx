@@ -86,7 +86,8 @@ class MachineDeviceSession {
 		this.mux = new StreamMultiplexer(secure);
 		this.host = host;
 		this.clock = clock;
-		var options = new RpcPeerOptions(MachineDirectoryProtocol.APPLICATION, [MachineDirectoryProtocol.CAPABILITY], [], 30000,
+		var options = new RpcPeerOptions(MachineDirectoryProtocol.APPLICATION,
+			[MachineDirectoryProtocol.CAPABILITY, MachineDirectoryProtocol.PUSH_CAPABILITY], [], 30000,
 			MachineStreamFrame.MAX_PAYLOAD, 16, 4 * MachineStreamFrame.MAX_PAYLOAD);
 		handshake = RpcHandshake.server(mux.machineStream(), new ClockTimeSource(clock), options);
 		shownRevision = host.revision();
@@ -151,8 +152,8 @@ class MachineDeviceSession {
 		answerSessions();
 		var revision = host.revision();
 		if (revision != shownRevision && current != null) {
-			shownRevision = revision;
-			current.notify(MachineDirectoryProtocol.CHANGED, {revision: revision}, MachineDirectoryProtocol.encodeChange);
+			if (current.notify(MachineDirectoryProtocol.CHANGED, {revision: revision}, MachineDirectoryProtocol.encodeChange))
+				shownRevision = revision;
 		}
 	}
 

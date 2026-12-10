@@ -12,9 +12,10 @@ class CodexConversation {
   var historyRevision:Int = 0;
   final incarnation:String = AgentHistoryEpoch.create();
   final imageIdentity:Null<(String,String,String)->Null<String>>;
+  final sessionId:Null<String>;
   public function epoch():String return incarnation + "-" + historyRevision;
 
-  public function new(?imageIdentity:(String,String,String)->Null<String>) { cacheId = ++nextCacheId; this.imageIdentity=imageIdentity; }
+  public function new(?imageIdentity:(String,String,String)->Null<String>, ?sessionId:String) { cacheId = ++nextCacheId; this.imageIdentity=imageIdentity; this.sessionId=sessionId; }
   function cacheKey(turn:String, id:String):String return cacheId + ":" + turn.length + ":" + turn + id;
   public function content(turn:String, id:String, token:String, offset:Int):Null<AgentContentChunk> {
     var entry = find(turn,id);
@@ -41,8 +42,10 @@ class CodexConversation {
     return end > PAGE_ITEMS ? epoch() + ":" + (CodexHistoryPages.CURSOR_BASE + end - PAGE_ITEMS) : null;
   }
   public function finish(turn:String, state:String):Void {
+    var changed = false;
     for (entry in entries)
-      if (entry.turn == turn && entry.state == "inProgress") entry.state = state;
+      if (entry.turn == turn && entry.state == "inProgress") { entry.state = state; changed = true; }
+    if (changed) AgentViewChanges.mark(sessionId);
   }
   public function historyBaseline():Array<String> return [for (entry in entries) entry.turn + ":" + entry.id];
 
@@ -199,6 +202,7 @@ class CodexConversation {
     bounded(entry);
     if (existing == null) entries.push(entry);
     else entries[entries.indexOf(existing)] = entry;
+    AgentViewChanges.mark(sessionId);
   }
 
   public function delta(turn:String, id:String, kind:String, text:String):Void {
@@ -214,6 +218,7 @@ class CodexConversation {
       entry.text += text;
     }
     bounded(entry);
+    AgentViewChanges.mark(sessionId);
   }
 
   public function history(data:Array<Dynamic>, ?activeTurn:String, ?baseline:Array<String>):Void {
@@ -235,5 +240,6 @@ class CodexConversation {
     }
     for (old in previous) if (find(old.turn,
       old.id) == null && (baseline.indexOf(old.turn + ":" + old.id) < 0 || old.state == "inProgress")) entries.push(old);
+    AgentViewChanges.mark(sessionId);
   }
 }

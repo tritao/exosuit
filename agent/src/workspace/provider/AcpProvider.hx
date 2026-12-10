@@ -350,6 +350,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			storageFailed = true;
 			throw e;
 		}
+		AgentViewChanges.mark(s.record.id);
 	}
 
 	function view(s:AcpSession, ?before:Int):AgentView {
@@ -412,6 +413,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			s.process = null;
 		}
 		try save(s) catch (_:Dynamic) {}
+		AgentViewChanges.mark(s.record.id);
 	}
 
 	static function initializeParams():Dynamic return {
@@ -661,7 +663,10 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			if (waiting != null) {
 				s.queued = null;
 				var problem = deliver(s, waiting);
-				if (problem != null) s.error = "Your message was not sent: " + problem.message;
+				if (problem != null) {
+					s.error = "Your message was not sent: " + problem.message;
+					AgentViewChanges.mark(s.record.id);
+				}
 			}
 		}
 
@@ -914,15 +919,18 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 					parsed.push({name: name, description: desc.substring(0, 512), kind: "command", invocation: invocation});
 				}
 				s.commands = parsed;
+				AgentViewChanges.mark(s.record.id);
 
 			case "config_option_update":
 				parseConfigOptions(s, Reflect.field(u, "configOptions"));
+				AgentViewChanges.mark(s.record.id);
 
 			case "current_mode_update":
 				var modeId = str(u, "currentModeId");
 				if (valid(modeId, 128)) {
 					s.currentMode = modeId;
 					s.record.permissionMode = modeId;
+					AgentViewChanges.mark(s.record.id);
 				}
 
 			case "session_info_update":
@@ -930,6 +938,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 				if (valid(title, 256)) {
 					var source = s.record.nameMetadata == null ? "native" : s.record.nameMetadata.source;
 					s.record.nameMetadata = {source: source, nativeName: title};
+					AgentViewChanges.mark(s.record.id);
 				}
 
 			default:
@@ -991,6 +1000,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			options: optionLabels
 		});
 		s.record.state = "needs-attention";
+		AgentViewChanges.mark(s.record.id);
 	}
 
 	function deliver(s:AcpSession, q:AgentAction):Null<{code:String, message:String}> {
@@ -1203,6 +1213,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			s.queued = null;
 			s.approvals.clear();
 			sessions.remove(q.id);
+			AgentViewChanges.forget(q.id);
 			if (transport != null) transport.close("Session deleted");
 			if (proc != null) processes.release(proc);
 			ctx.respond(result);
@@ -1393,6 +1404,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			}
 			s.approvals.remove(q.request);
 			if (!s.approvals.keys().hasNext()) s.record.state = s.busy ? "working" : "idle";
+			AgentViewChanges.mark(s.record.id);
 			ctx.respond(view(s));
 			return;
 		}

@@ -286,7 +286,7 @@ class AgentMain {
 			new workspace.provider.AgentProviderFactory("opencode", function() return new workspace.provider.AcpProvider(
 				workspace.provider.AcpProviderSpec.opencode(), directories, groups, processes, clock, store,
 				program().opencode, program().opencodeScript))
-		], store, core.LocalFiles.fullPath(database));
+		], store, core.LocalFiles.fullPath(database), clock);
 		service.canRemoveGroup = function(group) {
 			for (terminal in terminals.snapshot().terminals) if (terminal.group == group) return false;
 			return agents.groupIsEmpty(group);
@@ -323,6 +323,8 @@ class AgentMain {
 			if (waitSeconds > 0.0) {
 				var renotify = terminals.nextRenotifyIn(Sys.time());
 				if (renotify >= 0.0 && renotify < waitSeconds) waitSeconds = renotify;
+				var agentNotify = agents.nextNotifyIn(clock());
+				if (agentNotify >= 0.0 && agentNotify < waitSeconds) waitSeconds = agentNotify;
 			}
 			runtime.events.wait(waitSeconds);
 			for (_ in 0...128) {

@@ -143,6 +143,15 @@ const worker = {
 };
 
 export class MachineRelay extends DurableObject<Env> {
+  /**
+   * In-memory Hibernation caches populated eagerly on accept and lazily on first
+   * wake from Hibernation via `deserializeAttachment()` / `getWebSockets(tag)`.
+   * Cleared automatically when the DO instance is evicted.
+   */
+  private readonly attachments = new WeakMap<WebSocket, SocketAttachment>();
+  private cachedMachineSocket: WebSocket | undefined = undefined;
+  private readonly channelSockets = new Map<string, WebSocket>();
+
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
@@ -224,7 +233,7 @@ export class MachineRelay extends DurableObject<Env> {
   }
 
   webSocketMessage(socket: WebSocket, message: string | ArrayBuffer): void {
-    const attachment = readAttachment(socket);
+    const attachment = this.readAttachment(socket);
     if (!attachment) {
       closeSocket(socket, 1008, "missing connection state");
       return;
@@ -251,8 +260,9 @@ export class MachineRelay extends DurableObject<Env> {
       return;
     }
 
-    const channelId = bytesToHex(bytes.subarray(1, FRAME_HEADER_BYTES));
+    const channelId = bytesToHex(bytes, 1, FRAME_HEADER_BYTES);
     if (closing) {
+      if (!this.cachedMachineSocket && socket.readyState === WebSocket.OPEN) this.cachedMachineSocket = socket;
       this.disconnectChannel(channelId);
       return;
     }
@@ -263,20 +273,18 @@ export class MachineRelay extends DurableObject<Env> {
     }
 
     if (attachment.role !== "machine") {
+      if (attachment.channelId && !this.channelSockets.has(attachment.channelId) && socket.readyState === WebSocket.OPEN) {
+        this.channelSockets.set(attachment.channelId, socket);
+      }
       const machine = this.activeMachineSocket(socket);
       if (!machine) return;
       this.sendFrame(machine, bytes);
       return;
     }
 
-    for (const candidate of this.ctx.getWebSockets(`channel:${channelId}`)) {
-      if (candidate === socket) continue;
-      const candidateAttachment = readAttachment(candidate);
-      if (candidateAttachment && candidateAttachment.role !== "machine" && candidateAttachment.ended !== true) {
-        this.sendFrame(candidate, bytes);
-        return;
-      }
-    }
+    if (!this.cachedMachineSocket && socket.readyState === WebSocket.OPEN) this.cachedMachineSocket = socket;
+    const target = this.activeClientSocket(channelId, socket);
+    if (target) this.sendFrame(target, bytes);
   }
 
   webSocketError(socket: WebSocket): void {
@@ -291,10 +299,11 @@ export class MachineRelay extends DurableObject<Env> {
    * whether to accept it, and revoking the device is the permanent cut-off.
    */
   private disconnectChannel(channelId: string): void {
+    this.channelSockets.delete(channelId);
     for (const candidate of this.ctx.getWebSockets(`channel:${channelId}`)) {
-      const current = readAttachment(candidate);
+      const current = this.readAttachment(candidate);
       if (!current || current.role === "machine" || current.channelId !== channelId) continue;
-      markEnded(candidate, current);
+      this.markEnded(candidate, current);
       closeSocket(candidate, DISCONNECTED_BY_HOST_CODE, DISCONNECTED_BY_HOST_REASON);
     }
   }
@@ -312,20 +321,15 @@ export class MachineRelay extends DurableObject<Env> {
    * phones never hang on a black-holed connection.
    */
   private channelEnded(socket: WebSocket): void {
-    const attachment = readAttachment(socket);
+    const attachment = this.readAttachment(socket);
     if (!attachment || attachment.ended) return;
-    markEnded(socket, attachment);
+    this.markEnded(socket, attachment);
     if (attachment.role === "machine") {
       if (!this.activeMachineSocket(socket)) this.closeAttachedClients();
       return;
     }
     if (!attachment.channelId) return;
-    const successor = this.ctx.getWebSockets(`channel:${attachment.channelId}`).some((candidate) => {
-      if (candidate === socket) return false;
-      const current = readAttachment(candidate);
-      return current?.role !== "machine" && current?.channelId === attachment.channelId && current?.ended !== true;
-    });
-    if (successor) return;
+    if (this.activeClientSocket(attachment.channelId, socket) !== undefined) return;
     const machine = this.activeMachineSocket(socket);
     if (machine) this.sendFrame(machine, resetFrame(attachment.channelId));
   }
@@ -340,20 +344,84 @@ export class MachineRelay extends DurableObject<Env> {
   }
 
   private closeAttachedClients(): void {
+    this.channelSockets.clear();
     for (const client of this.ctx.getWebSockets("client")) {
-      const current = readAttachment(client);
-      if (current) markEnded(client, current);
+      const current = this.readAttachment(client);
+      if (current) this.markEnded(client, current);
       closeSocket(client, MACHINE_DISCONNECTED_CODE, MACHINE_DISCONNECTED_REASON);
     }
   }
 
   private activeMachineSocket(exclude?: WebSocket): WebSocket | undefined {
+    const cached = this.cachedMachineSocket;
+    if (cached && cached !== exclude) {
+      if (cached.readyState === WebSocket.OPEN) {
+        const current = this.readAttachment(cached);
+        if (current?.role === "machine" && current.ended !== true) return cached;
+      }
+      this.cachedMachineSocket = undefined;
+    }
     for (const candidate of this.ctx.getWebSockets("machine")) {
-      if (candidate === exclude) continue;
-      const current = readAttachment(candidate);
-      if (current?.role === "machine" && current.ended !== true) return candidate;
+      if (candidate === exclude || candidate.readyState !== WebSocket.OPEN) continue;
+      const current = this.readAttachment(candidate);
+      if (current?.role === "machine" && current.ended !== true) {
+        this.cachedMachineSocket = candidate;
+        return candidate;
+      }
     }
     return undefined;
+  }
+
+  private activeClientSocket(channelId: string, exclude?: WebSocket): WebSocket | undefined {
+    const cached = this.channelSockets.get(channelId);
+    if (cached && cached !== exclude) {
+      if (cached.readyState === WebSocket.OPEN) {
+        const current = this.readAttachment(cached);
+        if (current && current.role !== "machine" && current.channelId === channelId && current.ended !== true) {
+          return cached;
+        }
+      }
+      this.channelSockets.delete(channelId);
+    }
+    for (const candidate of this.ctx.getWebSockets(`channel:${channelId}`)) {
+      if (candidate === exclude || candidate.readyState !== WebSocket.OPEN) continue;
+      const current = this.readAttachment(candidate);
+      if (current && current.role !== "machine" && current.channelId === channelId && current.ended !== true) {
+        this.channelSockets.set(channelId, candidate);
+        return candidate;
+      }
+    }
+    return undefined;
+  }
+
+  private readAttachment(socket: WebSocket): SocketAttachment | null {
+    const cached = this.attachments.get(socket);
+    if (cached !== undefined) return cached;
+    try {
+      const value = socket.deserializeAttachment() as SocketAttachment | null;
+      if (!value || (value.role !== "machine" && value.role !== "pairing" && value.role !== "device")) {
+        return null;
+      }
+      this.attachments.set(socket, value);
+      return value;
+    } catch {
+      return null;
+    }
+  }
+
+  private markEnded(socket: WebSocket, attachment: SocketAttachment): void {
+    if (this.cachedMachineSocket === socket) this.cachedMachineSocket = undefined;
+    if (attachment.channelId && this.channelSockets.get(attachment.channelId) === socket) {
+      this.channelSockets.delete(attachment.channelId);
+    }
+    if (attachment.ended) return;
+    const ended: SocketAttachment = { ...attachment, ended: true };
+    this.attachments.set(socket, ended);
+    try {
+      socket.serializeAttachment(ended);
+    } catch {
+      // A socket that is already closing keeps its last attachment.
+    }
   }
 
   /**
@@ -503,9 +571,11 @@ export class MachineRelay extends DurableObject<Env> {
       this.ctx.storage.sql.exec("DELETE FROM pairing");
       this.ctx.storage.sql.exec("DELETE FROM device");
       this.ctx.storage.sql.exec("DELETE FROM socket_ticket");
+      this.cachedMachineSocket = undefined;
+      this.channelSockets.clear();
       for (const socket of this.ctx.getWebSockets()) {
-        const current = readAttachment(socket);
-        if (current) markEnded(socket, current);
+        const current = this.readAttachment(socket);
+        if (current) this.markEnded(socket, current);
         closeSocket(socket, 1008, "machine identity reclaimed");
       }
       return jsonResponse({ registered: true, reclaimed: true }, 201);
@@ -609,9 +679,10 @@ export class MachineRelay extends DurableObject<Env> {
     if (result.rowsWritten === 0) return jsonResponse({ error: "device_not_found" }, 404);
 
     this.ctx.storage.sql.exec("DELETE FROM socket_ticket WHERE device_id = ?", deviceId);
+    this.channelSockets.delete(deviceId);
     for (const socket of this.ctx.getWebSockets(`device:${deviceId}`)) {
-      const attachment = readAttachment(socket);
-      if (attachment) markEnded(socket, attachment);
+      const attachment = this.readAttachment(socket);
+      if (attachment) this.markEnded(socket, attachment);
       closeSocket(socket, 1008, "device revoked");
     }
     return emptyResponse(204);
@@ -733,15 +804,16 @@ export class MachineRelay extends DurableObject<Env> {
     if (attachment.role === "machine") {
       // Close every attached client and any previous machine socket so clients reconnect cleanly with a fresh handshake.
       this.closeAttachedClients();
+      this.cachedMachineSocket = undefined;
       for (const socket of this.ctx.getWebSockets("machine")) {
-        const current = readAttachment(socket);
-        if (current) markEnded(socket, current);
+        const current = this.readAttachment(socket);
+        if (current) this.markEnded(socket, current);
         closeSocket(socket, 1012, "machine reconnected");
       }
     } else {
       const existing = attachment.channelId
         ? this.ctx.getWebSockets(`channel:${attachment.channelId}`).filter((socket) => {
-          const current = readAttachment(socket);
+          const current = this.readAttachment(socket);
           return current !== null && current.role !== "machine" && current.ended !== true;
         })
         : [];
@@ -750,7 +822,7 @@ export class MachineRelay extends DurableObject<Env> {
       }
       const clientCount = this.ctx.getWebSockets("client").filter((socket) => {
         if (existing.includes(socket)) return false;
-        const current = readAttachment(socket);
+        const current = this.readAttachment(socket);
         return current !== null && current.ended !== true;
       }).length;
       if (clientCount >= MAX_CONNECTED_CLIENTS) {
@@ -759,8 +831,8 @@ export class MachineRelay extends DurableObject<Env> {
 
       if (attachment.role === "device" && existing.length > 0) {
         for (const socket of existing) {
-          const current = readAttachment(socket);
-          if (current) markEnded(socket, current);
+          const current = this.readAttachment(socket);
+          if (current) this.markEnded(socket, current);
           closeSocket(socket, 1012, "device reconnected");
         }
       }
@@ -777,6 +849,12 @@ export class MachineRelay extends DurableObject<Env> {
     const [client, server] = Object.values(pair) as [WebSocket, WebSocket];
     this.ctx.acceptWebSocket(server, socketTags(attachment));
     server.serializeAttachment(attachment);
+    this.attachments.set(server, attachment);
+    if (attachment.role === "machine") {
+      this.cachedMachineSocket = server;
+    } else if (attachment.channelId) {
+      this.channelSockets.set(attachment.channelId, server);
+    }
     return new Response(null, { status: 101, webSocket: client });
   }
 
@@ -1049,28 +1127,15 @@ function randomHex(bytes: number): string {
   return bytesToHex(random);
 }
 
-function bytesToHex(bytes: Uint8Array): string {
+const HEX_BYTES: readonly string[] = Array.from(
+  { length: 256 },
+  (_, value) => value.toString(16).padStart(2, "0"),
+);
+
+function bytesToHex(bytes: Uint8Array, start = 0, end = bytes.length): string {
   let result = "";
-  for (const byte of bytes) result += byte.toString(16).padStart(2, "0");
+  for (let index = start; index < end; index += 1) result += HEX_BYTES[bytes[index]];
   return result;
-}
-
-function readAttachment(socket: WebSocket): SocketAttachment | null {
-  try {
-    const value = socket.deserializeAttachment() as SocketAttachment | null;
-    if (!value || !["machine", "pairing", "device"].includes(value.role)) return null;
-    return value;
-  } catch {
-    return null;
-  }
-}
-
-function markEnded(socket: WebSocket, attachment: SocketAttachment): void {
-  try {
-    socket.serializeAttachment({ ...attachment, ended: true });
-  } catch {
-    // A socket that is already closing keeps its last attachment.
-  }
 }
 
 function closeSocket(socket: WebSocket, code: number, reason: string): void {

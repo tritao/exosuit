@@ -5,6 +5,7 @@ import haxeon.rpc.RpcContext;
 import haxeon.rpc.MemoryTransport;
 import workspace.provider.LocalAgentProvider;
 import workspace.provider.AgentMessageSource;
+import workspace.provider.AgentViewChanges;
 import workspace.provider.WorkspaceAgentService;
 import workspace.service.WorkspaceAgentProtocol;
 import workspace.transport.RpcCalls;
@@ -45,8 +46,9 @@ class AgentServiceTest {
   require(fallback.requests.length==1 && fallback.requests[0].id=="huge" && !fallback.requests[0].reviewable
    && fallback.requests[0].options==null && fallback.omitted==0,"Oversized request lost its safe decline path");
   var alpha=new MessageFixtureProvider("alpha",31),beta=new FixtureProvider("beta",1);
-  var service=new WorkspaceAgentService("w","owner","/work",workspace.provider.AgentProviderFactory.built([alpha,beta]));
-  var clock=function() return Sys.time()*1000;
+  var now=1000.0;
+  var clock=function() return now;
+  var service=new WorkspaceAgentService("w","owner","/work",workspace.provider.AgentProviderFactory.built([alpha,beta]),null,null,clock);
   var pair=MemoryTransport.pair(),client=new RpcConnection(pair.client,new ClockTimeSource(clock)),server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   service.bind(server,[WorkspaceAgentProtocol.READ,WorkspaceAgentProtocol.CONTROL]);
   function create(kind:String,id:String):String {
@@ -62,7 +64,7 @@ class AgentServiceTest {
   var catalog:Null<AgentCatalog>=null;
   RpcCalls.call(client, WorkspaceAgentProtocol.LIST,{workspace:"w",instance:"owner"},1000,function(r) catalog=r,function(error) throw RpcFailures.message(error));
   server.poll();client.poll();
-  require(catalog!=null && catalog.records.length==6 && catalog.next!=null,"Combined catalog pagination failed");
+  require(catalog!=null && catalog.records.length==6 && catalog.next!=null && catalog.notifications==true,"Combined catalog pagination or push flag failed");
   var duplicate=false;
   try new WorkspaceAgentService("w","owner","/work",workspace.provider.AgentProviderFactory.built([alpha,alpha])) catch(_:Dynamic) duplicate=true;
   require(duplicate,"Duplicate provider registration was accepted");
@@ -113,9 +115,74 @@ class AgentServiceTest {
    function(_) throw "Unknown sent image accepted",function(error) unsupported=error.code()=="image_unavailable");
   roServer.poll();ro.poll();require(unsupported,"Missing sent image did not report unavailable");
   noRead.close();noReadServer.close();
+  // Push watch: unauthorized denied, invalid id rejected, idle silent, coalesced burst, record change, and unwatch.
+  var watchPair=MemoryTransport.pair(),watchClient=new RpcConnection(watchPair.client,new ClockTimeSource(clock)),watchServer=new RpcConnection(watchPair.server,new ClockTimeSource(clock));
+  service.bind(watchServer,[]);
+  denied=false;
+  RpcCalls.call(watchClient, WorkspaceAgentProtocol.WATCH,{workspace:"w",instance:"owner",ids:["alpha-0"]},1000,
+   function(_) throw "Unauthorized watch accepted",function(error) denied=error.code()=="unauthorized");
+  watchServer.poll();watchClient.poll();
+  require(denied && service.watcherCount()==0,"WATCH ignored read permission");
+  watchClient.close();watchServer.close();
+
+  var invalidWatch=false;
+  RpcCalls.call(ro, WorkspaceAgentProtocol.WATCH,{workspace:"w",instance:"owner",ids:[""]},1000,
+   function(_) throw "Empty watch id accepted",function(error) invalidWatch=error.code()==workspace.service.WorkspaceErrorCodes.INVALID_INPUT);
+  roServer.poll();ro.poll();
+  require(invalidWatch,"WATCH accepted empty session id");
+
+  var changes:Array<AgentViewChange>=[];
+  ro.onNotification(WorkspaceAgentProtocol.CHANGED,WorkspaceAgentProtocol.decodeChange,function(c) changes.push(c));
+  var watchResult:Null<AgentWatchResult>=null;
+  RpcCalls.call(ro, WorkspaceAgentProtocol.WATCH,{workspace:"w",instance:"owner",ids:["alpha-0"]},1000,
+   function(r) watchResult=r,function(error) throw RpcFailures.message(error));
+  roServer.poll();ro.poll();
+  require(watchResult != null && watchResult.watching && watchResult.count==1 && service.watcherCount()==1,"WATCH did not register session");
+
+  // Idle ticks emit zero notifications even across long intervals, and nextNotifyIn is -1.
+  for (_ in 0...10) { now += 1000; service.poll(); roServer.poll(); ro.poll(); }
+  require(changes.length==0 && service.nextNotifyIn(now) < 0,"Idle watched session emitted unexpected CHANGED notifications or wake delay");
+
+  // Conversation/view mutation emits CHANGED immediately on poll, and rapid burst coalesces within NOTIFY_MS.
+  AgentViewChanges.mark("alpha-0");
+  service.poll(); roServer.poll(); ro.poll();
+  require(changes.length==1 && changes[0].id=="alpha-0" && changes[0].instance=="owner" && service.nextNotifyIn(now) < 0,"First change did not push CHANGED");
+  var firstRev=changes[0].revision;
+  for (_ in 0...5) {
+   now += 20;
+   AgentViewChanges.mark("alpha-0");
+   service.poll(); roServer.poll(); ro.poll();
+  }
+  require(changes.length==1,"Rapid burst within NOTIFY_MS was not coalesced");
+  var pendingDelay = service.nextNotifyIn(now);
+  require(pendingDelay > 0.0 && pendingDelay <= WorkspaceAgentService.NOTIFY_MS / 1000.0,
+   "nextNotifyIn did not report pending coalesced notification delay");
+  now += WorkspaceAgentService.NOTIFY_MS;
+  service.poll(); roServer.poll(); ro.poll();
+  require(changes.length==2 && changes[1].revision > firstRev && service.nextNotifyIn(now) < 0,"Coalesced tail change was not flushed after NOTIFY_MS");
+
+  // Provider state mutation marking AgentViewChanges also pushes CHANGED.
+  alpha.setState("alpha-0","working");
+  now += WorkspaceAgentService.NOTIFY_MS;
+  service.poll(); roServer.poll(); ro.poll();
+  require(changes.length==3 && changes[2].id=="alpha-0","Provider state transition did not push CHANGED");
+
+  // Unwatch removes watcher and stops further notifications; forget clears tracked revision cleanly.
+  watchResult=null;
+  RpcCalls.call(ro, WorkspaceAgentProtocol.WATCH,{workspace:"w",instance:"owner",ids:[]},1000,
+   function(r) watchResult=r,function(error) throw RpcFailures.message(error));
+  roServer.poll();ro.poll();
+  require(watchResult != null && watchResult.watching && watchResult.count==0 && service.watcherCount()==0,"Empty WATCH did not unwatch");
+  AgentViewChanges.mark("alpha-0");
+  now += WorkspaceAgentService.NOTIFY_MS * 2;
+  service.poll(); roServer.poll(); ro.poll();
+  require(changes.length==3,"Unwatched session still received CHANGED notifications");
+  AgentViewChanges.forget("alpha-0");
+  require(AgentViewChanges.revision("alpha-0")==0,"AgentViewChanges.forget did not clear deleted session entry");
+
   service.dispose();require(alpha.disposed && beta.disposed,"Service lifecycle did not reach every adapter");
   client.close();server.close();ro.close();roServer.close();
-  Sys.println("PASS: provider-neutral routing, combined limits/pagination, cross-provider identity and authorization");
+  Sys.println("PASS: provider-neutral routing, combined limits/pagination, cross-provider identity, push watch and authorization");
  }
 }
 
@@ -143,6 +210,7 @@ private class FixtureProvider implements LocalAgentProvider {
  public function summary():String return kind;
  public function owns(id:String):Bool {for(r in entries) if(r.id==id) return true;return false;}
  public function records():Array<AgentRecord> return entries.copy();
+ public function setState(id:String,state:String):Void {for(r in entries) if(r.id==id) {r.state=state;AgentViewChanges.mark(id);}}
  public function create(q:AgentCreate,ctx:RpcContext<AgentRecord>):Void {
   creates++;for(r in entries) if(r.id==q.id) {ctx.respond(r);return;}
   throw "Unexpected fixture create side effect";

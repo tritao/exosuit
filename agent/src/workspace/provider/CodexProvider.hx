@@ -138,7 +138,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				sessions.set(r.id, {
 					record: r,
 					activity: "",
-					conversation: new CodexConversation(imageFor(r.id)),
+					conversation: new CodexConversation(imageFor(r.id), r.id),
 					historyPages: new CodexHistoryPages(imageFor(r.id)),
 					error: null,
 					attached: false,
@@ -180,6 +180,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				storageFailed = true;
 				throw e;
 			}
+		AgentViewChanges.mark(s.record.id);
 	}
 
 	function copy(r:AgentRecord):AgentRecord
@@ -281,6 +282,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		s.activity += text;
 		if (s.activity.length > 16384)
 			s.activity = s.activity.substring(s.activity.length - 16384);
+		AgentViewChanges.mark(s.record.id);
 	}
 
 	function retrySeconds(attempt:Int):Float {
@@ -352,6 +354,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				s.reconnectBlocked = true;
 				s.record.state = "reconnect-failed";
 				s.error = reason;
+				AgentViewChanges.mark(s.record.id);
 			}
 		} else scheduleConnectionRetry();
 	}
@@ -366,6 +369,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		for (s in sessions) if (s.record.thread != "" && !s.attached && !s.reconnectBlocked) {
 			s.record.state = "reconnecting";
 			s.error = null;
+			AgentViewChanges.mark(s.record.id);
 		}
 		try {
 			starter = processes.start(executable, commandPrefix.concat(["--version"]), directories.root);
@@ -489,6 +493,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 					s.record.state = "reconnect-failed";
 				} else if (!s.reconnectBlocked) s.record.state = "disconnected";
 			}
+			AgentViewChanges.mark(s.record.id);
 		}
 	}
 
@@ -499,18 +504,17 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 
 	function reconcileNextSession():Void {
 		if (phase != "ready" || recoveringSession != null) return;
-		var candidates:Array<Session> = [];
-		for (s in sessions)
-			if (s.record.thread != "" && !s.attached && !s.busy && !s.reconnectBlocked && clock() >= s.reconnectAt)
-				candidates.push(s);
-		if (candidates.length == 0) return;
-		candidates.sort(function(a, b) return Reflect.compare(a.record.id, b.record.id));
-		var s = candidates[0];
+		var s:Null<Session> = null;
+		for (candidate in sessions)
+			if (candidate.record.thread != "" && !candidate.attached && !candidate.busy && !candidate.reconnectBlocked && clock() >= candidate.reconnectAt)
+				if (s == null || Reflect.compare(candidate.record.id, s.record.id) < 0) s = candidate;
+		if (s == null) return;
 		var generation = connectionGeneration;
 		recoveringSession = s;
 		s.busy = true;
 		s.record.state = "reconnecting";
 		s.error = null;
+		AgentViewChanges.mark(s.record.id);
 		loadThread(s, function(r) {
 			if (generation != connectionGeneration) return;
 			recoveringSession = null;
@@ -530,6 +534,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				s.reconnectAt = 0;
 				s.reconnectBlocked = false;
 			}
+			AgentViewChanges.mark(s.record.id);
 			updateRecoveryStatus();
 		});
 	}
@@ -629,13 +634,19 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 
 	function notify(method:String, params:Dynamic):Void {
 		if (method == "serverRequest/resolved") {
-			var id = Reflect.field(params, "requestId");
-			for (s in sessions)
-				for (key in [
-					for (key => r in s.requests)
-						if (Json.stringify(r.wireId) == Json.stringify(id)) key
-				])
-					s.requests.remove(key);
+			var idJson = Json.stringify(Reflect.field(params, "requestId"));
+			for (s in sessions) {
+				var resolved:Null<Array<String>> = null;
+				for (key => r in s.requests)
+					if (Json.stringify(r.wireId) == idJson) {
+						if (resolved == null) resolved = [];
+						resolved.push(key);
+					}
+				if (resolved != null) {
+					for (key in resolved) s.requests.remove(key);
+					AgentViewChanges.mark(s.record.id);
+				}
+			}
 			return;
 		}
 		var s = threadSession(string(params, "threadId"));
@@ -645,6 +656,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		}
 		if (s == null)
 			return;
+		AgentViewChanges.mark(s.record.id);
 		if (method == "thread/name/updated") {
 			var name:Dynamic=Reflect.field(params,"threadName");
 			if(name==null || Std.isOfType(name,String) && Std.string(name).length<=2048) names(s).observeExternal(name);
@@ -987,7 +999,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				nameMetadata:{source:"native",nativeName:null}
 			},
 			activity: "",
-			conversation: new CodexConversation(imageFor(q.id)),
+			conversation: new CodexConversation(imageFor(q.id), q.id),
 			historyPages: new CodexHistoryPages(imageFor(q.id)),
 			error: null,
 			attached: false,
@@ -1031,6 +1043,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			if (!valid(id, 128)) {
 				s.error = "Invalid Codex thread response";
 				s.record.state = "uncertain";
+				AgentViewChanges.mark(s.record.id);
 				ctx.fail(Remote("provider_error", s.error, true));
 				return;
 			}
@@ -1131,6 +1144,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			}
 			var sync=nameSync.get(q.id);if(sync!=null) sync.dispose();nameSync.remove(q.id);
 			sessions.remove(q.id);
+			AgentViewChanges.forget(q.id);
 			ctx.respond(result);
 			return;
 		}
@@ -1226,6 +1240,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			startupBlocked = false;
 			s.record.state = "reconnecting";
 			s.error = null;
+			AgentViewChanges.mark(s.record.id);
 			if (phase != "ready") {
 				start();
 				ctx.fail(Remote("provider_starting", status, false));
@@ -1249,6 +1264,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 					s.reconnectAt = 0;
 					s.reconnectBlocked = false;
 				}
+				AgentViewChanges.mark(s.record.id);
 				ctx.respond(view(s));
 			});
 			return;
@@ -1328,6 +1344,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 					for (path in imagePaths) message = StringTools.replace(message, path, "[attached image]");
 					s.error = message;
 					s.record.state = "uncertain";
+					AgentViewChanges.mark(s.record.id);
 					ctx.fail(Remote("provider_error", message, true));
 					return;
 				}
@@ -1350,6 +1367,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				for (path in imagePaths) message = StringTools.replace(message, path, "[attached image]");
 				s.error = message;
 				s.record.state = previousState;
+				AgentViewChanges.mark(s.record.id);
 				ctx.fail(Remote("provider_error", message, false));
 			});
 			return;
@@ -1360,8 +1378,10 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				return;
 			}
 			call("turn/interrupt", {threadId: s.record.thread, turnId: s.record.turn}, function(r) {
-				if (r.error != null)
+				if (r.error != null) {
 					s.error = r.error;
+					AgentViewChanges.mark(s.record.id);
+				}
 				ctx.respond(view(s));
 			});
 			return;
@@ -1422,6 +1442,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			return;
 		}
 		s.requests.remove(q.request);
+		AgentViewChanges.mark(s.record.id);
 		ctx.respond(view(s));
 	}
 

@@ -3,10 +3,15 @@ import haxe.io.Bytes;
 import runtime.memory.RawPtr;
 
 /**
-	The one entry point the JNI layer calls (`exosuit_jni.c` looks up `UiBridge.init` and `UiBridge.commandJSON` in the
-	module's identity manifest). A command is a length-prefixed JSON object: start, resize, frame, close.
+	The entry points the JNI layer calls (`exosuit_jni.c` resolves `UiBridge.init`, `UiBridge.commandJSON`,
+	`UiBridge.takeHostRequest`, and `UiBridge.frame` from the module's identity manifest). Frames run directly
+	through `UiBridge.frame`; lifecycle/control commands use length-prefixed JSON via `UiBridge.commandJSON`.
 **/
 class UiBridge {
+	static inline final FRAME_HAS_REQUEST_BIT = 0x40000000;
+	static inline final FRAME_WAKE_IDLE = 0x3FFFFFFF;
+	static inline final FRAME_WAKE_MAX = 0x3FFFFFFE;
+
 	static var host:Null<AndroidUiHost>;
 	static var failed = false;
 
@@ -28,8 +33,9 @@ class UiBridge {
 	/**
 		Direct primitive frame entry point called by HaxeonRuntime.frame(nowSeconds).
 		Returns:
-		  >= 0: next wake delay in ms (0 = next vsync, > 0 = postDelayed), with bit 30 set if a host request is pending.
-		  -1: idle until an external event.
+		  >= 0: next wake delay in ms (0 = next vsync, 1..FRAME_WAKE_MAX = postDelayed, FRAME_WAKE_IDLE = idle),
+		        with bit 30 (FRAME_HAS_REQUEST_BIT) set if a host request is pending.
+		  -1: idle until an external event (with no pending host request).
 		  -2: module failed or host not started.
 	**/
 	@:keep public static function frame(nowSeconds:Float):Int {
@@ -38,10 +44,10 @@ class UiBridge {
 			var wakeMs = host.frame(nowSeconds * 1000.0);
 			var hasRequest = HostBridge.peek() != null;
 			if (hasRequest) {
-				var clamped = wakeMs < 0 ? 0 : (wakeMs > 0x3FFFFFFF ? 0x3FFFFFFF : wakeMs);
-				return clamped | 0x40000000;
+				var payload = wakeMs < 0 ? FRAME_WAKE_IDLE : (wakeMs > FRAME_WAKE_MAX ? FRAME_WAKE_MAX : wakeMs);
+				return payload | FRAME_HAS_REQUEST_BIT;
 			}
-			return wakeMs < 0 ? -1 : (wakeMs > 0x3FFFFFFF ? 0x3FFFFFFF : wakeMs);
+			return wakeMs < 0 ? -1 : (wakeMs > FRAME_WAKE_MAX ? FRAME_WAKE_MAX : wakeMs);
 		} catch (error:Dynamic) {
 			failed = true;
 			Sys.println("UiBridge.frame: " + Std.string(error));

@@ -126,15 +126,21 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
    if (history == null || history.items.length == 0) return;
    var items=AgentTranscript.merge(history.items,s.conversation.snapshot());
    s.conversation=new AgentConversation("Claude",items,new AgentResponseArchive("claude",s.record.id,persistence),true,history.omitted);
+   AgentViewChanges.mark(s.record.id);
   } catch (_:Dynamic) {}
  }
  function save(s:ClaudeSession):Void {
   if (storageFailed) throw "Agent storage requires recovery";
   s.record.replay=s.conversation.snapshot();
   if (persistence != null) try persistence.saveAgent(s.record) catch(e:Dynamic) {storageFailed=true;throw e;}
+  AgentViewChanges.mark(s.record.id);
  }
  public function owns(id:String):Bool return sessions.exists(id);
- public function summary():String return "Claude: " + [for(s in sessions) true].length + " sessions";
+ public function summary():String {
+  var count = 0;
+  for(_ in sessions) count++;
+  return "Claude: " + count + " sessions";
+ }
  public function records():Array<AgentRecord> return [for(s in sessions) shown(s)];
  /** The record for display; a broken row without a usable folder shows the workspace root, the stored record is untouched. */
  function shown(s:ClaudeSession):AgentRecord {
@@ -180,10 +186,11 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
   s.transport=null;
   if(s.process != null) {processes.release(s.process);s.process=null;}
   try save(s) catch(_:Dynamic) {}
+  AgentViewChanges.mark(s.record.id);
  }
  function launch(s:ClaudeSession,resume:Bool,second:Bool=false,?firstError:String):Void {
   if (s.transport != null) return;
-  if (s.broken != null) {s.error=s.broken;return;}
+  if (s.broken != null) {s.error=s.broken;AgentViewChanges.mark(s.record.id);return;}
   if (directories.resolve(s.record.cwd) != s.record.cwd) {fail(s,"Claude session directory no longer exists: " + s.record.cwd);return;}
   if (!second) {
    importTranscript(s);
@@ -201,7 +208,7 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
    "--include-partial-messages","--permission-prompt-tool","stdio","--permission-mode",s.record.permissionMode]);
   args=args.concat(resume ? ["--resume",s.record.thread] : ["--session-id",s.record.thread]);
   if(s.record.preferredModel != null) args=args.concat(["--model",s.record.preferredModel]);
-  s.record.state="reconnecting";s.error=null;
+  s.record.state="reconnecting";s.error=null;AgentViewChanges.mark(s.record.id);
   try {
    s.process=processes.start(executable,args,s.record.cwd);
    var t=new ClaudeTransport(s.process);s.transport=t;
@@ -230,7 +237,7 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
     if(waiting != null) {
      s.queued=null;
      var problem=deliver(s,waiting);
-     if(problem != null) s.error="Your message was not sent: " + problem.message;
+     if(problem != null) {s.error="Your message was not sent: " + problem.message;AgentViewChanges.mark(s.record.id);}
     }
    });
   } catch(e:Dynamic) fail(s,Std.string(e));
@@ -240,7 +247,9 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
   if(t == null) return;
   if(subtype != "can_use_tool") {if (!t.reject(id,"Unsupported Exosuit control request")) fail(s,"Claude control response queue is full");return;}
   if(s.approvals.exists(id)) {fail(s,"Duplicate Claude approval id");return;}
-  if([for(_ in s.approvals) true].length >= 16) {fail(s,"Too many Claude approval requests");return;}
+  var approvalCount = 0;
+  for(_ in s.approvals) approvalCount++;
+  if(approvalCount >= 16) {fail(s,"Too many Claude approval requests");return;}
   var tool=str(request,"tool_name"),input=Reflect.field(request,"input"),raw=Json.stringify(input);
   var questions:Array<String>=[];
   if(tool == "AskUserQuestion") {
@@ -254,6 +263,7 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
   s.approvals.set(id,{input:input,tool:tool,detail:detail.substring(0,2048),reviewable:reviewable,questions:questions,
    structured:reviewable && tool == "AskUserQuestion" ? StructuredQuestions.project("claude",input) : null});
   s.record.state="needs-attention";
+  AgentViewChanges.mark(s.record.id);
  }
  function event(s:ClaudeSession,type:String,v:Dynamic):Void {
   var turn=s.record.turn == null ? "session" : s.record.turn;
@@ -261,9 +271,9 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
    case "system":
     if(str(v,"subtype") == "init") {
      if(str(v,"session_id") != s.record.thread) {fail(s,"Claude resumed a different session; refusing delivery");return;}
-     var model=str(v,"model");if(valid(model,256)) s.currentModel=model;
+     var model=str(v,"model");if(valid(model,256)) {s.currentModel=model;AgentViewChanges.mark(s.record.id);}
     }
-   case "control_cancel_request": s.approvals.remove(str(v,"request_id"));
+   case "control_cancel_request": if(s.approvals.remove(str(v,"request_id"))) AgentViewChanges.mark(s.record.id);
    case "stream_event":
     if(Reflect.field(v,"parent_tool_use_id") != null) return;
     var e=Reflect.field(v,"event");
@@ -299,6 +309,7 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
     s.conversation.finish(turn,s.record.state);s.record.turn=null;s.busy=false;s.approvals.clear();
     if(failed) s.error=str(v,"result");
     try save(s) catch(_:Dynamic) fail(s,"Claude result could not be saved");
+    AgentViewChanges.mark(s.record.id);
    default:
   }
  }
@@ -408,7 +419,7 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
    try {if(persistence != null) persistence.removeAgent(q.id);} catch(_:Dynamic) {storageFailed=true;error("storage_unavailable","Session could not be removed");return;}
    if(s.process != null) processes.release(s.process);
    var sync=nameSync.get(q.id);if(sync!=null) sync.dispose();nameSync.remove(q.id);
-   sessions.remove(q.id);ctx.respond(result);return;
+   sessions.remove(q.id);AgentViewChanges.forget(q.id);ctx.respond(result);return;
   }
   if(!s.ready || s.transport == null) {
    // Typing into a session whose process ended resumes it and sends: one action, the same conversation. A session
@@ -468,23 +479,32 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
    var updated = Reflect.copy(r.input); Reflect.setField(updated,"answers",answers);
    response = {behavior:"allow",updatedInput:updated};
   } else if(q.action == "answer" && r.tool == "AskUserQuestion" && r.reviewable) {
-   var answers:Dynamic={},seen:Map<Int,Bool>=[];
+   var answers:Dynamic={},seen:Map<Int,Bool>=[],seenCount=0;
    for(line in q.text.split("\n")) {
     var at=line.indexOf("="),index=Std.parseInt(line.substring(0,at));
     if(at <= 0 || index == null || Std.string(index) != line.substring(0,at) || index < 0 || index >= r.questions.length || seen.exists(index)) {error(WorkspaceErrorCodes.INVALID_INPUT, "Answer each question as index=value");return;}
-    seen.set(index,true);Reflect.setField(answers,r.questions[index],line.substring(at+1));
+    seen.set(index,true);seenCount++;Reflect.setField(answers,r.questions[index],line.substring(at+1));
    }
-   if([for(_ in seen) true].length != r.questions.length) {error(WorkspaceErrorCodes.INVALID_INPUT, "Answer every question");return;}
+   if(seenCount != r.questions.length) {error(WorkspaceErrorCodes.INVALID_INPUT, "Answer every question");return;}
    var updated=Reflect.copy(r.input);Reflect.setField(updated,"answers",answers);
    response={behavior:"allow",updatedInput:updated};
   } else {error("unsupported_request","Review the complete request before responding");return;}
   if(!t.respond(q.request,response)) {error("backpressure","Claude response was not queued");return;}
   s.approvals.remove(q.request);if(!s.approvals.keys().hasNext()) s.record.state="working";
+  AgentViewChanges.mark(s.record.id);
   ctx.respond(view(s));
  }
- public function activeCount():Int return [for(s in sessions) if(s.busy || s.record.state == "needs-attention") true].length;
- public function updateActivityCount():Int return [for(s in sessions) if(s.transport != null) true].length
-  + [for(sync in nameSync) if(sync.busy) true].length;
+ public function activeCount():Int {
+  var n = 0;
+  for(s in sessions) if(s.busy || s.record.state == "needs-attention") n++;
+  return n;
+ }
+ public function updateActivityCount():Int {
+  var n = 0;
+  for(s in sessions) if(s.transport != null) n++;
+  for(sync in nameSync) if(sync.busy) n++;
+  return n;
+ }
  public function dispose():Void {
   for(sync in nameSync) sync.dispose();nameBridge.dispose();
   for(s in sessions) if(s.transport != null) fail(s,"Workspace daemon closed; explicitly resume this session");

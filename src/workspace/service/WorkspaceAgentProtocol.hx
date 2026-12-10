@@ -68,6 +68,8 @@ import std.wire.WireError;
 	@:optional @:id(8) var canRename:Null<Bool>;
 	/** Providers implementing inspect-name/rename-native; rename retains its local-only meaning. */
 	@:optional @:id(9) var nativeRenameProviders:Null<Array<String>>;
+	/** True when this service supports WATCH (131) and pushes CHANGED (130) notifications on agent view updates. */
+	@:optional @:id(10) var notifications:Null<Bool>;
 }
 
 @:wire typedef AgentCreate = {
@@ -297,9 +299,38 @@ import std.wire.WireError;
 	@:id(2) var next:Null<String>;
 }
 
+/** Subscribes this connection to coalesced CHANGED (130) notifications for the listed session ids (empty unwatches all). */
+@:wire typedef AgentWatch = {
+	@:id(1) var workspace:String;
+	@:id(2) var instance:String;
+	@:id(3) var ids:Array<String>;
+}
+
+/** Confirms that WATCH registered this connection for CHANGED notifications. */
+@:wire typedef AgentWatchResult = {
+	@:id(1) var watching:Bool;
+	@:id(2) var count:Int;
+}
+
+/** Lightweight hint pushed on CHANGED (130) when a watched session's AgentView changes; ACTION("read") fetches the latest view. */
+@:wire typedef AgentViewChange = {
+	@:id(1) var workspace:String;
+	@:id(2) var instance:String;
+	@:id(3) var id:String;
+	@:id(4) var revision:Int;
+}
+
 class WorkspaceAgentProtocol {
 	public static inline final READ = "workspace.agents.read";
 	public static inline final CONTROL = "workspace.agents.control";
+	public static inline final CHANGED = 130;
+	public static final WATCH = new RpcMethod<AgentWatch, AgentWatchResult>(131, function(v:AgentWatch) return MessagePack.encode(v),
+		function(b:Bytes):Result<AgentWatch, WireError> return MessagePack.decode(b), function(v:AgentWatchResult) return MessagePack.encode(v),
+		function(b:Bytes):Result<AgentWatchResult, WireError> return MessagePack.decode(b));
+	public static function encodeChange(value:AgentViewChange):Bytes
+		return MessagePack.encode(value);
+	public static function decodeChange(bytes:Bytes):Result<AgentViewChange, WireError>
+		return MessagePack.decode(bytes);
 	public static final MODELS = new RpcMethod<AgentModelsQuery, AgentModelsPage>(124, function(v:AgentModelsQuery) return MessagePack.encode(v),
 		function(b:Bytes):Result<AgentModelsQuery, WireError> return MessagePack.decode(b), function(v:AgentModelsPage) return MessagePack.encode(v),
 		function(b:Bytes):Result<AgentModelsPage, WireError> return MessagePack.decode(b));

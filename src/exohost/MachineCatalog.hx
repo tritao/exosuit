@@ -50,6 +50,8 @@ class MachineCatalog {
 
 	final path:String;
 	public var state(default, null):MachineState;
+	/** Monotonic counter bumped on every persisted catalog mutation (create, rename, delete, folder/scratch change, machine rename). */
+	public var revision(default, null):Int = 0;
 
 	/**
 		Loads the catalog at `path`. A missing file starts a new machine: its workspaces are one per folder in
@@ -267,6 +269,7 @@ class MachineCatalog {
 		createDirectories(Path.directory(path));
 		var content = Json.stringify({version: VERSION, id: state.id, name: state.name, workspaces: state.workspaces}, null, "\t") + "\n";
 		if (FileSystem.exists(path)) core.LocalFiles.writeAtomic(path, content) else core.LocalFiles.create(path, content);
+		revision++;
 	}
 
 	/** Creates `directory` and any missing parents; throws `Could not create <directory>` when that fails. */

@@ -170,6 +170,7 @@ class RpcCompatibilityTests {
 		var methodIds:Array<Int> = [
 			WorkspaceAgentProtocol.MODELS.id, WorkspaceAgentProtocol.DISCOVER.id, WorkspaceAgentProtocol.LIST.id, WorkspaceAgentProtocol.CREATE.id,
 			WorkspaceAgentProtocol.ACTION.id, WorkspaceAgentProtocol.MESSAGE_CONTENT.id, WorkspaceAgentProtocol.MESSAGE_IMAGE.id, WorkspaceAgentProtocol.IMAGE_UPLOAD.id,
+			WorkspaceAgentProtocol.WATCH.id,
 			WorkspaceCatalogProtocol.CATALOG.id, WorkspaceCatalogProtocol.UNWATCH.id,
 			WorkspaceFileProtocol.ROOTS.id, WorkspaceFileProtocol.STAT.id, WorkspaceFileProtocol.LIST.id, WorkspaceFileProtocol.READ_OPEN.id,
 			WorkspaceFileProtocol.READ_CHUNK.id, WorkspaceFileProtocol.READ_CLOSE.id, WorkspaceFileProtocol.WATCH.id, WorkspaceFileProtocol.UNWATCH.id,
@@ -300,6 +301,19 @@ class RpcCompatibilityTests {
 
 	/** M19 Phase 9: the machine directory and the stream frames a paired device's channel carries. */
 	static function machineDirectoryVectors():Void {
+		require(WorkspaceAgentProtocol.CHANGED == 130 && WorkspaceAgentProtocol.WATCH.id == 131,
+			"Agent watch/changed protocol ids changed");
+		var watchReq:AgentWatch = {workspace: "w", instance: "i", ids: ["a1", "a2"]};
+		var watchDec = WorkspaceAgentProtocol.WATCH.decodeRequest(WorkspaceAgentProtocol.WATCH.encodeRequest(watchReq)).unwrap();
+		require(watchDec.workspace == "w" && watchDec.instance == "i" && watchDec.ids.length == 2 && watchDec.ids[1] == "a2",
+			"Agent watch request round trip changed");
+		var watchRes = WorkspaceAgentProtocol.WATCH.decodeResponse(WorkspaceAgentProtocol.WATCH.encodeResponse({watching: true, count: 2})).unwrap();
+		require(watchRes.watching && watchRes.count == 2, "Agent watch response round trip changed");
+		var viewChange = WorkspaceAgentProtocol.decodeChange(WorkspaceAgentProtocol.encodeChange({workspace: "w", instance: "i", id: "a1", revision: 9})).unwrap();
+		require(viewChange.workspace == "w" && viewChange.instance == "i" && viewChange.id == "a1" && viewChange.revision == 9,
+			"Agent view change round trip changed");
+		require(MachineDirectoryProtocol.PUSH_CAPABILITY == "machine.directory.push",
+			"Machine directory push capability changed");
 		require(MachineDirectoryProtocol.DIRECTORY.id == 180 && MachineDirectoryProtocol.OPEN.id == 181 && MachineDirectoryProtocol.CLOSE.id == 182
 			&& MachineDirectoryProtocol.CHANGED == 183, "Machine directory method ids changed");
 		var query = bytes("8101a16d");

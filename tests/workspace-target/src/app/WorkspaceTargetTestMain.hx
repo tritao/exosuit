@@ -15,7 +15,8 @@ class WorkspaceTargetTestMain {
 		try run(one, two, scratch) catch (failure:Dynamic) { cleanup(base); throw failure; }
 		cleanup(base);
 		sharedFirstFolder();
-		Sys.println("PASS: a machine workspace is named to the agent by its id with its existing folders and scratch folder");
+		AgentHistoryWindowTest.run();
+		Sys.println("PASS: a machine workspace is named to the agent by its id with its existing folders and scratch folder, and AgentHistoryWindow byte bounds match MessagePack");
 	}
 
 	/** Two workspaces with the same first folder: a terminal made in the second must not be found in the first. */

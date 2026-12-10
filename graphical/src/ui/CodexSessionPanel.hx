@@ -48,7 +48,7 @@ private typedef CodexRecoveryPresentation = {
 }
 
 private typedef SessionTextContext = { var path:String; var text:String; }
-private typedef LoadedMessageContent = { var token:String; var text:String; var partial:Bool; }
+private typedef LoadedMessageContent = { var token:String; var text:String; var partial:Bool; var byteLength:Int; }
 private typedef SessionImageDraft = { var name:String; var id:String; var bytes:haxe.io.Bytes; var key:Int; var uploadedAt:Float; }
 
 /**
@@ -89,7 +89,8 @@ class CodexSessionPanel implements View {
 
   /** Drop the render nodes kept for scrolling. They link the whole old tree and its handlers (GraphicalMain.liveRelease). */
   public function releaseRetained():Void {
-    requestAnchor = null; transcriptViewport = null; historyNodes = [];
+    requestAnchor = null; transcriptViewport = null; historyNodes.clear();
+    clearTranscriptCache();
   }
   var historyAnchor:Null<{key:String, y:Float}> = null;
   /** The offset that puts `historyAnchor` back where it was, measured by its geometry callback and set by the next build. */
@@ -139,11 +140,159 @@ class CodexSessionPanel implements View {
   var pendingPasteCancel:Null<Void->Void> = null;
   var imageError:Null<String> = null;
   var imageGeneration = 0;
+  static inline final LOADED_CONTENT_MAX_ENTRIES:Int = 16;
+  static inline final LOADED_CONTENT_MAX_BYTES:Int = 4 * 1024 * 1024;
   var loadedContent:Map<String,LoadedMessageContent> = [];
   var contentOrder:Array<String> = [];
+  var loadedContentTotalBytes:Int = 0;
   var contentErrors:Map<String,String> = [];
   var contentErrorTokens:Map<String,String> = [];
   var contentLoading:Null<String> = null;
+  var lastTranscriptItems:Null<Array<workspace.service.WorkspaceAgentProtocol.AgentActivityItem>> = null;
+  var lastTranscriptItemsLength:Int = -1;
+  var lastTranscriptTurns:Array<String> = [];
+  var lastTranscriptIds:Array<String> = [];
+  var lastTranscriptKeys:Array<String> = [];
+  var transcriptSeenGen:Map<String, Int> = [];
+  var transcriptGen:Int = 0;
+  var transcriptPruneCount:Int = 0;
+  final transcriptPruneScratch:Array<String> = [];
+
+  function clearTranscriptCache():Void {
+    lastTranscriptItems = null;
+    lastTranscriptItemsLength = -1;
+    lastTranscriptTurns.truncate(0);
+    lastTranscriptIds.truncate(0);
+    lastTranscriptKeys.truncate(0);
+    transcriptSeenGen.clear();
+  }
+
+  function storeLoadedContent(key:String, token:String, text:String, partial:Bool):Void {
+    var byteLength = haxe.io.Bytes.ofString(text).length;
+    var existing = loadedContent.get(key);
+    if (existing != null) loadedContentTotalBytes -= existing.byteLength;
+    loadedContent.set(key, {token:token, text:text, partial:partial, byteLength:byteLength});
+    loadedContentTotalBytes += byteLength;
+    contentOrder.remove(key);
+    contentOrder.push(key);
+    while (contentOrder.length > LOADED_CONTENT_MAX_ENTRIES || loadedContentTotalBytes > LOADED_CONTENT_MAX_BYTES) {
+      var oldest = contentOrder.shift();
+      if (oldest == null) break;
+      var removed = loadedContent.get(oldest);
+      if (removed != null) {
+        loadedContentTotalBytes -= removed.byteLength;
+        loadedContent.remove(oldest);
+      }
+    }
+    if (loadedContentTotalBytes < 0) loadedContentTotalBytes = 0;
+  }
+
+  function removeLoadedContent(key:String):Void {
+    var removed = loadedContent.get(key);
+    if (removed != null) {
+      loadedContentTotalBytes -= removed.byteLength;
+      if (loadedContentTotalBytes < 0) loadedContentTotalBytes = 0;
+      loadedContent.remove(key);
+    }
+    contentOrder.remove(key);
+  }
+
+  function toggleExpanded(key:String):Void {
+    if (expanded.get(key) == true) expanded.remove(key);
+    else expanded.set(key, true);
+    invalidate();
+  }
+
+  function reconcileItemContentState(key:String, item:workspace.service.WorkspaceAgentProtocol.AgentActivityItem):Null<LoadedMessageContent> {
+    var errorToken = contentErrorTokens.get(key);
+    if (errorToken != null && errorToken != item.contentToken) {
+      contentErrors.remove(key);
+      contentErrorTokens.remove(key);
+    }
+    var content = loadedContent.get(key);
+    if (content != null && content.token != item.contentToken) {
+      removeLoadedContent(key);
+      contentErrors.remove(key);
+      contentErrorTokens.remove(key);
+      content = null;
+    }
+    return content;
+  }
+
+  function pruneStaleMap<T>(map:Map<String, T>, gen:Int):Void {
+    transcriptPruneScratch.truncate(0);
+    for (k in map.keys()) {
+      if (transcriptSeenGen.get(k) != gen) transcriptPruneScratch.push(k);
+    }
+    for (k in transcriptPruneScratch) map.remove(k);
+    transcriptPruneScratch.truncate(0);
+  }
+
+  function pruneStaleExpanded(gen:Int):Void {
+    transcriptPruneScratch.truncate(0);
+    for (k in expanded.keys()) {
+      if (transcriptSeenGen.get(k) != gen || expanded.get(k) != true) transcriptPruneScratch.push(k);
+    }
+    for (k in transcriptPruneScratch) expanded.remove(k);
+    transcriptPruneScratch.truncate(0);
+  }
+
+  function syncTranscriptItems(items:Array<workspace.service.WorkspaceAgentProtocol.AgentActivityItem>):Void {
+    var len = items.length;
+    var changed = items != lastTranscriptItems || len != lastTranscriptItemsLength;
+    if (!changed) {
+      for (i in 0...len) {
+        var item = items[i];
+        if (lastTranscriptTurns[i] != item.turn || lastTranscriptIds[i] != item.id) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (!changed) return;
+
+    transcriptPruneCount++;
+    if (transcriptGen == 0x7fffffff) {
+      transcriptSeenGen.clear();
+      transcriptGen = 0;
+    }
+    var gen = ++transcriptGen;
+    var prevLen = lastTranscriptKeys.length;
+    for (i in 0...len) {
+      var item = items[i];
+      var key:String;
+      if (i < prevLen && lastTranscriptTurns[i] == item.turn && lastTranscriptIds[i] == item.id) {
+        key = lastTranscriptKeys[i];
+      } else {
+        key = item.turn + ":" + item.id;
+        if (i < prevLen) {
+          lastTranscriptTurns[i] = item.turn;
+          lastTranscriptIds[i] = item.id;
+          lastTranscriptKeys[i] = key;
+        } else {
+          lastTranscriptTurns.push(item.turn);
+          lastTranscriptIds.push(item.id);
+          lastTranscriptKeys.push(key);
+        }
+      }
+      transcriptSeenGen.set(key, gen);
+    }
+    if (len < prevLen) {
+      lastTranscriptTurns.truncate(len);
+      lastTranscriptIds.truncate(len);
+      lastTranscriptKeys.truncate(len);
+    }
+    lastTranscriptItems = items;
+    lastTranscriptItemsLength = len;
+
+    pruneStaleExpanded(gen);
+    pruneStaleMap(markdown, gen);
+    pruneStaleMap(diffs, gen);
+    pruneStaleMap(copiedMessages, gen);
+    pruneStaleMap(contentErrors, gen);
+    pruneStaleMap(contentErrorTokens, gen);
+    pruneStaleMap(transcriptSeenGen, gen);
+  }
   /** Cancels any in-flight async clipboard bitmap encode owned by this panel (e.g. on tab close or unmount). */
   public function cancelPendingPaste():Void {
     if (pendingPasteCancel != null) {
@@ -238,15 +387,7 @@ class CodexSessionPanel implements View {
       if (current != null && current.items != null) for (candidate in current.items)
         if (candidate.turn == item.turn && candidate.id == item.id && candidate.contentToken == token) valid=true;
       if (valid && text != null && error == null) {
-        loadedContent.set(key,{token:token,text:text,partial:partial}); contentOrder.remove(key); contentOrder.push(key);
-        var bytes=0; for (saved in contentOrder) { var entry=loadedContent.get(saved); if (entry != null) bytes+=haxe.io.Bytes.ofString(entry.text).length; }
-        while (contentOrder.length > 16 || bytes > 4*1024*1024) {
-          var oldest=contentOrder.shift();
-          if (oldest == null) break;
-          var removed=loadedContent.get(oldest);
-          if (removed != null) bytes-=haxe.io.Bytes.ofString(removed.text).length;
-          loadedContent.remove(oldest);
-        }
+        storeLoadedContent(key, token, text, partial);
       } else if (valid) { contentErrors.set(key,error == null ? "Message content is unavailable" : error); contentErrorTokens.set(key,token); }
       if (returned) invalidate();
     });
@@ -523,10 +664,10 @@ class CodexSessionPanel implements View {
     var client = getClient();
     var catalog = client == null ? null : client.agents();
     if (client == null || catalog == null
-      || catalog.root != root) return paragraph("Connect to this agent’s workspace to view its session.").build(context);
+      || catalog.root != root) { clearTranscriptCache(); return paragraph("Connect to this agent’s workspace to view its session.").build(context); }
     var view = client.agentView(resource);
-    if (view == null) return paragraph(client.agentError()
-      == null ? "Loading Codex session…" : client.agentError()).build(context);
+    if (view == null) { clearTranscriptCache(); return paragraph(client.agentError()
+      == null ? "Loading Codex session…" : client.agentError()).build(context); }
     var id = view.record.id;
     var imageThread = view.record.thread;
     syncSubmittingImages(client, imageThread);
@@ -1377,45 +1518,26 @@ class CodexSessionPanel implements View {
   function appendTranscript(context:BuildContext, client:WorkspaceAgentClient, view:AgentView, tokens:ThemeTokens, activity:Array<KeyedView>, touch:Bool = false):Void {
     var id = view.record.id;
     var items = view.items;
-    historyNodes = [];
-    if (historyAnchor != null && items != null) {
-      var stillPresent = false;
-      for (item in items) if (item.turn + ":" + item.id == historyAnchor.key) stillPresent = true;
-      if (!stillPresent) historyAnchor = null;
-    }
-    var anchorOffset = historyAnchorOffset;
-    historyAnchorOffset = null;
-    // Set while building, so this build's layout places the transcript there.
-    if (anchorOffset != null && historyAnchor != null) transcriptScroll.jumpTo(transcriptScroll.offsetX, anchorOffset);
-    if (items == null) activity.push(new KeyedView(
-      "legacy",
-      paragraph(view.activity == "" ? "No activity yet" : view.activity)
-    ));
-    else {
-      var retained:Map<String, Bool> = [];
-      var retainedMarkdown:Map<String, CodexMarkdownView> = [];
-      var retainedDiffs:Map<String, SessionDiffView> = [];
-      var retainedCopies:Map<String, String> = [];
-      var retainedErrors:Map<String, String> = [], retainedErrorTokens:Map<String, String> = [];
-      for (item in items) {
-        var key = item.turn + ":" + item.id;
-        if (contentErrorTokens.exists(key) && contentErrorTokens.get(key) != item.contentToken) { contentErrors.remove(key); contentErrorTokens.remove(key); }
-        var content = loadedContent.get(key);
-        if (content != null && content.token != item.contentToken) { loadedContent.remove(key); contentOrder.remove(key); contentErrors.remove(key); }
-        if (markdown.exists(key)) retainedMarkdown.set(key, markdown.get(key));
-        if (markdown.exists(key + ":detail")) retainedMarkdown.set(key + ":detail", markdown.get(key + ":detail"));
-        if (diffs.exists(key)) retainedDiffs.set(key, diffs.get(key));
-        if (expanded.get(key) == true) retained.set(key, true);
-        var visibleText = content == null ? item.text : content.text;
-        if (copiedMessages.get(key) == visibleText) retainedCopies.set(key, visibleText);
-        if (contentErrors.exists(key)) { retainedErrors.set(key,contentErrors.get(key)); retainedErrorTokens.set(key,contentErrorTokens.get(key)); }
-      }
-      contentErrors = retainedErrors; contentErrorTokens = retainedErrorTokens;
-      expanded = retained;
-      markdown = retainedMarkdown;
-      diffs = retainedDiffs;
-      copiedMessages = retainedCopies;
-      if (items.length == 0) {
+    historyNodes.clear();
+    if (items == null) {
+      clearTranscriptCache();
+      var anchorOffset = historyAnchorOffset;
+      historyAnchorOffset = null;
+      // Set while building, so this build's layout places the transcript there.
+      if (anchorOffset != null && historyAnchor != null) transcriptScroll.jumpTo(transcriptScroll.offsetX, anchorOffset);
+      activity.push(new KeyedView(
+        "legacy",
+        paragraph(view.activity == "" ? "No activity yet" : view.activity)
+      ));
+    } else {
+      var list:Array<workspace.service.WorkspaceAgentProtocol.AgentActivityItem> = cast items;
+      syncTranscriptItems(list);
+      if (historyAnchor != null && transcriptSeenGen.get(historyAnchor.key) != transcriptGen) historyAnchor = null;
+      var anchorOffset = historyAnchorOffset;
+      historyAnchorOffset = null;
+      // Set while building, so this build's layout places the transcript there.
+      if (anchorOffset != null && historyAnchor != null) transcriptScroll.jumpTo(transcriptScroll.offsetX, anchorOffset);
+      if (list.length == 0) {
         var emptyStyle = new LayoutStyle();
         emptyStyle.width = LayoutAxis.grow();
         emptyStyle.padding = new Insets(20, 28, 20, 28);
@@ -1428,17 +1550,31 @@ class CodexSessionPanel implements View {
         ], emptyStyle)));
       }
       if (view.supportsMessageContent == true && contentLoading == null) {
-        var latest:Null<workspace.service.WorkspaceAgentProtocol.AgentActivityItem> = null;
-        for (candidate in items) if ((candidate.kind == "agentMessage" || candidate.kind == "plan") && candidate.state == "completed") latest=candidate;
-        if (latest != null && latest.truncated && latest.contentToken != null) {
-          var latestKey = latest.turn + ":" + latest.id;
-          if (!loadedContent.exists(latestKey) && !contentErrors.exists(latestKey)) loadContent(client,id,latest,latestKey);
+        var latestIndex = list.length - 1;
+        while (latestIndex >= 0) {
+          var candidate = list[latestIndex];
+          if ((candidate.kind == "agentMessage" || candidate.kind == "plan") && candidate.state == "completed") break;
+          latestIndex--;
+        }
+        if (latestIndex >= 0) {
+          var latest = list[latestIndex];
+          if (latest.truncated && latest.contentToken != null) {
+            var latestKey = lastTranscriptKeys[latestIndex];
+            reconcileItemContentState(latestKey, latest);
+            if (!loadedContent.exists(latestKey) && !contentErrors.exists(latestKey)) loadContent(client, id, latest, latestKey);
+          }
         }
       }
-      for (item in items) {
-        var key = item.turn + ":" + item.id;
-        var full = loadedContent.get(key);
-        var displayText = full != null && full.token == item.contentToken ? full.text : item.text;
+      for (itemIndex in 0...list.length) {
+        var item = list[itemIndex];
+        var key = lastTranscriptKeys[itemIndex];
+        var full = reconcileItemContentState(key, item);
+        var displayText = full != null ? full.text : item.text;
+        var copiedText = copiedMessages.get(key);
+        if (copiedText != null && copiedText != displayText) {
+          copiedMessages.remove(key);
+          copiedText = null;
+        }
         var reasoning = item.kind == "reasoning";
         var command = item.kind == "commandExecution";
         if (reasoning && item.state == "completed" && StringTools.trim(item.text + item.detail) == "" && !item.truncated) continue;
@@ -1451,7 +1587,7 @@ class CodexSessionPanel implements View {
           commandStyle.width = LayoutAxis.grow();
           commandStyle.childGap = 8;
           commandStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
-          var toggle=quietButton("",function() {expanded.set(key,expanded.get(key)!=true);invalidate();},"command-toggle-"+key,null,
+          var toggle=quietButton("",function() toggleExpanded(key),"command-toggle-"+key,null,
             expanded.get(key)==true ? IconName.ChevronDown : IconName.ChevronRight,16,expanded.get(key)==true ? "Hide details" : "Show details",
             null,null,null,LayoutAxis.fixed(touch ? 44 : 30), touch: touch);
           var status=commandStatus(item.state);
@@ -1463,8 +1599,7 @@ class CodexSessionPanel implements View {
           ], commandStyle)));
         } else if (reasoning) message.push(new KeyedView("reasoning-" + key,
           quietButton((expanded.get(key) == true ? "Hide reasoning" : "Show reasoning") + (item.state == "completed" ? "" : " · " + item.state), function() {
-            expanded.set(key, expanded.get(key) != true);
-            invalidate();
+            toggleExpanded(key);
           }, touch: touch)));
         else {
           var roleStyle = new LayoutStyle();
@@ -1477,7 +1612,7 @@ class CodexSessionPanel implements View {
             item.kind == "agentMessage" ? tokens.accent : tokens.textSecondary, TextStyleOverride.text(12)))];
           if ((!tool || item.kind == "plan") && displayText != "") {
             var copyText = displayText;
-            var copied = copiedMessages.get(key) == copyText;
+            var copied = copiedText == copyText;
             var copy = quietButton("", function() { context.clipboard.writeText(copyText); copiedMessages.set(key, copyText); invalidate(); }, "agent-copy-" + key,
               null, copied ? IconName.Check : IconName.Copy, 16,
               copied ? "Copied" : item.truncated && (full == null || full.partial) ? "Copy preview" : item.kind == "plan" ? "Copy plan" : "Copy message",
@@ -1529,8 +1664,7 @@ class CodexSessionPanel implements View {
         if ((detail != "" || (item.kind == "fileChange" && item.files != null && item.files.length > 0)) && !reasoning && !command) {
           message.push(new KeyedView("toggle-" + key,
             quietButton(expanded.get(key) == true ? "Hide details" : "Show details", function() {
-            expanded.set(key, expanded.get(key) != true);
-            invalidate();
+            toggleExpanded(key);
           }, touch: touch)));
           if (expanded.get(key) == true) {
             if (item.kind == "fileChange") {
@@ -1546,10 +1680,11 @@ class CodexSessionPanel implements View {
           else if ((item.kind == "agentMessage" || item.kind == "plan") && full != null && full.partial)
             message.push(new KeyedView("truncated-" + key, paragraph("Response exceeds the 256 KiB display limit; showing its beginning.")));
           else {
-            message.push(new KeyedView("truncated-" + key, paragraph(contentErrors.exists(key) ? contentErrors.get(key) : "This item is truncated in the current view.")));
+            var contentError = contentErrors.get(key);
+            message.push(new KeyedView("truncated-" + key, paragraph(contentError != null ? contentError : "This item is truncated in the current view.")));
             if ((item.kind == "agentMessage" || item.kind == "plan") && item.state == "completed" && view.supportsMessageContent == true && item.contentToken != null) {
               var contentLabel = item.kind == "plan" ? "plan" : "response";
-              var load = quietButton(contentLoading == key ? "Loading " + contentLabel + "…" : contentErrors.exists(key) ? "Retry full " + contentLabel : "Load full " + contentLabel, function() { loadContent(client,id,item,key); invalidate(); },
+              var load = quietButton(contentLoading == key ? "Loading " + contentLabel + "…" : contentError != null ? "Retry full " + contentLabel : "Load full " + contentLabel, function() { loadContent(client,id,item,key); invalidate(); },
                 null, contentLoading == null, touch: touch);
               message.push(new KeyedView("load-content-" + key,load));
             }

@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
-import { evictDurableObject } from "cloudflare:test";
-import { afterEach, describe, expect, it } from "vitest";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../src/index";
 
 const ORIGIN = "https://client.test";
@@ -584,6 +584,211 @@ describe("bounded channel forwarding", () => {
     const toA = waitForMessage(socketA);
     machine.send(frame(deviceA, [0xaa]).buffer);
     expect([...new Uint8Array(await toA)]).toEqual([...frame(deviceA, [0xaa])]);
+    machine.close();
+  });
+
+  it("avoids repeated deserializeAttachment and getWebSockets calls during steady-state forwarding and warms lazily after hibernation", async () => {
+    const id = nextMachineId();
+    const machineToken = secret(80);
+    const deviceA = idFromNumber(1407);
+    const deviceB = idFromNumber(1408);
+    const tokenA = secret(81);
+    const tokenB = secret(82);
+    await registerMachine(id, machineToken);
+    const machine = await openMachine(id, machineToken);
+    await registerDevice(id, machineToken, deviceA, tokenA);
+    await registerDevice(id, machineToken, deviceB, tokenB);
+
+    const resetA = waitForMessage(machine);
+    const socketA = socketOf(await connectDevice(id, await issueTicket(id, tokenA)));
+    await resetA;
+    const resetB = waitForMessage(machine);
+    const socketB = socketOf(await connectDevice(id, await issueTicket(id, tokenB)));
+    await resetB;
+
+    const stub = env.MACHINE_RELAY.get(env.MACHINE_RELAY.idFromName(id));
+    let getWebSocketsSpy: ReturnType<typeof vi.spyOn> | undefined;
+    await runInDurableObject(stub, (_instance, state) => {
+      getWebSocketsSpy = vi.spyOn(state, "getWebSockets");
+    });
+    const deserializeSpy = vi.spyOn(WebSocket.prototype, "deserializeAttachment");
+    try {
+      // Warm DO: forwarding multiple frames in both directions across both devices needs zero
+      // deserializeAttachment() or getWebSockets() calls.
+      for (let seq = 0; seq < 5; seq += 1) {
+        const aToM = waitForMessage(machine);
+        socketA.send(frame(deviceA, [0x10 + seq]).buffer);
+        expect([...new Uint8Array(await aToM)]).toEqual([...frame(deviceA, [0x10 + seq])]);
+
+        const mToA = waitForMessage(socketA);
+        machine.send(frame(deviceA, [0x20 + seq]).buffer);
+        expect([...new Uint8Array(await mToA)]).toEqual([...frame(deviceA, [0x20 + seq])]);
+
+        const bToM = waitForMessage(machine);
+        socketB.send(frame(deviceB, [0x30 + seq]).buffer);
+        expect([...new Uint8Array(await bToM)]).toEqual([...frame(deviceB, [0x30 + seq])]);
+
+        const mToB = waitForMessage(socketB);
+        machine.send(frame(deviceB, [0x40 + seq]).buffer);
+        expect([...new Uint8Array(await mToB)]).toEqual([...frame(deviceB, [0x40 + seq])]);
+      }
+      expect(deserializeSpy).toHaveBeenCalledTimes(0);
+      expect(getWebSocketsSpy).toHaveBeenCalledTimes(0);
+
+      // Hibernation eviction clears in-memory caches; waking deserializes each surviving socket at most once
+      // and only queries getWebSockets(tag) on initial cold misses.
+      getWebSocketsSpy?.mockRestore();
+      await evictDurableObject(stub);
+      await runInDurableObject(stub, (_instance, state) => {
+        getWebSocketsSpy = vi.spyOn(state, "getWebSockets");
+      });
+      deserializeSpy.mockClear();
+
+      for (let seq = 0; seq < 5; seq += 1) {
+        const aToM = waitForMessage(machine);
+        socketA.send(frame(deviceA, [0x50 + seq]).buffer);
+        expect([...new Uint8Array(await aToM)]).toEqual([...frame(deviceA, [0x50 + seq])]);
+
+        const mToA = waitForMessage(socketA);
+        machine.send(frame(deviceA, [0x60 + seq]).buffer);
+        expect([...new Uint8Array(await mToA)]).toEqual([...frame(deviceA, [0x60 + seq])]);
+
+        const bToM = waitForMessage(machine);
+        socketB.send(frame(deviceB, [0x70 + seq]).buffer);
+        expect([...new Uint8Array(await bToM)]).toEqual([...frame(deviceB, [0x70 + seq])]);
+
+        const mToB = waitForMessage(socketB);
+        machine.send(frame(deviceB, [0x80 + seq]).buffer);
+        expect([...new Uint8Array(await mToB)]).toEqual([...frame(deviceB, [0x80 + seq])]);
+      }
+      // 20 frames forwarded across 3 sockets -> 3 deserializations (1 per socket on wake) and 1 tagged lookup.
+      expect(deserializeSpy).toHaveBeenCalledTimes(3);
+      expect(getWebSocketsSpy).toHaveBeenCalledTimes(1);
+      expect(getWebSocketsSpy).toHaveBeenCalledWith("machine");
+    } finally {
+      getWebSocketsSpy?.mockRestore();
+      deserializeSpy.mockRestore();
+      machine.close();
+    }
+  });
+
+  it("evicts non-OPEN cached client and machine sockets cleanly before forwarding", async () => {
+    const id = nextMachineId();
+    const machineToken = secret(86);
+    const deviceA = idFromNumber(1411);
+    const deviceB = idFromNumber(1412);
+    const tokenA = secret(87);
+    const tokenB = secret(88);
+    await registerMachine(id, machineToken);
+    const machine = await openMachine(id, machineToken);
+    await registerDevice(id, machineToken, deviceA, tokenA);
+    await registerDevice(id, machineToken, deviceB, tokenB);
+
+    const resetA = waitForMessage(machine);
+    const socketA = socketOf(await connectDevice(id, await issueTicket(id, tokenA)));
+    await resetA;
+    const resetB = waitForMessage(machine);
+    const socketB = socketOf(await connectDevice(id, await issueTicket(id, tokenB)));
+    await resetB;
+
+    // Close the server-side socket for deviceA directly so readyState leaves OPEN without markEnded().
+    const stub = env.MACHINE_RELAY.get(env.MACHINE_RELAY.idFromName(id));
+    const closedA = waitForClose(socketA);
+    await runInDurableObject(stub, (_instance, state) => {
+      const [serverA] = state.getWebSockets(`channel:${deviceA}`);
+      expect(serverA).toBeDefined();
+      serverA.close(1001, "peer dropped");
+    });
+    expect(await closedA).toBe(1001);
+
+    // Forwarding to deviceA evicts the non-OPEN cached entry cleanly while deviceB keeps routing.
+    machine.send(frame(deviceA, [0xaa]).buffer);
+    const toB = waitForMessage(socketB);
+    machine.send(frame(deviceB, [0xbb]).buffer);
+    expect([...new Uint8Array(await toB)]).toEqual([...frame(deviceB, [0xbb])]);
+
+    // Closing the server-side machine socket directly evicts the non-OPEN cached machine socket cleanly.
+    const closedMachine = waitForClose(machine);
+    await runInDurableObject(stub, (_instance, state) => {
+      const [serverMachine] = state.getWebSockets("machine");
+      expect(serverMachine).toBeDefined();
+      serverMachine.close(1001, "machine dropped");
+    });
+    expect(await closedMachine).toBe(1001);
+
+    // Sending from deviceB while cachedMachineSocket is non-OPEN does not throw or crash the socket.
+    socketB.send(frame(deviceB, [0xcc]).buffer);
+    await expectNoMessage(socketB);
+    socketB.close();
+  });
+
+  it("keeps cached tag routing consistent across post-hibernation device replacement and host disconnect", async () => {
+    const id = nextMachineId();
+    const machineToken = secret(83);
+    const deviceA = idFromNumber(1409);
+    const deviceB = idFromNumber(1410);
+    const tokenA = secret(84);
+    const tokenB = secret(85);
+    await registerMachine(id, machineToken);
+    const machine = await openMachine(id, machineToken);
+    await registerDevice(id, machineToken, deviceA, tokenA);
+    await registerDevice(id, machineToken, deviceB, tokenB);
+
+    const resetA = waitForMessage(machine);
+    const firstA = socketOf(await connectDevice(id, await issueTicket(id, tokenA)));
+    await resetA;
+    const resetB = waitForMessage(machine);
+    const socketB = socketOf(await connectDevice(id, await issueTicket(id, tokenB)));
+    await resetB;
+
+    const stub = env.MACHINE_RELAY.get(env.MACHINE_RELAY.idFromName(id));
+    await evictDurableObject(stub);
+
+    // Warm the post-hibernation caches with one frame per device.
+    const warmA = waitForMessage(firstA);
+    machine.send(frame(deviceA, [0x01]).buffer);
+    expect([...new Uint8Array(await warmA)]).toEqual([...frame(deviceA, [0x01])]);
+    const warmB = waitForMessage(socketB);
+    machine.send(frame(deviceB, [0x02]).buffer);
+    expect([...new Uint8Array(await warmB)]).toEqual([...frame(deviceB, [0x02])]);
+
+    // Replace deviceA: old socket closes 1012, machine gets one reset, deviceB is untouched.
+    const oldAClosed = waitForClose(firstA);
+    const replaceReset = waitForMessage(machine);
+    const secondA = socketOf(await connectDevice(id, await issueTicket(id, tokenA)));
+    expect(await oldAClosed).toBe(1012);
+    expect([...new Uint8Array(await replaceReset)]).toEqual([...resetFrame(deviceA)]);
+    expect(socketB.readyState).toBe(WebSocket.OPEN);
+
+    // Frames for deviceA route to the replacement socket; frames for deviceB still route to socketB.
+    const toSecondA = waitForMessage(secondA);
+    machine.send(frame(deviceA, [0xaa]).buffer);
+    expect([...new Uint8Array(await toSecondA)]).toEqual([...frame(deviceA, [0xaa])]);
+    const fromSecondA = waitForMessage(machine);
+    secondA.send(frame(deviceA, [0xab]).buffer);
+    expect([...new Uint8Array(await fromSecondA)]).toEqual([...frame(deviceA, [0xab])]);
+
+    const toB = waitForMessage(socketB);
+    machine.send(frame(deviceB, [0xbb]).buffer);
+    expect([...new Uint8Array(await toB)]).toEqual([...frame(deviceB, [0xbb])]);
+
+    // Closing the replacement socket sends a reset for deviceA without affecting deviceB.
+    const closeResetA = waitForMessage(machine);
+    secondA.close(1000, "bye");
+    expect([...new Uint8Array(await closeResetA)]).toEqual([...resetFrame(deviceA)]);
+    const stillB = waitForMessage(socketB);
+    machine.send(frame(deviceB, [0xbc]).buffer);
+    expect([...new Uint8Array(await stillB)]).toEqual([...frame(deviceB, [0xbc])]);
+
+    // Host-initiated disconnect of deviceB evicts its cache entry and sends no reset back.
+    const closedB = waitForCloseEvent(socketB);
+    machine.send(closeFrame(deviceB).buffer);
+    expect(await closedB).toEqual({ code: 4001, reason: "disconnected_by_host" });
+    await expectNoMessage(machine);
+
+    // Sending to the now-closed channel is safely dropped.
+    machine.send(frame(deviceB, [0xbd]).buffer);
+    await expectNoMessage(machine);
     machine.close();
   });
 });

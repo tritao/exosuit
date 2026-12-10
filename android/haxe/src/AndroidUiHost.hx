@@ -22,7 +22,12 @@ class AndroidUiHost {
 	var renderedOnce = false;
 	/** Fingers currently down. A tap acts on what was under the finger at touch-down, so the layout does not move meanwhile. */
 	var touchesDown = 0;
-	var pendingSafeArea:Null<Array<Float>>;
+	var hasPendingSafeArea = false;
+	var pendingLeft = 0.0;
+	var pendingTop = 0.0;
+	var pendingRight = 0.0;
+	var pendingBottom = 0.0;
+	var pendingKeyboard = 0.0;
 	var pendingSince = 0.0;
 	var now = 0.0;
 
@@ -45,7 +50,7 @@ class AndroidUiHost {
 		}
 		// A phone has no hovering pointer: tooltips would only appear after a tap and cover what was tapped.
 		haxeon.ui.widgets.overlays.Tooltip.hoverEnabled = false;
-		subscription = events.listen(countTouches);
+		subscription = events.listen(observeEvent);
 		var attached = false;
 		defer if (!attached) {
 			subscription.dispose();
@@ -59,11 +64,18 @@ class AndroidUiHost {
 		attached = true;
 	}
 
-	function countTouches(value:PlatformEvent):Void {
+	function observeEvent(value:PlatformEvent):Void {
 		switch value {
-			case Touch(source, _, action, _, _, _, _, _, _, _) if (source.rawValue == surface.rawValue):
+			case PlatformEvent.Touch(source, _, action, _, _, _, _, _, _, _) if (source.rawValue == surface.rawValue):
 				if (action == TouchAction.Begin) touchesDown++;
 				else if ((action == TouchAction.End || action == TouchAction.Cancel) && touchesDown > 0) touchesDown--;
+				frameRequested = true;
+			case PlatformEvent.Key(_, _, _, _, _) | PlatformEvent.TextInput(_, _) | PlatformEvent.TextEdit(_, _)
+				| PlatformEvent.PointerMove(_, _, _) | PlatformEvent.PointerButton(_, _, _, _, _, _)
+				| PlatformEvent.PointerScroll(_, _, _) | PlatformEvent.PointerEnter(_, _)
+				| PlatformEvent.WindowStateChanged(_, _) | PlatformEvent.SurfaceReady(_)
+				| PlatformEvent.SurfaceResize(_, _, _, _, _) | PlatformEvent.AccessibilityAction(_, _, _, _, _, _, _):
+				frameRequested = true;
 			case _:
 		}
 	}
@@ -83,21 +95,25 @@ class AndroidUiHost {
 		// safe area and moves everything under the finger before it lifts. The click would then miss its button, so a
 		// change that arrives mid-touch waits for the release (at most a second: a lost release must not freeze layout).
 		if (touchesDown > 0) {
-			if (pendingSafeArea == null) pendingSince = now;
-			pendingSafeArea = [left, top, right, bottom, keyboard];
+			if (!hasPendingSafeArea) pendingSince = now;
+			hasPendingSafeArea = true;
+			pendingLeft = left;
+			pendingTop = top;
+			pendingRight = right;
+			pendingBottom = bottom;
+			pendingKeyboard = keyboard;
 			return;
 		}
-		pendingSafeArea = null;
+		hasPendingSafeArea = false;
 		frameRequested = true;
 		host.setSafeArea(left, top, right, bottom, keyboard);
 	}
 
 	function applyPendingSafeArea():Bool {
-		var pending = pendingSafeArea;
-		if (pending == null || (touchesDown > 0 && now - pendingSince < 1.0)) return false;
-		pendingSafeArea = null;
+		if (!hasPendingSafeArea || (touchesDown > 0 && now - pendingSince < 1.0)) return false;
+		hasPendingSafeArea = false;
 		touchesDown = 0;
-		host.setSafeArea(pending[0], pending[1], pending[2], pending[3], pending[4]);
+		host.setSafeArea(pendingLeft, pendingTop, pendingRight, pendingBottom, pendingKeyboard);
 		return true;
 	}
 
@@ -120,9 +136,7 @@ class AndroidUiHost {
 	public function frame(timeMs:Float):Int {
 		if (closed) return -1;
 		now = timeMs / 1000.0;
-		var hadEvents = false;
-		while (events.poll()) hadEvents = true;
-		if (hadEvents) frameRequested = true;
+		while (events.poll()) {}
 		if (applyPendingSafeArea()) frameRequested = true;
 
 		// Measure animation/caret render urgency independently of pollIntervalSeconds.
@@ -154,8 +168,12 @@ class AndroidUiHost {
 			}
 		}
 		if (closed) return -1;
-		if (frameRequested || hadEvents || pendingSafeArea != null || HostBridge.peek() != null) return 0;
+		if (frameRequested) return 0;
 		var wakeSeconds = host.nextWakeSeconds(now);
+		if (hasPendingSafeArea) {
+			var pendingWait = touchesDown > 0 ? Math.max(0.0, 1.0 - (now - pendingSince)) : 0.0;
+			if (!Math.isFinite(wakeSeconds) || pendingWait < wakeSeconds) wakeSeconds = pendingWait;
+		}
 		// Keep IME commit latency low while a text input is active, without GPU rendering while idle.
 		if (keyboardWanted() && (!Math.isFinite(wakeSeconds) || wakeSeconds > 0.033)) wakeSeconds = 0.033;
 		if (!Math.isFinite(wakeSeconds)) return -1;

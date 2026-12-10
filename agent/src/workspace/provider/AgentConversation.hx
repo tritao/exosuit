@@ -24,6 +24,7 @@ class AgentConversation {
  var omitted:Bool = false;
  public function epoch():String return incarnation + "-" + revision;
  public function hasOmitted():Bool return omitted;
+ inline function touch():Void { if (!restoring && archive != null) AgentViewChanges.mark(archive.session); }
  static inline function entryKey(turn:String, id:String):String return turn.length + ":" + turn + id;
  function cacheKey(turn:String,id:String):String return speaker+"-"+cacheId+":"+turn.length+":"+turn+id;
  public function content(turn:String,id:String,token:String,offset:Int):Null<AgentContentChunk> {
@@ -57,7 +58,7 @@ class AgentConversation {
  public function attachImages(turn:String,id:String,ids:Array<String>):Void {
   if (turn == null || id == null) return;
   var entry = byKey.get(entryKey(turn, id));
-  if (entry != null) entry.images=[for(imageId in ids) {id:imageId}];
+  if (entry != null) { entry.images=[for(imageId in ids) {id:imageId}]; touch(); }
  }
  /** Clears all buffered items (e.g. before a full history replay) and invalidates pagination cursors. */
  public function clear():Void {
@@ -65,6 +66,7 @@ class AgentConversation {
   byKey.clear();
   revision++;
   omitted = false;
+  touch();
  }
  /** Keeps Pi's tool record and shows a real edit patch it reported as an activity of its own. */
  public function toolPatch(id:String, turn:String, output:Dynamic):Void {
@@ -89,6 +91,7 @@ class AgentConversation {
   var patchEntry = byKey.get(entryKey(turn, patchId));
   if (patchEntry != null) {
    patchEntry.files = path == null ? null : [{path:path,kind:"update",offset:0,length:patchEntry.detail.length,truncated:patchEntry.truncated}];
+   touch();
   }
  }
  static function retainedFiles(entry:AgentActivityItem, limit:Int):Null<Array<AgentFileChange>> {
@@ -131,6 +134,7 @@ class AgentConversation {
    }
    revision++; omitted=true;
   }
+  touch();
  }
  /** Appends streamed text to a reply (or, with `kind` "reasoning", to its reasoning). */
  public function delta(id:String, turn:String, text:String, kind:String = "agentMessage"):Void {
@@ -151,11 +155,15 @@ class AgentConversation {
   }
   if (title.length > 256) existing.truncated = true;
   existing.state = "inProgress";
+  touch();
  }
  public function finish(turn:String, state:String):Void {
+  var changed = false;
   for (entry in entries) if (entry.turn == turn && entry.state == "inProgress") {
    entry.state = state;if(archive!=null) archive.capture(cacheKey(turn,entry.id),entry);
+   changed = true;
   }
+  if (changed) touch();
  }
  public function offset(cursor:String):Null<Int> {
   var parts = cursor.split(":");

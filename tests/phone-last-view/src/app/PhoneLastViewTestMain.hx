@@ -20,6 +20,7 @@ import workspace.transport.ClockTimeSource;
 	reopened, and a phone that held control before it was killed asks before taking it back from the client that holds
 	it now. The app, the pane and the terminal backend are the real ones; only the relay side (RemoteMachines) is a stand-in.
 **/
+@:access(PhoneLastView)
 @:access(ui.ExosuitApp)
 @:access(ui.TerminalTabs)
 class PhoneLastViewTestMain {
@@ -229,6 +230,15 @@ class PhoneLastViewTestMain {
 					require(terminal.controlStatus() == "Take control back?" && button("Not now") != null, label + ": the question went away unanswered; status=" + terminal.controlStatus());
 				default: throw label + ": unknown answer";
 			}
+		}
+		require(lastView.terminalTabs.length == 0, label + ": PhoneLastView retained terminalTabs scratch entries after poll");
+		if (inEditor) {
+			// Unchanged polls must short-circuit before Json.stringify and disk I/O.
+			var before = File.getContent(saved);
+			File.saveContent(saved, "sentinel-unchanged");
+			for (_ in 0...5) lastView.poll();
+			require(File.getContent(saved) == "sentinel-unchanged", label + ": unchanged poll rewrote last-view.json");
+			File.saveContent(saved, before);
 		}
 		app.detachWorkbench(client);
 		app.dispose(); client.dispose(); connection.close(); server.close();

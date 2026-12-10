@@ -128,6 +128,7 @@ class SessionChatUiTestMain {
 		SessionQuestionFormTest.run(fonts);
 		startFailureTab(fonts);
 		viewArrivesAfterLoading(fonts);
+		transcriptCacheAndContentBudget(fonts);
 		for (dark in [true, false]) for (width in [320.0, 420.0, 1000.0]) {
 			var height = 900.0, client = new FakeAgent(), menu:Array<haxeon.ui.widgets.overlays.Menu.MenuItem> = null;
 			var opened:String = null, files = 0, changes = 0;
@@ -962,6 +963,206 @@ class SessionChatUiTestMain {
 		find(root, "You"); find(root, "Codex prompt");
 		context.dispose();
 		Sys.println("PASS: a session tab built before its view shows the session once the view arrives");
+	}
+
+	/**
+		Verifies `loadContent` cached UTF-8 byte-budget / LRU eviction and `appendTranscript`
+		map pruning + key caching across unchanged rebuilds, in-place mutations, and session switches.
+	**/
+	static function transcriptCacheAndContentBudget(fonts:FontCollection):Void {
+		var client = new FakeAgent();
+		client.view.supportsMessageContent = true;
+		var context = new UiContext(null, fonts, ui.ExosuitPalette.theme(true));
+		context.setStyleSheet(ui.ExosuitPalette.styleSheet(context.buildContext.theme, true));
+		var panel = new CodexSessionPanel(function() return client, "session", "/repo", function() {},
+			new style.Theme(), new syntax.SyntaxRegistry(), function(_, _, _) {}, function(_) {});
+		function build():RenderNode return context.submit(panel, new LayoutFrame(1000, 900));
+
+		// 1. UTF-8 byte accounting, overwrite, 16-entry cap, and 4 MiB byte-budget eviction in loadContent.
+		var budgetItems:Array<AgentActivityItem> = [];
+		for (i in 0...22) {
+			budgetItems.push({
+				id: "msg-" + i, turn: "t", kind: "agentMessage", title: "Codex",
+				text: "preview " + i, detail: "", state: "completed", truncated: true, contentToken: "tok-" + i
+			});
+		}
+		// Keep a non-truncated latest item so build() does not auto-load msg-21 during budget assertions.
+		budgetItems.push({
+			id: "tail", turn: "t", kind: "agentMessage", title: "Codex",
+			text: "done", detail: "", state: "completed", truncated: false
+		});
+		client.view.items = budgetItems;
+		build();
+
+		// Multi-byte UTF-8 accounting ("é" = 2 UTF-8 bytes).
+		var utf8Text = "café naïve";
+		var utf8Bytes = haxe.io.Bytes.ofString(utf8Text).length;
+		require(utf8Bytes > utf8Text.length, "UTF-8 fixture must be multi-byte");
+		client.messageContent = utf8Text;
+		panel.loadContent(client, "session", budgetItems[0], "t:msg-0");
+		var firstLoaded = panel.loadedContent.get("t:msg-0");
+		require(firstLoaded != null && firstLoaded.byteLength == utf8Bytes && panel.loadedContentTotalBytes == utf8Bytes,
+			"Loaded content did not cache exact UTF-8 byteLength");
+
+		// Overwrite same key with new payload updates running byte total without duplicating contentOrder.
+		var replacedText = "short";
+		var replacedBytes = haxe.io.Bytes.ofString(replacedText).length;
+		client.messageContent = replacedText;
+		panel.loadContent(client, "session", budgetItems[0], "t:msg-0");
+		require(panel.contentOrder.length == 1 && panel.loadedContentTotalBytes == replacedBytes,
+			"Overwriting loaded content drifted byte total or order");
+
+		// Load 17 more entries (18 total -> 16 max): oldest 2 (msg-0, msg-1) must be evicted.
+		var expectedSum = 0;
+		for (i in 1...18) {
+			var payload = "payload-" + i + "-é";
+			client.messageContent = payload;
+			panel.loadContent(client, "session", budgetItems[i], "t:msg-" + i);
+			if (i >= 2) expectedSum += haxe.io.Bytes.ofString(payload).length;
+		}
+		require(panel.contentOrder.length == CodexSessionPanel.LOADED_CONTENT_MAX_ENTRIES,
+			"Loaded content exceeded 16-entry cap: " + panel.contentOrder.length);
+		require(!panel.loadedContent.exists("t:msg-0") && !panel.loadedContent.exists("t:msg-1")
+			&& panel.loadedContent.exists("t:msg-2") && panel.loadedContent.exists("t:msg-17"),
+			"LRU entry eviction removed the wrong entries");
+		require(panel.loadedContentTotalBytes == expectedSum,
+			"Running loadedContentTotalBytes drifted after 16-entry eviction");
+
+		// 4 MiB byte-budget eviction: build a ~1.5 MiB string via doubling (2^19 * 3 = 1,572,864 bytes).
+		var big = "abc";
+		for (_ in 0...19) big += big;
+		var bigBytes = haxe.io.Bytes.ofString(big).length;
+		require(bigBytes == 1572864, "Unexpected large fixture size: " + bigBytes);
+		client.messageContent = big;
+		panel.loadContent(client, "session", budgetItems[18], "t:msg-18");
+		panel.loadContent(client, "session", budgetItems[19], "t:msg-19");
+		require(panel.loadedContent.exists("t:msg-18") && panel.loadedContent.exists("t:msg-19")
+			&& panel.loadedContentTotalBytes <= CodexSessionPanel.LOADED_CONTENT_MAX_BYTES,
+			"Two 1.5 MiB entries should fit within the 4 MiB budget");
+		panel.loadContent(client, "session", budgetItems[20], "t:msg-20");
+		require(!panel.loadedContent.exists("t:msg-18") && panel.loadedContent.exists("t:msg-19") && panel.loadedContent.exists("t:msg-20")
+			&& panel.contentOrder.length == 2 && panel.loadedContentTotalBytes == bigBytes * 2,
+			"4 MiB byte-budget eviction failed: count=" + panel.contentOrder.length + " bytes=" + panel.loadedContentTotalBytes);
+
+		// In-place contentToken change evicts stale loadedContent and updates loadedContentTotalBytes.
+		budgetItems[19].contentToken = "tok-19-v2";
+		build();
+		require(!panel.loadedContent.exists("t:msg-19") && panel.loadedContent.exists("t:msg-20")
+			&& panel.loadedContentTotalBytes == bigBytes,
+			"Stale token eviction did not update loadedContentTotalBytes");
+
+		// 2. Transcript map caching, zero-prune unchanged rebuilds, in-place mutations, and session switches.
+		var patch = "@@ -1 +1 @@\n-old\n+new\n";
+		var sessionA:Array<AgentActivityItem> = [
+			{id: "m1", turn: "t1", kind: "agentMessage", title: "Codex", text: "Hello world", detail: "", state: "completed", truncated: false},
+			{id: "cmd1", turn: "t1", kind: "commandExecution", title: "Command", text: "echo hi", detail: "hi", state: "completed", truncated: false},
+			{id: "fc1", turn: "t1", kind: "fileChange", title: "Changes", text: "", detail: patch, state: "completed", truncated: false,
+				files: [{path: "src/Main.hx", kind: "update", offset: 0, length: patch.length, truncated: false}]},
+			{id: "err1", turn: "t1", kind: "agentMessage", title: "Codex", text: "truncated", detail: "", state: "completed", truncated: true, contentToken: "tok-err"},
+			{id: "done1", turn: "t1", kind: "agentMessage", title: "Codex", text: "fin", detail: "", state: "completed", truncated: false}
+		];
+		client.view.items = sessionA;
+		var root = build();
+		// Expand command and fileChange cards, record copied message, and record a content load error.
+		panel.toggleExpanded("t1:cmd1");
+		panel.toggleExpanded("t1:fc1");
+		panel.copiedMessages.set("t1:m1", "Hello world");
+		client.messageContent = null;
+		panel.loadContent(client, "session", sessionA[3], "t1:err1");
+		root = build();
+		var mdRef = panel.markdown.get("t1:m1");
+		var diffRef = panel.diffs.get("t1:fc1");
+		require(mdRef != null && diffRef != null && panel.expanded.exists("t1:cmd1") && panel.expanded.exists("t1:fc1")
+			&& panel.copiedMessages.get("t1:m1") == "Hello world" && panel.contentErrors.exists("t1:err1"),
+			"Initial transcript state maps were not populated");
+
+		// Unchanged view.items rebuilds (e.g. typing in composer) must NOT re-run transcript pruning.
+		var prunesBefore = panel.transcriptPruneCount;
+		panel.prompt = "typing";
+		panel.invalidate();
+		build();
+		panel.prompt = "typing more";
+		panel.invalidate();
+		build();
+		require(panel.transcriptPruneCount == prunesBefore,
+			"Unchanged view.items rebuild unexpectedly re-ran transcript map pruning");
+		require(panel.markdown.get("t1:m1") == mdRef && panel.diffs.get("t1:fc1") == diffRef
+			&& panel.expanded.get("t1:cmd1") == true && panel.copiedMessages.get("t1:m1") == "Hello world",
+			"Unchanged rebuild lost retained transcript state");
+
+		// Toggling off an expanded card removes its key cleanly without triggering a full prune.
+		panel.toggleExpanded("t1:cmd1");
+		build();
+		require(!panel.expanded.exists("t1:cmd1") && panel.expanded.get("t1:fc1") == true
+			&& panel.transcriptPruneCount == prunesBefore,
+			"Toggling off expanded card left stale false entry or pruned unnecessarily");
+
+		// In-place text change clears copiedMessages and updates CodexMarkdownView even without array swap.
+		sessionA[0].text = "Updated world";
+		build();
+		require(!panel.copiedMessages.exists("t1:m1") && mdRef != null && mdRef.value == "Updated world",
+			"In-place text update did not reconcile copiedMessages or markdown view");
+
+		// In-place element replacement (same array identity, same length) triggers prune of replaced item.
+		sessionA[2] = {id: "fc2", turn: "t1", kind: "agentMessage", title: "Codex", text: "replaced", detail: "", state: "completed", truncated: false};
+		build();
+		require(panel.transcriptPruneCount > prunesBefore && !panel.expanded.exists("t1:fc1") && !panel.diffs.exists("t1:fc1")
+			&& panel.markdown.exists("t1:fc2") && panel.markdown.get("t1:m1") == mdRef,
+			"In-place element replacement did not prune replaced item state");
+
+		// In-place turn/id field mutation on the same item object also refreshes cached keys and prunes stale entry.
+		var prunesBeforeIdMutation = panel.transcriptPruneCount;
+		sessionA[2].id = "fc2-renamed";
+		build();
+		require(panel.transcriptPruneCount == prunesBeforeIdMutation + 1
+			&& !panel.markdown.exists("t1:fc2") && panel.markdown.exists("t1:fc2-renamed")
+			&& panel.lastTranscriptKeys[2] == "t1:fc2-renamed",
+			"In-place item id mutation left stale cached key");
+
+		// Appending a new snapshot with shared prefix reuses existing views and keys.
+		var prunesBeforeAppend = panel.transcriptPruneCount;
+		var sessionAExtended = sessionA.copy();
+		sessionAExtended.push({id: "extra", turn: "t1", kind: "agentMessage", title: "Codex", text: "appended", detail: "", state: "completed", truncated: false});
+		client.view.items = sessionAExtended;
+		build();
+		require(panel.transcriptPruneCount == prunesBeforeAppend + 1
+			&& panel.markdown.get("t1:m1") == mdRef && panel.markdown.exists("t1:extra"),
+			"Snapshot append did not preserve existing markdown views");
+
+		// Session switch to a different array of the EXACT SAME length prunes all previous session keys.
+		var sessionB:Array<AgentActivityItem> = [];
+		for (i in 0...sessionAExtended.length) {
+			sessionB.push({id: "b-" + i, turn: "t2", kind: "agentMessage", title: "Codex", text: "Session B " + i, detail: "", state: "completed", truncated: false});
+		}
+		require(sessionB.length == sessionAExtended.length, "Session B fixture must match Session A length");
+		client.view.items = sessionB;
+		build();
+		require(!panel.markdown.exists("t1:m1") && !panel.markdown.exists("t1:extra")
+			&& !panel.contentErrors.exists("t1:err1") && !panel.contentErrorTokens.exists("t1:err1")
+			&& !panel.transcriptSeenGen.exists("t1:m1") && panel.markdown.exists("t2:b-0"),
+			"Same-length session switch failed to prune old transcript maps");
+
+		// Empty array, legacy items == null, and releaseRetained() all clean up cleanly.
+		client.view.items = [];
+		build();
+		require(!panel.markdown.exists("t2:b-0") && !panel.transcriptSeenGen.exists("t2:b-0"),
+			"Empty transcript did not prune retained maps");
+		client.view.items = sessionB;
+		build();
+		panel.releaseRetained();
+		require(panel.lastTranscriptItems == null && !panel.historyNodes.keys().hasNext()
+			&& panel.lastTranscriptKeys.length == 0 && panel.lastTranscriptTurns.length == 0
+			&& panel.lastTranscriptIds.length == 0 && !panel.transcriptSeenGen.keys().hasNext(),
+			"releaseRetained did not drop transcript cache and historyNodes");
+		client.view.items = null;
+		root = build();
+		find(root, "No activity yet");
+		client.view.items = sessionB;
+		build();
+		require(panel.markdown.exists("t2:b-0"), "Transcript did not recover after legacy view and releaseRetained");
+
+		context.dispose();
+		Sys.println("PASS: loadContent byte-budget eviction and transcript map pruning/caching");
 	}
 
 	static function sessionScmSources():Void {

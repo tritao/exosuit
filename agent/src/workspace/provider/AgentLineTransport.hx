@@ -24,6 +24,7 @@ class AgentLineTransport {
 	final maxQueue:Int;
 	final timeout:Float;
 	final pending:Map<Int, JsonRpcPending> = [];
+	var pendingCount = 0;
 	final rejections:Map<Int, String->Void> = [];
 	final queue:Array<Bytes> = [];
 	final sizes:Array<Int> = [];
@@ -51,15 +52,16 @@ class AgentLineTransport {
 			done(new JsonRpcResponse(null, failure));
 			return;
 		}
-		if (count() >= 32) {
+		if (pendingCount >= 32) {
 			done(new JsonRpcResponse(null, label + " requests are busy"));
 			return;
 		}
 		var id = next++;
 		pending.set(id, new JsonRpcPending(id, now + deadline(method), done));
+		pendingCount++;
 		if (onReject != null) rejections.set(id, onReject);
 		if (!send(envelope(id, method, params))) {
-			pending.remove(id);
+			if (pending.remove(id)) pendingCount--;
 			rejections.remove(id);
 			done(new JsonRpcResponse(null, label + " output queue is full"));
 		}
@@ -81,7 +83,7 @@ class AgentLineTransport {
 	function settle(id:Int, result:Dynamic, error:Null<String>, ?errorCode:Int):Void {
 		var p = pending.get(id);
 		if (p == null) return;
-		pending.remove(id);
+		if (pending.remove(id)) pendingCount--;
 		var rejected = rejections.get(id);
 		rejections.remove(id);
 		if (error != null) error = error.substring(0, 2048);
@@ -167,12 +169,23 @@ class AgentLineTransport {
 			for (_ in 0...8)
 				if (process.readStderr().length == 0)
 					break;
-			for (id in [for (id in pending.keys()) id]) {
-				var p = pending.get(id);
-				if (p != null && now >= p.deadline) {
-					pending.remove(id);
-					rejections.remove(id);
-					p.complete(new JsonRpcResponse(null, label + " response timed out; reconcile before retrying"));
+			if (pendingCount > 0) {
+				var expired:Null<Array<Int>> = null;
+				for (id => p in pending) {
+					if (now >= p.deadline) {
+						if (expired == null) expired = [];
+						expired.push(id);
+					}
+				}
+				if (expired != null) {
+					for (id in expired) {
+						var p = pending.get(id);
+						if (p != null && now >= p.deadline) {
+							if (pending.remove(id)) pendingCount--;
+							rejections.remove(id);
+							p.complete(new JsonRpcResponse(null, label + " response timed out; reconcile before retrying"));
+						}
+					}
 				}
 			}
 			if (process.exited()) {
@@ -184,12 +197,8 @@ class AgentLineTransport {
 			close(label + " protocol connection failed: " + Std.string(error));
 	}
 
-	function count():Int {
-		var n = 0;
-		for (_ in pending)
-			n++;
-		return n;
-	}
+	function count():Int
+		return pendingCount;
 
 	public function close(reason:String):Void {
 		if (failure != null)
@@ -204,9 +213,12 @@ class AgentLineTransport {
 		offset = 0;
 		queued = 0;
 		rejections.clear();
-		var callbacks = [for (p in pending) p];
-		pending.clear();
-		for (p in callbacks)
-			p.complete(new JsonRpcResponse(null, reason));
+		if (pendingCount > 0) {
+			var callbacks = [for (p in pending) p];
+			pending.clear();
+			pendingCount = 0;
+			for (p in callbacks)
+				p.complete(new JsonRpcResponse(null, reason));
+		}
 	}
 }

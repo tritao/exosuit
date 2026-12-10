@@ -39,6 +39,7 @@ import workspace.client.WorkspaceWorkbenchClient;
 import workspace.service.MachineDirectoryProtocol;
 import workspace.service.MachineDirectoryProtocol.MachineDirectory;
 import workspace.service.MachineDirectoryProtocol.MachineStreamFrame;
+import workspace.service.WorkspaceAgentProtocol;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.service.WorkspaceTerminalProtocol.TerminalInfo;
 import workspace.service.WorkspaceTerminalProtocol.TerminalRecord;
@@ -241,6 +242,8 @@ class PhoneClientTestMain {
 				testPhoneCredentials();
 				testDevicePairing();
 				testDeviceMachineAndRemoteMachines();
+				testDeviceMachinePushAndFallback();
+				testAgentViewPushAndFallback();
 				testPhoneShellAndCore(folder);
 			});
 		} catch (error:Dynamic) {
@@ -865,6 +868,508 @@ class PhoneClientTestMain {
 			wipe(machineKeys.privateKey);
 			wipe(deviceKeys.privateKey);
 		});
+	}
+
+	// ---- 4b. DeviceMachine push-mode idle silence, immediate CHANGED push, reconnect, and legacy fallback
+
+	static function testDeviceMachinePushAndFallback():Void {
+		var relayId = "0123456789abcdef0123456789abcdef";
+		var now = 1000.0;
+		var clock = function() return now;
+		var connector = new ScriptedConnector();
+		var dirCalls = 0;
+		var sessionCalls = 0;
+		var directoryRev = 1;
+		var workspaceName = "Alpha";
+		var sessionName = "First";
+		var holdNextSessions = false;
+		var heldSessionsReply:Null<Void->Void> = null;
+		var serverMux:Null<StreamMultiplexer> = null;
+		var serverHandshake:Null<RpcHandshake> = null;
+		var serverConn:Null<RpcConnection> = null;
+
+		function attachServer(targetConnector:ScriptedConnector, advertisePush:Bool):Void {
+			var pair = MemoryTransport.pair(1024 * 1024, 64);
+			targetConnector.nextTransport = pair.client;
+			var mux = new StreamMultiplexer(pair.server);
+			serverMux = mux;
+			var caps = advertisePush
+				? [MachineDirectoryProtocol.CAPABILITY, MachineDirectoryProtocol.PUSH_CAPABILITY]
+				: [MachineDirectoryProtocol.CAPABILITY];
+			var opts = new RpcPeerOptions(MachineDirectoryProtocol.APPLICATION, caps, [],
+				30000, MachineStreamFrame.MAX_PAYLOAD, 16, 4 * MachineStreamFrame.MAX_PAYLOAD);
+			serverHandshake = RpcHandshake.server(mux.machineStream(), new ClockTimeSource(clock), opts);
+			serverConn = null;
+		}
+
+		var deviceMachine = new DeviceMachine(connector, relayId, clock, function() return 0.5);
+		function step():Void {
+			var mux = serverMux;
+			if (mux != null) mux.poll();
+			var shake = serverHandshake;
+			if (serverConn == null && shake != null) {
+				shake.poll();
+				if (shake.isFinished() && shake.connection != null) {
+					var conn = shake.connection;
+					serverConn = conn;
+					conn.register(MachineDirectoryProtocol.DIRECTORY, function(_, ctx) {
+						dirCalls++;
+						ctx.respond({
+							machine: "machine-1", name: "DevBox", revision: directoryRev,
+							workspaces: [{workspace: "w1", name: workspaceName, status: MachineDirectoryProtocol.RUNNING, grants: []}],
+							relay: relayId
+						});
+					});
+					conn.register(MachineDirectoryProtocol.SESSIONS, function(_, ctx) {
+						sessionCalls++;
+						var label = sessionName;
+						var respond = function() {
+							ctx.respond({
+								sessions: [{
+									id: "sess-" + sessionCalls, name: label, workspace: "w1", workspaceName: workspaceName,
+									groupPath: [], groupNames: [], kind: "codex", state: "idle", lastActive: now, last: label
+								}],
+								unavailable: []
+							});
+						};
+						if (holdNextSessions) {
+							holdNextSessions = false;
+							heldSessionsReply = respond;
+						} else {
+							respond();
+						}
+					});
+				}
+			}
+			var active = serverConn;
+			if (active != null) active.poll();
+			deviceMachine.poll();
+		}
+
+		// Push-capable server: initial read, then 10 minutes idle = 0 extra DIRECTORY/SESSIONS RPCs.
+		attachServer(connector, true);
+		for (_ in 0...32) {
+			step();
+			var s = deviceMachine.sessions;
+			if (dirCalls == 1 && sessionCalls == 1 && s != null && s.length == 1 && s[0].id == "sess-1") break;
+		}
+		require(deviceMachine.connected() && deviceMachine.pushEnabled && dirCalls == 1 && sessionCalls == 1,
+			"Push-capable DeviceMachine must negotiate pushEnabled and perform initial DIRECTORY + SESSIONS read");
+
+		for (_ in 0...10) {
+			now += 60000.0;
+			step();
+		}
+		require(dirCalls == 1 && sessionCalls == 1,
+			"Push-enabled DeviceMachine must send zero idle DIRECTORY/SESSIONS polls across 10 minutes");
+
+		// CHANGED notification updates directory and sessions immediately without advancing clock.
+		directoryRev = 2;
+		workspaceName = "Alpha Pushed";
+		var conn1 = serverConn;
+		if (conn1 == null) throw "missing push server connection";
+		conn1.notify(MachineDirectoryProtocol.CHANGED, {revision: 2}, MachineDirectoryProtocol.encodeChange);
+		for (_ in 0...16) {
+			step();
+			var s = deviceMachine.sessions;
+			if (dirCalls == 2 && sessionCalls == 2 && s != null && s.length == 1 && s[0].id == "sess-2") break;
+		}
+		var pushedW1 = deviceMachine.workspaceById("w1");
+		require(dirCalls == 2 && sessionCalls == 2 && pushedW1 != null && pushedW1.name == "Alpha Pushed",
+			"CHANGED notification must trigger immediate DIRECTORY + SESSIONS refresh");
+
+		// Explicit refresh() / foreground probe still refreshes immediately.
+		deviceMachine.refresh();
+		for (_ in 0...16) {
+			step();
+			var s = deviceMachine.sessions;
+			if (dirCalls == 3 && sessionCalls == 3 && s != null && s.length == 1 && s[0].id == "sess-3") break;
+		}
+		require(dirCalls == 3 && sessionCalls == 3, "explicit DeviceMachine.refresh() must refresh immediately");
+
+		// CHANGED arriving while SESSIONS is in flight sets sessionsDirty and triggers a follow-up SESSIONS read.
+		holdNextSessions = true;
+		sessionName = "Stale";
+		directoryRev = 4;
+		conn1.notify(MachineDirectoryProtocol.CHANGED, {revision: 4}, MachineDirectoryProtocol.encodeChange);
+		for (_ in 0...16) { step(); if (dirCalls == 4 && heldSessionsReply != null) break; }
+		require(dirCalls == 4 && sessionCalls == 4 && heldSessionsReply != null,
+			"CHANGED must start DIRECTORY + SESSIONS (held in flight)");
+		sessionName = "FreshAfterConcurrentChanged";
+		directoryRev = 5;
+		conn1.notify(MachineDirectoryProtocol.CHANGED, {revision: 5}, MachineDirectoryProtocol.encodeChange);
+		for (_ in 0...16) {
+			step();
+			var curDir = deviceMachine.directory;
+			if (dirCalls == 5 && curDir != null && curDir.revision == 5) break;
+		}
+		require(dirCalls == 5 && sessionCalls == 4,
+			"concurrent CHANGED during in-flight SESSIONS must defer follow-up SESSIONS via sessionsDirty");
+		var releaseSessions = heldSessionsReply;
+		heldSessionsReply = null;
+		if (releaseSessions == null) throw "missing held SESSIONS reply";
+		releaseSessions();
+		for (_ in 0...16) {
+			step();
+			var curSessions = deviceMachine.sessions;
+			if (sessionCalls == 5 && curSessions != null && curSessions.length == 1
+				&& curSessions[0].name == "FreshAfterConcurrentChanged") break;
+		}
+		var freshSessions = deviceMachine.sessions;
+		require(sessionCalls == 5 && freshSessions != null && freshSessions.length == 1
+			&& freshSessions[0].name == "FreshAfterConcurrentChanged",
+			"completing in-flight SESSIONS must drain sessionsDirty and fetch latest sessions");
+
+		// Reconnect reconciles DIRECTORY + SESSIONS cleanly, then returns to idle silence.
+		var oldMux = serverMux;
+		if (oldMux != null) oldMux.close();
+		for (_ in 0...8) deviceMachine.poll();
+		require(!deviceMachine.connected() && !deviceMachine.pushEnabled, "disconnect must clear connected and pushEnabled");
+		directoryRev = 6;
+		workspaceName = "Alpha Reconnected";
+		attachServer(connector, true);
+		deviceMachine.retryNow(false);
+		for (_ in 0...32) { step(); if (dirCalls == 6 && sessionCalls == 6) break; }
+		var reconW1 = deviceMachine.workspaceById("w1");
+		require(deviceMachine.connected() && deviceMachine.pushEnabled && dirCalls == 6 && sessionCalls == 6
+			&& reconW1 != null && reconW1.name == "Alpha Reconnected",
+			"reconnect must reconcile DIRECTORY + SESSIONS cleanly");
+		now += 300000.0;
+		step();
+		require(dirCalls == 6 && sessionCalls == 6, "reconnected push-enabled DeviceMachine must stay silent while idle");
+		deviceMachine.dispose();
+
+		// Legacy server (no PUSH_CAPABILITY): falls back to REFRESH_MS timer polling.
+		dirCalls = 0;
+		sessionCalls = 0;
+		var legacyConnector = new ScriptedConnector();
+		attachServer(legacyConnector, false);
+		var legacyMachine = new DeviceMachine(legacyConnector, relayId, clock, function() return 0.5);
+		function stepLegacy():Void {
+			var mux = serverMux;
+			if (mux != null) mux.poll();
+			var shake = serverHandshake;
+			if (serverConn == null && shake != null) {
+				shake.poll();
+				if (shake.isFinished() && shake.connection != null) {
+					var conn = shake.connection;
+					serverConn = conn;
+					conn.register(MachineDirectoryProtocol.DIRECTORY, function(_, ctx) {
+						dirCalls++;
+						ctx.respond({
+							machine: "machine-1", name: "LegacyBox", revision: 1,
+							workspaces: [{workspace: "w1", name: "Alpha", status: MachineDirectoryProtocol.RUNNING, grants: []}],
+							relay: relayId
+						});
+					});
+					conn.register(MachineDirectoryProtocol.SESSIONS, function(_, ctx) {
+						sessionCalls++;
+						var label = sessionName;
+						var respond = function() {
+							ctx.respond({
+								sessions: [{
+									id: "sess-" + sessionCalls, name: label, workspace: "w1", workspaceName: workspaceName,
+									groupPath: [], groupNames: [], kind: "codex", state: "idle", lastActive: now, last: label
+								}],
+								unavailable: []
+							});
+						};
+						if (holdNextSessions) {
+							holdNextSessions = false;
+							heldSessionsReply = respond;
+						} else {
+							respond();
+						}
+					});
+				}
+			}
+			var active = serverConn;
+			if (active != null) active.poll();
+			legacyMachine.poll();
+		}
+		for (_ in 0...32) { stepLegacy(); if (dirCalls == 1 && sessionCalls == 1) break; }
+		require(legacyMachine.connected() && !legacyMachine.pushEnabled && dirCalls == 1 && sessionCalls == 1,
+			"Legacy DeviceMachine must report pushEnabled=false");
+		now += DeviceMachine.REFRESH_MS + 100.0;
+		for (_ in 0...16) { stepLegacy(); if (dirCalls == 2 && sessionCalls == 2) break; }
+		require(dirCalls == 2 && sessionCalls == 2,
+			"Legacy server without PUSH_CAPABILITY must fall back to REFRESH_MS polling");
+		legacyMachine.dispose();
+	}
+
+	// ---- 4c. RpcWorkspaceWorkbenchClient push-based AgentView updates, idle silence, dirty coalescing, reconnect, and legacy fallback
+
+	static function testAgentViewPushAndFallback():Void {
+		var now = 1000.0;
+		var clock = function() return now;
+
+		function makeRecord(state:String):AgentRecord
+			return {id: "s1", name: "Session 1", group: "g1", cwd: "/tmp", thread: "t1", state: state, turn: "turn-1", workspaceRoot: "/tmp"};
+
+		function makeView(state:String, text:String, ?itemsNext:String):AgentView
+			return {
+				record: makeRecord(state), activity: text, requests: [], error: null,
+				items: [{id: "m1", turn: "turn-1", kind: "agentMessage", title: "Agent", text: text, detail: "", state: "inProgress", truncated: false}],
+				itemsNext: itemsNext, historyEpoch: "ep-1"
+			};
+
+		// Part 1: Push-enabled server (notifications: true, WATCH + CHANGED).
+		var pair1 = MemoryTransport.pair(1024 * 1024, 64);
+		var conn1 = new RpcConnection(pair1.client, new ClockTimeSource(clock));
+		var srv1 = new RpcConnection(pair1.server, new ClockTimeSource(clock));
+		var watchCalls = 0;
+		var watchedIds:Array<String> = [];
+		var readCalls = 0;
+		var viewText = "initial";
+		var viewItemsNext:Null<String> = "cursor-1";
+		var holdNextRead = false;
+		var failNextRead = false;
+		var heldReadReply:Null<Void->Void> = null;
+		var heldPromptFail:Null<Void->Void> = null;
+		var holdNextOlder = false;
+		var heldOlderReply:Null<Void->Void> = null;
+
+		function registerPushServer(srv:RpcConnection):Void {
+			srv.register(WorkspaceAgentProtocol.LIST, function(_, ctx) {
+				ctx.respond({instance: "owner", root: "/tmp", records: [makeRecord("working")], status: "ok", notifications: true});
+			});
+			srv.register(WorkspaceAgentProtocol.WATCH, function(q, ctx) {
+				watchCalls++;
+				watchedIds = q.ids.copy();
+				ctx.respond({watching: true, count: q.ids.length});
+			});
+			srv.register(WorkspaceAgentProtocol.ACTION, function(q, ctx) {
+				if (q.action == "read" && q.after != null) {
+					var olderPage:AgentView = {
+						record: makeRecord("working"), activity: viewText, requests: [], error: null,
+						items: [{id: "m0", turn: "turn-0", kind: "userMessage", title: "You", text: "older", detail: "", state: "completed", truncated: false}],
+						itemsNext: null, historyEpoch: "ep-1"
+					};
+					if (holdNextOlder) {
+						holdNextOlder = false;
+						heldOlderReply = function() ctx.respond(olderPage);
+						return;
+					}
+					ctx.respond(olderPage);
+					return;
+				}
+				if (q.action == "read") {
+					readCalls++;
+					if (failNextRead) {
+						failNextRead = false;
+						ctx.fail(Remote("temporary_error", "Transient read error", false));
+						return;
+					}
+					if (holdNextRead) {
+						holdNextRead = false;
+						var snapshotText = viewText;
+						var snapshotNext = viewItemsNext;
+						heldReadReply = function() ctx.respond(makeView("working", snapshotText, snapshotNext));
+						return;
+					}
+					ctx.respond(makeView("working", viewText, viewItemsNext));
+					return;
+				}
+				if (q.action == "prompt") {
+					heldPromptFail = function() ctx.fail(Remote("provider_error", "Prompt rejected", false));
+					return;
+				}
+			});
+		}
+		registerPushServer(srv1);
+
+		var endpoint = new TestEndpoint(conn1);
+		endpoint.root = "/tmp";
+		endpoint.generation = "owner";
+		endpoint.grants = [WorkspaceAgentProtocol.READ, WorkspaceAgentProtocol.CONTROL];
+		var client = new RpcWorkspaceWorkbenchClient(endpoint, clock);
+		function step1():Void { srv1.poll(); conn1.poll(); client.poll(); }
+
+		client.showAgents(["s1"]);
+		for (_ in 0...16) { step1(); if (client.agentPushActive() && client.agentView("s1") != null) break; }
+		require(client.agentPushActive() && watchCalls == 1 && watchedIds.length == 1 && watchedIds[0] == "s1",
+			"Push-enabled client must register WATCH for shown session");
+		var vInitial = client.agentView("s1");
+		require(readCalls == 1 && vInitial != null && vInitial.activity == "initial",
+			"Initial showAgents must read AgentView once");
+
+		// 60 seconds in 'working' state with no CHANGED push = ZERO AgentView poll RPCs.
+		for (_ in 0...60) {
+			now += 1000.0;
+			step1();
+		}
+		require(readCalls == 1,
+			"Push-active client must send zero active-turn AgentView poll RPCs while unchanged");
+
+		// CHANGED notification triggers immediate AgentView read without waiting for any poll timer.
+		viewText = "streamed token 1";
+		srv1.notify(WorkspaceAgentProtocol.CHANGED, {workspace: "workspace", instance: "owner", id: "s1", revision: 2},
+			WorkspaceAgentProtocol.encodeChange);
+		for (_ in 0...12) { step1(); if (readCalls == 2) break; }
+		var vPush1 = client.agentView("s1");
+		require(readCalls == 2 && vPush1 != null && vPush1.activity == "streamed token 1",
+			"CHANGED notification must immediately refresh AgentView");
+
+		// CHANGED arriving while a read is in flight marks dirty and drains exactly once when that read finishes.
+		holdNextRead = true;
+		viewText = "streamed token 2";
+		srv1.notify(WorkspaceAgentProtocol.CHANGED, {workspace: "workspace", instance: "owner", id: "s1", revision: 3},
+			WorkspaceAgentProtocol.encodeChange);
+		for (_ in 0...8) { step1(); if (heldReadReply != null) break; }
+		require(readCalls == 3 && heldReadReply != null, "in-flight read should start on CHANGED");
+		viewText = "streamed token 3";
+		srv1.notify(WorkspaceAgentProtocol.CHANGED, {workspace: "workspace", instance: "owner", id: "s1", revision: 4},
+			WorkspaceAgentProtocol.encodeChange);
+		for (_ in 0...4) step1();
+		require(readCalls == 3, "concurrent CHANGED must coalesce while read is in flight");
+		var release = heldReadReply;
+		heldReadReply = null;
+		if (release == null) throw "missing held read reply";
+		release();
+		for (_ in 0...16) {
+			step1();
+			var cur = client.agentView("s1");
+			if (readCalls == 4 && cur != null && cur.activity == "streamed token 3") break;
+		}
+		var vPush3 = client.agentView("s1");
+		require(readCalls == 4 && vPush3 != null && vPush3.activity == "streamed token 3",
+			"dirty flag must drain immediately after in-flight read completes");
+
+		// CHANGED arriving during a failed mutation must drain immediately once the mutation fails (never stranded).
+		client.agentAction("s1", "prompt", "hello", null);
+		for (_ in 0...8) { step1(); if (heldPromptFail != null) break; }
+		require(heldPromptFail != null, "prompt mutation should be in flight");
+		viewText = "after failed prompt";
+		srv1.notify(WorkspaceAgentProtocol.CHANGED, {workspace: "workspace", instance: "owner", id: "s1", revision: 5},
+			WorkspaceAgentProtocol.encodeChange);
+		for (_ in 0...4) step1();
+		require(readCalls == 4, "CHANGED during in-flight mutation must defer via agentReadDirty");
+		var failPrompt = heldPromptFail;
+		heldPromptFail = null;
+		if (failPrompt == null) throw "missing held prompt fail";
+		failPrompt();
+		for (_ in 0...16) {
+			step1();
+			var cur = client.agentView("s1");
+			if (readCalls == 5 && cur != null && cur.activity == "after failed prompt") break;
+		}
+		var vAfterFailPrompt = client.agentView("s1");
+		require(readCalls == 5 && vAfterFailPrompt != null && vAfterFailPrompt.activity == "after failed prompt",
+			"agentReadDirty must drain immediately after a failed mutation");
+
+		// CHANGED arriving during loadOlderAgentItems must drain immediately when history loading finishes.
+		holdNextOlder = true;
+		var olderDone = false;
+		client.loadOlderAgentItems("s1", function(_) olderDone = true);
+		for (_ in 0...8) { step1(); if (heldOlderReply != null) break; }
+		require(heldOlderReply != null, "loadOlderAgentItems should be in flight");
+		viewText = "after older load";
+		srv1.notify(WorkspaceAgentProtocol.CHANGED, {workspace: "workspace", instance: "owner", id: "s1", revision: 6},
+			WorkspaceAgentProtocol.encodeChange);
+		for (_ in 0...4) step1();
+		require(readCalls == 5, "CHANGED during loadOlderAgentItems must defer via agentReadDirty");
+		var releaseOlder = heldOlderReply;
+		heldOlderReply = null;
+		if (releaseOlder == null) throw "missing held older reply";
+		releaseOlder();
+		for (_ in 0...16) {
+			step1();
+			var cur = client.agentView("s1");
+			if (olderDone && readCalls == 6 && cur != null && cur.activity == "after older load") break;
+		}
+		var vAfterOlder = client.agentView("s1");
+		require(olderDone && readCalls == 6 && vAfterOlder != null && vAfterOlder.activity == "after older load",
+			"agentReadDirty must drain immediately after loadOlderAgentItems completes");
+
+		// Transient ACTION("read") failure in push mode schedules a bounded retry that recovers cleanly.
+		failNextRead = true;
+		viewText = "recovered after read error";
+		srv1.notify(WorkspaceAgentProtocol.CHANGED, {workspace: "workspace", instance: "owner", id: "s1", revision: 7},
+			WorkspaceAgentProtocol.encodeChange);
+		for (_ in 0...12) { step1(); if (readCalls == 7) break; }
+		require(readCalls == 7, "failed read should have run once");
+		now += 500.0;
+		step1();
+		require(readCalls == 7, "failed read must wait out bounded retry backoff instead of spin-looping");
+		now += 2000.0;
+		for (_ in 0...16) {
+			step1();
+			var cur = client.agentView("s1");
+			if (readCalls == 8 && cur != null && cur.activity == "recovered after read error") break;
+		}
+		var vRecovered = client.agentView("s1");
+		require(readCalls == 8 && vRecovered != null && vRecovered.activity == "recovered after read error",
+			"transient ACTION(read) failure in push mode must recover via bounded retry");
+		now += 60000.0;
+		step1();
+		require(readCalls == 8, "after transient retry succeeds, push client returns to zero idle reads");
+
+		// Reconnect re-registers WATCH and reconciles AgentView cleanly.
+		var pair2 = MemoryTransport.pair(1024 * 1024, 64);
+		var conn2 = new RpcConnection(pair2.client, new ClockTimeSource(clock));
+		var srv2 = new RpcConnection(pair2.server, new ClockTimeSource(clock));
+		registerPushServer(srv2);
+		viewText = "after reconnect";
+		endpoint.connection = conn2;
+		function step2():Void { srv2.poll(); conn2.poll(); client.poll(); }
+		for (_ in 0...24) {
+			step2();
+			var cur = client.agentView("s1");
+			if (client.agentPushActive() && cur != null && cur.activity == "after reconnect") break;
+		}
+		var vRecon = client.agentView("s1");
+		require(client.agentPushActive() && watchCalls == 2 && readCalls == 9 && vRecon != null && vRecon.activity == "after reconnect",
+			"reconnect must re-register WATCH and reconcile AgentView");
+		now += 60000.0;
+		step2();
+		require(readCalls == 9, "reconnected push client must remain silent while unchanged");
+
+		// Unwatching all shown sessions clears agentWatchActive cleanly.
+		client.showAgents([]);
+		for (_ in 0...12) { step2(); if (!client.agentPushActive() && watchCalls == 3) break; }
+		require(!client.agentPushActive() && watchCalls == 3 && watchedIds.length == 0,
+			"showAgents([]) must unwatch on server and clear agentWatchActive");
+
+		client.dispose();
+		conn1.close(); srv1.close();
+		conn2.close(); srv2.close();
+
+		// Part 2: Legacy server (no notifications flag in LIST) falls back to timer polling without calling WATCH.
+		var legPair = MemoryTransport.pair(1024 * 1024, 64);
+		var legConn = new RpcConnection(legPair.client, new ClockTimeSource(clock));
+		var legSrv = new RpcConnection(legPair.server, new ClockTimeSource(clock));
+		var legReads = 0;
+		var legWatchCalled = false;
+		legSrv.register(WorkspaceAgentProtocol.LIST, function(_, ctx) {
+			ctx.respond({instance: "owner", root: "/tmp", records: [makeRecord("working")], status: "ok"});
+		});
+		legSrv.register(WorkspaceAgentProtocol.WATCH, function(_, ctx) {
+			legWatchCalled = true;
+			ctx.fail(RpcError.UnknownMethod);
+		});
+		legSrv.register(WorkspaceAgentProtocol.ACTION, function(q, ctx) {
+			if (q.action == "read") {
+				legReads++;
+				ctx.respond(makeView("working", "legacy-" + legReads));
+			}
+		});
+		var legEndpoint = new TestEndpoint(legConn);
+		legEndpoint.root = "/tmp";
+		legEndpoint.generation = "owner";
+		legEndpoint.grants = [WorkspaceAgentProtocol.READ, WorkspaceAgentProtocol.CONTROL];
+		var legClient = new RpcWorkspaceWorkbenchClient(legEndpoint, clock);
+		function stepLeg():Void { legSrv.poll(); legConn.poll(); legClient.poll(); }
+		legClient.showAgents(["s1"]);
+		for (_ in 0...16) { stepLeg(); if (legReads == 1) break; }
+		require(!legClient.agentPushActive() && !legWatchCalled && legReads == 1,
+			"Legacy server must not receive WATCH and must report agentPushActive=false");
+		now += 250.0;
+		for (_ in 0...12) { stepLeg(); if (legReads == 2) break; }
+		var vLeg = legClient.agentView("s1");
+		require(legReads == 2 && vLeg != null && vLeg.activity == "legacy-2",
+			"Legacy server without push notifications must retain active-turn fallback polling");
+		legClient.dispose();
+		legConn.close(); legSrv.close();
 	}
 
 	// ---- 5. PhoneCore, PhoneShell, MachinesScreen & SessionList

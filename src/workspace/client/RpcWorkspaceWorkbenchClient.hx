@@ -61,8 +61,22 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
   static inline final NEVER_READ = -2;
   /** Sessions shown in a tab (`showAgents`): their views are kept current. */
   var shownAgents:Map<String, Bool> = [];
+  var shownAgentCount:Int = 0;
   var activeReadAt:Float = 0;
-  /** How often a shown session's view is read while a turn runs in it: local vs remote/relay cadence. */
+  /** True once WorkspaceAgentProtocol.WATCH succeeded on the current connection (disables active-turn timer polling). */
+  var agentWatchActive:Bool = false;
+  /** The RpcConnection on which WorkspaceAgentProtocol.CHANGED notification handler is registered. */
+  var agentWatchConnection:Null<RpcConnection> = null;
+  /** Sorted comma-joined ids last sent to WATCH on this connection, or null before sending / after failure. */
+  var agentWatchSent:Null<String> = null;
+  /** Monotonic token cancelling stale WATCH replies across connection/selection changes. */
+  var agentWatchToken:Int = 0;
+  /** Shown sessions that received a CHANGED push while a read or mutation was already in flight, or failed a read transiently. */
+  var agentReadDirty:Map<String, Bool> = [];
+  /** Bounded retry timestamp (ms) after a transient ACTION("read") failure in push mode, or < 0 when none is armed. */
+  var agentReadRetryAt:Float = -1.0;
+  static inline final AGENT_READ_RETRY_MS = 2000.0;
+  /** Fallback active-turn poll interval for legacy services without WATCH/CHANGED push support. */
   static inline final ACTIVE_READ_MS = 200;
   static inline final REMOTE_ACTIVE_READ_MS = 1200;
   static inline final REMOTE_RPC_TIMEOUT_MS = 15000;
@@ -145,18 +159,31 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       agentHistoryWindows.clear();
       agentTokens.clear();
       agentReadPending.clear();
+      agentReadDirty.clear();
       agentReadCount = 0;
       agentMutationId = null;
       agentCatalog = null;
       agentActionError = null;
       creationError = null;
       agentsWanted = false;
+      agentWatchActive = false;
+      agentWatchSent = null;
+      agentWatchToken++;
+      agentReadRetryAt = -1.0;
+      if (current == null || agentWatchConnection != current) agentWatchConnection = null;
       observedCatalog = NEVER_READ;
       agentsRevision++;
       if (lost) {
         catalogError = "Workspace connection changed; refresh terminal sessions";
         agentsError = "Workspace connection changed; reconcile agents before retrying";
       }
+    }
+    if (current != null && agentWatchConnection != current) {
+      agentWatchConnection = current;
+      var watchedConnection = current;
+      current.onNotification(WorkspaceAgentProtocol.CHANGED, WorkspaceAgentProtocol.decodeChange, function(change) {
+        onAgentViewChanged(watchedConnection, change);
+      });
     }
     var terminalEvents = current == null ? null : endpoint.terminalEvents();
     if (terminalEvents != null && terminalEvents.catalogRevision != observedTerminalCreation) {
@@ -199,9 +226,15 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     agentHistoryWindows.clear();
     agentTokens.clear();
     agentReadPending.clear();
+    agentReadDirty.clear();
     agentReadCount = 0;
     agentMutationId = null;
     agentCatalog = null;
+    agentWatchActive = false;
+    agentWatchConnection = null;
+    agentWatchSent = null;
+    agentWatchToken++;
+    agentReadRetryAt = -1.0;
     catalog = null;
   }
 
@@ -288,16 +321,109 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
   }
 
   /**
-    The sessions shown in tabs now. Their views are read when first shown, when a list shows their record changed, and
-    every ACTIVE_READ_MS while a turn runs in them; other sessions' views are not read.
+    The sessions shown in tabs now. Their views are read when first shown, when a list shows their record changed,
+    and on push CHANGED hints (or every ACTIVE_READ_MS on legacy services without push); other sessions' views are not read.
   **/
   public function showAgents(ids:Array<String>):Void {
+    if (ids.length == 0 && shownAgentCount == 0) return;
+    if (ids.length == 1 && shownAgentCount == 1 && shownAgents.exists(ids[0])) return;
     var shown:Map<String, Bool> = [];
+    var count = 0;
+    var newlyShown:Null<Array<String>> = null;
     for (id in ids) {
+      if (shown.exists(id)) continue;
       shown.set(id, true);
-      if (!shownAgents.exists(id) && agentViews.get(id) == null && listed(id)) agentAction(id, "read", "", null);
+      count++;
+      if (!shownAgents.exists(id) && listed(id)) {
+        if (newlyShown == null) newlyShown = [];
+        newlyShown.push(id);
+      }
     }
+    var changed = count != shownAgentCount || newlyShown != null;
+    if (!changed) {
+      for (id in shown.keys()) if (!shownAgents.exists(id)) { changed = true; break; }
+    }
+    if (!changed) return;
     shownAgents = shown;
+    shownAgentCount = count;
+    if (agentReadDirty.keys().hasNext()) {
+      for (id in [for (k in agentReadDirty.keys()) k]) if (!shownAgents.exists(id)) agentReadDirty.remove(id);
+    }
+    syncAgentWatch();
+    if (newlyShown != null) for (id in newlyShown) agentAction(id, "read", "", null);
+  }
+
+  /** True when push-based agent view updates are active on the current connection. */
+  public function agentPushActive():Bool return agentWatchActive;
+
+  function syncAgentWatch():Void {
+    var connection = rpc();
+    var catalog = agentCatalog;
+    if (disposed || connection == null || !canReadAgents() || catalog == null || catalog.notifications != true) return;
+    if (shownAgentCount == 0 && (agentWatchSent == null || agentWatchSent == "")) return;
+    var ids:Array<String> = [for (id in shownAgents.keys()) id];
+    ids.sort(Reflect.compare);
+    var key = ids.join(",");
+    if (key == agentWatchSent) return;
+    agentWatchSent = key;
+    var token = ++agentWatchToken;
+    var generation = instance();
+    var watchingAny = ids.length > 0;
+    RpcCalls.call(connection, WorkspaceAgentProtocol.WATCH,
+      {workspace: "workspace", instance: generation, ids: ids}, rpcTimeoutMs(3000),
+      function(result) {
+        if (disposed || rpc() != connection || instance() != generation || token != agentWatchToken) return;
+        if (!watchingAny) {
+          agentWatchActive = false;
+        } else if (result != null && result.watching) {
+          agentWatchActive = true;
+        } else {
+          agentWatchActive = false;
+          agentWatchSent = null;
+        }
+      },
+      function(_) {
+        if (disposed || rpc() != connection || instance() != generation || token != agentWatchToken) return;
+        agentWatchActive = false;
+        agentWatchSent = null;
+      });
+  }
+
+  function onAgentViewChanged(connection:RpcConnection, change:WorkspaceAgentProtocol.AgentViewChange):Void {
+    if (disposed || rpc() != connection || change == null || change.instance != instance()) return;
+    var id = change.id;
+    if (id == null || !shownAgents.exists(id)) return;
+    if (agentReadPending.exists(id) || (agentMutation && agentMutationId == id) || agentReadCount >= 4) {
+      agentReadDirty.set(id, true);
+      return;
+    }
+    agentReadDirty.remove(id);
+    if (!agentReadDirty.keys().hasNext()) agentReadRetryAt = -1.0;
+    agentAction(id, "read", "", null);
+  }
+
+  function drainDirtyAgentReads(preferredId:String, ?skipId:String):Void {
+    if (disposed || rpc() == null || !canReadAgents() || !agentReadDirty.keys().hasNext()) return;
+    if (preferredId != "" && preferredId != skipId && agentReadDirty.exists(preferredId) && shownAgents.exists(preferredId)) {
+      if (!agentReadPending.exists(preferredId) && !(agentMutation && agentMutationId == preferredId) && agentReadCount < 4) {
+        agentReadDirty.remove(preferredId);
+        agentAction(preferredId, "read", "", null);
+      }
+    }
+    if (agentReadCount >= 4) return;
+    for (id in [for (k in agentReadDirty.keys()) k]) {
+      if (agentReadCount >= 4) break;
+      if (id == skipId) continue;
+      if (!shownAgents.exists(id)) {
+        agentReadDirty.remove(id);
+        continue;
+      }
+      if (!agentReadPending.exists(id) && !(agentMutation && agentMutationId == id)) {
+        agentReadDirty.remove(id);
+        agentAction(id, "read", "", null);
+      }
+    }
+    if (!agentReadDirty.keys().hasNext()) agentReadRetryAt = -1.0;
   }
 
   function listed(id:String):Bool {
@@ -318,6 +444,13 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
   }
 
   function readActiveViews():Void {
+    if (agentWatchActive) {
+      if (agentReadRetryAt >= 0 && clock() >= agentReadRetryAt && rpc() != null) {
+        agentReadRetryAt = -1.0;
+        drainDirtyAgentReads("");
+      }
+      return;
+    }
     if (clock() < activeReadAt || rpc() == null) return;
     activeReadAt = clock() + (remoteLink() ? REMOTE_ACTIVE_READ_MS : ACTIVE_READ_MS);
     for (id in shownAgents.keys()) {
@@ -376,6 +509,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       agentsError = null;
       agentCatalog = value;
       if (changed) agentsRevision++;
+      syncAgentWatch();
       readChangedViews(previous);
     }, function(error) {
       if (rpc() == connection && requestToken == agentsRequestToken) {
@@ -550,6 +684,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       if (value.record.id != id || value.record.workspaceRoot != root()) {
         agentActionError = "Invalid removed agent scope";
         agentsRevision++;
+        drainDirtyAgentReads(id);
         return;
       }
       if (agentCatalog != null)
@@ -558,9 +693,11 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       agentsPending = false;
       agentViews.remove(id);
       agentTokens.remove(id);
+      agentReadDirty.remove(id);
       agentsRevision++;
       refreshAgents();
       if (deleted != null) deleted();
+      drainDirtyAgentReads("");
     }, function(error) {
       if (rpc() != connection || agentTokens.get(id) != selected) return;
       if (error.code() == "unknown_agent") {
@@ -572,9 +709,11 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
         agentsPending = false;
         agentViews.remove(id);
         agentTokens.remove(id);
+        agentReadDirty.remove(id);
         agentsRevision++;
         refreshAgents();
         if (deleted != null) deleted();
+        drainDirtyAgentReads("");
         return;
       }
       agentMutation = false;
@@ -582,6 +721,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       agentActionError = RpcFailures.message(error);
       agentsWanted = true;
       agentsRevision++;
+      drainDirtyAgentReads(id);
     });
   }
 
@@ -663,6 +803,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       publishLatestAgentView(connection,id,selected,value);
       if (action == "read" && agentDeliveryUncertain(id)) { deliveryReviewReady.set(deliveryKey(id), true); agentsRevision++; }
       if (accepted != null && updatesRecord) accepted();
+      drainDirtyAgentReads(id);
     },function(error,acknowledged) {
       if (rpc()!=connection || instance()!=generation || agentTokens.get(id)!=selected) return;
       if (delivery != null && pendingDelivery == delivery) {
@@ -685,6 +826,15 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
           ? "This workspace service does not support permission changes." : RpcFailures.message(error);
       } else agentsError=RpcFailures.message(error);
       if (mutate || errorsBefore != agentsError+"\n"+agentActionError) agentsRevision++;
+      if (mutate) {
+        drainDirtyAgentReads(id);
+      } else {
+        if (agentWatchActive && shownAgents.exists(id)) {
+          agentReadDirty.set(id, true);
+          agentReadRetryAt = clock() + AGENT_READ_RETRY_MS;
+        }
+        drainDirtyAgentReads("", id);
+      }
     });
   }
 
@@ -861,7 +1011,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     if (a == b) return true;
     if (a == null || b == null) return false;
     if (a.instance != b.instance || a.root != b.root || a.status != b.status || a.next != b.next
-      || a.canMove != b.canMove || a.canRename != b.canRename) return false;
+      || a.canMove != b.canMove || a.canRename != b.canRename || a.notifications != b.notifications) return false;
     if (!sameStrings(a.providers, b.providers) || !sameStrings(a.nativeRenameProviders, b.nativeRenameProviders)) return false;
     var ra = a.records, rb = b.records;
     if (ra != rb) {
@@ -1071,6 +1221,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     function fail(reason:String):Void {
       state.loading=false; state.resetRequired=true; state.error=reason;
       finishAgentRead(id); agentsRevision++;
+      drainDirtyAgentReads(id);
     }
     var step:Void->Void=null;
     step=function() {
@@ -1098,7 +1249,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
             } else updated.items=merged;
             updated.itemsNext=state.cursor; publishAgentView(id,updated);
           }
-          state.loading=false; state.error=null; finishAgentRead(id); agentsRevision++; return;
+          state.loading=false; state.error=null; finishAgentRead(id); agentsRevision++; drainDirtyAgentReads(id); return;
         }
         cursor=page.itemsNext; step();
       },function(_,_) fail("History changed while connecting pages. Reset to latest."));
@@ -1119,6 +1270,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       state.loading=false; state.error=reason; state.resetRequired=reset;
       finishAgentRead(id); var callback=state.pendingDone; state.pendingDone=null; agentsRevision++;
       if (callback != null) callback(reason);
+      drainDirtyAgentReads(id);
     }
     requestAgentView(connection,id,selected,generation,query,function(_) {},function(page) {
       if (page.items == null || (state.epoch != null && page.historyEpoch != state.epoch)
@@ -1136,12 +1288,14 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       finishAgentRead(id); publishAgentView(id,updated);
       var callback=state.pendingDone; state.pendingDone=null; agentsRevision++;
       if (callback != null) callback(null);
+      drainDirtyAgentReads(id);
     },function(error,_) fail(error.code() == "invalid_cursor" ? "History changed. Reset to latest." : RpcFailures.message(error),error.code() == "invalid_cursor"));
   }
   public function resetAgentHistory(id:String):Void {
     var state=agentHistoryWindows.get(id); if (state == null) return;
     if (state.loading) { agentTokens.set(id,++agentSelection); cancelHistoryLoad(id,"History loading was cancelled."); finishAgentRead(id); }
     var latest=state.reset(); if (latest != null) { publishAgentView(id,latest); agentsRevision++; }
+    drainDirtyAgentReads(id);
   }
 
   public function canEditGroups():Bool return rpc() != null

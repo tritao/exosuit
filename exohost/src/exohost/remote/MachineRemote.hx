@@ -456,13 +456,9 @@ class MachineRemote implements MachineSessionHost {
 	public function machineId():String
 		return catalog().state.id;
 
-	/** Changes with grants and devices (`version`), the workspaces' names and folders, and a service starting or stopping (a directory's status). */
-	public function revision():Int {
-		var total = version + services.revision;
-		for (workspace in catalog().state.workspaces)
-			total += workspace.revision;
-		return total;
-	}
+	/** Strictly monotonic revision covering grants/devices (`version`), running services (`services.revision`), and catalog mutations (`catalog().revision`). */
+	public function revision():Int
+		return version + services.revision + catalog().revision;
 
 	public function grantsFor(deviceId:String, workspace:String):Null<Array<String>>
 		return store.grantsFor(deviceId, workspace);
