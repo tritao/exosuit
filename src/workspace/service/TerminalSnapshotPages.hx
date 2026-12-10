@@ -75,6 +75,7 @@ class TerminalSnapshotPages {
 
 	/** Drops snapshots of closed connections and of viewers that stopped reading. */
 	public function prune(now:Float):Void {
+		if (stored.length == 0) return;
 		for (entry in stored.copy())
 			if (!entry.viewer.isOpen() || now - entry.touched >= IDLE_SECONDS) stored.remove(entry);
 	}

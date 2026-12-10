@@ -135,7 +135,7 @@ class DynamicPlugin implements Plugin {
 			compilerMutex.release();
 			completionMutex.acquire();
 			if (disposed) {
-				if (build != null) compiler.rejectPublication(build.revision);
+				if (build != null && !build.unchanged) compiler.rejectPublication(build.revision);
 				compiling = false;
 			} else {
 				completion = new DynamicCompileCompletion(generation, build, error);
@@ -181,7 +181,7 @@ class DynamicPlugin implements Plugin {
 		if (finished == null) return false;
 		compiling = false;
 		if (finished.generation != observationGeneration) {
-			if (finished.build != null) compiler.rejectPublication(finished.build.revision);
+			if (finished.build != null && !finished.build.unchanged) compiler.rejectPublication(finished.build.revision);
 			return false;
 		}
 		if (finished.error != null) {
@@ -257,7 +257,7 @@ class DynamicPlugin implements Plugin {
 		disposed = true;
 		var finished = completion;
 		completion = null;
-		if (finished != null && finished.build != null) compiler.rejectPublication(finished.build.revision);
+		if (finished != null && finished.build != null && !finished.build.unchanged) compiler.rejectPublication(finished.build.revision);
 		completionMutex.release();
 		var loaded = module;
 		if (loaded != null)
@@ -342,24 +342,25 @@ class DynamicPlugin implements Plugin {
 			activate(activeContext);
 		} catch (error:Dynamic) {
 			if (swapped && activeContext != null) {
-				activeContext.dispose();
-				activeContext.reset();
 				module = previous;
 				revision = previousRevision;
-				replacement.dispose();
+				try replacement.dispose() catch (_:Dynamic) {}
 				try {
+					activeContext.dispose();
+					activeContext.reset();
 					activate(activeContext);
 				} catch (rollbackError:Dynamic) {
-					activeContext.dispose();
+					try activeContext.dispose() catch (_:Dynamic) {}
+					this.context = null;
 					throw 'plugin reload failed (${Std.string(error)}) and rollback activation failed (${Std.string(rollbackError)})';
 				}
 			} else {
-				replacement.dispose();
+				try replacement.dispose() catch (_:Dynamic) {}
 			}
 			throw error;
 		}
 		acknowledge();
-		previous.dispose();
+		try previous.dispose() catch (_:Dynamic) {}
 		return Ok();
 	}
 

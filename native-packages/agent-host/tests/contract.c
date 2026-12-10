@@ -27,10 +27,13 @@
 #define WIN32_LEAN_AND_MEAN
 #endif
 #include <windows.h>
+#include <wchar.h>
 #else
+#include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <unistd.h>
 #endif
 
@@ -43,6 +46,17 @@ static void require(int condition, const char *message) {
     }
 }
 
+#if defined(_WIN32)
+static int utf8_from_utf16(const wchar_t *wide, char *out, size_t out_cap) {
+    if (!wide || !out || out_cap == 0)
+        return 0;
+    int needed = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, -1, NULL, 0, NULL, NULL);
+    if (needed <= 0 || (size_t)needed > out_cap)
+        return 0;
+    return WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, wide, -1, out, needed, NULL, NULL) == needed;
+}
+#endif
+
 static void test_private_file_and_umask(void) {
     require(agenthost_is_private_file(NULL) == 0, "NULL path is not a private file");
     require(agenthost_is_private_file("") == 0, "empty path is not a private file");
@@ -52,11 +66,16 @@ static void test_private_file_and_umask(void) {
     agenthost_set_private_umask();
 
 #if defined(_WIN32)
-    char temp_dir[MAX_PATH];
-    DWORD len = GetTempPathA(MAX_PATH, temp_dir);
-    require(len > 0 && len < MAX_PATH, "temp directory is available");
-    if (len > 0 && len < MAX_PATH)
-        require(agenthost_is_private_file(temp_dir) == 0, "directory is not a private file");
+    wchar_t wide_temp[MAX_PATH + 2];
+    DWORD len = GetTempPathW(MAX_PATH + 2, wide_temp);
+    require(len > 0 && len < MAX_PATH + 2, "temp directory is available");
+    if (len > 0 && len < MAX_PATH + 2) {
+        char temp_dir[4096];
+        int converted = utf8_from_utf16(wide_temp, temp_dir, sizeof(temp_dir));
+        require(converted, "temp directory converts to UTF-8");
+        if (converted)
+            require(agenthost_is_private_file(temp_dir) == 0, "directory is not a private file");
+    }
 #else
     const char *tmp_root = getenv("TMPDIR");
     if (!tmp_root || !tmp_root[0])
@@ -193,22 +212,140 @@ static void test_process_open_and_close(int self_pid, const char *self_exe) {
         agenthost_process_close(handle);
         require(agenthost_process_terminate(handle) == 0, "terminating a closed handle returns 0");
     }
+#else
+    handle.id = 999u;
+    require(agenthost_process_open(self_pid, self_exe, &handle) == AGENTHOST_NOT_FOUND && handle.id == 0,
+            "unsupported platform returns AGENTHOST_NOT_FOUND and zeroes handle");
 #endif
 }
 
+#if defined(_WIN32)
+static void test_live_child_terminate(const wchar_t *wide_exe, const char *self_exe) {
+    if (!wide_exe || wide_exe[0] == L'\0') {
+        require(0, "wide executable path is available for child terminate test");
+        return;
+    }
+    size_t exe_len = wcslen(wide_exe);
+    static const wchar_t suffix[] = L"\" --sleep";
+    size_t suffix_len = (sizeof(suffix) / sizeof(suffix[0])) - 1;
+    wchar_t *cmd = (wchar_t *)malloc((1 + exe_len + suffix_len + 1) * sizeof(wchar_t));
+    require(cmd != NULL, "child command line allocation succeeds");
+    if (!cmd)
+        return;
+    cmd[0] = L'"';
+    memcpy(cmd + 1, wide_exe, exe_len * sizeof(wchar_t));
+    memcpy(cmd + 1 + exe_len, suffix, (suffix_len + 1) * sizeof(wchar_t));
+
+    STARTUPINFOW si;
+    PROCESS_INFORMATION pi;
+    memset(&si, 0, sizeof(si));
+    si.cb = sizeof(si);
+    memset(&pi, 0, sizeof(pi));
+    BOOL started = CreateProcessW(wide_exe, cmd, NULL, NULL, FALSE, 0, NULL, NULL, &si, &pi);
+    free(cmd);
+    require(started != 0, "spawning --sleep child succeeds on Windows");
+    if (!started)
+        return;
+
+    agenthost_process handle = { 0 };
+    int status = agenthost_process_open((int)pi.dwProcessId, self_exe, &handle);
+    require(status == AGENTHOST_OK && handle.id != 0,
+            "opening live child process succeeds on Windows");
+    if (status == AGENTHOST_OK) {
+        require(agenthost_process_terminate(handle) == 1,
+                "first terminate on live child returns 1");
+        require(WaitForSingleObject(pi.hProcess, 5000) == WAIT_OBJECT_0,
+                "terminated child exits promptly on Windows");
+        require(agenthost_process_terminate(handle) == 0,
+                "second terminate on exited child returns 0");
+        agenthost_process_close(handle);
+    } else {
+        TerminateProcess(pi.hProcess, 0);
+        WaitForSingleObject(pi.hProcess, 5000);
+    }
+    CloseHandle(pi.hThread);
+    CloseHandle(pi.hProcess);
+}
+#elif defined(__linux__)
+static void test_live_child_terminate(const char *self_exe) {
+    int ready_pipe[2];
+    if (pipe(ready_pipe) != 0) {
+        require(0, "pipe creation succeeds for child terminate test");
+        return;
+    }
+    (void)fcntl(ready_pipe[1], F_SETFD, FD_CLOEXEC);
+    pid_t child = fork();
+    if (child < 0) {
+        close(ready_pipe[0]);
+        close(ready_pipe[1]);
+        require(0, "fork succeeds for child terminate test");
+        return;
+    }
+    if (child == 0) {
+        close(ready_pipe[0]);
+        signal(SIGTERM, SIG_DFL);
+        char *child_argv[3];
+        child_argv[0] = (char *)self_exe;
+        child_argv[1] = (char *)"--sleep";
+        child_argv[2] = NULL;
+        execv(self_exe, child_argv);
+        _exit(127);
+    }
+    close(ready_pipe[1]);
+    char byte = 0;
+    while (read(ready_pipe[0], &byte, 1) < 0 && errno == EINTR) {}
+    close(ready_pipe[0]);
+
+    agenthost_process handle = { 0 };
+    int status = agenthost_process_open((int)child, self_exe, &handle);
+    int wstatus = 0;
+    if (status == AGENTHOST_OK) {
+        require(handle.id != 0, "opened live child handle has non-zero id");
+        require(agenthost_process_terminate(handle) == 1,
+                "first terminate on live child returns 1");
+        require(waitpid(child, &wstatus, 0) == child,
+                "terminated child is reaped on Linux");
+        require(agenthost_process_terminate(handle) == 0,
+                "second terminate on exited child returns 0");
+        agenthost_process_close(handle);
+    } else {
+        require(status == AGENTHOST_NOT_FOUND && handle.id == 0,
+                "unsupported Linux pidfd returns AGENTHOST_NOT_FOUND for live child");
+        kill(child, SIGTERM);
+        (void)waitpid(child, &wstatus, 0);
+    }
+}
+#endif
+
 int main(int argc, char **argv) {
-    (void)argc;
+    if (argc > 1 && strcmp(argv[1], "--sleep") == 0) {
+#if defined(_WIN32)
+        Sleep(30000);
+#else
+        for (int i = 0; i < 30; i++)
+            sleep(1);
+#endif
+        return 0;
+    }
+
     char self_exe[4096];
     self_exe[0] = '\0';
 #if defined(_WIN32)
     int self_pid = (int)GetCurrentProcessId();
-    DWORD exe_len = GetModuleFileNameA(NULL, self_exe, (DWORD)sizeof(self_exe));
-    if (exe_len == 0 || exe_len >= (DWORD)sizeof(self_exe))
+    wchar_t wide_exe[4096];
+    wide_exe[0] = L'\0';
+    DWORD exe_len = GetModuleFileNameW(NULL, wide_exe, (DWORD)(sizeof(wide_exe) / sizeof(wide_exe[0])));
+    if (exe_len > 0 && exe_len < (DWORD)(sizeof(wide_exe) / sizeof(wide_exe[0]))) {
+        if (!utf8_from_utf16(wide_exe, self_exe, sizeof(self_exe)))
+            snprintf(self_exe, sizeof(self_exe), "%s", argv[0]);
+    } else {
+        wide_exe[0] = L'\0';
         snprintf(self_exe, sizeof(self_exe), "%s", argv[0]);
+    }
 #elif defined(__linux__)
     int self_pid = (int)getpid();
     ssize_t exe_len = readlink("/proc/self/exe", self_exe, sizeof(self_exe) - 1);
-    if (exe_len > 0)
+    if (exe_len > 0 && (size_t)exe_len < sizeof(self_exe) - 1)
         self_exe[exe_len] = '\0';
     else
         snprintf(self_exe, sizeof(self_exe), "%s", argv[0]);
@@ -221,6 +358,11 @@ int main(int argc, char **argv) {
     test_stop_signals();
     test_process_alive(self_pid, self_exe);
     test_process_open_and_close(self_pid, self_exe);
+#if defined(_WIN32)
+    test_live_child_terminate(wide_exe, self_exe);
+#elif defined(__linux__)
+    test_live_child_terminate(self_exe);
+#endif
 
     if (failures == 0)
         printf("PASS: agenthost contract\n");

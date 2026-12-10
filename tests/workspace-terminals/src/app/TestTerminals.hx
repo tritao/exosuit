@@ -105,7 +105,7 @@ class TestTerminals {
           killed++;
           try app.AgentNative.terminateProcess(handle) catch (_:Dynamic) {}
           app.AgentNative.closeProcessIdentity(handle);
-        } else if (Sys.systemName() != "Windows") {
+        } else if (Sys.systemName() == "Mac") {
           // macOS has no process handle (openProcessIdentity returns null): the host is signalled by its pid. It is this
           // process's child, so once it has ended it stays a zombie, which kill(pid, 0) still finds, until this process exits.
           if (zombie(pid)) continue;

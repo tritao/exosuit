@@ -22,7 +22,7 @@ interface AgentHost @target("portable-abi64") @library("agenthost") {
 	 */
 	extern fn agenthost_process_close(handle: agenthost_process) -> void;
 	/**
-	 * Pins a running process by `pid` (and on Windows verifies its full image path matches `expected_executable`).
+	 * Pins a running process by `pid` and verifies its full image path matches `expected_executable` (Windows and Linux).
 	 * Returns AGENTHOST_OK (0) with `out_handle` populated, AGENTHOST_NOT_FOUND (1) if absent/mismatched/unsupported,
 	 * or AGENTHOST_ERROR (< 0) on system error.
 	 */

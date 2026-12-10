@@ -104,6 +104,9 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 	var recoveringSession:Null<Session>;
 	var cliVersion = "unknown";
 	var serverVersion = "unknown";
+	var recoveryStatusMode:Int = -1;
+	var recoveryCliVersion:String = "";
+	var recoveryServerVersion:String = "";
 
 	public var status(default, null) = "Codex is not connected";
 
@@ -330,8 +333,13 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		for (s in sessions) if (s.record.thread != "" && !s.attached) {
 			if (s.reconnectBlocked) blocked = true; else retrying = true;
 		}
-		status = retrying ? "Reconnecting Codex sessions" : blocked ? "Codex connected; some sessions need attention" : "Codex connected";
-		status += " (" + cliVersion + "; " + serverVersion + ")";
+		var mode = retrying ? 2 : blocked ? 1 : 0;
+		if (mode == recoveryStatusMode && cliVersion == recoveryCliVersion && serverVersion == recoveryServerVersion) return;
+		recoveryStatusMode = mode;
+		recoveryCliVersion = cliVersion;
+		recoveryServerVersion = serverVersion;
+		var prefix = mode == 2 ? "Reconnecting Codex sessions" : mode == 1 ? "Codex connected; some sessions need attention" : "Codex connected";
+		status = prefix + " (" + cliVersion + "; " + serverVersion + ")";
 	}
 
 	function withVersions(reason:String):String
@@ -345,6 +353,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 
 	function failStartup(reason:String, permanent:Bool = false):Void {
 		phase = "failed";
+		recoveryStatusMode = -1;
 		status = withVersions(reason);
 		if (permanent || isPermanentProviderError(reason)) {
 			startupBlocked = true;
@@ -375,6 +384,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			starter = processes.start(executable, commandPrefix.concat(["--version"]), directories.root);
 			output = "";
 			phase = "version";
+			recoveryStatusMode = -1;
 			deadline = clock() + 15000;
 			status = "Checking Codex version";
 		} catch (e:Dynamic) {
@@ -441,6 +451,9 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 								phase = "ready";
 								connectedAt = clock();
 								retryAt = 0;
+								recoveryStatusMode = 0;
+								recoveryCliVersion = cliVersion;
+								recoveryServerVersion = serverVersion;
 								status = "Codex connected (" + cliVersion + "; " + serverVersion + ")";
 						});
 					} catch (e:Dynamic) {
@@ -478,6 +491,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			proxy = null;
 		}
 		phase = "failed";
+		recoveryStatusMode = -1;
 		status = withVersions(reason);
 		var permanent = isPermanentProviderError(reason);
 		if (permanent) startupBlocked = true;
@@ -1199,6 +1213,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
                     models = found;
                     var next = string(r.result, "nextCursor");
                     modelsNext = next == "" || found.length >= 128 ? null : next;
+                    for (session in sessions) AgentViewChanges.mark(session.record.id);
                     ctx.respond(view(s));
                 });
                 return;
@@ -1213,10 +1228,16 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				ctx.fail(Remote(WorkspaceErrorCodes.AGENT_BUSY, "Wait for the Codex turn to finish before changing permissions", false));
 				return;
 			}
+			var previousSandbox = s.record.sandboxPolicy;
+			var previousApproval = s.record.approvalPolicy;
+			var previousProfile = s.record.permissionProfile;
 			s.record.sandboxPolicy = profile.sandboxPolicy;
 			s.record.approvalPolicy = profile.approvalPolicy;
 			s.record.permissionProfile = profile.id;
 			try save(s) catch (_:Dynamic) {
+				s.record.sandboxPolicy = previousSandbox;
+				s.record.approvalPolicy = previousApproval;
+				s.record.permissionProfile = previousProfile;
 				ctx.fail(Remote("storage_unavailable", "Codex permission choice could not be saved", false));
 				return;
 			}

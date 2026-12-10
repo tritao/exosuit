@@ -30,7 +30,7 @@
 #else
 #include <errno.h>
 #include <signal.h>
-#if !defined(__STDC_NO_ATOMICS__)
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_ATOMICS__)
 #include <stdatomic.h>
 #endif
 #include <sys/stat.h>
@@ -406,8 +406,8 @@ void agenthost_process_close(agenthost_process handle) {
 
 #else /* POSIX */
 
-#if !defined(__STDC_NO_ATOMICS__) && defined(ATOMIC_INT_LOCK_FREE) && ATOMIC_INT_LOCK_FREE == 2
-static atomic_int stop_requested_flag = 0;
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__STDC_NO_ATOMICS__) && defined(ATOMIC_INT_LOCK_FREE) && ATOMIC_INT_LOCK_FREE == 2
+static atomic_int stop_requested_flag;
 
 static void stop_flag_set(int value) {
     atomic_store_explicit(&stop_requested_flag, value, memory_order_relaxed);

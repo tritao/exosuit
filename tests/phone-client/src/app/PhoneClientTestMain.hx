@@ -1394,6 +1394,9 @@ class PhoneClientTestMain {
 		var legSrv = new RpcConnection(legPair.server, new ClockTimeSource(clock));
 		var legReads = 0;
 		var legWatchCalled = false;
+		var legHoldNextRead = false;
+		var legHeldReply:Null<Void->Void> = null;
+		var legFailError:Null<RpcError> = null;
 		legSrv.register(WorkspaceAgentProtocol.LIST, function(_, ctx) {
 			ctx.respond({instance: "owner", root: "/tmp", records: [makeRecord("working")], status: "ok"});
 		});
@@ -1404,7 +1407,17 @@ class PhoneClientTestMain {
 		legSrv.register(WorkspaceAgentProtocol.ACTION, function(q, ctx) {
 			if (q.action == "read") {
 				legReads++;
-				ctx.respond(makeView("working", "legacy-" + legReads));
+				if (legFailError != null) {
+					ctx.fail(legFailError);
+					return;
+				}
+				var snapshot = makeView("working", "legacy-" + legReads);
+				if (legHoldNextRead) {
+					legHoldNextRead = false;
+					legHeldReply = function() ctx.respond(snapshot);
+					return;
+				}
+				ctx.respond(snapshot);
 			}
 		});
 		var legEndpoint = new TestEndpoint(legConn);
@@ -1422,6 +1435,72 @@ class PhoneClientTestMain {
 		var vLeg = legClient.agentView("s1");
 		require(legReads == 2 && vLeg != null && vLeg.activity == "legacy-2",
 			"Legacy server without push notifications must retain active-turn fallback polling");
+
+		// 2a. Legacy slow read (> ACTIVE_READ_MS) must not manufacture spurious dirty back-to-back reads.
+		legHoldNextRead = true;
+		now += 250.0;
+		for (_ in 0...12) { stepLeg(); if (legReads == 3 && legHeldReply != null) break; }
+		require(legReads == 3 && legHeldReply != null, "Legacy slow read should be held in flight");
+		now += 250.0;
+		for (_ in 0...4) stepLeg();
+		now += 250.0;
+		for (_ in 0...4) stepLeg();
+		require(legReads == 3, "Legacy timer polls during slow read must not start overlapping reads");
+		var releaseLeg = legHeldReply;
+		legHeldReply = null;
+		if (releaseLeg == null) throw "missing held legacy read reply";
+		releaseLeg();
+		for (_ in 0...8) stepLeg();
+		var vLegSlow = legClient.agentView("s1");
+		require(legReads == 3 && vLegSlow != null && vLegSlow.activity == "legacy-3",
+			"Completing a slow legacy read (> ACTIVE_READ_MS) must not trigger an immediate back-to-back read");
+
+		// 2b. Legacy transient error backs off exponentially and holds a max-retry cooldown instead of spinning at 200ms.
+		legFailError = Remote("temporary_error", "Legacy transient failure", false);
+		now += 250.0;
+		for (_ in 0...12) { stepLeg(); if (legReads == 4) break; }
+		require(legReads == 4, "Legacy transient failure initial read should run once");
+		for (_ in 0...6) { now += 250.0; stepLeg(); }
+		require(legReads == 4, "Legacy transient error must back off instead of polling at 200ms");
+		now += 500.0;
+		for (_ in 0...12) { stepLeg(); if (legReads == 5) break; }
+		require(legReads == 5, "Legacy transient error must retry after 2s backoff");
+		var legDelays = [4000.0, 8000.0, 16000.0, 16000.0];
+		for (i in 0...legDelays.length) {
+			var expectedBefore = 5 + i;
+			now += legDelays[i] - 100.0;
+			for (_ in 0...4) stepLeg();
+			require(legReads == expectedBefore, "Legacy transient retry must not fire before backoff expires (step " + i + ")");
+			now += 100.0;
+			for (_ in 0...12) { stepLeg(); if (legReads == expectedBefore + 1) break; }
+			require(legReads == expectedBefore + 1, "Legacy transient retry must fire when backoff expires (step " + i + ")");
+		}
+		// After AGENT_READ_MAX_RETRIES exhaustion, legacy mode keeps a 16s cooldown (does not spin at 200ms).
+		for (_ in 0...20) { now += 500.0; stepLeg(); }
+		require(legReads == 9, "Legacy max-retry exhaustion must hold 16s cooldown instead of spinning at 200ms");
+		legFailError = null;
+		now += 6000.0;
+		for (_ in 0...12) { stepLeg(); if (legReads == 10) break; }
+		var vLegRecovered = legClient.agentView("s1");
+		require(legReads == 10 && vLegRecovered != null && vLegRecovered.activity == "legacy-10",
+			"Legacy mode must recover cleanly once max-retry cooldown expires");
+
+		// 2c. Legacy permanent unknown_agent failure suppresses timer polling until tab reopen/user action.
+		legFailError = Remote("unknown_agent", "Unknown agent", false);
+		now += 250.0;
+		for (_ in 0...12) { stepLeg(); if (legReads == 11) break; }
+		require(legReads == 11, "Legacy permanent error check should execute one read");
+		for (_ in 0...120) { now += 500.0; stepLeg(); }
+		require(legReads == 11, "Legacy permanent unknown_agent failure must stay silent across 60 seconds");
+		legFailError = null;
+		legClient.showAgents([]);
+		for (_ in 0...4) stepLeg();
+		legClient.showAgents(["s1"]);
+		for (_ in 0...12) { stepLeg(); if (legReads == 12) break; }
+		var vLegReopened = legClient.agentView("s1");
+		require(legReads == 12 && vLegReopened != null && vLegReopened.activity == "legacy-12",
+			"Reopening a tab in legacy mode must clear permanent error suppression and read again");
+
 		legClient.dispose();
 		legConn.close(); legSrv.close();
 
@@ -1578,6 +1657,63 @@ class PhoneClientTestMain {
 		var v1Recovered = client3.agentView("s1");
 		require(tabReads.get("s1") == busyBase + 2 && v1Recovered != null && v1Recovered.activity == "s1-after-backoff",
 			"s1 must retry and recover once its per-session backoff expires");
+
+		// 3e. Push mode exponential retry progression (2s -> 4s -> 8s -> 16s -> 16s), AGENT_READ_MAX_RETRIES exhaustion,
+		// and fresh retry budget on subsequent explicit user refresh.
+		failById.set("s1", Remote("temporary_error", "Flaky push read", false));
+		var s1BeforeExp = tabReads.get("s1");
+		var expBase = s1BeforeExp == null ? 0 : s1BeforeExp;
+		srv3.notify(WorkspaceAgentProtocol.CHANGED, {workspace: "workspace", instance: "owner", id: "s1", revision: 5},
+			WorkspaceAgentProtocol.encodeChange);
+		for (_ in 0...12) {
+			step3();
+			var curCount = tabReads.get("s1");
+			if (curCount != null && curCount == expBase + 1) break;
+		}
+		require(tabReads.get("s1") == expBase + 1, "Exponential backoff test should execute initial read once");
+		var expDelays = [2000.0, 4000.0, 8000.0, 16000.0, 16000.0];
+		for (i in 0...expDelays.length) {
+			var expectedBefore = expBase + 1 + i;
+			now += expDelays[i] - 100.0;
+			for (_ in 0...4) step3();
+			require(tabReads.get("s1") == expectedBefore,
+				"Push retry must not fire before exponential backoff delay " + expDelays[i] + "ms (step " + i + ")");
+			now += 100.0;
+			for (_ in 0...12) {
+				step3();
+				var curCount = tabReads.get("s1");
+				if (curCount != null && curCount == expectedBefore + 1) break;
+			}
+			require(tabReads.get("s1") == expectedBefore + 1,
+				"Push retry must fire after exponential backoff delay " + expDelays[i] + "ms (step " + i + ")");
+		}
+		// Exhausted after AGENT_READ_MAX_RETRIES (5 retries = 6 total attempts): must remain silent over 60s.
+		for (_ in 0...30) { now += 2000.0; step3(); }
+		require(tabReads.get("s1") == expBase + 6,
+			"Push mode must stop retrying once AGENT_READ_MAX_RETRIES is exhausted");
+		// Subsequent explicit user refresh gets a fresh retry budget (starts again at 2s backoff).
+		client3.agentAction("s1", "read", "", null);
+		for (_ in 0...12) {
+			step3();
+			var curCount = tabReads.get("s1");
+			if (curCount != null && curCount == expBase + 7) break;
+		}
+		require(tabReads.get("s1") == expBase + 7, "Explicit user refresh after exhaustion should execute once");
+		failById.remove("s1");
+		tabTexts.set("s1", "s1-fresh-budget-recovered");
+		now += 1900.0;
+		for (_ in 0...4) step3();
+		require(tabReads.get("s1") == expBase + 7,
+			"Fresh retry budget after exhaustion must wait out initial 2s backoff");
+		now += 100.0;
+		for (_ in 0...12) {
+			step3();
+			var v1Fresh = client3.agentView("s1");
+			if (v1Fresh != null && v1Fresh.activity == "s1-fresh-budget-recovered") break;
+		}
+		var v1FreshDone = client3.agentView("s1");
+		require(tabReads.get("s1") == expBase + 8 && v1FreshDone != null && v1FreshDone.activity == "s1-fresh-budget-recovered",
+			"Explicit user refresh after max-retry exhaustion must get a fresh retry budget and recover");
 
 		client3.dispose();
 		conn3.close(); srv3.close();

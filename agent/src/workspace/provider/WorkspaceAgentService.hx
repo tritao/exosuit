@@ -192,6 +192,8 @@ class WorkspaceAgentService implements WorkspaceAgents {
    if(existing == null && records().length>=32) {ctx.fail(Remote("limit", "Agent catalog is full", false));return;}
    provider.create(q,ctx);
   });
+  var activeReadId:Null<String> = null;
+  var readResponded = false;
   function action(q:AgentAction,ctx:haxeon.rpc.RpcContext<AgentView>):Void {
    if(!allowed(q.workspace,q.instance,q.action != "read")) {ctx.fail(Remote("unauthorized", "Agent operation denied", false));return;}
    var provider=owner(q.id);
@@ -207,16 +209,31 @@ class WorkspaceAgentService implements WorkspaceAgents {
     if (paths == null) {ctx.fail(Remote("image_unavailable", "An image expired or is unavailable. Remove it and upload it again.", false));return;}
     (cast provider:CodexProvider).actionWithImages(q,ctx,paths,function(thread) return images().pin(q.id,thread,q.imageIds),function() images().unpin(q.id,q.imageIds)); return;
    }
-   provider.action(q,ctx);
    if(q.action == "read" && q.after == null) {
-    var watcher = findWatcher(connection);
-    if(watcher != null) {
-     var state = watcher.sessions.get(q.id);
-     if(state != null) {
-      state.revision = AgentViewChanges.revision(q.id);
-      state.dirty = false;
+    activeReadId = q.id;
+    readResponded = false;
+    try {
+     provider.action(q,ctx);
+    } catch(e:Dynamic) {
+     activeReadId = null;
+     readResponded = false;
+     throw e;
+    }
+    var responded = readResponded;
+    activeReadId = null;
+    readResponded = false;
+    if(responded) {
+     var watcher = findWatcher(connection);
+     if(watcher != null) {
+      var state = watcher.sessions.get(q.id);
+      if(state != null) {
+       state.revision = AgentViewChanges.revision(q.id);
+       state.dirty = false;
+      }
      }
     }
+   } else {
+    provider.action(q,ctx);
    }
   }
   // A view is one page of a session (8 items, each cut to a few KiB). Over a forwarded stream (about 64 KiB) a page of
@@ -224,7 +241,10 @@ class WorkspaceAgentService implements WorkspaceAgents {
   // is served with a response encoder that fits the view first. Without a bound, it is RpcConnection's default (4 MiB).
   var replyBytes=(maxMessageBytes == null ? 4 * 1024 * 1024 : maxMessageBytes) - 1024, protocol=WorkspaceAgentProtocol.ACTION;
   var fittedAction=new RpcMethod<AgentAction, AgentView>(protocol.id,protocol.encodeRequest,protocol.decodeRequest,
-   function(view) return encodeFitted(view,replyBytes),protocol.decodeResponse);
+   function(view) {
+    if(activeReadId != null && view != null && view.record != null && view.record.id == activeReadId) readResponded = true;
+    return encodeFitted(view,replyBytes);
+   },protocol.decodeResponse);
   connection.register(fittedAction,function(q,ctx) action(q,ctx));
   connection.register(WorkspaceAgentProtocol.MESSAGE_CONTENT,function(q,ctx) {
    if (!allowed(q.workspace,q.instance,false)) {ctx.fail(Remote("unauthorized", "Message content denied", false));return;}

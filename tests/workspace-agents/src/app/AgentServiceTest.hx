@@ -2,6 +2,7 @@ package app;
 
 import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcContext;
+import haxeon.rpc.RpcError;
 import haxeon.rpc.MemoryTransport;
 import workspace.provider.LocalAgentProvider;
 import workspace.provider.AgentMessageSource;
@@ -191,6 +192,30 @@ class AgentServiceTest {
   server.poll(); client.poll();
   require(service.watcherCount()==1,"Second watcher did not unwatch");
 
+  // Failed ACTION("read") calling ctx.fail(...) must preserve pending CHANGED notification.
+  AgentViewChanges.mark("alpha-0");
+  alpha.failOnRead=Remote("temporary_error","Read failed",false);
+  var failedReadCode="pending";
+  RpcCalls.call(ro, WorkspaceAgentProtocol.ACTION,{workspace:"w",instance:"owner",id:"alpha-0",action:"read",text:"",request:null},1000,
+   function(_) throw "Failed ACTION(read) unexpectedly succeeded",function(error) failedReadCode=error.code());
+  roServer.poll(); ro.poll();
+  require(failedReadCode=="temporary_error","Fixture failed ACTION(read) did not return expected error");
+  alpha.failOnRead=null;
+  now += WorkspaceAgentService.NOTIFY_MS * 2;
+  service.poll(); roServer.poll(); ro.poll();
+  require(changes.length==4 && changes[3].id=="alpha-0","Failed ACTION(read) suppressed a pending CHANGED notification");
+
+  // Paginated ACTION("read", after != null) must also preserve pending CHANGED notification.
+  AgentViewChanges.mark("alpha-0");
+  var pagedView:Null<AgentView>=null;
+  RpcCalls.call(ro, WorkspaceAgentProtocol.ACTION,{workspace:"w",instance:"owner",id:"alpha-0",action:"read",text:"",request:null,after:"cursor-1"},1000,
+   function(v) pagedView=v,function(error) throw RpcFailures.message(error));
+  roServer.poll(); ro.poll();
+  require(pagedView != null && pagedView.record.id=="alpha-0","Paginated ACTION(read) did not return AgentView");
+  now += WorkspaceAgentService.NOTIFY_MS * 2;
+  service.poll(); roServer.poll(); ro.poll();
+  require(changes.length==5 && changes[4].id=="alpha-0","Paginated ACTION(read, after != null) suppressed a pending CHANGED notification");
+
   // Unwatch removes watcher and stops further notifications; forget clears tracked revision cleanly.
   watchResult=null;
   RpcCalls.call(ro, WorkspaceAgentProtocol.WATCH,{workspace:"w",instance:"owner",ids:[]},1000,
@@ -200,7 +225,7 @@ class AgentServiceTest {
   AgentViewChanges.mark("alpha-0");
   now += WorkspaceAgentService.NOTIFY_MS * 2;
   service.poll(); roServer.poll(); ro.poll();
-  require(changes.length==3,"Unwatched session still received CHANGED notifications");
+  require(changes.length==5,"Unwatched session still received CHANGED notifications");
   AgentViewChanges.forget("alpha-0");
   require(AgentViewChanges.revision("alpha-0")==0,"AgentViewChanges.forget did not clear deleted session entry");
 
@@ -225,6 +250,7 @@ private class FixtureProvider implements LocalAgentProvider {
  final entries:Array<AgentRecord>=[];
  public var creates=0;
  public var markOnRead=false;
+ public var failOnRead:Null<haxeon.rpc.RpcError>=null;
  public var disposed=false;
  public function new(kind:String,count:Int) {
   this.kind=kind;
@@ -242,6 +268,11 @@ private class FixtureProvider implements LocalAgentProvider {
  }
  public function action(q:AgentAction,ctx:RpcContext<AgentView>):Void {
   if(q.action == "read") {
+   if(failOnRead != null) {
+    if(markOnRead) AgentViewChanges.mark(q.id);
+    ctx.fail(failOnRead);
+    return;
+   }
    for(r in entries) if(r.id == q.id) {
     if(markOnRead) AgentViewChanges.mark(r.id);
     ctx.respond({record:r,activity:"fixture",requests:[],error:null});

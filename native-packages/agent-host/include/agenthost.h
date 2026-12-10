@@ -63,7 +63,7 @@ AGENTHOST_API int agenthost_stop_requested(void);
 AGENTHOST_API int agenthost_process_alive(int pid, const char *expected_executable AGENTHOST_UTF8);
 
 /**
- * Pins a running process by `pid` (and on Windows verifies its full image path matches `expected_executable`).
+ * Pins a running process by `pid` and verifies its full image path matches `expected_executable` (Windows and Linux).
  * Returns AGENTHOST_OK (0) with `out_handle` populated, AGENTHOST_NOT_FOUND (1) if absent/mismatched/unsupported,
  * or AGENTHOST_ERROR (< 0) on system error.
  */
