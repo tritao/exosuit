@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "package": { "name": "agenthost" },
+  "sourceRoots": ["haxe"],
+  "scopeSourceRoots": false,
+  "native": {
+    "cmake": {
+      "source": ".",
+      "target": "agenthost",
+      "library": "agenthost",
+      "inputs": [
+        "CMakeLists.txt",
+        "include/agenthost.h",
+        "src/agenthost.c"
+      ]
+    }
+  },
+  "ffi": {
+    "interfaces": ["bindings/agenthost.hxi"],
+    "projections": ["bindings/agenthost.hxmap"]
+  },
+  "target": "host"
+}

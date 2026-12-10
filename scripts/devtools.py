@@ -17,7 +17,7 @@ def build_bridge(root: Path, home: Path, bridge: Path) -> None:
     if not compiler.is_file():
         raise SystemExit(f"Cannot build the profiler bridge: {compiler} is missing; build Haxeon first")
     bridge.parent.mkdir(parents=True, exist_ok=True)
-    roots = ["src", "stdlib", "lib/haxeon-io"]
+    roots = ["src", "stdlib", "lib/portable"]
     sources = [path.relative_to(home).as_posix() for name in roots for path in (home / name).rglob("*.hx")]
     sources += [path.as_posix() for path in (root / "devtools/bridge").rglob("*.hx")]
     listing = bridge.parent / "profiler-sources.txt"

@@ -68,7 +68,7 @@ def cli_command(
         hashlink,
         *(haxeon_root / "src").rglob("*.hx"),
         *(haxeon_root / "stdlib").rglob("*.hx"),
-        *(haxeon_root / "lib" / "haxeon-io").rglob("*.hx"),
+        *(haxeon_root / "lib" / "portable").rglob("*.hx"),
     ]
     if any(source.is_file() and source.stat().st_mtime_ns > built for source in inputs):
         build = subprocess.run(

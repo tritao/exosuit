@@ -1,0 +1,12 @@
+{
+  "interface": "AgentHost",
+  "package": "agenthost.ffi",
+  "modules": {
+    "functions": "AgentHost",
+    "types": "AgentHostTypes",
+    "constants": "AgentHostConstants"
+  },
+  "typeNames": {
+    "agenthost_process": "AgentProcessHandle"
+  }
+}

@@ -1,7 +1,6 @@
 package devtools;
 
-@:hlNative("haxeon_runtime", "__host_prepare_private_directory")
-extern function preparePrivateDirectory(path:String):Bool;
+import std.fs.Files;
 
 /** Same-user local endpoint. NativeKit requires a private parent directory on Unix. */
 class DevToolsEndpoint {
@@ -11,7 +10,10 @@ class DevToolsEndpoint {
 		if (base == null || base.length == 0) base = Sys.getEnv("TMPDIR");
 		if (base == null || base.length == 0 || base.length > 50) base = "/tmp";
 		var directory = base + "/exosuit-devtools-" + Sys.getPid();
-		if (!preparePrivateDirectory(directory)) throw "Could not create a private DevTools socket directory";
+		switch Files.createPrivateDirectory(directory) {
+			case Ok(_):
+			case Err(error): throw "Could not create a private DevTools socket directory: " + error.describe();
+		}
 		return directory + "/ui.sock";
 	}
 

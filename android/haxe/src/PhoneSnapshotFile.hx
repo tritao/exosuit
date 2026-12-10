@@ -1,7 +1,5 @@
 import haxeon.ui.core.UiContext;
-
-@:hlNative("haxeon_runtime", "__host_prepare_private_directory")
-extern function preparePrivateDirectory(path:String):Bool;
+import std.fs.Files;
 
 /**
 	The phone's automation surface for its test scripts (android/scripts/phone-ui.ps1, machine-acceptance.ps1,
@@ -32,7 +30,10 @@ class PhoneSnapshotFile {
 		this.ui = ui;
 		this.state = state;
 		// The snapshot holds the app's state and file names: the folder is owner-only, or nothing is written.
-		try usable = preparePrivateDirectory(directory) catch (_:Dynamic) usable = false;
+		usable = try switch Files.createPrivateDirectory(directory) {
+			case Ok(_): true;
+			case Err(_): false;
+		} catch (_:Dynamic) false;
 	}
 
 	/** Called from the host's poll; cheap when it is not time. */

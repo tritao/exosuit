@@ -7,6 +7,7 @@ import haxe.io.Path;
 import haxeon.platform.Runtime;
 import haxeon.platform.event.PlatformEvent;
 import nativekit.ffi.NativeKitTypes;
+import std.fs.FileLock;
 import sys.FileSystem;
 import exohost.ExohostInventory.ExohostProcess;
 import exohost.control.ControlRouter;
@@ -15,15 +16,6 @@ import exohost.remote.MachineRemote;
 import exohost.remote.DeferredReply;
 import workspace.transport.NativeRpcHub;
 import workspace.transport.NativeRpcTransport;
-
-typedef ExohostLockHandle = hl.Abstract<"realtime_file_lock">;
-
-/** The single-instance lock: the exclusive file lock a workspace service also uses. Null when another process holds it. */
-@:hlNative("haxeon_runtime", "__host_file_lock_acquire")
-extern function acquireLock(path:String):Null<ExohostLockHandle>;
-
-@:hlNative("haxeon_runtime", "__host_file_lock_release")
-extern function releaseLock(lock:ExohostLockHandle):Void;
 
 /**
 	The per-user daemon: one per user (an exclusive lock in exohost's home), a control endpoint for the CLI, the link of
@@ -115,7 +107,11 @@ class ExohostDaemon {
 			Sys.stderr().writeString("exohost: " + home + " is not a private directory of this user\n");
 			return 1;
 		}
-		var lock = acquireLock(Path.join([home, "exohost.lock"]));
+		var lockPath = Path.join([home, "exohost.lock"]);
+		var lock = switch FileLock.tryAcquire(lockPath) {
+			case Ok(held): held;
+			case Err(error): throw "Could not acquire exohost lock " + lockPath + ": " + error.describe();
+		};
 		if (lock == null)
 			return 0; // Another exohost owns this home; starting one is always safe to repeat.
 		var code = 0;
@@ -129,7 +125,7 @@ class ExohostDaemon {
 			try sys.io.File.saveContent(Path.join([home, "daemon-error.txt"]), Std.string(error) + "\n") catch (_:Dynamic) {}
 		}
 		try FileSystem.deleteFile(Path.join([home, "daemon.json"])) catch (_:Dynamic) {}
-		releaseLock(lock);
+		lock.release();
 		return code;
 	}
 

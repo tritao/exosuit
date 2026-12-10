@@ -3,20 +3,9 @@ package workspace.runtime;
 import haxe.crypto.Sha256;
 import haxe.io.Bytes;
 import haxe.io.Path;
+import std.fs.FileLock;
+import std.fs.Files;
 import sys.FileSystem;
-
-@:hlNative("haxeon_runtime", "__host_prepare_private_directory")
-extern function preparePrivateDirectory(path:String):Bool;
-
-@:hlNative("haxeon_runtime", "__host_check_private_file")
-extern function isPrivateFile(path:String):Bool;
-
-/** Opens `path` as an exclusive lock, creating it empty with mode 0600 (user-only on Windows) when it is missing. */
-@:hlNative("haxeon_runtime", "__host_file_lock_acquire")
-extern function acquirePrivateFile(path:String):Null<hl.Abstract<"realtime_file_lock">>;
-
-@:hlNative("haxeon_runtime", "__host_file_lock_release")
-extern function releasePrivateFile(lock:hl.Abstract<"realtime_file_lock">):Void;
 
 /**
 	Secrets as one hex file per account in a directory: exohost's private `credentials` folder on macOS
@@ -39,8 +28,16 @@ class FileWorkspaceCredentialStore implements WorkspaceCredentialStore {
 	public static function privateIn(directory:String):FileWorkspaceCredentialStore {
 		if (directory == null || directory.length == 0)
 			throw "The credential folder is not set";
-		if (!preparePrivateDirectory(directory))
-			throw "The credential folder " + directory + " cannot be made readable only by this user";
+		// `Files.createPrivateDirectory` tightens an existing user-owned directory's mode; `privateIn` refuses one others can already read.
+		if (Sys.systemName() != "Windows") {
+			var info = try FileSystem.stat(directory) catch (_:Dynamic) null;
+			if (info != null && (info.mode & 63) != 0)
+				throw "The credential folder " + directory + " cannot be made readable only by this user";
+		}
+		switch Files.createPrivateDirectory(directory) {
+			case Ok(_):
+			case Err(_): throw "The credential folder " + directory + " cannot be made readable only by this user";
+		}
 		return new FileWorkspaceCredentialStore(directory);
 	}
 
@@ -68,16 +65,25 @@ class FileWorkspaceCredentialStore implements WorkspaceCredentialStore {
 		file is kept private by the user-only entries it inherits from the folder.
 	**/
 	static function preparePrivateFile(path:String):Void {
-		if (FileSystem.exists(path) && !isPrivateFile(path))
-			FileSystem.deleteFile(path);
-		if (!FileSystem.exists(path)) {
-			var created = acquirePrivateFile(path);
-			if (created == null)
-				throw "Could not create the credential file " + path;
-			releasePrivateFile(created);
+		switch FileLock.tryAcquire(path) {
+			case Ok(lock):
+				if (lock == null)
+					throw "Could not create the credential file " + path;
+				lock.release();
+				return;
+			case Err(_):
 		}
-		if (!isPrivateFile(path))
+		if (FileSystem.exists(path) && FileSystem.isDirectory(path))
 			throw "The credential file " + path + " cannot be made readable only by this user";
+		try FileSystem.deleteFile(path) catch (_:Dynamic) {}
+		switch FileLock.tryAcquire(path) {
+			case Ok(lock):
+				if (lock == null)
+					throw "Could not create the credential file " + path;
+				lock.release();
+			case Err(_):
+				throw "The credential file " + path + " cannot be made readable only by this user";
+		}
 	}
 
 	function pathFor(account:String):String

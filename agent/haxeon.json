@@ -25,6 +25,9 @@
     "sqlitekit": {
       "path": "../native-packages/sqlite"
     },
+    "agenthost": {
+      "path": "../native-packages/agent-host"
+    },
     "noisekit": {
       "path": "../native-packages/noise"
     },

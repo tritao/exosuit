@@ -74,6 +74,9 @@ class NativeKitByteStream implements RelayByteStream {
 		return count;
 	}
 
+	public function noteMore():Void
+		NativeRpcTransport.noteMore();
+
 	@:allow(workspace.transport.NativeRpcHub)
 	private function markConnected():Void
 		connected = true;

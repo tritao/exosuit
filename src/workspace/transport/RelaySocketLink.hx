@@ -93,17 +93,17 @@ class RelaySocketLink {
 			if (!isOpen())
 				return;
 			if (highWater) {
-				NativeRpcTransport.noteMore();
+				stream.noteMore();
 				return;
 			}
 			if (consumed == 0) {
 				if (offset < length)
-					NativeRpcTransport.noteMore();
+					stream.noteMore();
 				return;
 			}
 		}
 		if (isOpen())
-			NativeRpcTransport.noteMore();
+			stream.noteMore();
 	}
 
 	function dispatchFrames():Bool {

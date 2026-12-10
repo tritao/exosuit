@@ -1,0 +1,13 @@
+cmake_minimum_required(VERSION 3.21)
+project(agenthost LANGUAGES C)
+
+add_library(agenthost SHARED src/agenthost.c)
+target_compile_features(agenthost PRIVATE c_std_11)
+target_include_directories(agenthost PUBLIC include)
+set_target_properties(agenthost PROPERTIES C_VISIBILITY_PRESET hidden)
+if(WIN32)
+    target_link_libraries(agenthost PRIVATE advapi32)
+else()
+    find_package(Threads REQUIRED)
+    target_link_libraries(agenthost PRIVATE Threads::Threads)
+endif()

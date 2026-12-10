@@ -1,9 +1,7 @@
 package exohost;
 
 import haxe.io.Path;
-
-@:hlNative("haxeon_runtime", "__host_prepare_private_directory")
-extern function preparePrivateDirectory(path:String):Bool;
+import std.fs.Files;
 
 /**
 	Where the per-user exohost daemon keeps its state and listens.
@@ -39,9 +37,15 @@ class ExohostPaths {
 	**/
 	public static function prepare():Bool {
 		var directory = home();
-		// A parent that cannot be created makes preparePrivateDirectory fail, which reports it.
+		// A parent that cannot be created makes createPrivateDirectory fail, which reports it.
 		try sys.FileSystem.createDirectory(Path.directory(directory)) catch (_:Dynamic) {}
-		return preparePrivateDirectory(directory) && preparePrivateDirectory(registry());
+		return switch Files.createPrivateDirectory(directory) {
+			case Ok(_): switch Files.createPrivateDirectory(registry()) {
+				case Ok(_): true;
+				case Err(_): false;
+			};
+			case Err(_): false;
+		};
 	}
 
 	/** One `<pid>.json` record per registered process. */

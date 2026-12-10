@@ -17,5 +17,8 @@ interface RelayByteStream {
 	/** Why the stream closed, when it did. */
 	function failureReason():Null<String>;
 
+	/** Signals that readable bytes or buffered frames remain so the event loop wakes immediately. */
+	function noteMore():Void;
+
 	function close():Void;
 }

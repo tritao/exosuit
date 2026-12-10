@@ -10,10 +10,9 @@ import compiler.core.Source.SourceFile;
 import compiler.syntax.Lexer;
 import compiler.syntax.Parser;
 import config.LanguageServerCommand;
-import runtime.LoadedModule;
-import runtime.PatchSet;
-import runtime.Runtime;
-import runtime.RuntimeError;
+import std.code.CodeError;
+import std.code.LoadedModule;
+import std.code.Patch;
 import sys.FileSystem;
 import sys.io.File;
 import sys.thread.Mutex;
@@ -54,7 +53,12 @@ class DynamicPlugin implements Plugin {
 			compiler.update(modulePath(source), content);
 		}
 		var build = compilePlugin(), artifact = BackendArtifacts.hashLink(build.artifact);
-		module = Runtime.load(BackendArtifacts.hashLinkBytes(artifact).flatten(), artifact.runtimeIdentity);
+		switch LoadedModule.load(BackendArtifacts.hashLinkBytes(artifact).flatten(), artifact.runtimeIdentity) {
+			case Ok(loaded):
+				module = loaded;
+			case Err(error):
+				throw new haxe.Exception(error.describe());
+		}
 		revision = build.revision;
 		compiler.acknowledgePublication(build.revision);
 	}
@@ -66,7 +70,7 @@ class DynamicPlugin implements Plugin {
 		this.context = context;
 		DynamicHostRouter.begin(context, this);
 		try {
-			Runtime.callVoid(requireModule(), functionId("activate"));
+			requireModule().callVoid(functionId("activate"));
 		} catch (error:Dynamic) {
 			DynamicHostRouter.end();
 			throw error;
@@ -77,7 +81,7 @@ class DynamicPlugin implements Plugin {
 		for (command in manifest.commands) {
 			var stableId = functionId(command.functionName);
 			context.addCommand(command.name, function(editor:CommandContext) {
-				Runtime.callVoid(requireModule(), stableId);
+				requireModule().callVoid(stableId);
 			});
 			if (command.key > 0)
 				context.bind(command.key, command.modifiers, [command.name]);
@@ -85,7 +89,7 @@ class DynamicPlugin implements Plugin {
 	}
 
 	public function deactivate(context:PluginContext):Void {
-		Runtime.callVoid(requireModule(), functionId("deactivate"));
+		requireModule().callVoid(functionId("deactivate"));
 		this.context = null;
 	}
 
@@ -150,9 +154,6 @@ class DynamicPlugin implements Plugin {
 				return false;
 			}
 			return publish(compilePlugin());
-		} catch (error:RuntimeError) {
-			lastError = error.message;
-			return false;
 		} catch (error:Dynamic) {
 			lastError = Std.string(error) + haxe.CallStack.toString(haxe.CallStack.exceptionStack());
 			return false;
@@ -196,28 +197,37 @@ class DynamicPlugin implements Plugin {
 
 	function publish(build:CompileResult):Bool {
 		try {
+			var reloaded:Result<Void, CodeError> = Ok();
 			var artifact = BackendArtifacts.hashLink(build.artifact), patchBytes = artifact.patchBytes;
 			if (patchBytes != null && !build.requiresReload) {
-				try {
-					Runtime.patchSet(requireModule(), new PatchSet(revision, build.revision, patchBytes, build.changedFunctions));
-					revision = build.revision;
-					compiler.acknowledgePublication(build.revision);
-				} catch (error:RuntimeError) {
-					reload(build);
+				var current = requireModule();
+				if (build.revision > revision && patchBytes.length > 0 && build.changedFunctions.length > 0) {
+					switch current.apply(new Patch(revision, build.revision, patchBytes, build.changedFunctions)) {
+						case Ok(_):
+							revision = build.revision;
+							compiler.acknowledgePublication(build.revision);
+						case Err(_):
+							reloaded = reload(build);
+					}
+				} else {
+					reloaded = reload(build);
 				}
 			} else if (build.requiresReload) {
-				reload(build);
+				reloaded = reload(build);
 			} else if (!build.unchanged) {
 				// Nothing the runtime runs changed, so there is nothing to apply. Handing the revision back keeps the
 				// compiler at the one the runtime has, which the next patch must start from. A build the compiler found
 				// unchanged (the published revision's source restored after a failed compile) left nothing pending.
 				compiler.rejectPublication(build.revision);
 			}
-			lastError = null;
-			return true;
-		} catch (error:RuntimeError) {
-			lastError = error.message;
-			return false;
+			return switch reloaded {
+				case Ok(_):
+					lastError = null;
+					true;
+				case Err(error):
+					lastError = error.describe();
+					false;
+			};
 		} catch (error:Dynamic) {
 			lastError = Std.string(error) + haxe.CallStack.toString(haxe.CallStack.exceptionStack());
 			return false;
@@ -238,15 +248,15 @@ class DynamicPlugin implements Plugin {
 		completionMutex.release();
 		var loaded = module;
 		if (loaded != null)
-			Runtime.dispose(loaded);
+			loaded.dispose();
 		module = null;
 	}
 
 	public function callInt(name:String):Int
-		return Runtime.callInt(requireModule(), functionId(name));
+		return requireModule().callInt(functionId(name));
 
 	public function callStringArg(name:String, value:String):Void
-		Runtime.callStringArg(requireModule(), functionId(name), value);
+		requireModule().callStringArg(functionId(name), value);
 
 	public function diagnostic():Null<String>
 		return lastError;
@@ -288,16 +298,23 @@ class DynamicPlugin implements Plugin {
 		return names;
 	}
 
-	function reload(build:CompileResult):Void {
+	function reload(build:CompileResult):Result<Void, CodeError> {
 		var artifact = BackendArtifacts.hashLink(build.artifact),
 			previous = requireModule(),
 			previousRevision = revision,
-			previousStateVersion = Runtime.callInt(previous, functionId("stateVersion")),
-			state = Runtime.callString(previous, functionId("saveState")),
-			replacement = Runtime.load(BackendArtifacts.hashLinkBytes(artifact).flatten(), artifact.runtimeIdentity),
-			nextStateVersion = Runtime.callInt(replacement, requiredId(replacement, "stateVersion"));
+			previousStateVersion = previous.callInt(functionId("stateVersion")),
+			state = previous.callString(functionId("saveState")) ?? "";
+		var replacement:LoadedModule;
+		switch LoadedModule.load(BackendArtifacts.hashLinkBytes(artifact).flatten(), artifact.runtimeIdentity) {
+			case Ok(loaded):
+				replacement = loaded;
+			case Err(error):
+				compiler.rejectPublication(build.revision);
+				return Err(error);
+		}
+		var nextStateVersion = replacement.callInt(requiredId(replacement, "stateVersion"));
 		if (context == null) {
-			Runtime.dispose(replacement);
+			replacement.dispose();
 			compiler.rejectPublication(build.revision);
 			throw 'plugin "${manifest.id}" has no active host context';
 		}
@@ -309,14 +326,14 @@ class DynamicPlugin implements Plugin {
 			module = replacement;
 			revision = build.revision;
 			if (previousStateVersion == nextStateVersion)
-				Runtime.callStringArg(replacement, requiredId(replacement, "restoreState"), state);
+				replacement.callStringArg(requiredId(replacement, "restoreState"), state);
 			activate(activeContext);
 		} catch (error:Dynamic) {
 			activeContext.dispose();
 			activeContext.reset();
 			module = previous;
 			revision = previousRevision;
-			Runtime.dispose(replacement);
+			replacement.dispose();
 			compiler.rejectPublication(build.revision);
 			try {
 				activate(activeContext);
@@ -327,7 +344,8 @@ class DynamicPlugin implements Plugin {
 			throw error;
 		}
 		compiler.acknowledgePublication(build.revision);
-		Runtime.dispose(previous);
+		previous.dispose();
+		return Ok();
 	}
 
 	function functionId(name:String):Int
@@ -335,11 +353,11 @@ class DynamicPlugin implements Plugin {
 
 	/** The stable id of `name` in `loaded`, as the module names it: a module-level function plainly, else qualified. */
 	function requiredId(loaded:LoadedModule, name:String):Int {
-		var direct = Runtime.functionId(loaded, name);
+		var direct = loaded.functionId(name);
 		if (direct != null)
 			return direct;
 		var qualified = manifest.entry + "." + name;
-		var resolved = Runtime.functionId(loaded, qualified);
+		var resolved = loaded.functionId(qualified);
 		if (resolved != null)
 			return resolved;
 		throw 'plugin is missing exported function "$qualified"';
