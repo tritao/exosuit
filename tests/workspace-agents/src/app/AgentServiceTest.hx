@@ -167,6 +167,30 @@ class AgentServiceTest {
   service.poll(); roServer.poll(); ro.poll();
   require(changes.length==3 && changes[2].id=="alpha-0","Provider state transition did not push CHANGED");
 
+  // ACTION("read") that marks AgentViewChanges synchronously (simulating Claude/Pi importTranscript) must not push a spurious CHANGED back to the reader, while still notifying other watchers.
+  var peerChanges:Array<AgentViewChange>=[];
+  client.onNotification(WorkspaceAgentProtocol.CHANGED,WorkspaceAgentProtocol.decodeChange,function(c) peerChanges.push(c));
+  var peerWatch:Null<AgentWatchResult>=null;
+  RpcCalls.call(client, WorkspaceAgentProtocol.WATCH,{workspace:"w",instance:"owner",ids:["alpha-0"]},1000,
+   function(r) peerWatch=r,function(error) throw RpcFailures.message(error));
+  server.poll(); client.poll();
+  require(peerWatch != null && peerWatch.watching && service.watcherCount()==2,"Second watcher did not register");
+  alpha.markOnRead=true;
+  var readView:Null<AgentView>=null;
+  RpcCalls.call(ro, WorkspaceAgentProtocol.ACTION,{workspace:"w",instance:"owner",id:"alpha-0",action:"read",text:"",request:null},1000,
+   function(v) readView=v,function(error) throw RpcFailures.message(error));
+  roServer.poll(); ro.poll();
+  now += WorkspaceAgentService.NOTIFY_MS * 2;
+  service.poll(); roServer.poll(); ro.poll(); server.poll(); client.poll();
+  require(readView != null && readView.record.id=="alpha-0","Fixture ACTION(read) did not return AgentView");
+  require(changes.length==3,"Synchronous AgentViewChanges.mark during ACTION(read) emitted a spurious CHANGED back to the same connection");
+  require(peerChanges.length==1 && peerChanges[0].id=="alpha-0","Other watchers did not receive CHANGED from synchronous read import");
+  alpha.markOnRead=false;
+  RpcCalls.call(client, WorkspaceAgentProtocol.WATCH,{workspace:"w",instance:"owner",ids:[]},1000,
+   function(_) {},function(error) throw RpcFailures.message(error));
+  server.poll(); client.poll();
+  require(service.watcherCount()==1,"Second watcher did not unwatch");
+
   // Unwatch removes watcher and stops further notifications; forget clears tracked revision cleanly.
   watchResult=null;
   RpcCalls.call(ro, WorkspaceAgentProtocol.WATCH,{workspace:"w",instance:"owner",ids:[]},1000,
@@ -200,6 +224,7 @@ private class FixtureProvider implements LocalAgentProvider {
  final kind:String;
  final entries:Array<AgentRecord>=[];
  public var creates=0;
+ public var markOnRead=false;
  public var disposed=false;
  public function new(kind:String,count:Int) {
   this.kind=kind;
@@ -215,7 +240,16 @@ private class FixtureProvider implements LocalAgentProvider {
   creates++;for(r in entries) if(r.id==q.id) {ctx.respond(r);return;}
   throw "Unexpected fixture create side effect";
  }
- public function action(q:AgentAction,ctx:RpcContext<AgentView>):Void throw "Unexpected fixture action";
+ public function action(q:AgentAction,ctx:RpcContext<AgentView>):Void {
+  if(q.action == "read") {
+   for(r in entries) if(r.id == q.id) {
+    if(markOnRead) AgentViewChanges.mark(r.id);
+    ctx.respond({record:r,activity:"fixture",requests:[],error:null});
+    return;
+   }
+  }
+  throw "Unexpected fixture action";
+ }
  public function modelCatalog(q:AgentModelsQuery,ctx:RpcContext<AgentModelsPage>):Void throw "Unexpected fixture models";
  public function discover(q:AgentDiscoveryQuery,ctx:RpcContext<AgentDiscovery>):Void throw "Unexpected fixture discovery";
  public function poll():Void {}

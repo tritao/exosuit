@@ -104,14 +104,11 @@ class PhoneLastView {
 	/** The pane of an open workspace terminal, wherever it is shown: an editor tab, or the terminal panel when the Workbench
 	    was not the sidebar's page as it opened. */
 	function terminalPane(id:String):Null<ui.TerminalPane> {
-		var found:Null<ui.TerminalPane> = null;
+		defer terminalTabs.truncate(0);
 		for (tab in app.host.collectTerminalTabs(terminalTabs))
-			if (tab.remote && !tab.disposed && tab.resourceId == id && Std.isOfType(tab.panel, ui.TerminalPane)) {
-				found = cast tab.panel;
-				break;
-			}
-		terminalTabs.truncate(0);
-		return found;
+			if (tab.remote && !tab.disposed && tab.resourceId == id && Std.isOfType(tab.panel, ui.TerminalPane))
+				return cast tab.panel;
+		return null;
 	}
 
 	function restore():Void {

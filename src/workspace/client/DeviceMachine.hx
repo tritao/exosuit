@@ -317,12 +317,14 @@ class DeviceMachine {
 			revision++;
 			if (sessionsDirty)
 				readSessions(connection);
-		}, function(_) {
+		}, function(failure) {
 			if (machineConnection != connection)
 				return;
 			readingSessions = false;
 			if (sessionsDirty)
 				readSessions(connection);
+			else if (pushEnabled && failure.code() != "unknown_method" && refreshAt < 0.0)
+				refreshAt = clock() + REFRESH_MS;
 		});
 	}
 

@@ -493,13 +493,11 @@ class TerminalHosts {
 		if (!FileSystem.exists(Path.join([directory, TerminalHostProtocol.SCREEN_FILE]))) return;
 		var pid = hostNumber(directory, "pid"), executable = hostField(directory, "executable");
 		if (pid <= 0 || executable == null) return;
-		try {
-			var held = app.AgentNative.openProcessIdentity(pid, executable);
-			if (held != null) {
-				app.AgentNative.terminateProcess(held);
-				app.AgentNative.closeProcessIdentity(held);
-			}
-		} catch (_:Dynamic) {}
+		var held = try app.AgentNative.openProcessIdentity(pid, executable) catch (_:Dynamic) null;
+		if (held != null) {
+			try app.AgentNative.terminateProcess(held) catch (_:Dynamic) {}
+			try app.AgentNative.closeProcessIdentity(held) catch (_:Dynamic) {}
+		}
 		var until = Sys.time() + END_EXITED_SECONDS;
 		while (runs(directory) && Sys.time() < until) Sys.sleep(0.02);
 	}

@@ -71,11 +71,15 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
   var agentWatchSent:Null<String> = null;
   /** Monotonic token cancelling stale WATCH replies across connection/selection changes. */
   var agentWatchToken:Int = 0;
-  /** Shown sessions that received a CHANGED push while a read or mutation was already in flight, or failed a read transiently. */
+  /** Shown sessions awaiting a follow-up read (deferred due to concurrency/in-flight read/mutation, or scheduled after a transient error). */
   var agentReadDirty:Map<String, Bool> = [];
-  /** Bounded retry timestamp (ms) after a transient ACTION("read") failure in push mode, or < 0 when none is armed. */
-  var agentReadRetryAt:Float = -1.0;
+  /** Per-session earliest retry timestamp (ms) after a transient ACTION("read") failure. */
+  var agentReadRetryAfter:Map<String, Float> = [];
+  /** Per-session consecutive transient ACTION("read") failure count. */
+  var agentReadRetryCount:Map<String, Int> = [];
   static inline final AGENT_READ_RETRY_MS = 2000.0;
+  static inline final AGENT_READ_MAX_RETRY_MS = 16000.0;
+  static inline final AGENT_READ_MAX_RETRIES = 5;
   /** Fallback active-turn poll interval for legacy services without WATCH/CHANGED push support. */
   static inline final ACTIVE_READ_MS = 200;
   static inline final REMOTE_ACTIVE_READ_MS = 1200;
@@ -160,6 +164,8 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       agentTokens.clear();
       agentReadPending.clear();
       agentReadDirty.clear();
+      agentReadRetryAfter.clear();
+      agentReadRetryCount.clear();
       agentReadCount = 0;
       agentMutationId = null;
       agentCatalog = null;
@@ -169,7 +175,6 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       agentWatchActive = false;
       agentWatchSent = null;
       agentWatchToken++;
-      agentReadRetryAt = -1.0;
       if (current == null || agentWatchConnection != current) agentWatchConnection = null;
       observedCatalog = NEVER_READ;
       agentsRevision++;
@@ -227,6 +232,8 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     agentTokens.clear();
     agentReadPending.clear();
     agentReadDirty.clear();
+    agentReadRetryAfter.clear();
+    agentReadRetryCount.clear();
     agentReadCount = 0;
     agentMutationId = null;
     agentCatalog = null;
@@ -234,7 +241,6 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     agentWatchConnection = null;
     agentWatchSent = null;
     agentWatchToken++;
-    agentReadRetryAt = -1.0;
     catalog = null;
   }
 
@@ -349,8 +355,18 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     if (agentReadDirty.keys().hasNext()) {
       for (id in [for (k in agentReadDirty.keys()) k]) if (!shownAgents.exists(id)) agentReadDirty.remove(id);
     }
+    if (agentReadRetryAfter.keys().hasNext()) {
+      for (id in [for (k in agentReadRetryAfter.keys()) k]) if (!shownAgents.exists(id)) agentReadRetryAfter.remove(id);
+    }
+    if (agentReadRetryCount.keys().hasNext()) {
+      for (id in [for (k in agentReadRetryCount.keys()) k]) if (!shownAgents.exists(id)) agentReadRetryCount.remove(id);
+    }
     syncAgentWatch();
-    if (newlyShown != null) for (id in newlyShown) agentAction(id, "read", "", null);
+    if (newlyShown != null) for (id in newlyShown) {
+      agentReadRetryAfter.remove(id);
+      agentReadRetryCount.remove(id);
+      agentAction(id, "read", "", null);
+    }
   }
 
   /** True when push-based agent view updates are active on the current connection. */
@@ -361,8 +377,10 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     var catalog = agentCatalog;
     if (disposed || connection == null || !canReadAgents() || catalog == null || catalog.notifications != true) return;
     if (shownAgentCount == 0 && (agentWatchSent == null || agentWatchSent == "")) return;
-    var ids:Array<String> = [for (id in shownAgents.keys()) id];
+    var ids:Array<String> = [for (id in shownAgents.keys()) if (id != null && id.length > 0 && id.length <= 128) id];
     ids.sort(Reflect.compare);
+    if (ids.length > 32) ids.truncate(32);
+    if (ids.length == 0 && (agentWatchSent == null || agentWatchSent == "")) return;
     var key = ids.join(",");
     if (key == agentWatchSent) return;
     agentWatchSent = key;
@@ -393,20 +411,32 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     if (disposed || rpc() != connection || change == null || change.instance != instance()) return;
     var id = change.id;
     if (id == null || !shownAgents.exists(id)) return;
+    agentReadRetryAfter.remove(id);
+    agentReadRetryCount.remove(id);
     if (agentReadPending.exists(id) || (agentMutation && agentMutationId == id) || agentReadCount >= 4) {
       agentReadDirty.set(id, true);
       return;
     }
     agentReadDirty.remove(id);
-    if (!agentReadDirty.keys().hasNext()) agentReadRetryAt = -1.0;
     agentAction(id, "read", "", null);
+  }
+
+  static function isTransientAgentReadError(error:RpcError):Bool {
+    return switch (error.code()) {
+      case "disconnected", "timeout", "busy", "unavailable", "provider_starting", "temporary_error": true;
+      default: false;
+    };
   }
 
   function drainDirtyAgentReads(preferredId:String, ?skipId:String):Void {
     if (disposed || rpc() == null || !canReadAgents() || !agentReadDirty.keys().hasNext()) return;
+    var now = clock();
     if (preferredId != "" && preferredId != skipId && agentReadDirty.exists(preferredId) && shownAgents.exists(preferredId)) {
-      if (!agentReadPending.exists(preferredId) && !(agentMutation && agentMutationId == preferredId) && agentReadCount < 4) {
+      var retryAfter = agentReadRetryAfter.get(preferredId);
+      if ((retryAfter == null || now >= retryAfter)
+        && !agentReadPending.exists(preferredId) && !(agentMutation && agentMutationId == preferredId) && agentReadCount < 4) {
         agentReadDirty.remove(preferredId);
+        agentReadRetryAfter.remove(preferredId);
         agentAction(preferredId, "read", "", null);
       }
     }
@@ -416,14 +446,18 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       if (id == skipId) continue;
       if (!shownAgents.exists(id)) {
         agentReadDirty.remove(id);
+        agentReadRetryAfter.remove(id);
+        agentReadRetryCount.remove(id);
         continue;
       }
+      var retryAfter = agentReadRetryAfter.get(id);
+      if (retryAfter != null && now < retryAfter) continue;
       if (!agentReadPending.exists(id) && !(agentMutation && agentMutationId == id)) {
         agentReadDirty.remove(id);
+        agentReadRetryAfter.remove(id);
         agentAction(id, "read", "", null);
       }
     }
-    if (!agentReadDirty.keys().hasNext()) agentReadRetryAt = -1.0;
   }
 
   function listed(id:String):Bool {
@@ -438,22 +472,33 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     for (record in catalog.records) {
       if (!shownAgents.exists(record.id)) continue;
       var before = previous == null ? null : Lambda.find(previous.records, function(old) return old.id == record.id);
-      if (agentViews.get(record.id) == null || before == null || !sameAgentRecord(before, record))
+      if (agentViews.get(record.id) == null || before == null || !sameAgentRecord(before, record)) {
+        agentReadRetryAfter.remove(record.id);
+        agentReadRetryCount.remove(record.id);
         agentAction(record.id, "read", "", null);
+      }
     }
   }
 
   function readActiveViews():Void {
-    if (agentWatchActive) {
-      if (agentReadRetryAt >= 0 && clock() >= agentReadRetryAt && rpc() != null) {
-        agentReadRetryAt = -1.0;
-        drainDirtyAgentReads("");
+    var now = clock();
+    if (canReadAgents() && agentReadCount < 4 && agentReadDirty.keys().hasNext()) {
+      var eligible = false;
+      for (id in agentReadDirty.keys()) {
+        var retryAfter = agentReadRetryAfter.get(id);
+        if (retryAfter == null || now >= retryAfter) {
+          eligible = true;
+          break;
+        }
       }
-      return;
+      if (eligible) drainDirtyAgentReads("");
     }
-    if (clock() < activeReadAt || rpc() == null) return;
-    activeReadAt = clock() + (remoteLink() ? REMOTE_ACTIVE_READ_MS : ACTIVE_READ_MS);
+    if (agentWatchActive) return;
+    if (now < activeReadAt || !canReadAgents()) return;
+    activeReadAt = now + (remoteLink() ? REMOTE_ACTIVE_READ_MS : ACTIVE_READ_MS);
     for (id in shownAgents.keys()) {
+      var retryAfter = agentReadRetryAfter.get(id);
+      if (retryAfter != null && now < retryAfter) continue;
       var view = agentViews.get(id);
       if (view != null) {
         var state = view.record.state;
@@ -694,6 +739,8 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       agentViews.remove(id);
       agentTokens.remove(id);
       agentReadDirty.remove(id);
+      agentReadRetryAfter.remove(id);
+      agentReadRetryCount.remove(id);
       agentsRevision++;
       refreshAgents();
       if (deleted != null) deleted();
@@ -710,6 +757,8 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
         agentViews.remove(id);
         agentTokens.remove(id);
         agentReadDirty.remove(id);
+        agentReadRetryAfter.remove(id);
+        agentReadRetryCount.remove(id);
         agentsRevision++;
         refreshAgents();
         if (deleted != null) deleted();
@@ -754,8 +803,15 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     var mutate = action != "read";
     // These replace the catalog record, and their callers read it, so they are accepted once it is in place.
     var updatesRecord = action == "rename" || action == "move" || action == "inspect-name" || action == "rename-native";
-    if (mutate ? agentMutation
-      : agentReadCount >= 4 || agentReadPending.exists(id) || (agentMutation && agentMutationId == id)) return;
+    if (mutate) {
+      if (agentMutation) return;
+    } else if (agentReadCount >= 4 || agentReadPending.exists(id) || (agentMutation && agentMutationId == id)) {
+      if (shownAgents.exists(id)) {
+        agentReadDirty.set(id, true);
+        agentReadRetryAfter.remove(id);
+      }
+      return;
+    }
     if (mutate) {
       // User actions take priority over a background read for this session. The
       // token below makes the read response stale, and removing it here keeps
@@ -796,6 +852,8 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       agentsRevision++;
     },function(value) {
       if (rpc()!=connection || instance()!=generation || agentTokens.get(id)!=selected) return;
+      agentReadRetryAfter.remove(id);
+      agentReadRetryCount.remove(id);
       if (updatesRecord && agentCatalog != null) {
         agentsRequestToken++; agentsPending=false; agentsWanted=true;
         for (index in 0...agentCatalog.records.length) if (agentCatalog.records[index].id == id) agentCatalog.records[index]=value.record;
@@ -829,9 +887,22 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       if (mutate) {
         drainDirtyAgentReads(id);
       } else {
-        if (agentWatchActive && shownAgents.exists(id)) {
-          agentReadDirty.set(id, true);
-          agentReadRetryAt = clock() + AGENT_READ_RETRY_MS;
+        if (shownAgents.exists(id) && isTransientAgentReadError(error)) {
+          var prev = agentReadRetryCount.get(id);
+          var attempts = (prev == null ? 0 : prev) + 1;
+          if (attempts <= AGENT_READ_MAX_RETRIES) {
+            var delay = Math.min(AGENT_READ_MAX_RETRY_MS, AGENT_READ_RETRY_MS * (1 << (attempts - 1)));
+            agentReadRetryCount.set(id, attempts);
+            agentReadRetryAfter.set(id, clock() + delay);
+            agentReadDirty.set(id, true);
+          } else {
+            agentReadDirty.remove(id);
+            agentReadRetryAfter.remove(id);
+          }
+        } else {
+          agentReadDirty.remove(id);
+          agentReadRetryAfter.remove(id);
+          agentReadRetryCount.remove(id);
         }
         drainDirtyAgentReads("", id);
       }

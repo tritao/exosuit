@@ -21,6 +21,7 @@ terminal-native           posix    bash     600      -                  native-p
 terminal-session-native   posix    bash     600      -                  native-packages/terminal/session/tests/run.sh         # Bash scripts that build with cc
 noise-native              posix    bash     600      -                  native-packages/noise/tests/run.sh                    # Bash scripts that build with cc
 processes-native          posix    bash     600      -                  native-packages/processes/tests/run.sh                # Bash scripts that build with cc
+agent-host-native         posix    bash     600      -                  native-packages/agent-host/tests/run.sh               # Bash scripts that build with cc
 # The core entry checks shared document editing without a simulated native host.
 core                      all      haxeon   300      -                  haxeon.json
 plugin-host               all      haxeon   300      -                  tests/plugin-host/haxeon.json

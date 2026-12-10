@@ -103,7 +103,7 @@ class TestTerminals {
         var handle = app.AgentNative.openProcessIdentity(pid, executable);
         if (handle != null) {
           killed++;
-          app.AgentNative.terminateProcess(handle);
+          try app.AgentNative.terminateProcess(handle) catch (_:Dynamic) {}
           app.AgentNative.closeProcessIdentity(handle);
         } else if (Sys.systemName() != "Windows") {
           // macOS has no process handle (openProcessIdentity returns null): the host is signalled by its pid. It is this

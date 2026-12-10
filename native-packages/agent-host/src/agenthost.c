@@ -1,6 +1,18 @@
+#ifndef AGENTHOST_BUILDING
 #define AGENTHOST_BUILDING 1
-#if defined(__linux__) && !defined(_GNU_SOURCE)
+#endif
+#if !defined(_WIN32)
+#if defined(__linux__)
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
+#elif defined(__APPLE__)
+#ifndef _DARWIN_C_SOURCE
+#define _DARWIN_C_SOURCE
+#endif
+#elif !defined(_POSIX_C_SOURCE)
+#define _POSIX_C_SOURCE 200809L
+#endif
 #endif
 
 #include "agenthost.h"
@@ -18,10 +30,14 @@
 #else
 #include <errno.h>
 #include <signal.h>
+#if !defined(__STDC_NO_ATOMICS__)
+#include <stdatomic.h>
+#endif
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
 #if defined(__linux__)
+#include <stdio.h>
 #include <sys/syscall.h>
 #endif
 #endif
@@ -271,12 +287,19 @@ int agenthost_stop_requested(void) {
 int agenthost_process_alive(int pid, const char *expected_executable) {
     if (pid <= 0)
         return 0;
+    int has_synchronize = 1;
     HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, (DWORD)pid);
-    if (process == NULL)
-        return GetLastError() == ERROR_ACCESS_DENIED ? 1 : 0;
+    if (process == NULL) {
+        if (GetLastError() != ERROR_ACCESS_DENIED)
+            return 0;
+        has_synchronize = 0;
+        process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, (DWORD)pid);
+        if (process == NULL)
+            return GetLastError() == ERROR_ACCESS_DENIED ? 1 : 0;
+    }
     DWORD status = 0;
     int alive = (GetExitCodeProcess(process, &status) && status == STILL_ACTIVE) ? 1 : 0;
-    if (alive && WaitForSingleObject(process, 0) == WAIT_OBJECT_0)
+    if (alive && has_synchronize && WaitForSingleObject(process, 0) == WAIT_OBJECT_0)
         alive = 0;
     if (alive && expected_executable != NULL && expected_executable[0] != '\0') {
         wchar_t *expected = utf16_from_utf8(expected_executable);
@@ -383,11 +406,31 @@ void agenthost_process_close(agenthost_process handle) {
 
 #else /* POSIX */
 
+#if !defined(__STDC_NO_ATOMICS__) && defined(ATOMIC_INT_LOCK_FREE) && ATOMIC_INT_LOCK_FREE == 2
+static atomic_int stop_requested_flag = 0;
+
+static void stop_flag_set(int value) {
+    atomic_store_explicit(&stop_requested_flag, value, memory_order_relaxed);
+}
+
+static int stop_flag_get(void) {
+    return atomic_load_explicit(&stop_requested_flag, memory_order_relaxed);
+}
+#else
 static volatile sig_atomic_t stop_requested_flag = 0;
+
+static void stop_flag_set(int value) {
+    stop_requested_flag = value;
+}
+
+static int stop_flag_get(void) {
+    return stop_requested_flag != 0 ? 1 : 0;
+}
+#endif
 
 static void handle_stop_signal(int signal_number) {
     (void)signal_number;
-    stop_requested_flag = 1;
+    stop_flag_set(1);
 }
 
 int agenthost_is_private_file(const char *path) {
@@ -405,7 +448,7 @@ void agenthost_set_private_umask(void) {
 }
 
 void agenthost_install_stop_signals(void) {
-    stop_requested_flag = 0;
+    stop_flag_set(0);
     struct sigaction action;
     memset(&action, 0, sizeof(action));
     action.sa_handler = handle_stop_signal;
@@ -416,7 +459,7 @@ void agenthost_install_stop_signals(void) {
 }
 
 int agenthost_stop_requested(void) {
-    return stop_requested_flag != 0 ? 1 : 0;
+    return stop_flag_get() != 0 ? 1 : 0;
 }
 
 int agenthost_process_alive(int pid, const char *expected_executable) {
@@ -426,19 +469,80 @@ int agenthost_process_alive(int pid, const char *expected_executable) {
     return (kill((pid_t)pid, 0) == 0 || errno == EPERM) ? 1 : 0;
 }
 
+#if AGENTHOST_HAS_PROCESS_HANDLE
+static char *read_proc_exe(int pid) {
+    char proc_exe[64];
+    snprintf(proc_exe, sizeof(proc_exe), "/proc/%d/exe", pid);
+    size_t cap = 4096;
+    const size_t max_cap = 65536;
+    while (cap <= max_cap) {
+        char *buf = (char *)malloc(cap);
+        if (!buf)
+            return NULL;
+        ssize_t len = readlink(proc_exe, buf, cap - 1);
+        if (len < 0) {
+            free(buf);
+            return NULL;
+        }
+        if ((size_t)len < cap - 1) {
+            buf[len] = '\0';
+            return buf;
+        }
+        free(buf);
+        if (cap == max_cap)
+            return NULL;
+        cap *= 2;
+    }
+    return NULL;
+}
+
+static int linux_process_image_matches(int pid, int fd, const char *expected_executable) {
+    char *actual = read_proc_exe(pid);
+    if (!actual)
+        return 0;
+    /* Re-verify the pidfd is still alive so `pid` could not have been recycled before readlink ran. */
+    if (syscall(SYS_pidfd_send_signal, fd, 0, NULL, 0) != 0) {
+        free(actual);
+        return 0;
+    }
+    static const char deleted_suffix[] = " (deleted)";
+    size_t actual_len = strlen(actual);
+    size_t suffix_len = sizeof(deleted_suffix) - 1;
+    if (actual_len >= suffix_len &&
+        strcmp(actual + actual_len - suffix_len, deleted_suffix) == 0) {
+        actual[actual_len - suffix_len] = '\0';
+    }
+    char *actual_real = realpath(actual, NULL);
+    char *expected_real = realpath(expected_executable, NULL);
+    int matched = 0;
+    if (actual_real && expected_real)
+        matched = strcmp(actual_real, expected_real) == 0 ? 1 : 0;
+    else
+        matched = strcmp(actual_real ? actual_real : actual,
+                         expected_real ? expected_real : expected_executable) == 0 ? 1 : 0;
+    free(actual_real);
+    free(expected_real);
+    free(actual);
+    return matched;
+}
+#endif
+
 int agenthost_process_open(int pid, const char *expected_executable, agenthost_process *out_handle) {
-    (void)expected_executable;
     if (!out_handle)
         return AGENTHOST_ERROR;
     out_handle->id = 0;
 #if AGENTHOST_HAS_PROCESS_HANDLE
-    if (pid <= 0)
+    if (pid <= 0 || expected_executable == NULL || expected_executable[0] == '\0')
         return AGENTHOST_NOT_FOUND;
     int fd = (int)syscall(SYS_pidfd_open, (pid_t)pid, 0);
     if (fd < 0) {
         if (errno == ESRCH || errno == ENOSYS || errno == EINVAL)
             return AGENTHOST_NOT_FOUND;
         return AGENTHOST_ERROR;
+    }
+    if (!linux_process_image_matches(pid, fd, expected_executable)) {
+        close(fd);
+        return AGENTHOST_NOT_FOUND;
     }
     uint32_t id = publish_process(fd);
     if (id == 0) {
@@ -449,6 +553,7 @@ int agenthost_process_open(int pid, const char *expected_executable, agenthost_p
     return AGENTHOST_OK;
 #else
     (void)pid;
+    (void)expected_executable;
     return AGENTHOST_NOT_FOUND;
 #endif
 }

@@ -9,6 +9,7 @@ import workspace.service.TerminalSnapshotPages;
 import workspace.service.WorkspaceTerminals;
 import workspace.service.WorkspaceTerminalPersistence;
 import workspace.service.WorkspaceProtocol;
+import terminalsession.TerminalEvent;
 import terminalsession.TerminalProfile;
 import workspace.runtime.AgentTerminalResume;
 import workspace.runtime.AgentTerminalIdentity;
@@ -41,15 +42,20 @@ private class RuntimeTerminal {
   public var used:Float = Sys.time();
   public var start(get, never):Int64;
   public var end(get, never):Int64;
+  /** Bound callback for `HostedPtyBackend.pollEvents`, allocated once per terminal instead of per `poll()` tick. */
+  public final onEvent:TerminalEvent->Void;
   function get_start():Int64 return replay.startOffset;
   function get_end():Int64 return replay.endOffset;
-  public function new(id:String, cwd:String, backend:Null<HostedPtyBackend>, columns:Int, rows:Int, journalBytes:Int) {
+  public function new(id:String, cwd:String, backend:Null<HostedPtyBackend>, columns:Int, rows:Int, journalBytes:Int,
+      handleEvent:(RuntimeTerminal, TerminalEvent)->Void) {
     this.id = id;
     this.cwd = cwd;
     this.backend = backend;
     this.columns = columns;
     this.rows = rows;
     replay = new TerminalReplayLog(columns, rows, journalBytes);
+    var self = this;
+    onEvent = function(event:TerminalEvent):Void handleEvent(self, event);
   }
 }
 
@@ -147,7 +153,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       ServiceLog.note('terminal kept by its host: "${record.name}" (${record.id}), from service generation ${record.instance}');
       var t = terminals.get(record.id);
       if (t == null) {
-        t = new RuntimeTerminal(record.id, record.cwd, kept, 80, 24, journalBytes);
+        t = new RuntimeTerminal(record.id, record.cwd, kept, 80, 24, journalBytes, handleTerminalEvent);
         var reached = unloaded.get(record.id);
         if (reached != null) t.replay.continueFrom(reached.cursor, reached.offset);
         unloaded.remove(record.id);
@@ -275,7 +281,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     // adoptRecord may have replaced the record (an exit read from the last screen).
     var record:TerminalRecord = catalog.get(id);
     var last = hosts.lastScreen(id);
-    t = new RuntimeTerminal(id, record.cwd, null, last == null ? 80 : last.columns, last == null ? 24 : last.rows, journalBytes);
+    t = new RuntimeTerminal(id, record.cwd, null, last == null ? 80 : last.columns, last == null ? 24 : last.rows, journalBytes, handleTerminalEvent);
     var reached = unloaded.get(id);
     if (reached != null) t.replay.continueFrom(reached.cursor, reached.offset);
     unloaded.remove(id);
@@ -697,7 +703,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         }
         var created:RuntimeTerminal;
         try {
-          created = new RuntimeTerminal(r.id, record.cwd, spawnBackend(record, r.columns, r.rows, agent), r.columns, r.rows, journalBytes);
+          created = new RuntimeTerminal(r.id, record.cwd, spawnBackend(record, r.columns, r.rows, agent), r.columns, r.rows, journalBytes, handleTerminalEvent);
         } catch (cause:Dynamic) {
           ServiceLog.note('terminal host could not start for ${r.id}: ${Std.string(cause)}');
           var failed = copy(record);
@@ -1042,6 +1048,36 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
             {workspace:workspace, instance:instance, id:item.id}, WorkspaceTerminalProtocol.encodeChange);
     }
   }
+  function handleTerminalEvent(t:RuntimeTerminal, event:TerminalEvent):Void {
+    if (event.kind == "output") {
+      t.replay.output(event.data, event.length);
+    } else if (event.kind == "status") {
+      t.state = event.state;
+      t.exitCode = event.exitCode;
+    } else if (event.kind == "geometry") {
+      // The size of the host's screen (see HostedPtyBackend.pollEvents).
+      if (event.columns != t.columns || event.rows != t.rows) {
+        t.replay.geometry(event.columns, event.rows);
+        t.columns = event.columns;
+        t.rows = event.rows;
+      }
+    } else if (event.kind == "reset") {
+      // A new connection to the host: what came before is not continued by what follows. Views behind this point
+      // find a gap and take the host's screen.
+      t.replay.cut();
+    } else if (event.kind == "history") {
+      t.history = event.data;
+    } else if (event.kind == "snapshot") {
+      var rawHistory = t.history;
+      t.history = null;
+      if (t.waiting.length > 0) {
+        var history = rawHistory == null ? Bytes.alloc(0) : rawHistory;
+        var waiting = t.waiting.copy();
+        t.waiting.truncate(0);
+        for (request in waiting) answerSnapshot(t, request, history, event.data);
+      }
+    }
+  }
   public function poll():Void {
     var closedControllers:Null<Array<String>> = null;
     for (id => owner in controllers) {
@@ -1068,36 +1104,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       }
       var backend = t.backend;
       if (t.state != "running" || backend == null) continue;
-      try backend.pollEvents(function(event) {
-        if (event.kind == "output") {
-          t.replay.output(event.data, event.length);
-        } else if (event.kind == "status") {
-          t.state = event.state;
-          t.exitCode = event.exitCode;
-        } else if (event.kind == "geometry") {
-          // The size of the host's screen (see HostedPtyBackend.pollEvents).
-          if (event.columns != t.columns || event.rows != t.rows) {
-            t.replay.geometry(event.columns, event.rows);
-            t.columns = event.columns;
-            t.rows = event.rows;
-          }
-        } else if (event.kind == "reset") {
-          // A new connection to the host: what came before is not continued by what follows. Views behind this point
-          // find a gap and take the host's screen.
-          t.replay.cut();
-        } else if (event.kind == "history") {
-          t.history = event.data;
-        } else if (event.kind == "snapshot") {
-          var rawHistory = t.history;
-          t.history = null;
-          if (t.waiting.length > 0) {
-            var history = rawHistory == null ? Bytes.alloc(0) : rawHistory;
-            var waiting = t.waiting.copy();
-            t.waiting.truncate(0);
-            for (request in waiting) answerSnapshot(t, request, history, event.data);
-          }
-        }
-      }) catch (failure:Dynamic) {
+      try backend.pollEvents(t.onEvent) catch (failure:Dynamic) {
         // The fault is this service's: the program is not ended for it. The host keeps it and it is taken back later.
         ServiceLog.note('terminal ${t.id}: reading from its host failed in this service (${Std.string(failure)}); the host keeps the program');
         t.state = "lost";

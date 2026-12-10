@@ -884,6 +884,7 @@ class PhoneClientTestMain {
 		var sessionName = "First";
 		var holdNextSessions = false;
 		var heldSessionsReply:Null<Void->Void> = null;
+		var failNextSessionsError:Null<RpcError> = null;
 		var serverMux:Null<StreamMultiplexer> = null;
 		var serverHandshake:Null<RpcHandshake> = null;
 		var serverConn:Null<RpcConnection> = null;
@@ -922,6 +923,12 @@ class PhoneClientTestMain {
 					});
 					conn.register(MachineDirectoryProtocol.SESSIONS, function(_, ctx) {
 						sessionCalls++;
+						if (failNextSessionsError != null) {
+							var err = failNextSessionsError;
+							failNextSessionsError = null;
+							ctx.fail(err);
+							return;
+						}
 						var label = sessionName;
 						var respond = function() {
 							ctx.respond({
@@ -1020,23 +1027,64 @@ class PhoneClientTestMain {
 			&& freshSessions[0].name == "FreshAfterConcurrentChanged",
 			"completing in-flight SESSIONS must drain sessionsDirty and fetch latest sessions");
 
+		// Transient SESSIONS failure in push mode arms refreshAt and recovers automatically without spin-looping.
+		failNextSessionsError = Remote("unavailable", "Temporary sessions error", false);
+		sessionName = "RecoveredAfterTransientFailure";
+		directoryRev = 6;
+		conn1.notify(MachineDirectoryProtocol.CHANGED, {revision: 6}, MachineDirectoryProtocol.encodeChange);
+		for (_ in 0...16) { step(); if (dirCalls == 6 && sessionCalls == 6) break; }
+		var staleAfterFail = deviceMachine.sessions;
+		require(dirCalls == 6 && sessionCalls == 6 && staleAfterFail != null && staleAfterFail.length == 1
+			&& staleAfterFail[0].name == "FreshAfterConcurrentChanged",
+			"failed SESSIONS must keep previous sessions until retry succeeds");
+		now += 1000.0;
+		step();
+		require(dirCalls == 6 && sessionCalls == 6,
+			"transient SESSIONS failure must wait for REFRESH_MS instead of spin-looping");
+		now += DeviceMachine.REFRESH_MS;
+		for (_ in 0...16) {
+			step();
+			var curSessions = deviceMachine.sessions;
+			if (dirCalls == 7 && sessionCalls == 7 && curSessions != null && curSessions.length == 1
+				&& curSessions[0].name == "RecoveredAfterTransientFailure") break;
+		}
+		var recoveredSessions = deviceMachine.sessions;
+		require(dirCalls == 7 && sessionCalls == 7 && recoveredSessions != null && recoveredSessions.length == 1
+			&& recoveredSessions[0].name == "RecoveredAfterTransientFailure",
+			"transient SESSIONS failure in push mode must arm refreshAt and recover automatically");
+		now += 300000.0;
+		step();
+		require(dirCalls == 7 && sessionCalls == 7,
+			"after SESSIONS recovery, push-enabled DeviceMachine must return to idle silence");
+
+		// Legacy UnknownMethod on SESSIONS must not arm timer polling in push mode.
+		failNextSessionsError = RpcError.UnknownMethod;
+		directoryRev = 7;
+		conn1.notify(MachineDirectoryProtocol.CHANGED, {revision: 7}, MachineDirectoryProtocol.encodeChange);
+		for (_ in 0...16) { step(); if (dirCalls == 8 && sessionCalls == 8) break; }
+		require(dirCalls == 8 && sessionCalls == 8, "UnknownMethod SESSIONS check should run once");
+		now += DeviceMachine.REFRESH_MS + 1000.0;
+		for (_ in 0...8) step();
+		require(dirCalls == 8 && sessionCalls == 8,
+			"UnknownMethod SESSIONS failure must not arm timer polling in push mode");
+
 		// Reconnect reconciles DIRECTORY + SESSIONS cleanly, then returns to idle silence.
 		var oldMux = serverMux;
 		if (oldMux != null) oldMux.close();
 		for (_ in 0...8) deviceMachine.poll();
 		require(!deviceMachine.connected() && !deviceMachine.pushEnabled, "disconnect must clear connected and pushEnabled");
-		directoryRev = 6;
+		directoryRev = 8;
 		workspaceName = "Alpha Reconnected";
 		attachServer(connector, true);
 		deviceMachine.retryNow(false);
-		for (_ in 0...32) { step(); if (dirCalls == 6 && sessionCalls == 6) break; }
+		for (_ in 0...32) { step(); if (dirCalls == 9 && sessionCalls == 9) break; }
 		var reconW1 = deviceMachine.workspaceById("w1");
-		require(deviceMachine.connected() && deviceMachine.pushEnabled && dirCalls == 6 && sessionCalls == 6
+		require(deviceMachine.connected() && deviceMachine.pushEnabled && dirCalls == 9 && sessionCalls == 9
 			&& reconW1 != null && reconW1.name == "Alpha Reconnected",
 			"reconnect must reconcile DIRECTORY + SESSIONS cleanly");
 		now += 300000.0;
 		step();
-		require(dirCalls == 6 && sessionCalls == 6, "reconnected push-enabled DeviceMachine must stay silent while idle");
+		require(dirCalls == 9 && sessionCalls == 9, "reconnected push-enabled DeviceMachine must stay silent while idle");
 		deviceMachine.dispose();
 
 		// Legacy server (no PUSH_CAPABILITY): falls back to REFRESH_MS timer polling.
@@ -1064,6 +1112,12 @@ class PhoneClientTestMain {
 					});
 					conn.register(MachineDirectoryProtocol.SESSIONS, function(_, ctx) {
 						sessionCalls++;
+						if (failNextSessionsError != null) {
+							var err = failNextSessionsError;
+							failNextSessionsError = null;
+							ctx.fail(err);
+							return;
+						}
 						var label = sessionName;
 						var respond = function() {
 							ctx.respond({
@@ -1370,6 +1424,163 @@ class PhoneClientTestMain {
 			"Legacy server without push notifications must retain active-turn fallback polling");
 		legClient.dispose();
 		legConn.close(); legSrv.close();
+
+		// Part 3: Multi-tab reconciliation (>4 tabs), tab switch during in-flight read, permanent error suppression, and per-session backoff isolation.
+		var pair3 = MemoryTransport.pair(1024 * 1024, 64);
+		var conn3 = new RpcConnection(pair3.client, new ClockTimeSource(clock));
+		var srv3 = new RpcConnection(pair3.server, new ClockTimeSource(clock));
+		var tabIds = ["s1", "s2", "s3", "s4", "s5", "s6"];
+		var tabTexts:Map<String, String> = [for (id in tabIds) id => "init-" + id];
+		var tabReads:Map<String, Int> = [for (id in tabIds) id => 0];
+		var failById:Map<String, RpcError> = [];
+		var holdReads = true;
+		var heldReads:Array<{id:String, reply:Void->Void}> = [];
+		function makeTabRecord(id:String):AgentRecord
+			return {id: id, name: "Session " + id, group: "g1", cwd: "/tmp", thread: "t-" + id, state: "working", turn: "turn-1", workspaceRoot: "/tmp"};
+		srv3.register(WorkspaceAgentProtocol.LIST, function(_, ctx) {
+			ctx.respond({instance: "owner", root: "/tmp", records: [for (id in tabIds) makeTabRecord(id)], status: "ok", notifications: true});
+		});
+		srv3.register(WorkspaceAgentProtocol.WATCH, function(q, ctx) {
+			ctx.respond({watching: true, count: q.ids.length});
+		});
+		srv3.register(WorkspaceAgentProtocol.ACTION, function(q, ctx) {
+			if (q.action == "read") {
+				var prev = tabReads.get(q.id);
+				tabReads.set(q.id, (prev == null ? 0 : prev) + 1);
+				var err = failById.get(q.id);
+				if (err != null) {
+					ctx.fail(err);
+					return;
+				}
+				var id = q.id;
+				var text = tabTexts.get(id);
+				var body = text == null ? "" : text;
+				var snapshot:AgentView = {
+					record: makeTabRecord(id), activity: body, requests: [], error: null,
+					items: [{id: "m-" + id, turn: "turn-1", kind: "agentMessage", title: "Agent", text: body, detail: "", state: "inProgress", truncated: false}],
+					itemsNext: null, historyEpoch: "ep-1"
+				};
+				if (holdReads) heldReads.push({id: id, reply: function() ctx.respond(snapshot)});
+				else ctx.respond(snapshot);
+			}
+		});
+		var ep3 = new TestEndpoint(conn3);
+		ep3.root = "/tmp";
+		ep3.generation = "owner";
+		ep3.grants = [WorkspaceAgentProtocol.READ, WorkspaceAgentProtocol.CONTROL];
+		var client3 = new RpcWorkspaceWorkbenchClient(ep3, clock);
+		function step3():Void { srv3.poll(); conn3.poll(); client3.poll(); }
+
+		// 3a. >4 shown tabs (6 tabs) on initial connect/watch all complete reading via agentReadDirty drain.
+		client3.showAgents(tabIds);
+		for (_ in 0...16) { step3(); if (heldReads.length == 4 && client3.agentPushActive()) break; }
+		require(client3.agentPushActive() && heldReads.length == 4,
+			"Initial connect with 6 shown tabs must dispatch 4 concurrent reads and queue the remaining 2");
+		var guard = 0;
+		while (heldReads.length > 0 && guard++ < 16) {
+			var next = heldReads.shift();
+			if (next != null) next.reply();
+			for (_ in 0...8) step3();
+		}
+		for (id in tabIds) {
+			var v = client3.agentView(id);
+			require(v != null && v.activity == "init-" + id,
+				"All 6 shown tabs must finish reading via agentReadDirty drain (missing/stale: " + id + ")");
+		}
+
+		// 3b. Tab switch back during an in-flight read still reconciles to newer revision via agentReadDirty.
+		holdReads = false;
+		client3.showAgents(["s1"]);
+		for (_ in 0...8) step3();
+		holdReads = true;
+		tabTexts.set("s1", "stale-s1");
+		srv3.notify(WorkspaceAgentProtocol.CHANGED, {workspace: "workspace", instance: "owner", id: "s1", revision: 2},
+			WorkspaceAgentProtocol.encodeChange);
+		for (_ in 0...8) { step3(); if (heldReads.length == 1) break; }
+		require(heldReads.length == 1 && heldReads[0].id == "s1", "s1 read should be held in flight");
+		client3.showAgents(["s2"]);
+		for (_ in 0...8) step3();
+		tabTexts.set("s1", "newer-s1");
+		holdReads = false;
+		client3.showAgents(["s1"]);
+		for (_ in 0...4) step3();
+		while (heldReads.length > 0) {
+			var next = heldReads.shift();
+			if (next != null) next.reply();
+		}
+		for (_ in 0...16) {
+			step3();
+			var cur = client3.agentView("s1");
+			if (cur != null && cur.activity == "newer-s1") break;
+		}
+		var vSwitched = client3.agentView("s1");
+		require(vSwitched != null && vSwitched.activity == "newer-s1",
+			"Switching back to a tab during an in-flight read must reconcile to the newer revision via agentReadDirty");
+
+		// 3c. Permanent unknown_agent read error does not trigger a 2s retry loop over 60s.
+		client3.showAgents(["s1", "s2"]);
+		for (_ in 0...12) step3();
+		failById.set("s1", Remote("unknown_agent", "Unknown agent", false));
+		var s1BeforePerm = tabReads.get("s1");
+		var permBase = s1BeforePerm == null ? 0 : s1BeforePerm;
+		srv3.notify(WorkspaceAgentProtocol.CHANGED, {workspace: "workspace", instance: "owner", id: "s1", revision: 3},
+			WorkspaceAgentProtocol.encodeChange);
+		for (_ in 0...12) {
+			step3();
+			var curCount = tabReads.get("s1");
+			if (curCount != null && curCount == permBase + 1) break;
+		}
+		require(tabReads.get("s1") == permBase + 1, "Permanent error test should execute one read");
+		for (_ in 0...30) {
+			now += 2000.0;
+			step3();
+		}
+		require(tabReads.get("s1") == permBase + 1,
+			"Permanent unknown_agent read error must not retry over 60 seconds");
+		failById.remove("s1");
+
+		// 3d. Cross-session backoff isolation: s1 fails transiently (Busy), s2 completes 50ms later, s1 waits out its backoff.
+		failById.set("s1", Remote("busy", "Server busy", false));
+		var s1BeforeBusy = tabReads.get("s1");
+		var busyBase = s1BeforeBusy == null ? 0 : s1BeforeBusy;
+		var s2BeforeIso = tabReads.get("s2");
+		var s2Base = s2BeforeIso == null ? 0 : s2BeforeIso;
+		srv3.notify(WorkspaceAgentProtocol.CHANGED, {workspace: "workspace", instance: "owner", id: "s1", revision: 4},
+			WorkspaceAgentProtocol.encodeChange);
+		for (_ in 0...12) {
+			step3();
+			var curCount = tabReads.get("s1");
+			if (curCount != null && curCount == busyBase + 1) break;
+		}
+		require(tabReads.get("s1") == busyBase + 1, "s1 transient Busy read should have executed once");
+		failById.remove("s1");
+		tabTexts.set("s1", "s1-after-backoff");
+		now += 50.0;
+		tabTexts.set("s2", "s2-during-s1-backoff");
+		srv3.notify(WorkspaceAgentProtocol.CHANGED, {workspace: "workspace", instance: "owner", id: "s2", revision: 2},
+			WorkspaceAgentProtocol.encodeChange);
+		for (_ in 0...12) {
+			step3();
+			var v2 = client3.agentView("s2");
+			if (v2 != null && v2.activity == "s2-during-s1-backoff") break;
+		}
+		var v2Iso = client3.agentView("s2");
+		require(tabReads.get("s2") == s2Base + 1 && v2Iso != null && v2Iso.activity == "s2-during-s1-backoff",
+			"s2 read must succeed while s1 is in retry backoff");
+		require(tabReads.get("s1") == busyBase + 1,
+			"s2 read completion must not bypass s1 per-session backoff");
+		now += 2000.0;
+		for (_ in 0...16) {
+			step3();
+			var v1 = client3.agentView("s1");
+			if (v1 != null && v1.activity == "s1-after-backoff") break;
+		}
+		var v1Recovered = client3.agentView("s1");
+		require(tabReads.get("s1") == busyBase + 2 && v1Recovered != null && v1Recovered.activity == "s1-after-backoff",
+			"s1 must retry and recover once its per-session backoff expires");
+
+		client3.dispose();
+		conn3.close(); srv3.close();
 	}
 
 	// ---- 5. PhoneCore, PhoneShell, MachinesScreen & SessionList

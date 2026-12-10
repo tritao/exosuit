@@ -547,6 +547,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 		if (s.transport != null) return;
 		if (s.broken != null) {
 			s.error = s.broken;
+			AgentViewChanges.mark(s.record.id);
 			return;
 		}
 		if (directories.resolve(s.record.cwd) != s.record.cwd) {
@@ -555,6 +556,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 		}
 		s.record.state = "reconnecting";
 		s.error = null;
+		AgentViewChanges.mark(s.record.id);
 		try {
 			var args = prefix.concat(spec.args);
 			var t:AcpClientTransport;
@@ -1058,6 +1060,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 		try save(s) catch (_:Dynamic) {
 			s.busy = false;
 			s.record.state = "uncertain";
+			AgentViewChanges.mark(s.record.id);
 			return err("storage_unavailable", "Prompt was not queued");
 		}
 
@@ -1225,6 +1228,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 				&& (q.imageIds == null || q.imageIds.length == 0)
 				&& q.text != null && q.text.length <= 8192 && StringTools.trim(q.text) != "") {
 				s.queued = q;
+				AgentViewChanges.mark(s.record.id);
 				if (s.transport == null) launch(s, s.record.thread != "");
 				if (s.transport == null) {
 					error(WorkspaceErrorCodes.AGENT_DISCONNECTED, s.error == null ? "The session could not be resumed" : s.error);
@@ -1259,6 +1263,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			}
 			s.approvals.clear();
 			if (s.record.state == "needs-attention") s.record.state = s.busy ? "working" : "idle";
+			AgentViewChanges.mark(s.record.id);
 			if (s.busy && !t.notify("session/cancel", {sessionId: s.record.thread})) {
 				fail(s, spec.displayName + " cancel notification could not be queued");
 				error("backpressure", spec.displayName + " cancel was not queued", true);

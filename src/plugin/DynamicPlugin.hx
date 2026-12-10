@@ -196,6 +196,17 @@ class DynamicPlugin implements Plugin {
 	}
 
 	function publish(build:CompileResult):Bool {
+		var settled = build.unchanged;
+		function acknowledge():Void {
+			if (settled) return;
+			settled = true;
+			compiler.acknowledgePublication(build.revision);
+		}
+		function reject():Void {
+			if (settled) return;
+			settled = true;
+			compiler.rejectPublication(build.revision);
+		}
 		try {
 			var reloaded:Result<Void, CodeError> = Ok();
 			var artifact = BackendArtifacts.hashLink(build.artifact), patchBytes = artifact.patchBytes;
@@ -205,30 +216,32 @@ class DynamicPlugin implements Plugin {
 					switch current.apply(new Patch(revision, build.revision, patchBytes, build.changedFunctions)) {
 						case Ok(_):
 							revision = build.revision;
-							compiler.acknowledgePublication(build.revision);
+							acknowledge();
 						case Err(_):
-							reloaded = reload(build);
+							reloaded = reload(build, acknowledge);
 					}
 				} else {
-					reloaded = reload(build);
+					reloaded = reload(build, acknowledge);
 				}
 			} else if (build.requiresReload) {
-				reloaded = reload(build);
-			} else if (!build.unchanged) {
+				reloaded = reload(build, acknowledge);
+			} else {
 				// Nothing the runtime runs changed, so there is nothing to apply. Handing the revision back keeps the
 				// compiler at the one the runtime has, which the next patch must start from. A build the compiler found
 				// unchanged (the published revision's source restored after a failed compile) left nothing pending.
-				compiler.rejectPublication(build.revision);
+				reject();
 			}
 			return switch reloaded {
 				case Ok(_):
 					lastError = null;
 					true;
 				case Err(error):
+					reject();
 					lastError = error.describe();
 					false;
 			};
 		} catch (error:Dynamic) {
+			reject();
 			lastError = Std.string(error) + haxe.CallStack.toString(haxe.CallStack.exceptionStack());
 			return false;
 		}
@@ -298,7 +311,7 @@ class DynamicPlugin implements Plugin {
 		return names;
 	}
 
-	function reload(build:CompileResult):Result<Void, CodeError> {
+	function reload(build:CompileResult, acknowledge:Void->Void):Result<Void, CodeError> {
 		var artifact = BackendArtifacts.hashLink(build.artifact),
 			previous = requireModule(),
 			previousRevision = revision,
@@ -309,17 +322,16 @@ class DynamicPlugin implements Plugin {
 			case Ok(loaded):
 				replacement = loaded;
 			case Err(error):
-				compiler.rejectPublication(build.revision);
 				return Err(error);
 		}
-		var nextStateVersion = replacement.callInt(requiredId(replacement, "stateVersion"));
-		if (context == null) {
-			replacement.dispose();
-			compiler.rejectPublication(build.revision);
-			throw 'plugin "${manifest.id}" has no active host context';
-		}
-		var activeContext:PluginContext = context;
+		var activeContext:Null<PluginContext> = null;
+		var swapped = false;
 		try {
+			var nextStateVersion = replacement.callInt(requiredId(replacement, "stateVersion"));
+			if (context == null)
+				throw 'plugin "${manifest.id}" has no active host context';
+			activeContext = context;
+			swapped = true;
 			deactivate(activeContext);
 			activeContext.dispose();
 			activeContext.reset();
@@ -329,21 +341,24 @@ class DynamicPlugin implements Plugin {
 				replacement.callStringArg(requiredId(replacement, "restoreState"), state);
 			activate(activeContext);
 		} catch (error:Dynamic) {
-			activeContext.dispose();
-			activeContext.reset();
-			module = previous;
-			revision = previousRevision;
-			replacement.dispose();
-			compiler.rejectPublication(build.revision);
-			try {
-				activate(activeContext);
-			} catch (rollbackError:Dynamic) {
+			if (swapped && activeContext != null) {
 				activeContext.dispose();
-				throw 'plugin reload failed (${Std.string(error)}) and rollback activation failed (${Std.string(rollbackError)})';
+				activeContext.reset();
+				module = previous;
+				revision = previousRevision;
+				replacement.dispose();
+				try {
+					activate(activeContext);
+				} catch (rollbackError:Dynamic) {
+					activeContext.dispose();
+					throw 'plugin reload failed (${Std.string(error)}) and rollback activation failed (${Std.string(rollbackError)})';
+				}
+			} else {
+				replacement.dispose();
 			}
 			throw error;
 		}
-		compiler.acknowledgePublication(build.revision);
+		acknowledge();
 		previous.dispose();
 		return Ok();
 	}

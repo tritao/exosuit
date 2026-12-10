@@ -1034,7 +1034,9 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				}
 				try
 					save(s)
-				catch (_:Dynamic) {}
+				catch (_:Dynamic) {
+					AgentViewChanges.mark(s.record.id);
+				}
 				ctx.fail(Remote("provider_error", r.error, true));
 				return;
 			}
@@ -1057,6 +1059,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			try
 				save(s)
 			catch (e:Dynamic) {
+				AgentViewChanges.mark(s.record.id);
 				ctx.fail(Remote("storage_unavailable", "Codex thread created but resource storage failed", true));
 				return;
 			}

@@ -371,7 +371,7 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
   s.conversation.put(turn,turn,"userMessage","You",q.text,"","completed");
   if(q.imageIds!=null && q.imageIds.length>0) s.conversation.attachImages(turn,turn,q.imageIds);
   // Write-ahead state: a daemon crash must never cause an automatic prompt retry.
-  try save(s) catch(_:Dynamic) {s.busy=false;s.record.state="uncertain";return error("storage_unavailable","Prompt was not queued");}
+  try save(s) catch(_:Dynamic) {s.busy=false;s.record.state="uncertain";AgentViewChanges.mark(s.record.id);return error("storage_unavailable","Prompt was not queued");}
   if(!t.send({type:"user",session_id:s.record.thread,message:{role:"user",content:content},parent_tool_use_id:null})) {
    fail(s,"Claude prompt queue failed; explicitly resume before another prompt");return error("backpressure","Claude prompt was not queued");
   }
@@ -428,6 +428,7 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
      && (q.imageIds == null || q.imageIds.length == 0) && q.text != null && q.text.length <= 8192 && StringTools.trim(q.text) != ""
      && q.effort == null && (q.model == null || q.model == s.record.preferredModel)) {
     s.queued=q;
+    AgentViewChanges.mark(s.record.id);
     if(s.transport == null) launch(s,true);
     if(s.transport == null) {error(WorkspaceErrorCodes.AGENT_DISCONNECTED, s.error == null ? "The session could not be resumed" : s.error);return;}
     ctx.respond(view(s));return;

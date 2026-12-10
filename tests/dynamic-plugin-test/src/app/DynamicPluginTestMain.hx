@@ -108,6 +108,23 @@ class DynamicPluginTestMain {
 			"incompatible state version restored an obsolete state payload");
 		structuralSource = File.getContent(arguments[1]);
 
+		File.saveContent(arguments[1], StringTools.replace(structuralSource,
+			"function stateVersion():Int\n\treturn 2;\n\nclass IncompatibleStateShape {\n\tpublic static var marker = 1;\n}",
+			"function stateVersion():Int {\n\tif (true) throw \"injected stateVersion failure\";\n\treturn 2;\n}\n\nclass IncompatibleStateShape {\n\tpublic static var marker = 1;\n\tpublic static var brokenReload = 1;\n}"));
+		require(!plugin.refresh() && plugin.lastError != null,
+			"stateVersion failure published a structural module");
+		var eventsBeforeStateVersionRecovery = plugin.callInt("eventCount");
+		require(application.commands.perform("example:increment", application.context)
+			&& plugin.callInt("current") == 2
+			&& plugin.callInt("eventCount") == eventsBeforeStateVersionRecovery + 1,
+			"stateVersion failure broke the last working module");
+		var postStateVersionSource = StringTools.replace(structuralSource, "public static var marker = 1;",
+			"public static var marker = 1;\n\tpublic static var recoveredAfterStateVersionFailure = 1;");
+		File.saveContent(arguments[1], postStateVersionSource);
+		require(plugin.refresh() && plugin.lastError == null,
+			'plugin did not reload after stateVersion failure: ${plugin.lastError}');
+		structuralSource = postStateVersionSource;
+
 		FileSystem.deleteFile(arguments[1]);
 		var errorsBeforeRemoval = application.errors.entries.length;
 		application.plugins.update(20.0);

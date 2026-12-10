@@ -207,6 +207,7 @@ class WorkspaceAgentService implements WorkspaceAgents {
     if (paths == null) {ctx.fail(Remote("image_unavailable", "An image expired or is unavailable. Remove it and upload it again.", false));return;}
     (cast provider:CodexProvider).actionWithImages(q,ctx,paths,function(thread) return images().pin(q.id,thread,q.imageIds),function() images().unpin(q.id,q.imageIds)); return;
    }
+   provider.action(q,ctx);
    if(q.action == "read" && q.after == null) {
     var watcher = findWatcher(connection);
     if(watcher != null) {
@@ -217,7 +218,6 @@ class WorkspaceAgentService implements WorkspaceAgents {
      }
     }
    }
-   provider.action(q,ctx);
   }
   // A view is one page of a session (8 items, each cut to a few KiB). Over a forwarded stream (about 64 KiB) a page of
   // long or non-ASCII texts can still be too large: `fitted` cuts its texts further, so one reply always carries it. ACTION
