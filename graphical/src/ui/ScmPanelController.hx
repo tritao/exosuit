@@ -268,8 +268,8 @@ class ScmPanelController {
 		return resolved;
 	}
 	/** The session's source (see sessionSourceControlSource); null without a session record. */
-	function sessionScmSource(resource:String, root:String):Null<ScmSource> {
-		var record = app.agentTabs.sessionRecord(resource, root);
+	function sessionScmSource(resource:String, root:String, ?explicitClient:workspace.client.WorkspaceWorkbenchClient):Null<ScmSource> {
+		var record = app.agentTabs.sessionRecord(resource, root, explicitClient);
 		return record == null ? null : sessionSourceControlSource(record.cwd);
 	}
 	/** Whether the session's files are on this machine (no remote attachment without local file access). */

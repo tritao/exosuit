@@ -1392,7 +1392,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       function(_) catalogCompleted(connection),function(error) {
         if (error.code() == "terminal_running") {catalogCompleted(connection);return;}
         catalogFailed(connection,Remote(error.code(), WorkspaceTerminalRestart.message(error), false));
-      });
+      }, rpcTimeoutMs(5000));
   }
 
   public function stopTerminal(record:WorkspaceTerminalProtocol.TerminalRecord):Void {

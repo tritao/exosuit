@@ -112,7 +112,7 @@ verify_16k_alignment() {
     if [ "$BUILD_TYPE" != "release" ]; then
         extra+=(--allow-missing-readelf)
     fi
-    python3 "$HERE/verify-16k-elf.py" --readelf "$readelf" --lib-dir "$libs" --abi "$abi" "${extra[@]}"
+    python3 "$HERE/verify-16k-elf.py" --readelf "$readelf" --lib-dir "$libs" --abi "$abi" ${extra[@]+"${extra[@]}"}
 }
 
 build_native() {

@@ -836,11 +836,19 @@ private class WorkspaceScmBinding {
 		if (WorkspaceScmProtocol.APPLY.encodeResponse(fitted).length <= budget)
 			return fitted;
 		if (message != null && message.length > 0) {
+			function clipMessage(limit:Int):String {
+				if (limit >= message.length) return message;
+				var end = limit;
+				if (end > 0) {
+					var code = message.charCodeAt(end - 1);
+					if (code != null && code >= 0xD800 && code <= 0xDBFF) end--;
+				}
+				return message.substr(0, end) + "…";
+			}
 			var count = fitCount(message.length, function(limit) {
-				var candidate = limit < message.length ? message.substr(0, limit) + "…" : message;
-				return WorkspaceScmProtocol.APPLY.encodeResponse(make(snapshot, candidate)).length <= budget;
+				return WorkspaceScmProtocol.APPLY.encodeResponse(make(snapshot, clipMessage(limit))).length <= budget;
 			});
-			fitted = make(snapshot, count < message.length ? message.substr(0, count) + "…" : message);
+			fitted = make(snapshot, clipMessage(count));
 		}
 		return fitted;
 	}

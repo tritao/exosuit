@@ -104,6 +104,7 @@ class TouchKeyButton implements View {
 				var b = root.globalBounds();
 				if (event.x < b.x - POINTER_SLOP || event.x > b.x + b.width + POINTER_SLOP
 						|| event.y < b.y - POINTER_SLOP || event.y > b.y + b.height + POINTER_SLOP) {
+					if (state.suppressNextClick) event.preventDefault();
 					state.cancel();
 					event.releasePointer();
 				}

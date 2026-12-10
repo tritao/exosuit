@@ -636,7 +636,8 @@ class CodexSessionPanel implements View {
     ], titleStyle);
     var header:Array<KeyedView> = [new KeyedView("title", heading)];
     var canStopAttention = view.record.provider == "claude" || usesSupervisedModes(view.record.provider) || isAcpProvider(view.record.provider);
-    if (working || (canStopAttention && (view.record.state == "needs-attention" || view.requests.length > 0))) header.push(new KeyedView("stop", stop));
+    var showStop = working || (canStopAttention && (view.record.state == "needs-attention" || view.requests.length > 0));
+    if (!touch && showStop) header.push(new KeyedView("stop", stop));
     var permissionLabel = usesSupervisedModes(view.record.provider) ? piPermissionLabel(view.record.permissionMode)
       : isAcpProvider(view.record.provider) ? acpPermissionLabel(view.record.permissionMode)
       : view.record.provider == "claude" ? (view.record.permissionMode == null ? "default" : view.record.permissionMode)
@@ -672,10 +673,10 @@ class CodexSessionPanel implements View {
         details = !details;
         invalidate();
       }, "codex-details", null, null, null, details ? "Hide session details" : "Session details", touch: touch);
-      rows.push(new KeyedView("phone-status", new Row("codex-phone-status", [
-        new KeyedView("status", phoneStatus),
-        new KeyedView("details", detailsToggle)
-      ], phoneStatusStyle)));
+      var phoneStatusItems:Array<KeyedView> = [new KeyedView("status", phoneStatus)];
+      if (!touch && showStop) phoneStatusItems.push(new KeyedView("stop", stop));
+      phoneStatusItems.push(new KeyedView("details", detailsToggle));
+      rows.push(new KeyedView("phone-status", new Row("codex-phone-status", phoneStatusItems, phoneStatusStyle)));
     }
     if (details) {
       rows.push(new KeyedView("directory", paragraph(view.record.cwd)));

@@ -140,7 +140,7 @@ class AgentTabs {
   return origin == null || origin == "" ? null : origin;
  }
  function sessionGithubBranch(resource:String, root:String, ?explicitClient:workspace.client.WorkspaceWorkbenchClient):Null<String> {
-  var selected = sessionGithubSource(resource, root, explicitClient), source = app.sourceControl.sessionScmSource(resource, root);
+  var selected = sessionGithubSource(resource, root, explicitClient), source = app.sourceControl.sessionScmSource(resource, root, explicitClient);
   if (selected == null || source == null) return null;
   var snapshot = source.snapshot(selected.repository.id);
   return snapshot == null ? null : snapshot.head.branch;
@@ -264,7 +264,7 @@ class AgentTabs {
   return name == "" ? path : name;
  }
  function sessionBranchLabel(resource:String, root:String, ?explicitClient:workspace.client.WorkspaceWorkbenchClient):String {
-  var repository = nearestSessionGitRepository(resource, root, explicitClient), source = app.sourceControl.sessionScmSource(resource, root);
+  var repository = nearestSessionGitRepository(resource, root, explicitClient), source = app.sourceControl.sessionScmSource(resource, root, explicitClient);
   if (repository == null || source == null) return "Branch unavailable";
   var snapshot = source.snapshot(repository.id);
   if (snapshot == null) return "Branch unavailable";
@@ -279,11 +279,11 @@ class AgentTabs {
   return sessionRecord(resource, root, explicitClient) != null && client != null && client.canControlAgents() && !client.agentBusy()
    && view != null && ["idle", "completed", "failed", "interrupted"].indexOf(view.record.state) >= 0
    && (view.connectionState == null || view.connectionState == "connected") && view.requests.length == 0
-   && repository != null && app.sourceControl.canCheckoutScmRepository(repository, app.sourceControl.sessionScmSource(resource, root));
+   && repository != null && app.sourceControl.canCheckoutScmRepository(repository, app.sourceControl.sessionScmSource(resource, root, explicitClient));
  }
  function selectSessionBranch(resource:String, root:String, ?explicitClient:workspace.client.WorkspaceWorkbenchClient):Void {
   if (!sessionBranchSelectable(resource, root, explicitClient)) return;
-  var client = resolveClient(root, explicitClient), source = app.sourceControl.sessionScmSource(resource, root), record = sessionRecord(resource, root, explicitClient);
+  var client = resolveClient(root, explicitClient), source = app.sourceControl.sessionScmSource(resource, root, explicitClient), record = sessionRecord(resource, root, explicitClient);
   var repository = nearestSessionGitRepository(resource, root, explicitClient);
   var agents = client == null ? null : client.agentService(), catalog = agents == null ? null : agents.agents();
   var terminals = client == null ? null : client.terminalCatalog();
@@ -297,7 +297,7 @@ class AgentTabs {
    var currentCatalog = currentAgents == null ? null : currentAgents.agents();
    var currentTerminals = currentClient == null ? null : currentClient.terminalCatalog();
    var current = sessionRecord(resource, root, explicitClient), selected = nearestSessionGitRepository(resource, root, explicitClient);
-   return currentClient == client && currentAgents == agents && app.sourceControl.sessionScmSource(resource, root) == source
+   return currentClient == client && currentAgents == agents && app.sourceControl.sessionScmSource(resource, root, explicitClient) == source
     && currentCatalog != null && currentCatalog.instance == instance && currentCatalog.root == root
     && currentTerminals != null && currentTerminals.instance == terminalInstance && currentTerminals.workspaceRoot == root
     && current != null && current.thread == thread && current.cwd == cwd && current.group == group && current.provider == provider
@@ -380,7 +380,7 @@ class AgentTabs {
   return nearest;
  }
  function createSessionWorktree(resource:String, root:String, ?explicitClient:workspace.client.WorkspaceWorkbenchClient):Void {
-  var record = sessionRecord(resource, root, explicitClient), repository = sessionWorktreeRepository(resource, root, explicitClient), source = app.sourceControl.sessionScmSource(resource, root);
+  var record = sessionRecord(resource, root, explicitClient), repository = sessionWorktreeRepository(resource, root, explicitClient), source = app.sourceControl.sessionScmSource(resource, root, explicitClient);
   var client = resolveClient(root, explicitClient), catalog = client == null ? null : client.terminalCatalog();
   if (record == null || repository == null || source == null || client == null || catalog == null) return;
   var owner = catalog.instance, provider = record.provider == null ? "codex" : record.provider;

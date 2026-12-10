@@ -201,7 +201,10 @@ export class MachineRelay extends DurableObject<Env> {
       case "devices":
         if (!route.objectId) break;
         if (request.method === "PUT") return this.registerDevice(request, route.objectId);
-        if (request.method === "DELETE") return this.revokeDevice(route.objectId);
+        if (request.method === "DELETE") {
+          await discardBody(request);
+          return this.revokeDevice(route.objectId);
+        }
         break;
       case "tickets":
         if (request.method === "POST") return this.createSocketTicket(request);
@@ -765,6 +768,7 @@ export class MachineRelay extends DurableObject<Env> {
       if (attachment.role === "device" && attachment.deviceId) {
         const machine = this.activeMachineSocket();
         if (machine) this.sendFrame(machine, resetFrame(attachment.deviceId));
+        if (!this.hasMachineSocket()) return jsonResponse({ error: "machine_offline" }, 503);
       }
     }
 
