@@ -2149,7 +2149,7 @@ class TerminalPane implements AgentTerminalPanel {
 				touchVelocity.add(PlatformClock.now(), event.x, event.y);
 				if (touchMoved) {
 					var deltaY = event.y - touchLastY;
-					if (session.emulator.mouseMode() != 0 && canSendInput()) {
+					if ((session.emulator.mouseMode() != 0 || session.emulator.alternateScreen()) && canSendInput()) {
 						touchRemainder += deltaY;
 						var lines = Std.int(touchRemainder / rowHeight);
 						if (lines != 0) {
@@ -2213,7 +2213,7 @@ class TerminalPane implements AgentTerminalPanel {
 				event.releasePointer();
 				event.preventDefault();
 				if (wasLongPress) return;
-				if (wasMoved && !closed && (session.emulator.mouseMode() == 0 || !canSendInput())) {
+				if (wasMoved && !closed && ((session.emulator.mouseMode() == 0 && !session.emulator.alternateScreen()) || !canSendInput())) {
 					if (isUp) {
 						syncScrollWithEmulator();
 						var now = PlatformClock.now();
@@ -2910,7 +2910,7 @@ private class TerminalFlingAnimation implements Animation {
 			stop();
 			return false;
 		}
-		if (pane.session.emulator.mouseMode() != 0 && pane.canSendInput()) {
+		if ((pane.session.emulator.mouseMode() != 0 || pane.session.emulator.alternateScreen()) && pane.canSendInput()) {
 			stop();
 			return false;
 		}

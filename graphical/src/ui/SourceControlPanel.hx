@@ -154,12 +154,13 @@ class SourceControlPanel implements View {
 		var tree = new TreeView("scm-tree:" + source.identity(), model, treeStyle, scroll, 560.0,
 			// Expanding or collapsing writes nothing the tree's build reads as tracked state: rebuild to show it.
 			onExpandedChanged: function(_, _) changed(),
-			onItemActivatedWithEvent: function(key, event) {
+			onActivate: function(key, event) {
 				var repository = model.repositoryForKey(key), group = model.groupForKey(key), resource = model.resourceForKey(key);
-				if (repository == null || group == null || resource == null) return;
+				if (repository == null || group == null || resource == null) return false;
 				if (event.modifiers.contains(haxeon.ui.core.UiEvent.UiModifier.Alt) && openFile != null)
 					openFile(repository, group, resource);
 				else openResource(repository, group, resource);
+				return true;
 			},
 			expandOnSingleClick: true,
 			onItemContextMenu: function(key, event) {

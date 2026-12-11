@@ -277,6 +277,37 @@ class TerminalKeyTests {
 		drawDupTui(curOff);
 		require(tuiPane.tuiBandActive() && tuiPane.tuiBandEdgeSide == -1 && tuiPane.tuiEdgeCount == 3 && tuiPane.tuiBandOffsetY > 0.0,
 			'Expected clean mid-glide reversal to edgeSide=-1, got side=${tuiPane.tuiBandEdgeSide} edges=${tuiPane.tuiEdgeCount} off=${tuiPane.tuiBandOffsetY}');
+		// 3b. Coprime duplicate lines (% 4 with shift 3) genuinely exercise Pass 2's relocByHash FIFO chain!
+		function drawCoprimeDupTui(offset:Int):Void {
+			var buf = new StringBuf();
+			buf.add("\x1b[1;1H\x1b[2KPINNED-HEADER");
+			for (r in 1...(rows - 3)) {
+				var lineNum = r + offset;
+				var text = (lineNum % 4 == 0) ? "========" : 'coprime-line-$lineNum';
+				buf.add('\x1b[${r + 1};1H\x1b[2K$text');
+			}
+			for (r in (rows - 3)...rows) {
+				buf.add('\x1b[${r + 1};1H\x1b[2KPINNED-FOOTER-$r');
+			}
+			tuiEmu.feedString(buf.toString());
+			tuiPane.poll();
+		}
+		// Shift 299 -> 296 moves the 4 duplicate rows from 1, 5, 9, 13 -> 4, 8, 12, 16 (no entering duplicate at top).
+		drawCoprimeDupTui(299);
+		var dupBefore = [for (r in 0...rows) tuiPane.renderedRows[r].serial];
+		tuiFix.scroll(100.0, 100.0, 0.0, -40.0);
+		drawCoprimeDupTui(296);
+		// Every shifted duplicate row (4, 8, 12, 16) must reuse its source row (1, 5, 9, 13) in FIFO order.
+		var dupMatchedFifo = 0;
+		for (r in 4...(rows - 3)) {
+			if ((r + 296) % 4 == 0) {
+				require(tuiPane.renderedRows[r].serial == dupBefore[r - 3],
+					'Expected FIFO rowHash reuse at duplicate row $r (expected serial ${dupBefore[r - 3]}, got ${tuiPane.renderedRows[r].serial})');
+				dupMatchedFifo++;
+			}
+		}
+		require(dupMatchedFifo >= 2 && tuiPane.tuiBandActive(),
+			'Expected >=2 FIFO duplicate rowHash matches and active band glide (matched=$dupMatchedFifo active=${tuiPane.tuiBandActive()})');
 		tuiFix.submit();
 		tuiFix.dispose();
 

@@ -162,12 +162,17 @@ class WorkbenchPanel implements View {
 				requestFrame();
 			},
 			// Enter, Space or a double click do what a click does.
-			onActivate: function(key, _) return openRow(key),
-			onItemActivatedWithEvent: function(key, event) {
-				// A click already ran New Workspace… (or Add Workspace from Folder…) on its first press.
-				if (event.kind == haxeon.ui.core.UiEvent.UiEventKind.Click) return;
-				if (key == WorkbenchRowKey.NEW_WORKSPACE) createWorkspace();
-				else if (key == WorkbenchRowKey.FOLDER_WORKSPACE) createWorkspaceFromFolder();
+			onActivate: function(key, event) {
+				if (openRow(key)) return true;
+				if (key == WorkbenchRowKey.NEW_WORKSPACE || key == WorkbenchRowKey.FOLDER_WORKSPACE) {
+					// A click already ran New Workspace… (or Add Workspace from Folder…) on its first press.
+					if (event.kind != haxeon.ui.core.UiEvent.UiEventKind.Click) {
+						if (key == WorkbenchRowKey.NEW_WORKSPACE) createWorkspace();
+						else createWorkspaceFromFolder();
+					}
+					return true;
+				}
+				return false;
 			},
 			// A click opens what the row is (Workbench design Q1): a workspace in this window, a group as the window's
 			// context, a session or terminal in its tab, going to its workspace first. Only the chevron expands.
