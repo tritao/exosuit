@@ -138,7 +138,7 @@ class WorkspaceSession {
 				var document:Null<Document> = null;
 				if (kind == "P") {
 					if (FileSystem.exists(reference) && !FileSystem.isDirectory(reference))
-						try document = application.documents.open(reference) catch (error:Dynamic) {}
+						try document = application.documents.open(reference) catch (_:Dynamic) {}
 				} else if (kind == "R") {
 					var snapshot = snapshots.get(reference);
 					if (snapshot != null && (snapshot.path == null || FileSystem.exists(snapshot.path) && !FileSystem.isDirectory(snapshot.path)))
@@ -256,7 +256,7 @@ class WorkspaceSession {
 		if (path.length == 0 || !FileSystem.exists(path) || FileSystem.isDirectory(path)) return null;
 		try {
 			return decode(File.getContent(path));
-		} catch (error:Dynamic) {
+		} catch (_:Dynamic) {
 			quarantine(path);
 			return null;
 		}
@@ -265,7 +265,7 @@ class WorkspaceSession {
 	static function quarantine(path:String):Void {
 		var candidate = path + ".incompatible", suffix = 1;
 		while (FileSystem.exists(candidate)) candidate = path + ".incompatible-" + suffix++;
-		try FileSystem.rename(path, candidate) catch (error:Dynamic) {}
+		try FileSystem.rename(path, candidate) catch (_:Dynamic) {}
 	}
 
 	public function save(path:String):Bool {
@@ -273,7 +273,7 @@ class WorkspaceSession {
 		try {
 			core.LocalFiles.writeAtomic(path, encode());
 			return true;
-		} catch (error:Dynamic) {
+		} catch (_:Dynamic) {
 			return false;
 		}
 	}

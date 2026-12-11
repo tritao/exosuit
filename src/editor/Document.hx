@@ -196,7 +196,7 @@ class Document {
 		var content:String;
 		try {
 			content = fileSystem.read(target);
-		} catch (error:Dynamic) {
+		} catch (_:Dynamic) {
 			externalState = Changed;
 			return externalState;
 		}

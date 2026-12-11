@@ -92,7 +92,7 @@ class FileSystemService implements EditorFileSystem {
 		try {
 			core.LocalFiles.writeAtomic(path, content);
 			return true;
-		} catch (error:Dynamic) {
+		} catch (_:Dynamic) {
 			return false;
 		}
 	}
@@ -101,7 +101,7 @@ class FileSystemService implements EditorFileSystem {
 		try {
 			core.LocalFiles.create(path, "");
 			return true;
-		} catch (error:Dynamic) {
+		} catch (_:Dynamic) {
 			return false;
 		}
 	}
@@ -117,7 +117,7 @@ class FileSystemService implements EditorFileSystem {
 		try {
 			FileSystem.rename(path, destination);
 			return exists(destination) && !exists(path);
-		} catch (error:Dynamic) {
+		} catch (_:Dynamic) {
 			return false;
 		}
 	}

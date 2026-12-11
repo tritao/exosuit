@@ -265,7 +265,7 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 
 	/** Reads `version`, so a build that asks the tree's shape is invalidated by the next projection. */
 	function observe():Void {
-		var current = version;
+		var _ = version;
 	}
 
 	public function rootCount():Int {

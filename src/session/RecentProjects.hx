@@ -42,7 +42,7 @@ class RecentProjects {
 				if (candidate.length > 0 && candidate.indexOf("\t") < 0 && FileSystem.exists(candidate) && FileSystem.isDirectory(candidate)) paths.push(candidate);
 				if (paths.length >= LIMIT) break;
 			}
-		} catch (error:Dynamic) {}
+		} catch (_:Dynamic) {}
 	}
 
 	function save():Void {
@@ -51,6 +51,6 @@ class RecentProjects {
 		try {
 			if (parent.length > 0) FileSystem.createDirectory(parent);
 			core.LocalFiles.writeAtomic(path, "version=" + VERSION + "\n" + paths.join("\n") + (paths.length == 0 ? "" : "\n"));
-		} catch (error:Dynamic) {}
+		} catch (_:Dynamic) {}
 	}
 }

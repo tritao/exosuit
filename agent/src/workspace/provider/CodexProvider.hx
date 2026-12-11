@@ -1029,7 +1029,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		// Reserve before the side effect. Ambiguous create is retained, never retried as new.
 		try
 			save(s)
-		catch (e:Dynamic) {
+		catch (_:Dynamic) {
 			ctx.fail(Remote("storage_unavailable", "Agent reservation failed", false));
 			return;
 		}
@@ -1072,7 +1072,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				s.record.state = "idle";
 			try
 				save(s)
-			catch (e:Dynamic) {
+			catch (_:Dynamic) {
 				AgentViewChanges.mark(s.record.id);
 				ctx.fail(Remote("storage_unavailable", "Codex thread created but resource storage failed", true));
 				return;
@@ -1154,7 +1154,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			var result = view(s);
 			try {
 				if (persistence != null) persistence.removeAgent(q.id);
-			} catch (e:Dynamic) {
+			} catch (_:Dynamic) {
 				storageFailed = true;
 				ctx.fail(Remote("storage_unavailable", "Agent leaf could not be removed from storage", false));
 				return;

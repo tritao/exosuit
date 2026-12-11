@@ -74,7 +74,7 @@ class WorkspaceSearchJob implements JobTask {
 				// Most files hold no match: those are not decoded.
 				if (!pattern.mayMatch(bytes, length)) return finishIfDone();
 				text = bytes.getString(0, length);
-			} catch (error:Dynamic) {
+			} catch (_:Dynamic) {
 				owner.publish(generation, [], 'Unreadable file: "' + file.path + '"');
 				return finishIfDone();
 			}

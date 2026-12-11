@@ -223,7 +223,7 @@ class PragticalPipes {
 			var body = client.buffer.sub(4, length);
 			client.buffer = client.buffer.sub(4 + length, client.buffer.length - 4 - length);
 			var message:Dynamic = null;
-			try message = PragticalCodec.decode(body) catch (error:Dynamic) {
+			try message = PragticalCodec.decode(body) catch (_:Dynamic) {
 				client.stream.close();
 				return;
 			}

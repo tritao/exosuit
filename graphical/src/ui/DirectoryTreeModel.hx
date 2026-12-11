@@ -400,7 +400,6 @@ class DirectoryTreeModel implements ExplorerTreeModel {
 			}
 
 			var hadListing = listings.exists(result.path);
-			var previous = hadListing ? listings.get(result.path) : null;
 			if (errors.exists(result.path)) {
 				errors.remove(result.path);
 				if (affectsVisibleTree) markVisibleChanged(result.path);

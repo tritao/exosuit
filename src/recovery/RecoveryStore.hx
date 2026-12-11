@@ -188,7 +188,7 @@ class RecoveryStore {
 		var result:Array<RecoverySnapshot> = [], offset = marker.length;
 		while (offset < content.length) {
 			var fields:Array<String> = [];
-			for (index in 0...5) {
+			for (_ in 0...5) {
 				var separator = content.indexOf(":", offset);
 				if (separator < 0) throw "corrupt recovery lengths";
 				fields.push(content.substring(offset, separator));

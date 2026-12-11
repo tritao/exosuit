@@ -251,7 +251,7 @@ class GitScmRepositoryHandle implements ScmRepositoryHandle implements scm.ScmOr
 							new ScmError("restricted_config_failed", message)));
 						return;
 					}
-					try runStatus(configuredFilters(result.value.stdout)) catch (failure:Dynamic) {
+					try runStatus(configuredFilters(result.value.stdout)) catch (_:Dynamic) {
 						if (job.finish()) complete(new ScmJobResult<ScmSnapshot>(generation, null,
 							new ScmError("restricted_config_failed", "Git filter configuration was malformed; repository status was not read")));
 					}

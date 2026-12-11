@@ -232,7 +232,7 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
      if(valid(id,256) && valid(name,256)) s.models.push({model:id,name:name,supportedEfforts:[]});
     }
     s.ready=true;s.record.state="idle";
-    try save(s) catch(e:Dynamic) {fail(s,"Claude initialization could not be saved");return;}
+    try save(s) catch(_:Dynamic) {fail(s,"Claude initialization could not be saved");return;}
     var waiting=s.queued;
     if(waiting != null) {
      s.queued=null;

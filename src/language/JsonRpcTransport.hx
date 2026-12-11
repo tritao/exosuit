@@ -164,7 +164,7 @@ class JsonRpcTransport {
 		var message:Dynamic;
 		try {
 			message = Json.parse(payload);
-		} catch (error:Dynamic) {
+		} catch (_:Dynamic) {
 			terminate("language server sent invalid JSON");
 			return;
 		}

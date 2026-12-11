@@ -35,7 +35,7 @@ class ReplacementBackupStore {
 		var result:Array<ReplacementBackup> = [], offset = marker.length;
 		while (offset < content.length) {
 			var lengths:Array<Int> = [];
-			for (field in 0...4) {
+			for (_ in 0...4) {
 				var separator = content.indexOf(":", offset);
 				if (separator < 0) throw "corrupt replacement backup lengths";
 				lengths.push(Std.parseInt(content.substring(offset, separator)) ?? 0);

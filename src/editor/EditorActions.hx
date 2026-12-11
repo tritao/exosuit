@@ -370,7 +370,7 @@ class EditorActions {
 	static function indentationUnit(tabWidth:Int, insertSpaces:Bool):String {
 		if (!insertSpaces) return "\t";
 		var result = "";
-		for (index in 0...tabWidth) result += " ";
+		for (_ in 0...tabWidth) result += " ";
 		return result;
 	}
 

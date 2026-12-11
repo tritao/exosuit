@@ -121,7 +121,7 @@ class DocumentManager {
 				if (existing != document && existing.path != null && existing.path == normalized) return false;
 			if (fileSystem.exists(normalized) && !overwrite) return false;
 			return document.saveAs(normalized);
-		} catch (error:Dynamic) {
+		} catch (_:Dynamic) {
 			return false;
 		}
 	}

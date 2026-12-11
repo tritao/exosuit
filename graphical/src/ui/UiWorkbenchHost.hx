@@ -1724,7 +1724,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 		if (evicted) pruneContextBookkeeping();
 		if (devtools.SwitchTrace.enabled()) {
 			var pinned = 0;
-			for (key => state in contextLayouts) if (!evictable(state)) pinned++;
+			for (state in contextLayouts) if (!evictable(state)) pinned++;
 			devtools.SwitchTrace.mark("T", countWarm() + " " + pinned + " " + (evicted ? 1 : 0));
 		}
 	}
@@ -1744,7 +1744,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 
 	function countWarm():Int {
 		var count = 0;
-		for (key in contextLayouts.keys()) count++;
+		for (_ in contextLayouts.keys()) count++;
 		return count;
 	}
 

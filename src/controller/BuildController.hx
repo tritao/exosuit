@@ -113,7 +113,7 @@ class BuildController {
 		var process = active;
 		if (process == null) return;
 		var received = false;
-		for (attempt in 0...16) {
+		for (_ in 0...16) {
 			var stdout = process.readStdout(), stderr = process.readStderr();
 			if (stdout.length == 0 && stderr.length == 0) break;
 			if (stdout.length > 0) output.append(stdout);

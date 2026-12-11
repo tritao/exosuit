@@ -87,7 +87,7 @@ class SessionDiffView implements View {
     // Older or malformed metadata must never make the original patch disappear.
     if (files.length == 0) files = SessionDiff.parse(source);
     for (index in 0...files.length) {
-      var file = files[index], fileIndex = index;
+      var file = files[index];
       var collapsed = context.state(context.id("diff-collapsed-" + index), false);
       var additions = 0, removals = 0;
       for (line in file.lines) { if (line.kind == "added") additions++; else if (line.kind == "removed") removals++; }
