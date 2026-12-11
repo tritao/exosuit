@@ -52,13 +52,8 @@ import terminalkit.CellRow;
 
 private typedef TerminalBackground = {start:Int, end:Int, color:Color};
 private typedef TerminalForeground = {start:Int, end:Int, packed:Int, background:Bool};
-private typedef TerminalPeekData = {
-	scrollback:Int, text:String, fills:Array<TerminalBackground>,
-	colorRanges:Array<TextColorRange>, gridPositions:Array<Float>, grid:Bool
-};
 private typedef TerminalRow = {
 	layout:TextLayout, text:String, fills:Array<TerminalBackground>,
-	colorRanges:Array<TextColorRange>, gridPositions:Array<Float>,
 	grid:Bool, selected:Bool, id:haxe.Int64, hash:haxe.Int64,
 	reusable:Bool, serial:Int, textOffsetY:Float, hadColorRanges:Bool
 };
@@ -78,7 +73,11 @@ class TerminalPane implements AgentTerminalPanel {
 	static inline final MIN_PINCH_FONT_SIZE:Float = 8.0;
 	static inline final MAX_PINCH_FONT_SIZE:Float = 22.0;
 	static inline final UNDERLINE_BIT:Int = 32;
-	static inline final MAX_PEEK_HISTORY:Int = 256;
+	/** Logical pixels per wheel notch when forwarding scroll to mouse-tracking TUIs (matches NativeKit WHEEL_DELTA). */
+	static inline final MOUSE_WHEEL_NOTCH:Float = 40.0;
+	/** Window after a forwarded TUI wheel event during which uniform band shifts smoothly interpolate. */
+	static inline final TUI_WHEEL_WINDOW:Float = 0.35;
+	static inline final MAX_TUI_EDGE_ROWS:Int = 12;
 	static final EMPTY_FILLS:Array<TerminalBackground> = [];
 	static final EMPTY_GRID:Array<Float> = [];
 	static final EMPTY_COLOR_RANGES:Array<TextColorRange> = [];
@@ -118,7 +117,10 @@ class TerminalPane implements AgentTerminalPanel {
 	var smoothScrollHandle:Null<AnimationHandle> = null;
 	final flingAnimation:TerminalFlingAnimation;
 	var flingHandle:Null<AnimationHandle> = null;
+	final tuiBandAnimation:TerminalTuiBandAnimation;
+	var tuiBandHandle:Null<AnimationHandle> = null;
 	final gridPlacer:TerminalGridPlacer;
+	final bandPlacer:TerminalBandPlacer;
 	final scrollbarPlacer:TerminalScrollbarPlacer;
 	/** Continuous logical pixels scrolled above live bottom, in [0, scrollTotal * rowHeight]. */
 	var scrollPx:Float = 0.0;
@@ -128,11 +130,24 @@ class TerminalPane implements AgentTerminalPanel {
 	var scrollTotal:Int = 0;
 	var lastScrollback:Int = 0;
 	var renderedScrollback:Int = 0;
-	/** Single retained bottom peek row (lazily created, 1 TextLayout total) + lightweight data-only history ring. */
+	/** Live bottom peek row read directly from libtsm (row index `count`) whenever scrollback > 0. */
 	var bottomPeekRow:Null<TerminalRow> = null;
-	var bottomPeekScrollback:Int = -1;
-	final peekHistory:Array<TerminalPeekData> = [];
-	var peekHistoryNext:Int = 0;
+	var hasBottomPeek:Bool = false;
+	/** Touchpad / fractional wheel accumulation and recent-wheel tracking for mouse-tracking TUIs. */
+	var mouseWheelRemainder:Float = 0.0;
+	var lastMouseWheelInputAt:Float = -10.0;
+	var lastMouseWheelAt:Float = -10.0;
+	var lastMouseWheelDir:Int = 0;
+	/** Visual band-shift interpolation state for mouse-tracking TUIs (e.g. Claude Code). */
+	var tuiBandTop:Int = 0;
+	var tuiBandBottom:Int = -1;
+	var tuiBandEdgeSide:Int = 0;
+	var tuiEdgeCount:Int = 0;
+	var tuiBandOffsetY:Float = 0.0;
+	var tuiBandPadTop:Float = 0.0;
+	var tuiBandCanvasHeight:Float = 0.0;
+	final tuiEdgePool:Array<TerminalRow> = [];
+	final tuiDeltaCounts:Array<Int> = [for (_ in 0...13) 0];
 	var gridContentRevision:Int = 0;
 	var visibleRowCount:Int = 0;
 	var rowsDirtyForBuild:Bool = false;
@@ -177,6 +192,8 @@ class TerminalPane implements AgentTerminalPanel {
 	/** Pre-allocated scratch buffers for relocateRows() and refreshRows() to eliminate per-scroll GC churn. */
 	final prevRows:Array<TerminalRow> = [];
 	final relocById = new RowIdIndex(128);
+	final relocByHash = new RowIdIndex(128);
+	final relocHashNext:Array<Int> = [];
 	final relocSources:Array<Int> = [];
 	final relocIds:Array<haxe.Int64> = [];
 	final relocHashes:Array<haxe.Int64> = [];
@@ -378,8 +395,10 @@ class TerminalPane implements AgentTerminalPanel {
 		touchKeysBody = new TerminalTouchKeysBody(this);
 		smoothScrollAnimation = new TerminalSmoothScrollAnimation(this);
 		flingAnimation = new TerminalFlingAnimation(this);
+		tuiBandAnimation = new TerminalTuiBandAnimation(this);
 		longPressAnimation = new TerminalLongPressAnimation(this);
 		gridPlacer = new TerminalGridPlacer(this);
+		bandPlacer = new TerminalBandPlacer(this);
 		scrollbarPlacer = new TerminalScrollbarPlacer(this);
 		foreground = palette.foreground;
 		background = palette.background;
@@ -442,7 +461,8 @@ class TerminalPane implements AgentTerminalPanel {
 				syncDefaultColors();
 				for (row in renderedRows) row.layout.setColor(foreground);
 				if (bottomPeekRow != null) bottomPeekRow.layout.setColor(foreground);
-				clearPeekHistory();
+				for (row in tuiEdgePool) row.layout.setColor(foreground);
+				stopTuiBand();
 				refreshRows(true);
 				// The backdrop and the control strip, outside the rows, take the new colors too.
 				requestFrame();
@@ -476,36 +496,28 @@ class TerminalPane implements AgentTerminalPanel {
 		scrollTotal = sb.total;
 		if (sb.current != lastScrollback) {
 			var deltaLines = sb.current - lastScrollback;
-			if (deltaLines > 0) {
+			if (deltaLines > 0 && lastScrollback > 0) {
 				var deltaPx = deltaLines * rowHeight;
 				scrollPx += deltaPx;
 				targetScrollPx += deltaPx;
 				renderedScrollback += deltaLines;
-				for (entry in peekHistory) entry.scrollback += deltaLines;
-				if (bottomPeekScrollback >= 0) bottomPeekScrollback += deltaLines;
 			} else {
 				stopSmoothScroll();
 				stopFling();
-				clearPeekHistory();
 				scrollPx = sb.current * rowHeight;
 				targetScrollPx = scrollPx;
 				subRowOffsetY = 0.0;
-				renderedScrollback = sb.current;
 			}
 			lastScrollback = sb.current;
-		} else if (scrollTotal != prevTotal && (sb.current == 0 || sb.current == scrollTotal)) {
-			clearPeekHistory();
 		}
 		var maxPx = scrollTotal * rowHeight;
 		if (scrollTotal == 0) {
 			stopSmoothScroll();
 			stopFling();
-			clearPeekHistory();
 			scrollPx = 0.0;
 			targetScrollPx = 0.0;
 			subRowOffsetY = 0.0;
 			lastScrollback = 0;
-			renderedScrollback = 0;
 		} else {
 			if (scrollPx <= 0.0) {
 				scrollPx = 0.0;
@@ -570,105 +582,30 @@ class TerminalPane implements AgentTerminalPanel {
 		var layout = TextLayout.create(fonts, "", 8192.0, gridTextStyle(), new ParagraphStyle(TextWrap.None));
 		layout.setColor(foreground);
 		return {
-			layout: layout, text: "", fills: EMPTY_FILLS, colorRanges: EMPTY_COLOR_RANGES,
-			gridPositions: EMPTY_GRID, grid: false, selected: false,
+			layout: layout, text: "", fills: EMPTY_FILLS,
+			grid: false, selected: false,
 			id: 0, hash: 0, reusable: false, serial: ++rowSerial, textOffsetY: 0.0, hadColorRanges: false
 		};
 	}
 
-	function clearPeekHistory():Void {
-		var had = peekHistory.length > 0 || bottomPeekScrollback >= 0;
-		peekHistory.truncate(0);
-		peekHistoryNext = 0;
-		bottomPeekScrollback = -1;
-		if (had) gridContentRevision++;
-	}
+	inline function tuiBandActive():Bool
+		return tuiBandOffsetY != 0.0 && tuiBandBottom >= tuiBandTop;
 
-	function findPeekHistory(scrollback:Int):Null<TerminalPeekData> {
-		for (entry in peekHistory) {
-			if (entry.scrollback == scrollback) return entry;
+	function stopTuiBand():Void {
+		var wasActive = tuiBandOffsetY != 0.0 || tuiEdgeCount > 0;
+		tuiBandAnimation.stop();
+		if (tuiBandHandle != null) {
+			tuiBandHandle.cancel();
+			tuiBandHandle = null;
 		}
-		return null;
-	}
-
-	function storePeekHistory(scrollback:Int, src:TerminalRow):Void {
-		for (entry in peekHistory) {
-			if (entry.scrollback == scrollback) {
-				entry.text = src.text;
-				entry.fills = src.fills;
-				entry.colorRanges = src.colorRanges;
-				entry.gridPositions = src.gridPositions;
-				entry.grid = src.grid;
-				return;
-			}
-		}
-		if (peekHistory.length < MAX_PEEK_HISTORY) {
-			peekHistory.push({
-				scrollback: scrollback, text: src.text, fills: src.fills,
-				colorRanges: src.colorRanges, gridPositions: src.gridPositions, grid: src.grid
-			});
-		} else {
-			var slot = peekHistory[peekHistoryNext];
-			peekHistoryNext = (peekHistoryNext + 1) % MAX_PEEK_HISTORY;
-			slot.scrollback = scrollback;
-			slot.text = src.text;
-			slot.fills = src.fills;
-			slot.colorRanges = src.colorRanges;
-			slot.gridPositions = src.gridPositions;
-			slot.grid = src.grid;
-		}
-	}
-
-	function materializeBottomPeek(data:TerminalPeekData):Void {
-		var row = bottomPeekRow;
-		if (row == null) {
-			row = createEmptyRow();
-			bottomPeekRow = row;
-		}
-		if (data.text != row.text) row.layout.setText(data.text);
-		if (data.grid) {
-			row.layout.setGridPositions(data.gridPositions);
-		} else if (row.grid) {
-			row.layout.setGridPositions(EMPTY_GRID);
-		}
-		row.grid = data.grid;
-		if (data.colorRanges.length > 0) {
-			row.layout.setColorRanges(data.colorRanges);
-			row.hadColorRanges = true;
-		} else if (row.hadColorRanges) {
-			row.layout.setColorRanges(EMPTY_COLOR_RANGES);
-			row.hadColorRanges = false;
-		}
-		row.text = data.text;
-		row.fills = data.fills;
-		row.colorRanges = data.colorRanges;
-		row.gridPositions = data.gridPositions;
-		row.textOffsetY = data.text.length > 0
-			? gridBaseline - row.layout.caret(new haxeon.ui.TextLayout.TextPosition(0, 0)).y
-			: 0.0;
-		bottomPeekScrollback = data.scrollback;
-	}
-
-	/** Whether a bottom peek row exists (or will be captured on the next refreshRows) for `topSb`. */
-	function hasPeekFor(topSb:Int, allowCapture:Bool):Bool {
-		if (visibleRowCount < renderedRows.length) return true;
-		if (topSb <= 0) return false;
-		if (bottomPeekScrollback == topSb && bottomPeekRow != null) return true;
-		if (!allowCapture) return false;
-		if (findPeekHistory(topSb) != null) return true;
-		return renderedRows.length > 0 && topSb > renderedScrollback && (topSb - renderedScrollback) <= renderedRows.length;
-	}
-
-	function snapIfNoPeekRow():Void {
-		if (closed) return;
-		var renderedPx = Math.round(scrollPx);
-		var topSb = Std.int(Math.min(scrollTotal, Math.ceil(renderedPx / rowHeight)));
-		var hasSubRow = renderedPx != topSb * rowHeight;
-		if ((subRowOffsetY < 0.0 || hasSubRow) && !hasPeekFor(lastScrollback, lastScrollback != renderedScrollback)) {
-			var snapped = Math.round(scrollPx / rowHeight) * rowHeight;
-			targetScrollPx = snapped;
-			applyScrollPx(snapped);
-		}
+		tuiBandOffsetY = 0.0;
+		tuiBandPadTop = 0.0;
+		tuiBandCanvasHeight = 0.0;
+		tuiBandTop = 0;
+		tuiBandBottom = -1;
+		tuiBandEdgeSide = 0;
+		tuiEdgeCount = 0;
+		if (wasActive) gridContentRevision++;
 	}
 
 	function stopSmoothScroll():Void {
@@ -682,7 +619,7 @@ class TerminalPane implements AgentTerminalPanel {
 	function resetScrollToBottom():Void {
 		stopSmoothScroll();
 		stopFling();
-		clearPeekHistory();
+		stopTuiBand();
 		var sb = session.emulator.scrollback(-1);
 		scrollTotal = sb.total;
 		var changed = sb.current != 0 || scrollPx != 0.0 || targetScrollPx != 0.0 || subRowOffsetY != 0.0;
@@ -696,6 +633,7 @@ class TerminalPane implements AgentTerminalPanel {
 
 	function applyScrollPx(nextPx:Float):Bool {
 		if (closed || !Math.isFinite(nextPx)) return false;
+		if (tuiBandActive()) stopTuiBand();
 		var sb = session.emulator.scrollback(-1);
 		scrollTotal = sb.total;
 		var maxPx = scrollTotal * rowHeight;
@@ -706,12 +644,10 @@ class TerminalPane implements AgentTerminalPanel {
 		var topSb = Std.int(Math.min(scrollTotal, Math.ceil(renderedPx / rowHeight)));
 		var nextSubY = renderedPx - topSb * rowHeight;
 		if (topSb != sb.current) {
-			if (nextSubY < 0.0 && !hasPeekFor(topSb, true)) nextSubY = 0.0;
 			var actual = session.emulator.scrollback(topSb);
 			lastScrollback = actual.current;
 			scrollTotal = actual.total;
 			if (actual.current != topSb) {
-				clearPeekHistory();
 				nextSubY = 0.0;
 				scrollPx = actual.current * rowHeight;
 				var actualMaxPx = scrollTotal * rowHeight;
@@ -723,7 +659,6 @@ class TerminalPane implements AgentTerminalPanel {
 			return true;
 		}
 		lastScrollback = sb.current;
-		if (nextSubY < 0.0 && !hasPeekFor(topSb, topSb != renderedScrollback)) nextSubY = 0.0;
 		if (nextSubY != subRowOffsetY || (renderedPx != prevRenderedPx && scrollTotal > 0)) {
 			subRowOffsetY = nextSubY;
 			// Zero-GC / zero-repaint fast path: TerminalGridPlacer & TerminalScrollbarPlacer move in layout alone.
@@ -751,7 +686,10 @@ class TerminalPane implements AgentTerminalPanel {
 			bottomPeekRow.layout.dispose();
 			bottomPeekRow = null;
 		}
-		clearPeekHistory();
+		hasBottomPeek = false;
+		stopTuiBand();
+		for (row in tuiEdgePool) row.layout.dispose();
+		tuiEdgePool.truncate(0);
 		stopSmoothScroll();
 		stopFling();
 		var sb = session.emulator.scrollback(-1);
@@ -765,16 +703,213 @@ class TerminalPane implements AgentTerminalPanel {
 		gridContentRevision++;
 	}
 
-	/** Move unchanged rows before recycling storage for newly visible content. */
-	function relocateRows(nextCursorRow:Int, nextCursorMode:Int, focusChanged:Bool):Array<Int> {
+	/** Ensure `tuiEdgePool` holds at least `needed` lazily created rows. */
+	function ensureTuiEdgePool(needed:Int):Void {
+		while (tuiEdgePool.length < needed) tuiEdgePool.push(createEmptyRow());
+	}
+
+	/**
+		Detects a uniform vertical band shift inside a mouse-tracking TUI (e.g. Claude Code scrolling rows 1..72 in-place)
+		right after a forwarded wheel notch, swaps departing edge rows into `tuiEdgePool` without reshaping, and starts
+		the zero-repaint `TerminalBandPlacer` glide animation.
+	**/
+	function captureTuiBandShift(count:Int):Bool {
+		var ctx = pasteContext;
+		var limit = visibleRowCount > 0 && visibleRowCount < count ? visibleRowCount : count;
+		if (ctx == null || limit < 6 || lastMouseWheelDir == 0) return false;
+		if (PlatformClock.now() - lastMouseWheelAt > TUI_WHEEL_WINDOW) return false;
+		var wantUp = lastMouseWheelDir < 0; // wheel UP -> content moves DOWN (row - source > 0)
+		for (i in 0...tuiDeltaCounts.length) tuiDeltaCounts[i] = 0;
+		for (row in 0...limit) {
+			var src = relocSources[row];
+			if (src < 0 || src >= limit || src == row) continue;
+			if (prevRows[src].text.length == 0) continue;
+			var delta = row - src;
+			if (wantUp) {
+				if (delta >= 1 && delta <= MAX_TUI_EDGE_ROWS) tuiDeltaCounts[delta]++;
+			} else {
+				if (delta <= -1 && delta >= -MAX_TUI_EDGE_ROWS) tuiDeltaCounts[-delta]++;
+			}
+		}
+		var bestAbs = 0;
+		var bestCount = 0;
+		for (d in 1...MAX_TUI_EDGE_ROWS + 1) {
+			if (tuiDeltaCounts[d] > bestCount) {
+				bestCount = tuiDeltaCounts[d];
+				bestAbs = d;
+			}
+		}
+		if (bestCount < 4 || bestAbs <= 0) return false;
+		var shift = wantUp ? bestAbs : -bestAbs;
+		var firstMatched = -1;
+		var lastMatched = -1;
+		for (row in 0...limit) {
+			var src = relocSources[row];
+			if (src >= 0 && src < limit && row - src == shift && prevRows[src].text.length > 0) {
+				if (firstMatched < 0) firstMatched = row;
+				lastMatched = row;
+			}
+		}
+		if (firstMatched < 0) return false;
+		var topBoundary = -1;
+		var scan = (shift > 0 ? firstMatched - shift : firstMatched) - 1;
+		while (scan >= 0) {
+			if (relocSources[scan] == scan && prevRows[scan].text.length > 0) {
+				topBoundary = scan;
+				break;
+			}
+			scan--;
+		}
+		var botBoundary = limit;
+		scan = (shift < 0 ? lastMatched - shift : lastMatched) + 1;
+		while (scan < limit) {
+			if (relocSources[scan] == scan && prevRows[scan].text.length > 0) {
+				botBoundary = scan;
+				break;
+			}
+			scan++;
+		}
+		var bandTop:Int;
+		var bandBottom:Int;
+		if (shift > 0) {
+			bandTop = firstMatched - shift;
+			if (bandTop <= topBoundary) bandTop = topBoundary + 1;
+			if (bandTop - (topBoundary + 1) <= 3) bandTop = topBoundary + 1;
+			bandBottom = (botBoundary - 1 - lastMatched <= 3) ? botBoundary - 1 : lastMatched;
+		} else {
+			bandTop = (firstMatched - (topBoundary + 1) <= 3) ? topBoundary + 1 : firstMatched;
+			bandBottom = lastMatched - shift;
+			if (bandBottom >= botBoundary) bandBottom = botBoundary - 1;
+			if ((botBoundary - 1) - bandBottom <= 3) bandBottom = botBoundary - 1;
+		}
+		var bandRows = bandBottom - bandTop + 1;
+		if (bandRows < bestAbs + 4) return false;
+		// Verify coherence: at least half of non-empty interior rows inside [interiorStart, interiorEnd] shifted by `shift`.
+		var interiorNonEmpty = 0;
+		var bandMatches = 0;
+		var interiorStart = shift > 0 ? bandTop + bestAbs : bandTop;
+		var interiorEnd = shift > 0 ? bandBottom : bandBottom - bestAbs;
+		for (row in interiorStart...interiorEnd + 1) {
+			var src = relocSources[row];
+			if (src >= 0 && src < limit) {
+				if (prevRows[src].text.length > 0) {
+					interiorNonEmpty++;
+					if (row - src == shift) bandMatches++;
+				}
+			} else if (relocHashes[row] != 0) {
+				interiorNonEmpty++;
+			}
+		}
+		if (bandMatches < 4 || (interiorNonEmpty > 0 && bandMatches * 2 < interiorNonEmpty)) return false;
+		// Verify all departing rows are either unclaimed (zero-copy swap) or simple plain-text duplicates we can copy safely.
+		var depStart = shift > 0 ? bandBottom - bestAbs + 1 : bandTop;
+		for (i in 0...bestAbs) {
+			var idx = depStart + i;
+			if (idx < 0 || idx >= limit) return false;
+			if (relocUsed[idx] && (prevRows[idx].hadColorRanges || prevRows[idx].grid)) return false;
+		}
+		var edgeSide = shift > 0 ? 1 : -1;
+		var continuing = tuiBandActive() && tuiBandTop == bandTop && tuiBandBottom == bandBottom && tuiBandEdgeSide == edgeSide;
+		var oldCount = continuing ? tuiEdgeCount : 0;
+		var nextEdgeCount = oldCount + bestAbs;
+		if (nextEdgeCount > MAX_TUI_EDGE_ROWS) nextEdgeCount = MAX_TUI_EDGE_ROWS;
+		ensureTuiEdgePool(nextEdgeCount);
+		if (edgeSide > 0) {
+			// Departing rows sit below bandBottom: [new 0..bestAbs-1, older 0..kept-1].
+			var kept = nextEdgeCount - bestAbs;
+			var i = kept - 1;
+			while (i >= 0) {
+				var tmp = tuiEdgePool[i + bestAbs];
+				tuiEdgePool[i + bestAbs] = tuiEdgePool[i];
+				tuiEdgePool[i] = tmp;
+				i--;
+			}
+			for (j in 0...bestAbs) {
+				var idx = depStart + j;
+				if (!relocUsed[idx]) {
+					var outgoing = prevRows[idx];
+					prevRows[idx] = tuiEdgePool[j];
+					tuiEdgePool[j] = outgoing;
+				} else {
+					var srcRow = prevRows[idx];
+					var slot = tuiEdgePool[j];
+					if (slot.text != srcRow.text) { slot.layout.setText(srcRow.text); slot.text = srcRow.text; }
+					if (slot.grid) { slot.layout.setGridPositions(EMPTY_GRID); slot.grid = false; }
+					if (slot.hadColorRanges) { slot.layout.setColorRanges(EMPTY_COLOR_RANGES); slot.hadColorRanges = false; }
+					slot.fills = srcRow.fills;
+					slot.textOffsetY = srcRow.textOffsetY;
+				}
+			}
+		} else {
+			// Departing rows sit above bandTop: [older .., new 0..bestAbs-1].
+			var kept = nextEdgeCount - bestAbs;
+			var drop = oldCount - kept;
+			if (drop > 0) {
+				for (i in 0...kept) {
+					var tmp = tuiEdgePool[i];
+					tuiEdgePool[i] = tuiEdgePool[i + drop];
+					tuiEdgePool[i + drop] = tmp;
+				}
+			}
+			for (j in 0...bestAbs) {
+				var idx = depStart + j;
+				var dst = kept + j;
+				if (!relocUsed[idx]) {
+					var outgoing = prevRows[idx];
+					prevRows[idx] = tuiEdgePool[dst];
+					tuiEdgePool[dst] = outgoing;
+				} else {
+					var srcRow = prevRows[idx];
+					var slot = tuiEdgePool[dst];
+					if (slot.text != srcRow.text) { slot.layout.setText(srcRow.text); slot.text = srcRow.text; }
+					if (slot.grid) { slot.layout.setGridPositions(EMPTY_GRID); slot.grid = false; }
+					if (slot.hadColorRanges) { slot.layout.setColorRanges(EMPTY_COLOR_RANGES); slot.hadColorRanges = false; }
+					slot.fills = srcRow.fills;
+					slot.textOffsetY = srcRow.textOffsetY;
+				}
+			}
+		}
+		tuiBandTop = bandTop;
+		tuiBandBottom = bandBottom;
+		tuiBandEdgeSide = edgeSide;
+		tuiEdgeCount = nextEdgeCount;
+		var maxOffset = nextEdgeCount * rowHeight;
+		var nextOffset = (continuing ? tuiBandOffsetY : 0.0) - shift * rowHeight;
+		if (edgeSide > 0) {
+			if (nextOffset < -maxOffset) nextOffset = -maxOffset;
+			if (nextOffset > 0.0) nextOffset = 0.0;
+		} else {
+			if (nextOffset > maxOffset) nextOffset = maxOffset;
+			if (nextOffset < 0.0) nextOffset = 0.0;
+		}
+		tuiBandOffsetY = nextOffset;
+		tuiBandPadTop = edgeSide < 0 ? nextEdgeCount * rowHeight : 0.0;
+		tuiBandCanvasHeight = (bandRows + nextEdgeCount) * rowHeight;
+		if (tuiBandOffsetY != 0.0) {
+			tuiBandAnimation.start();
+			tuiBandHandle = ctx.animations.track(tuiBandAnimation);
+			return true;
+		}
+		stopTuiBand();
+		return false;
+	}
+
+	/** Move unchanged rows (by rowId, then 64-bit rowHash fallback for TUI redraws) before recycling storage. */
+	function relocateRows(nextCursorRow:Int, nextCursorMode:Int, focusChanged:Bool, nextHasPeek:Bool, allowTuiBand:Bool):Array<Int> {
 		var emulator = session.emulator;
 		var count = renderedRows.length;
+		if (nextHasPeek && bottomPeekRow == null) bottomPeekRow = createEmptyRow();
+		var hasPoolPeek = bottomPeekRow != null;
+		var prevTotal = count + (hasPoolPeek ? 1 : 0);
+		var prevValidCount = count + (hasBottomPeek && hasPoolPeek ? 1 : 0);
+		var nextCount = count + (nextHasPeek ? 1 : 0);
 		// Match all destinations before recycling layouts, so a new line cannot
 		// overwrite a layout that a later viewport row still needs.
 		prevRows.truncate(0);
 		for (index in 0...count) prevRows.push(renderedRows[index]);
+		if (hasPoolPeek) prevRows.push(bottomPeekRow);
 		relocById.clear();
-		for (index in 0...count) {
+		for (index in 0...prevValidCount) {
 			var entry = prevRows[index];
 			if (entry.reusable && entry.id != 0) relocById.set(entry.id.low, index);
 		}
@@ -782,37 +917,91 @@ class TerminalPane implements AgentTerminalPanel {
 		relocIds.truncate(0);
 		relocHashes.truncate(0);
 		relocUsed.truncate(0);
-		for (_ in 0...count) relocUsed.push(false);
-		for (row in 0...count) {
+		for (_ in 0...prevTotal) relocUsed.push(false);
+		// Pass 1: Stationary same-position rows and cross-position exact rowId matches.
+		var unmatched = 0;
+		for (row in 0...nextCount) {
 			var id = emulator.rowId(row), hash = emulator.rowHash(row);
 			relocIds.push(id);
 			relocHashes.push(hash);
 			var source = -1;
 			var repaintCursor = focusChanged && (row == nextCursorRow || row == cursorRow);
-			if (!repaintCursor && !relocUsed[row] && prevRows[row].id == id && prevRows[row].hash == hash
-				&& !emulator.rowChanged(row)) source = row;
+			if (row < prevValidCount && !repaintCursor && !relocUsed[row] && prevRows[row].id == id
+				&& prevRows[row].hash == hash && !emulator.rowChanged(row)) source = row;
 			else if (!repaintCursor && (nextCursorMode == 1 || row != nextCursorRow) && id != 0) {
 				var candidate = relocById.get(id.low);
 				if (candidate >= 0 && !relocUsed[candidate] && prevRows[candidate].id == id
 					&& prevRows[candidate].hash == hash) source = candidate;
 			}
-			if (source >= 0) relocUsed[source] = true;
+			if (source >= 0) relocUsed[source] = true else unmatched++;
 			relocSources.push(source);
 		}
+		// Pass 2: 64-bit rowHash content fallback (FIFO chain so duplicate lines preserve top-to-bottom order).
+		if (unmatched > 0) {
+			relocByHash.clear();
+			relocHashNext.truncate(0);
+			for (_ in 0...prevValidCount) relocHashNext.push(-1);
+			var index = prevValidCount - 1;
+			while (index >= 0) {
+				var entry = prevRows[index];
+				if (!relocUsed[index] && entry.reusable && entry.hash != 0) {
+					var key = entry.hash.low;
+					relocHashNext[index] = relocByHash.get(key);
+					relocByHash.set(key, index);
+				}
+				index--;
+			}
+			for (row in 0...nextCount) {
+				if (relocSources[row] >= 0) continue;
+				var repaintCursor = focusChanged && (row == nextCursorRow || row == cursorRow);
+				if (repaintCursor || (nextCursorMode != 1 && row == nextCursorRow)) continue;
+				var hash = relocHashes[row];
+				if (hash == 0) continue;
+				var key = hash.low;
+				var prev = -1;
+				var cand = relocByHash.get(key);
+				while (cand >= 0) {
+					var next = relocHashNext[cand];
+					if (relocUsed[cand]) {
+						if (prev < 0) relocByHash.set(key, next) else relocHashNext[prev] = next;
+					} else if (prevRows[cand].hash == hash) {
+						if (prev < 0) relocByHash.set(key, next) else relocHashNext[prev] = next;
+						relocSources[row] = cand;
+						relocUsed[cand] = true;
+						break;
+					} else {
+						prev = cand;
+					}
+					cand = next;
+				}
+			}
+		}
+		// Capture TUI band shift before recycling departing rows; cancel stale band animation on unrelated redraws.
+		var capturedBand = allowTuiBand && captureTuiBandShift(count);
+		if (!capturedBand && tuiBandActive()) stopTuiBand();
 		var recycle = 0;
-		for (row in 0...count) {
+		for (row in 0...nextCount) {
 			var source = relocSources[row];
 			if (source < 0) {
 				while (relocUsed[recycle]) recycle++;
 				source = recycle++;
+				relocUsed[source] = true;
 			}
 			var entry = prevRows[source];
-			renderedRows[row] = entry;
+			if (row < count) renderedRows[row] = entry else bottomPeekRow = entry;
 			entry.id = relocIds[row];
 			entry.hash = relocHashes[row];
 			// An unfocused cursor repairs libtsm's swapped cell colors. Keep
 			// cursor-bearing rows out of cross-position reuse in either focus mode.
 			entry.reusable = nextCursorMode == 1 || row != nextCursorRow;
+		}
+		if (!nextHasPeek && hasPoolPeek) {
+			while (relocUsed[recycle]) recycle++;
+			var spare = prevRows[recycle];
+			spare.id = 0;
+			spare.hash = 0;
+			spare.reusable = false;
+			bottomPeekRow = spare;
 		}
 		prevRows.truncate(0);
 		return relocSources;
@@ -838,43 +1027,50 @@ class TerminalPane implements AgentTerminalPanel {
 		cursor.column = Std.int(Math.min(cursor.column, emulator.columns() - 1));
 		cursor.row += sb.current;
 		var count = emulator.rows();
-		var needsPeek = visibleRowCount >= count && sb.current > 0 && bottomPeekScrollback != sb.current && findPeekHistory(sb.current) != null;
-		if (!force && !focusChanged && !selectionPaintChanged && !needsPeek && changed == 0 && count == renderedRows.length
+		var nextHasPeek = sb.current > 0;
+		var peekChanged = nextHasPeek != hasBottomPeek || (nextHasPeek && emulator.rowChanged(count));
+		if (!force && !focusChanged && !selectionPaintChanged && !peekChanged && changed == 0 && count == renderedRows.length
 			&& sb.current == renderedScrollback
 			&& cursorRow == cursor.row && cursorColumn == cursor.column && cursorMode == cursor.mode) {
 			return false;
 		}
-		// Capture departing bottom rows into data-only peekHistory before renderedRows mutates, or clear stale history.
-		if (selectionPaintChanged || renderedRows.length != count || (changed > 0 && sb.current == 0)
-			|| (changed > 0 && sb.current == renderedScrollback && sb.current == scrollTotal && sb.current > 0)) {
-			clearPeekHistory();
-		} else if (visibleRowCount >= renderedRows.length && renderedRows.length > 0 && sb.current > renderedScrollback) {
-			var shift = sb.current - renderedScrollback;
-			var captureCount = Std.int(Math.min(shift, renderedRows.length));
-			for (k in 1...captureCount + 1) {
-				storePeekHistory(renderedScrollback + k, renderedRows[renderedRows.length - k]);
-			}
-		}
+		if (renderedRows.length != count && tuiBandActive()) stopTuiBand();
 		while (renderedRows.length > count) {
 			var row = renderedRows.pop();
 			if (row != null) row.layout.dispose();
+			force = true;
 		}
 		while (renderedRows.length < count) {
 			renderedRows.push(createEmptyRow());
 			force = true;
 		}
-		var moved = false;
-		if (!force) for (row in 0...count) {
-			if (renderedRows[row].id != emulator.rowId(row)) { moved = true; break; }
+		if (nextHasPeek && bottomPeekRow == null) bottomPeekRow = createEmptyRow();
+		var nextCount = count + (nextHasPeek ? 1 : 0);
+		var shouldRelocate = false;
+		if (!force) {
+			if (changed >= 2 || nextHasPeek != hasBottomPeek) shouldRelocate = true;
+			else {
+				for (row in 0...count) {
+					if (renderedRows[row].id != emulator.rowId(row)) { shouldRelocate = true; break; }
+				}
+				if (!shouldRelocate && nextHasPeek && bottomPeekRow != null && bottomPeekRow.id != emulator.rowId(count))
+					shouldRelocate = true;
+			}
 		}
-		var sources = moved ? relocateRows(cursor.row, cursor.mode, focusChanged) : null;
-		for (row in 0...count) {
+		var allowTuiBand = !force && !focusChanged && !selectionPaintChanged && !hasSelection && !nextHasPeek
+			&& sb.current == 0 && renderedScrollback == 0
+			&& (emulator.mouseMode() != 0 || emulator.alternateScreen());
+		var sources = shouldRelocate ? relocateRows(cursor.row, cursor.mode, focusChanged, nextHasPeek, allowTuiBand) : null;
+		if (sources == null && tuiBandActive() && (force || changed > 0 || sb.current != 0)) stopTuiBand();
+		for (row in 0...nextCount) {
+			var entry:Null<TerminalRow> = row < count ? renderedRows[row] : bottomPeekRow;
+			if (entry == null) continue;
 			var repaintCursor = focusChanged && (row == cursor.row || row == cursorRow);
-			var repaintSelection = selectionPaintChanged && renderedRows[row].selected;
+			var repaintSelection = selectionPaintChanged && entry.selected;
 			if (sources != null) {
 				if (sources[row] >= 0 && !repaintSelection) continue;
-			} else if (!force && !repaintCursor && !repaintSelection && !emulator.rowChanged(row)) continue;
-			var entry = renderedRows[row];
+			} else if (!force && !repaintCursor && !repaintSelection && !emulator.rowChanged(row)
+				&& (row < count || hasBottomPeek)) continue;
 			entry.selected = false;
 			entry.id = emulator.rowId(row); entry.hash = emulator.rowHash(row);
 			entry.reusable = cursor.mode == 1 || row != cursor.row;
@@ -900,12 +1096,12 @@ class TerminalPane implements AgentTerminalPanel {
 				var fg = cells.foreground(column);
 				var bg = cells.background(column);
 				if (column < textLimit) {
-					var count = rowText.addCell(cells, column, substituteGlyphs);
+					var cellCount = rowText.addCell(cells, column, substituteGlyphs);
 					if (!gridRequired && !cells.plainAscii(column)) {
 						gridRequired = true;
 						for (previous in 0...offset) scratchGrid.push(previous * cellWidth);
 					}
-					if (gridRequired) for (_ in 0...count) scratchGrid.push(column * cellWidth);
+					if (gridRequired) for (_ in 0...cellCount) scratchGrid.push(column * cellWidth);
 					textEndColumn = column + width;
 					if (unfocusedCursorRow && column == cursor.column) {
 						// libtsm paints its block cursor by swapping cell colors. Decode
@@ -913,20 +1109,20 @@ class TerminalPane implements AgentTerminalPanel {
 						// this also preserves default colors and inverse-video content.
 						var ink = TerminalColors.decode(bg, background, palette, true);
 						var paper = TerminalColors.decode(fg, foreground, palette, false);
-						appendForeground(scratchInkRuns, offset, offset + count, bg, true);
+						appendForeground(scratchInkRuns, offset, offset + cellCount, bg, true);
 						if (fills == null) fills = [];
 						appendBackground(fills, column, column + width, paper);
 						cursorOutlineColor = ink;
 						cursorOutlineWidth = width;
 					} else {
-						if ((fg & 3) != 0) appendForeground(scratchInkRuns, offset, offset + count, fg, false);
+						if ((fg & 3) != 0) appendForeground(scratchInkRuns, offset, offset + cellCount, fg, false);
 						if ((bg & 3) != 0) {
 							if (fills == null) fills = [];
 							appendBackground(fills, column, column + width,
 								TerminalColors.decode(bg, background, palette, true));
 						}
 					}
-					offset += count;
+					offset += cellCount;
 				} else if ((bg & 3) != 0) {
 					if (fills == null) fills = [];
 					appendBackground(fills, column, column + width,
@@ -943,43 +1139,28 @@ class TerminalPane implements AgentTerminalPanel {
 			if (gridRequired) {
 				scratchGrid.push(textEndColumn * cellWidth);
 				entry.layout.setGridPositions(scratchGrid);
-				entry.gridPositions = scratchGrid.copy();
-			} else {
-				if (entry.grid) entry.layout.setGridPositions(EMPTY_GRID);
-				entry.gridPositions = EMPTY_GRID;
+			} else if (entry.grid) {
+				entry.layout.setGridPositions(EMPTY_GRID);
 			}
 			entry.grid = gridRequired;
 			if (scratchInkRuns.length > 0) {
 				var ranges:Array<TextColorRange> = [for (run in scratchInkRuns) new TextColorRange(run.start, run.end,
 					TerminalColors.decode(run.packed, run.background ? background : foreground, palette, run.background))];
 				entry.layout.setColorRanges(ranges);
-				entry.colorRanges = ranges;
 				entry.hadColorRanges = true;
-			} else {
-				if (entry.hadColorRanges) {
-					entry.layout.setColorRanges(EMPTY_COLOR_RANGES);
-					entry.hadColorRanges = false;
-				}
-				entry.colorRanges = EMPTY_COLOR_RANGES;
+			} else if (entry.hadColorRanges) {
+				entry.layout.setColorRanges(EMPTY_COLOR_RANGES);
+				entry.hadColorRanges = false;
 			}
 			entry.text = next;
 			entry.textOffsetY = next.length > 0 ? gridBaseline - entry.layout.caret(new haxeon.ui.TextLayout.TextPosition(0, 0)).y : 0.0;
 			entry.fills = (fills == null || fills.length == 0) ? EMPTY_FILLS : fills;
 		}
-		if (visibleRowCount >= count && sb.current > 0) {
-			var peekData = findPeekHistory(sb.current);
-			if (peekData != null) {
-				if (bottomPeekScrollback != sb.current) materializeBottomPeek(peekData);
-			} else {
-				bottomPeekScrollback = -1;
-				if (subRowOffsetY < 0.0) {
-					subRowOffsetY = 0.0;
-					scrollPx = sb.current * rowHeight;
-					targetScrollPx = scrollPx;
-				}
-			}
-		} else {
-			bottomPeekScrollback = -1;
+		hasBottomPeek = nextHasPeek;
+		if (!nextHasPeek && bottomPeekRow != null) {
+			bottomPeekRow.id = 0;
+			bottomPeekRow.hash = 0;
+			bottomPeekRow.reusable = false;
 		}
 		if (cursorRow != cursor.row || cursorColumn != cursor.column || cursorMode != cursor.mode) {
 			cursorRow = cursor.row;
@@ -1014,7 +1195,7 @@ class TerminalPane implements AgentTerminalPanel {
 		if (closed || focused == value) return;
 		focused = value;
 		focusGeneration++;
-		if (cursorRow == visibleRowCount) clearPeekHistory();
+		stopTuiBand();
 		session.emulator.focus(value);
 		deliverInput(session.flushInput);
 		refreshRows(false, true);
@@ -1105,9 +1286,17 @@ class TerminalPane implements AgentTerminalPanel {
 
 	/** A finger moved `lines` rows down (positive) or up: older output comes into view, or a wheel event goes to the program. */
 	function touchScroll(lines:Int, event:UiEvent):Void {
-		if (session.emulator.mouseMode() != 0 && canSendInput()) {
-			for (_ in 0...Std.int(Math.min(5, Math.abs(lines)))) reportMouse(event, lines > 0 ? 64 : 65, 1);
-			return;
+		if ((session.emulator.mouseMode() != 0 || session.emulator.alternateScreen()) && canSendInput()) {
+			var now = PlatformClock.now();
+			var sent = false;
+			for (_ in 0...Std.int(Math.min(5, Math.abs(lines)))) {
+				if (reportMouse(event, lines > 0 ? 64 : 65, 1)) {
+					sent = true;
+					lastMouseWheelAt = now;
+					lastMouseWheelDir = lines > 0 ? -1 : 1;
+				}
+			}
+			if (sent) return;
 		}
 		stopSmoothScroll();
 		applyScrollPx(scrollPx + lines * rowHeight);
@@ -1147,7 +1336,7 @@ class TerminalPane implements AgentTerminalPanel {
 		touchSelectionExpandLevel = 0;
 		session.emulator.selectionWord(cell.column, cell.row);
 		hasSelection = true;
-		clearPeekHistory();
+		stopTuiBand();
 		if (pasteContext != null) pasteContext.textInput.deactivate();
 		setFocused(false);
 		refreshRows(false);
@@ -1167,7 +1356,7 @@ class TerminalPane implements AgentTerminalPanel {
 			session.emulator.selectionTarget(Std.int(Math.max(0, session.emulator.columns() - 1)), bottomRow);
 		}
 		hasSelection = true;
-		clearPeekHistory();
+		stopTuiBand();
 		refreshRows(false);
 		invalidate();
 	}
@@ -1444,66 +1633,84 @@ class TerminalPane implements AgentTerminalPanel {
 		invalidate();
 	}
 
+	inline function paintRowFills(canvas:Canvas, entry:TerminalRow, y:Float):Void {
+		var fills = entry.fills;
+		if (fills.length == 0) return;
+		for (fill in fills) {
+			canvas.fillRectIfPositive(new Rect(8.0 + fill.start * cellWidth, y, (fill.end - fill.start) * cellWidth, rowHeight), fill.color);
+		}
+	}
+
+	inline function paintRowText(canvas:Canvas, entry:TerminalRow, width:Float, y:Float):Void {
+		if (entry.text.length == 0) return;
+		if (entry.grid) {
+			canvas.save();
+			canvas.clip(new Rect(0.0, y, width, rowHeight));
+			canvas.drawText(entry.layout, 8.0, y + entry.textOffsetY);
+			canvas.restore();
+		} else {
+			canvas.drawText(entry.layout, 8.0, y + entry.textOffsetY);
+		}
+	}
+
+	function paintCursorAt(canvas:Canvas, y:Float):Void {
+		var x = 8.0 + cursorColumn * cellWidth;
+		if (focused) {
+			canvas.fillRectIfPositive(new Rect(x, y + rowHeight - 2.0, cellWidth, 2.0), palette.cursor);
+		} else {
+			var cw = cursorOutlineWidth * cellWidth;
+			canvas.fillRectIfPositive(new Rect(x, y, cw, 1.0), cursorOutlineColor);
+			canvas.fillRectIfPositive(new Rect(x, y + rowHeight - 1.0, cw, 1.0), cursorOutlineColor);
+			canvas.fillRectIfPositive(new Rect(x, y + 1.0, 1.0, rowHeight - 2.0), cursorOutlineColor);
+			canvas.fillRectIfPositive(new Rect(x + cw - 1.0, y + 1.0, 1.0, rowHeight - 2.0), cursorOutlineColor);
+		}
+	}
+
 	/** Paints all visible rows (plus optional bottom peek row) in 3 batched passes onto a single retained canvas. */
-	function paintGrid(canvas:Canvas, width:Float, visibleRows:Int):Void {
+	function paintGrid(canvas:Canvas, width:Float, visibleRows:Int, skipTop:Int = -1, skipBottom:Int = -1):Void {
 		if (visibleRows <= 0 || renderedRows.length == 0) return;
 		var count = visibleRows < renderedRows.length ? visibleRows : renderedRows.length;
 		var peek:Null<TerminalRow> = count < renderedRows.length
 			? renderedRows[count]
-			: (bottomPeekScrollback == lastScrollback ? bottomPeekRow : null);
+			: (hasBottomPeek && renderedScrollback > 0 ? bottomPeekRow : null);
+		var skipping = skipTop >= 0 && skipBottom >= skipTop;
 		// Pass 1: Batched background and selection fills (terminal-backdrop already fills background).
 		for (row in 0...count) {
-			var fills = renderedRows[row].fills;
-			if (fills.length == 0) continue;
-			var y = row * rowHeight;
-			for (fill in fills) {
-				canvas.fillRectIfPositive(new Rect(8.0 + fill.start * cellWidth, y, (fill.end - fill.start) * cellWidth, rowHeight), fill.color);
-			}
+			if (skipping && row >= skipTop && row <= skipBottom) continue;
+			paintRowFills(canvas, renderedRows[row], row * rowHeight);
 		}
-		if (peek != null && peek.fills.length > 0) {
-			var y = count * rowHeight;
-			for (fill in peek.fills) {
-				canvas.fillRectIfPositive(new Rect(8.0 + fill.start * cellWidth, y, (fill.end - fill.start) * cellWidth, rowHeight), fill.color);
-			}
-		}
+		if (peek != null && !skipping) paintRowFills(canvas, peek, count * rowHeight);
 		// Pass 2: Text (clip only grid-positioned rows so oversized fallback symbols never bleed into neighbors).
 		for (row in 0...count) {
-			var entry = renderedRows[row];
-			if (entry.text.length == 0) continue;
-			var y = row * rowHeight;
-			if (entry.grid) {
-				canvas.save();
-				canvas.clip(new Rect(0.0, y, width, rowHeight));
-				canvas.drawText(entry.layout, 8.0, y + entry.textOffsetY);
-				canvas.restore();
-			} else {
-				canvas.drawText(entry.layout, 8.0, y + entry.textOffsetY);
-			}
+			if (skipping && row >= skipTop && row <= skipBottom) continue;
+			paintRowText(canvas, renderedRows[row], width, row * rowHeight);
 		}
-		if (peek != null && peek.text.length > 0) {
-			var y = count * rowHeight;
-			if (peek.grid) {
-				canvas.save();
-				canvas.clip(new Rect(0.0, y, width, rowHeight));
-				canvas.drawText(peek.layout, 8.0, y + peek.textOffsetY);
-				canvas.restore();
-			} else {
-				canvas.drawText(peek.layout, 8.0, y + peek.textOffsetY);
-			}
-		}
+		if (peek != null && !skipping) paintRowText(canvas, peek, width, count * rowHeight);
 		// Pass 3: Cursor.
-		if (cursorMode != 1 && cursorRow >= 0 && (cursorRow < count || (cursorRow == count && peek != null))) {
-			var x = 8.0 + cursorColumn * cellWidth;
-			var y = cursorRow * rowHeight;
-			if (focused) {
-				canvas.fillRectIfPositive(new Rect(x, y + rowHeight - 2.0, cellWidth, 2.0), palette.cursor);
-			} else {
-				var cw = cursorOutlineWidth * cellWidth;
-				canvas.fillRectIfPositive(new Rect(x, y, cw, 1.0), cursorOutlineColor);
-				canvas.fillRectIfPositive(new Rect(x, y + rowHeight - 1.0, cw, 1.0), cursorOutlineColor);
-				canvas.fillRectIfPositive(new Rect(x, y + 1.0, 1.0, rowHeight - 2.0), cursorOutlineColor);
-				canvas.fillRectIfPositive(new Rect(x + cw - 1.0, y + 1.0, 1.0, rowHeight - 2.0), cursorOutlineColor);
-			}
+		if (cursorMode != 1 && cursorRow >= 0 && (cursorRow < count || (cursorRow == count && peek != null && !skipping))) {
+			if (!(skipping && cursorRow >= skipTop && cursorRow <= skipBottom))
+				paintCursorAt(canvas, cursorRow * rowHeight);
+		}
+	}
+
+	/** Paints the sliding TUI content band + departing edge rows at fixed local coordinates (moved by TerminalBandPlacer). */
+	function paintBand(canvas:Canvas, width:Float, bandTop:Int, bandBottom:Int, edgeCount:Int, edgeSide:Int):Void {
+		if (renderedRows.length == 0 || bandBottom < bandTop) return;
+		var top = bandTop < 0 ? 0 : bandTop;
+		var bottom = bandBottom >= renderedRows.length ? renderedRows.length - 1 : bandBottom;
+		var edges = edgeCount < tuiEdgePool.length ? edgeCount : tuiEdgePool.length;
+		var bandRows = bottom - top + 1;
+		var contentOffsetRows = edgeSide < 0 ? edges : 0;
+		var edgeOffsetRows = edgeSide < 0 ? 0 : bandRows;
+		// Pass 1: Fills.
+		for (i in 0...edges) paintRowFills(canvas, tuiEdgePool[i], (edgeOffsetRows + i) * rowHeight);
+		for (row in top...bottom + 1) paintRowFills(canvas, renderedRows[row], (contentOffsetRows + row - top) * rowHeight);
+		// Pass 2: Text.
+		for (i in 0...edges) paintRowText(canvas, tuiEdgePool[i], width, (edgeOffsetRows + i) * rowHeight);
+		for (row in top...bottom + 1) paintRowText(canvas, renderedRows[row], width, (contentOffsetRows + row - top) * rowHeight);
+		// Pass 3: Cursor if inside band.
+		if (cursorMode != 1 && cursorRow >= top && cursorRow <= bottom) {
+			paintCursorAt(canvas, (contentOffsetRows + cursorRow - top) * rowHeight);
 		}
 	}
 
@@ -1511,17 +1718,23 @@ class TerminalPane implements AgentTerminalPanel {
 	function buildRows(context:BuildContext):ViewRoot {
 		var highlight = focused ? context.theme.textSelection : context.theme.textSelectionInactive;
 		if (selectionColor != highlight) { selectionColor = highlight; selectionPaintChanged = true; }
-		if (!closed) refreshRows(false);
-		rowsDirtyForBuild = false;
 		var terminalTop = showControlNotice() ? controlBarHeight() + 4.0 : 4.0;
 		var availableHeight = Math.max(0.0, resolvedHeight - terminalTop - bottomInset());
+		var synchronized = resolvedHeight > 0 && (remoteBackend == null || remoteBackend.isSynchronized());
+		var estVisible = synchronized ? Std.int(Math.max(0, Math.ceil(availableHeight / rowHeight))) : 0;
+		visibleRowCount = renderedRows.length > 0 ? Std.int(Math.min(renderedRows.length, estVisible)) : estVisible;
+		if (!closed) refreshRows(false);
+		rowsDirtyForBuild = false;
 		// Remote observers retain the sender's grid; build only rows intersecting our viewport.
-		var visibleRows = resolvedHeight > 0 && (remoteBackend == null || remoteBackend.isSynchronized())
-			? Std.int(Math.min(renderedRows.length, Math.max(0, Math.ceil(availableHeight / rowHeight))))
-			: 0;
+		var visibleRows = synchronized ? Std.int(Math.min(renderedRows.length, estVisible)) : 0;
 		visibleRowCount = visibleRows;
 		var gridClipHeight = visibleRows > 0 ? Math.min(availableHeight, visibleRows * rowHeight) : 0.0;
-		var gridKey = 'terminal-grid-$gridContentRevision-$visibleRows-$focusGeneration';
+		var bandLive = tuiBandActive() && visibleRows > 0 && tuiBandBottom < visibleRows && renderedScrollback == 0;
+		var skipTop = bandLive ? tuiBandTop : -1;
+		var skipBottom = bandLive ? tuiBandBottom : -1;
+		var gridKey = bandLive
+			? 'terminal-grid-$gridContentRevision-$visibleRows-$focusGeneration-$skipTop-$skipBottom'
+			: 'terminal-grid-$gridContentRevision-$visibleRows-$focusGeneration';
 		var gridStyle = new LayoutStyle();
 		gridStyle.width = LayoutAxis.grow();
 		gridStyle.height = pinchActive ? LayoutAxis.grow() : LayoutAxis.fixed(gridClipHeight);
@@ -1533,9 +1746,24 @@ class TerminalPane implements AgentTerminalPanel {
 			gridStyle.transformOriginY = 0.0;
 		}
 		var gridChildren:Array<StackChild> = [
-			new StackChild("grid-canvas", new TerminalGridView(this, visibleRows, gridKey), 0.0, 0.0, 0,
+			new StackChild("grid-canvas", new TerminalGridView(this, visibleRows, gridKey, skipTop, skipBottom), 0.0, 0.0, 0,
 				LayoutAxis.grow(), LayoutAxis.fixed((visibleRows + 1) * rowHeight))
 		];
+		if (bandLive) {
+			var bandHeight = (tuiBandBottom - tuiBandTop + 1) * rowHeight;
+			var bandClipStyle = new LayoutStyle();
+			bandClipStyle.width = LayoutAxis.grow();
+			bandClipStyle.height = LayoutAxis.fixed(bandHeight);
+			bandClipStyle.clipVertical = true;
+			bandClipStyle.clipHorizontal = true;
+			var bandKey = 'terminal-band-$gridContentRevision-$tuiBandTop-$tuiBandBottom-$tuiEdgeCount-$tuiBandEdgeSide-$focusGeneration';
+			var bandView = new TerminalBandView(this, tuiBandTop, tuiBandBottom, tuiEdgeCount, tuiBandEdgeSide, tuiBandCanvasHeight, bandKey);
+			var bandStack = new Stack("terminal-band-clip", [
+				new StackChild("band-canvas", bandView, 0.0, 0.0, 0, LayoutAxis.grow(), LayoutAxis.fixed(tuiBandCanvasHeight))
+			], bandClipStyle);
+			gridChildren.push(new StackChild("band", bandStack, 0.0, tuiBandTop * rowHeight, 1,
+				LayoutAxis.grow(), LayoutAxis.fixed(bandHeight)));
+		}
 		var layers:Array<StackChild> = [
 			new StackChild("grid", new Stack("terminal-rows-grid", gridChildren, gridStyle), 0.0, 0.0, 0,
 				LayoutAxis.grow(), pinchActive ? LayoutAxis.grow() : LayoutAxis.fixed(gridClipHeight)),
@@ -1780,6 +2008,7 @@ class TerminalPane implements AgentTerminalPanel {
 			});
 		node.on(UiEventKind.PointerDown, function(event) {
 			if (closed) return;
+			if (tuiBandActive()) { stopTuiBand(); invalidate(); }
 			if (showControlNotice() && event.localY >= 0 && event.localY < controlBarHeight()) return;
 			if (bottomInset() > 0 && event.localY >= resolvedHeight - bottomInset()) return;
 			if (isTouch(event)) {
@@ -1999,11 +2228,7 @@ class TerminalPane implements AgentTerminalPanel {
 							stopSmoothScroll();
 							flingAnimation.start(vel);
 							flingHandle = context.animations.track(flingAnimation);
-						} else {
-							snapIfNoPeekRow();
 						}
-					} else {
-						snapIfNoPeekRow();
 					}
 					return;
 				}
@@ -2025,7 +2250,6 @@ class TerminalPane implements AgentTerminalPanel {
 			if (selectionPointer == event.pointerId) {
 				if (!closed && event.kind != UiEventKind.PointerCancel) updateSelection(event);
 				selectionDrag.stop();
-				snapIfNoPeekRow();
 				if (event.kind == UiEventKind.PointerCancel) selectionGesture.cancel();
 				else selectionGesture.complete(event.x, event.y);
 				selectionPointer = -1;
@@ -2146,10 +2370,53 @@ class TerminalPane implements AgentTerminalPanel {
 		node.on(UiEventKind.FocusLost, blur);
 		node.on(UiEventKind.Scroll, function(event:UiEvent) {
 			if (closed || !Math.isFinite(event.deltaY) || event.deltaY == 0) return;
-			if (!event.modifiers.contains(UiModifier.Shift)) {
-				var button = event.deltaY < 0 ? 64 : 65;
-				if (reportMouse(event, button, 1)) return;
+			var wantsWheel = session.emulator.mouseMode() != 0 || session.emulator.alternateScreen();
+			if (!event.modifiers.contains(UiModifier.Shift) && wantsWheel && canSendInput()) {
+				var now = PlatformClock.now();
+				var idleGap = now - lastMouseWheelInputAt > 0.25;
+				if (idleGap || (mouseWheelRemainder * event.deltaY < 0.0)) mouseWheelRemainder = 0.0;
+				lastMouseWheelInputAt = now;
+				var sent = false;
+				var accepted = true;
+				var clicks = 0;
+				// On macOS, a single slow discrete wheel notch arrives as ±4.0 px (0.1 * 40). Emit 1 click on the
+				// leading edge after an idle gap so discrete wheels never get swallowed, while continuous trackpad
+				// streams accumulate against MOUSE_WHEEL_NOTCH (40 px).
+				if (idleGap && Sys.systemName() == "Mac" && Math.abs(event.deltaY) >= 3.5 && Math.abs(event.deltaY) < MOUSE_WHEEL_NOTCH) {
+					var dir = event.deltaY < 0.0 ? -1 : 1;
+					if (reportMouse(event, dir < 0 ? 64 : 65, 1)) {
+						sent = true;
+						clicks = 1;
+						lastMouseWheelAt = now;
+						lastMouseWheelDir = dir;
+					} else {
+						accepted = false;
+					}
+				} else {
+					mouseWheelRemainder += event.deltaY;
+					while (clicks < 12 && Math.abs(mouseWheelRemainder) >= MOUSE_WHEEL_NOTCH) {
+						var dir = mouseWheelRemainder < 0.0 ? -1 : 1;
+						mouseWheelRemainder -= dir * MOUSE_WHEEL_NOTCH;
+						if (reportMouse(event, dir < 0 ? 64 : 65, 1)) {
+							sent = true;
+							clicks++;
+							lastMouseWheelAt = now;
+							lastMouseWheelDir = dir;
+						} else {
+							accepted = false;
+							mouseWheelRemainder = 0.0;
+							break;
+						}
+					}
+					if (clicks >= 12) mouseWheelRemainder = 0.0;
+				}
+				if (sent || (accepted && Math.abs(mouseWheelRemainder) > 0.0)) {
+					event.preventDefault();
+					event.stopPropagation();
+					return;
+				}
 			}
+			mouseWheelRemainder = 0.0;
 			stopFling();
 			syncScrollWithEmulator();
 			var maxPx = scrollTotal * rowHeight;
@@ -2198,7 +2465,6 @@ class TerminalPane implements AgentTerminalPanel {
 		if (!hasSelection || closed) return;
 		session.emulator.selectionClear();
 		hasSelection = false;
-		clearPeekHistory();
 		refreshRows(false);
 		invalidate();
 	}
@@ -2213,7 +2479,6 @@ class TerminalPane implements AgentTerminalPanel {
 		var cell = cellAt(x, y);
 		if (cell.column != selectionColumn || cell.row != selectionRow) selectionMoved = true;
 		session.emulator.selectionTarget(cell.column, cell.row);
-		clearPeekHistory();
 		refreshRows(false);
 		invalidate();
 	}
@@ -2435,7 +2700,7 @@ class TerminalPane implements AgentTerminalPanel {
 		if (remoteBackend == null && columns == session.emulator.columns() && rows == session.emulator.rows()) return;
 		stopSmoothScroll();
 		stopFling();
-		clearPeekHistory();
+		stopTuiBand();
 		session.resize(columns, rows);
 		if (remoteBackend == null) {
 			// Consume the local backend's ordered geometry event before rebuilding row painters.
@@ -2481,6 +2746,7 @@ class TerminalPane implements AgentTerminalPanel {
 		if (remoteBackend != null) remoteBackend.onControlChanged = null;
 		stopSmoothScroll();
 		stopFling();
+		stopTuiBand();
 		cancelLongPress();
 		selectionDrag.dispose();
 		closed = true;
@@ -2493,8 +2759,11 @@ class TerminalPane implements AgentTerminalPanel {
 			bottomPeekRow.layout.dispose();
 			bottomPeekRow = null;
 		}
-		clearPeekHistory();
+		hasBottomPeek = false;
+		for (row in tuiEdgePool) row.layout.dispose();
+		tuiEdgePool.truncate(0);
 		prevRows.truncate(0);
+		relocHashNext.truncate(0);
 		relocSources.truncate(0);
 		relocIds.truncate(0);
 		relocHashes.truncate(0);
@@ -2559,11 +2828,52 @@ private class TerminalSmoothScrollAnimation implements Animation {
 		if (Math.abs(next - pane.targetScrollPx) < 0.5) {
 			next = pane.targetScrollPx;
 			pane.applyScrollPx(next);
-			pane.snapIfNoPeekRow();
 			stop();
 			return false;
 		}
 		pane.applyScrollPx(next);
+		return true;
+	}
+}
+
+/** Exponential 100ms band-shift glide animation for mouse-tracking TUIs (e.g. Claude Code). */
+@:access(ui.TerminalPane)
+private class TerminalTuiBandAnimation implements Animation {
+	public static inline final DURATION:Float = 0.10;
+
+	final pane:TerminalPane;
+	public var active(default, null):Bool = false;
+
+	public function new(pane:TerminalPane)
+		this.pane = pane;
+
+	public function start():Void {
+		active = true;
+	}
+
+	public function stop():Void {
+		active = false;
+	}
+
+	public function advance(deltaSeconds:Float):Bool {
+		if (!active || pane.closed || !pane.tuiBandActive()) {
+			stop();
+			return false;
+		}
+		if (deltaSeconds <= 0.0) return true;
+		var prevRounded = Math.round(pane.tuiBandOffsetY);
+		var next = pane.tuiBandOffsetY * Math.pow(0.01, deltaSeconds / DURATION);
+		if (Math.abs(next) < 0.5) {
+			pane.stopTuiBand();
+			pane.invalidate();
+			return false;
+		}
+		pane.tuiBandOffsetY = next;
+		if (Math.round(next) != prevRounded) {
+			var ctx = pane.pasteContext;
+			if (ctx != null) ctx.requestLayout();
+			else pane.invalidate();
+		}
 		return true;
 	}
 }
@@ -2601,7 +2911,6 @@ private class TerminalFlingAnimation implements Animation {
 			return false;
 		}
 		if (pane.session.emulator.mouseMode() != 0 && pane.canSendInput()) {
-			pane.snapIfNoPeekRow();
 			stop();
 			return false;
 		}
@@ -2613,13 +2922,11 @@ private class TerminalFlingAnimation implements Animation {
 		var maxPx = pane.scrollTotal * pane.rowHeight;
 		// Stop cleanly when reaching the bottom (0) or top (maxPx) of scrollback.
 		if ((velocityY < 0.0 && pane.scrollPx <= 0.0) || (velocityY > 0.0 && pane.scrollPx >= maxPx)) {
-			pane.snapIfNoPeekRow();
 			stop();
 			return false;
 		}
 		velocityY *= decay;
 		if (Math.abs(velocityY) < MIN_VELOCITY) {
-			pane.snapIfNoPeekRow();
 			stop();
 			return false;
 		}
@@ -2637,10 +2944,27 @@ private class TerminalGridPlacer implements LayoutPlacer {
 
 	public function place(parentWidth:Float, parentHeight:Float, out:LayoutPlacement):Void {
 		out.x = 0.0;
-		out.y = pane.subRowOffsetY;
+		out.y = pane.lastScrollback == pane.renderedScrollback ? pane.subRowOffsetY : 0.0;
 		out.width = parentWidth;
 		out.height = (pane.visibleRowCount + 1) * pane.rowHeight;
 		out.shown = pane.visibleRowCount > 0;
+	}
+}
+
+/** Places the clipped TUI band-shift canvas at its animated pixel offset without repainting. */
+@:access(ui.TerminalPane)
+private class TerminalBandPlacer implements LayoutPlacer {
+	final pane:TerminalPane;
+
+	public function new(pane:TerminalPane)
+		this.pane = pane;
+
+	public function place(parentWidth:Float, parentHeight:Float, out:LayoutPlacement):Void {
+		out.x = 0.0;
+		out.y = Math.round(pane.tuiBandOffsetY) - pane.tuiBandPadTop;
+		out.width = parentWidth;
+		out.height = pane.tuiBandCanvasHeight;
+		out.shown = pane.tuiBandActive();
 	}
 }
 
@@ -2686,11 +3010,15 @@ private class TerminalGridView implements View {
 	final pane:TerminalPane;
 	final visibleRows:Int;
 	final cacheKey:String;
+	final skipTop:Int;
+	final skipBottom:Int;
 
-	public function new(pane:TerminalPane, visibleRows:Int, cacheKey:String) {
+	public function new(pane:TerminalPane, visibleRows:Int, cacheKey:String, skipTop:Int = -1, skipBottom:Int = -1) {
 		this.pane = pane;
 		this.visibleRows = visibleRows;
 		this.cacheKey = cacheKey;
+		this.skipTop = skipTop;
+		this.skipBottom = skipBottom;
 	}
 
 	public function body(context:BuildContext):ViewRoot {
@@ -2704,9 +3032,55 @@ private class TerminalGridView implements View {
 			node.cachePolicy = CachePolicy.None;
 			node.layout.placer = pane.gridPlacer;
 			var rowCount = visibleRows;
+			var sTop = skipTop;
+			var sBot = skipBottom;
 			var p = pane;
 			node.onPaint(function(canvas:Canvas, geometry) {
-				p.paintGrid(canvas, geometry.width, rowCount);
+				p.paintGrid(canvas, geometry.width, rowCount, sTop, sBot);
+			}, cacheKey);
+			return node;
+		});
+	}
+}
+
+/** Clipped sliding-band canvas for TUI smooth scroll interpolation, placed by TerminalBandPlacer. */
+@:access(ui.TerminalPane)
+private class TerminalBandView implements View {
+	final pane:TerminalPane;
+	final bandTop:Int;
+	final bandBottom:Int;
+	final edgeCount:Int;
+	final edgeSide:Int;
+	final canvasHeight:Float;
+	final cacheKey:String;
+
+	public function new(pane:TerminalPane, bandTop:Int, bandBottom:Int, edgeCount:Int, edgeSide:Int, canvasHeight:Float, cacheKey:String) {
+		this.pane = pane;
+		this.bandTop = bandTop;
+		this.bandBottom = bandBottom;
+		this.edgeCount = edgeCount;
+		this.edgeSide = edgeSide;
+		this.canvasHeight = canvasHeight;
+		this.cacheKey = cacheKey;
+	}
+
+	public function body(context:BuildContext):ViewRoot {
+		return context.withScope(new haxeon.ui.core.Key("terminal-band"), () -> {
+			var style = new LayoutStyle();
+			style.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
+			style.width = LayoutAxis.grow();
+			style.height = LayoutAxis.fixed(canvasHeight);
+			var node = context.createNode(context.rootId("terminal-band"), haxeon.ui.LayoutNode.LayoutVisualKind.Custom, style);
+			node.hitTestSelf = false;
+			node.cachePolicy = CachePolicy.None;
+			node.layout.placer = pane.bandPlacer;
+			var bTop = bandTop;
+			var bBot = bandBottom;
+			var edges = edgeCount;
+			var side = edgeSide;
+			var p = pane;
+			node.onPaint(function(canvas:Canvas, geometry) {
+				p.paintBand(canvas, geometry.width, bTop, bBot, edges, side);
 			}, cacheKey);
 			return node;
 		});

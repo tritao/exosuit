@@ -1224,7 +1224,10 @@ int terminal_emulator_alternate_screen(terminal_emulator_t* emulator) {
 
 uint64_t terminal_emulator_row_id(terminal_emulator_t* emulator, int row) {
   terminal_t* terminal = (terminal_t*)emulator;
-  if (!terminal || terminal->closed || row < 0 || row >= terminal->rows)
+  if (!terminal || terminal->closed || row < 0)
+    return 0;
+  int limit = terminal->rows + (current_scrollback(terminal) > 0 ? 1 : 0);
+  if (row >= limit)
     return 0;
   return tsm_screen_get_row_id(terminal->screen, (unsigned int)row);
 }
@@ -1272,7 +1275,7 @@ int terminal_emulator_for_each_cell(terminal_emulator_t* emulator,
   if (!terminal || terminal->closed || !callback)
     return 0;
   terminal_cell_context_t context = { terminal, callback, user_data, 0 };
-  tsm_screen_draw(terminal->screen, emit_cell, &context);
+  tsm_screen_draw_with_peek(terminal->screen, 1, emit_cell, &context);
   return !context.failed;
 }
 

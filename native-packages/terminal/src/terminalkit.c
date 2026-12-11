@@ -10,7 +10,7 @@
 
 struct terminalkit_handle {
     terminal_emulator_t *emulator;
-    int columns, rows, snapshot_valid, snapshot_failed, dirty;
+    int columns, rows, has_peek_row, snapshot_valid, snapshot_failed, dirty;
     terminalkit_cell *cells;
     uint64_t *row_ids;
     uint64_t *row_hashes;
@@ -50,20 +50,23 @@ static void emit_reply(const char *bytes, int length, void *user_data) {
 }
 
 static int allocate_grid(terminalkit_handle *kit, int columns, int rows) {
-    if (columns < 1 || rows < 1 || (size_t)columns > SIZE_MAX / (size_t)rows ||
-        (size_t)columns * (size_t)rows > SIZE_MAX / sizeof(terminalkit_cell))
+    if (columns < 1 || rows < 1 || rows >= INT_MAX)
         return 0;
-    terminalkit_cell *cells = calloc((size_t)columns * (size_t)rows, sizeof(*cells));
-    uint64_t *ids = calloc((size_t)rows, sizeof(*ids));
-    uint64_t *hashes = calloc((size_t)rows, sizeof(*hashes));
-    uint8_t *changed = calloc((size_t)rows, 1);
+    size_t row_slots = (size_t)rows + 1;
+    if ((size_t)columns > SIZE_MAX / row_slots ||
+        (size_t)columns * row_slots > SIZE_MAX / sizeof(terminalkit_cell))
+        return 0;
+    terminalkit_cell *cells = calloc((size_t)columns * row_slots, sizeof(*cells));
+    uint64_t *ids = calloc(row_slots, sizeof(*ids));
+    uint64_t *hashes = calloc(row_slots, sizeof(*hashes));
+    uint8_t *changed = calloc(row_slots, 1);
     if (!cells || !ids || !hashes || !changed) {
         free(cells); free(ids); free(hashes); free(changed);
         return 0;
     }
     free(kit->cells); free(kit->row_ids); free(kit->row_hashes); free(kit->changed);
     kit->cells = cells; kit->row_ids = ids; kit->row_hashes = hashes; kit->changed = changed;
-    kit->columns = columns; kit->rows = rows; kit->snapshot_valid = 0; kit->dirty = 1;
+    kit->columns = columns; kit->rows = rows; kit->has_peek_row = 0; kit->snapshot_valid = 0; kit->dirty = 1;
     return 1;
 }
 
@@ -395,7 +398,7 @@ void terminalkit_modes(terminalkit_handle *kit, int *cursor_keys, int *keypad,
 static void collect_cell(int row, int column, int width, uint64_t style,
     const char *text, int length, void *user_data) {
     terminalkit_handle *kit = user_data;
-    if (row < 0 || row >= kit->rows || column < 0 || column >= kit->columns || length < 0)
+    if (row < 0 || row >= kit->rows + kit->has_peek_row || column < 0 || column >= kit->columns || length < 0)
         return;
     if ((size_t)length > SIZE_MAX - kit->text_size) { kit->snapshot_failed = 1; return; }
     size_t needed = kit->text_size + (size_t)length;
@@ -428,17 +431,24 @@ static uint64_t hash_bytes(uint64_t hash, const void *data, size_t size) {
 int terminalkit_snapshot(terminalkit_handle *kit) {
     if (!kit) return -1;
     if (kit->snapshot_valid && !kit->dirty) {
-        memset(kit->changed, 0, (size_t)kit->rows);
+        memset(kit->changed, 0, (size_t)(kit->rows + 1));
         return 0;
     }
+    int sb_current = 0;
+    terminal_emulator_scrollback(kit->emulator, -1, &sb_current, NULL);
+    int had_peek = kit->has_peek_row;
+    int next_peek = sb_current > 0 ? 1 : 0;
+    kit->has_peek_row = next_peek;
+    int total_rows = kit->rows + next_peek;
     kit->text_size = 0; kit->snapshot_failed = 0;
-    memset(kit->cells, 0, (size_t)kit->columns * kit->rows * sizeof(*kit->cells));
+    memset(kit->cells, 0, (size_t)kit->columns * (size_t)total_rows * sizeof(*kit->cells));
     if (!terminal_emulator_for_each_cell(kit->emulator, collect_cell, kit) || kit->snapshot_failed) {
+        kit->has_peek_row = 0;
         kit->snapshot_valid = 0;
         return -1;
     }
     int count = 0;
-    for (int row = 0; row < kit->rows; ++row) {
+    for (int row = 0; row < total_rows; ++row) {
         uint64_t hash = UINT64_C(14695981039346656037);
         for (int col = 0; col < kit->columns; ++col) {
             const terminalkit_cell *cell = &kit->cells[(size_t)row * kit->columns + col];
@@ -448,30 +458,36 @@ int terminalkit_snapshot(terminalkit_handle *kit) {
             if (cell->text_length)
                 hash = hash_bytes(hash, kit->text + cell->text_offset, cell->text_length);
         }
-        kit->changed[row] = !kit->snapshot_valid || kit->row_hashes[row] != hash;
-        if (kit->changed[row]) ++count;
+        int row_was_valid = kit->snapshot_valid && (row < kit->rows || had_peek);
+        kit->changed[row] = !row_was_valid || kit->row_hashes[row] != hash;
+        if (row < kit->rows && kit->changed[row]) ++count;
         kit->row_hashes[row] = hash;
         kit->row_ids[row] = terminal_emulator_row_id(kit->emulator, row);
     }
+    if (!next_peek) {
+        kit->changed[kit->rows] = 0;
+        kit->row_hashes[kit->rows] = 0;
+        kit->row_ids[kit->rows] = 0;
+    }
     kit->snapshot_valid = 1;
     kit->dirty = 0;
-    return count;
+    return count == 0 && (had_peek != next_peek || (next_peek && kit->changed[kit->rows])) ? 1 : count;
 }
 int terminalkit_row_changed(terminalkit_handle *kit, int row) {
-    return kit && row >= 0 && row < kit->rows && kit->changed[row];
+    return kit && row >= 0 && row < kit->rows + kit->has_peek_row && kit->changed[row];
 }
 uint64_t terminalkit_row_id(terminalkit_handle *kit, int row) {
-    return kit && row >= 0 && row < kit->rows ? kit->row_ids[row] : 0;
+    return kit && row >= 0 && row < kit->rows + kit->has_peek_row ? kit->row_ids[row] : 0;
 }
 uint64_t terminalkit_row_hash(terminalkit_handle *kit, int row) {
-    return kit && kit->snapshot_valid && row >= 0 && row < kit->rows ? kit->row_hashes[row] : 0;
+    return kit && kit->snapshot_valid && row >= 0 && row < kit->rows + kit->has_peek_row ? kit->row_hashes[row] : 0;
 }
 const terminalkit_cell *terminalkit_cells(terminalkit_handle *kit) { return kit ? kit->cells : NULL; }
 const uint8_t *terminalkit_text(terminalkit_handle *kit) { return kit ? kit->text : NULL; }
 uint64_t terminalkit_text_size(terminalkit_handle *kit) { return kit ? kit->text_size : 0; }
 int terminalkit_row_text_copy(terminalkit_handle *kit, int row,
     uint8_t *buffer, uint32_t *inout_size) {
-    if (!kit || !inout_size || row < 0 || row >= kit->rows || !kit->snapshot_valid)
+    if (!kit || !inout_size || row < 0 || row >= kit->rows + kit->has_peek_row || !kit->snapshot_valid)
         return -1;
     uint64_t needed = 0;
     for (int col = 0; col < kit->columns; ++col) {
@@ -503,7 +519,7 @@ static void write_u64(uint8_t *buffer, uint64_t value) {
 }
 int terminalkit_row_cells_copy(terminalkit_handle *kit, int row,
     uint8_t *buffer, uint32_t *inout_size) {
-    if (!kit || !inout_size || row < 0 || row >= kit->rows || !kit->snapshot_valid)
+    if (!kit || !inout_size || row < 0 || row >= kit->rows + kit->has_peek_row || !kit->snapshot_valid)
         return -1;
     uint64_t needed = (uint64_t)kit->columns * 16;
     for (int col = 0; col < kit->columns; ++col)

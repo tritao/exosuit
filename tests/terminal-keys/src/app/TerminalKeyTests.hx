@@ -153,6 +153,150 @@ class TerminalKeyTests {
 		require(backend.replies == "hello" && backend.writes == 1,
 			"Normal paste wrote " + backend.writes + " times (" + show(backend.replies) + ")");
 		fixture.dispose();
+		runSmoothScrollAndTuiRelocation(fonts);
+	}
+
+	/** Verifies direct +1 peek smooth scrollback, rowHash TUI relocation, touchpad notch accumulation, and TUI band glide. */
+	static function runSmoothScrollAndTuiRelocation(fonts:haxeon.ui.FontCollection):Void {
+		// 1. Direct +1 peek smooth scrollback at arbitrary depth (including > 256 lines).
+		var sbBackend = new RecordingBackend();
+		var sbEmu = terminalkit.Emulator.open(80, 20, 1000);
+		var lines = new StringBuf();
+		for (i in 0...400) lines.add('scroll-row-$i\r\n');
+		sbEmu.feedString(lines.toString());
+		var sbFix = new Fixture(new TerminalSession(sbBackend, sbEmu), fonts);
+		var sbPane = sbFix.pane;
+		sbPane.poll();
+		var rh = sbPane.rowHeight;
+		require(sbPane.scrollTotal >= 350, "Expected >= 350 scrollback lines, got " + sbPane.scrollTotal);
+		// Jump deep into scrollback (300 rows + half a row): bottomPeekRow must come directly from libtsm, no snapping.
+		var deepPx = 300.0 * rh + Math.floor(rh * 0.5);
+		sbPane.applyScrollPx(deepPx);
+		sbPane.poll();
+		sbFix.submit();
+		var peekRow = sbPane.bottomPeekRow;
+		if (!sbPane.hasBottomPeek || peekRow == null) throw "Expected live bottomPeekRow at deep scrollback";
+		require(sbPane.subRowOffsetY < 0.0 && sbPane.subRowOffsetY > -rh, "Expected fractional subRowOffsetY, got " + sbPane.subRowOffsetY);
+		// Scroll down 1 line (300 -> 299): bottomPeekRow must move into the last visible row (layout reused!).
+		var peekSerialBefore = peekRow.serial;
+		sbPane.applyScrollPx(299.0 * rh + Math.floor(rh * 0.5));
+		sbPane.poll();
+		sbFix.submit();
+		require(sbPane.renderedRows[sbPane.renderedRows.length - 1].serial == peekSerialBefore,
+			"Expected bottomPeekRow layout to relocate into last row on scroll down");
+		// Return to live bottom: bottomPeekRow cleared cleanly.
+		sbPane.applyScrollPx(0.0);
+		sbPane.poll();
+		sbFix.submit();
+		require(!sbPane.hasBottomPeek && sbPane.subRowOffsetY == 0.0, "Expected live bottom state after returning to 0");
+		sbFix.dispose();
+
+		// 2. Fullscreen mouse-tracking TUI (Claude Code pattern): in-place ANSI redraw + rowHash relocation + band glide.
+		var tuiBackend = new RecordingBackend();
+		var tuiEmu = terminalkit.Emulator.open(80, 20, 100);
+		tuiEmu.feedString("\x1b[?1049h\x1b[?1000h\x1b[?1006h");
+		var tuiFix = new Fixture(new TerminalSession(tuiBackend, tuiEmu), fonts);
+		var tuiPane = tuiFix.pane;
+		var rows = tuiEmu.rows();
+		require(rows >= 14, "Expected >= 14 rows in fixture, got " + rows);
+		function drawTui(offset:Int):Void {
+			var buf = new StringBuf();
+			buf.add("\x1b[1;1H\x1b[2KPINNED-HEADER");
+			for (r in 1...(rows - 3)) {
+				buf.add('\x1b[${r + 1};1H\x1b[2Kcontent-line-${r + offset}');
+			}
+			for (r in (rows - 3)...rows) {
+				buf.add('\x1b[${r + 1};1H\x1b[2KPINNED-FOOTER-$r');
+			}
+			tuiEmu.feedString(buf.toString());
+			tuiPane.poll();
+		}
+		drawTui(100);
+		// Record serials of interior rows 1..(rows-4) before shifting in-place by +3 (wheel UP).
+		var beforeSerials = [for (r in 0...rows) tuiPane.renderedRows[r].serial];
+		// Simulate 4 fractional touchpad events (-10 px each = -40 px = 1 wheel notch UP).
+		tuiBackend.replies = "";
+		for (_ in 0...4) tuiFix.scroll(100.0, 100.0, 0.0, -10.0);
+		require(tuiBackend.writes == 1 && tuiBackend.replies.indexOf("\x1b[<64;") == 0,
+			"Expected 1 accumulated mouse wheel UP click, got writes=" + tuiBackend.writes + " replies=" + show(tuiBackend.replies));
+		// Now Claude Code redraws rows 1..(rows-4) shifted DOWN by 3 lines (in-place overwrite, same libtsm line->ids!).
+		drawTui(97);
+		var reused = 0;
+		for (r in 4...(rows - 3)) {
+			if (tuiPane.renderedRows[r].serial == beforeSerials[r - 3]) reused++;
+		}
+		var expectedMoved = (rows - 3) - 4;
+		require(reused == expectedMoved, 'Expected all $expectedMoved shifted TUI rows reused via rowHash, got $reused');
+		require(tuiPane.tuiBandActive(), 'Expected TUI band-shift smooth animation to activate (count=$rows vis=${tuiPane.visibleRowCount} dir=${tuiPane.lastMouseWheelDir} off=${tuiPane.tuiBandOffsetY} top=${tuiPane.tuiBandTop} bot=${tuiPane.tuiBandBottom} edges=${tuiPane.tuiEdgeCount} mouse=${tuiEmu.mouseMode()} sb=${tuiPane.renderedScrollback})');
+		require(tuiPane.tuiBandTop == 1 && tuiPane.tuiBandBottom == rows - 4 && tuiPane.tuiEdgeCount == 3,
+			'Unexpected TUI band bounds: top=${tuiPane.tuiBandTop} bottom=${tuiPane.tuiBandBottom} edges=${tuiPane.tuiEdgeCount}');
+		tuiFix.submit();
+		// Advance band animation to completion and verify smooth decay + clean collapse.
+		var initialOff = tuiPane.tuiBandOffsetY;
+		require(initialOff < -2.0 * tuiPane.rowHeight, "Expected initial band offset near -3 rows, got " + initialOff);
+		var stillGoing = tuiPane.tuiBandAnimation.advance(0.016);
+		require(stillGoing && tuiPane.tuiBandOffsetY > initialOff && tuiPane.tuiBandOffsetY < 0.0,
+			"Expected smooth partial decay after 16ms, got " + tuiPane.tuiBandOffsetY);
+		tuiFix.submit();
+		// Advance to settle.
+		for (_ in 0...20) if (!tuiPane.tuiBandAnimation.advance(0.016)) break;
+		tuiFix.submit();
+		require(!tuiPane.tuiBandActive() && tuiPane.tuiBandOffsetY == 0.0, "Expected TUI band animation to settle to 0");
+
+		// 3. Duplicate non-empty divider lines (FIFO rowHash), chained scrolls past MAX_TUI_EDGE_ROWS (12), and reversal.
+		function drawDupTui(offset:Int):Void {
+			var buf = new StringBuf();
+			buf.add("\x1b[1;1H\x1b[2KPINNED-HEADER");
+			for (r in 1...(rows - 3)) {
+				var lineNum = r + offset;
+				var text = (lineNum % 3 == 0) ? "--------" : 'dup-line-$lineNum';
+				buf.add('\x1b[${r + 1};1H\x1b[2K$text');
+			}
+			for (r in (rows - 3)...rows) {
+				buf.add('\x1b[${r + 1};1H\x1b[2KPINNED-FOOTER-$r');
+			}
+			tuiEmu.feedString(buf.toString());
+			tuiPane.poll();
+		}
+		drawDupTui(200);
+		// Five rapid chained wheel-UP shifts of 3 rows each (15 total > MAX_TUI_EDGE_ROWS = 12).
+		var curOff = 200;
+		for (step in 0...5) {
+			tuiFix.scroll(100.0, 100.0, 0.0, -40.0);
+			curOff -= 3;
+			drawDupTui(curOff);
+			require(tuiPane.tuiBandActive(), 'Expected chained duplicate-line band shift to stay active on step $step');
+			tuiPane.tuiBandAnimation.advance(0.008);
+			tuiFix.submit();
+		}
+		require(tuiPane.tuiEdgeCount == 12 && tuiPane.tuiBandEdgeSide == 1,
+			'Expected clamped 12 edge rows on +1 side, got count=${tuiPane.tuiEdgeCount} side=${tuiPane.tuiBandEdgeSide}');
+		// Reverse direction mid-glide (wheel DOWN, content shifts UP by -3): must cleanly flip to edgeSide == -1.
+		tuiFix.scroll(100.0, 100.0, 0.0, 40.0);
+		curOff += 3;
+		drawDupTui(curOff);
+		require(tuiPane.tuiBandActive() && tuiPane.tuiBandEdgeSide == -1 && tuiPane.tuiEdgeCount == 3 && tuiPane.tuiBandOffsetY > 0.0,
+			'Expected clean mid-glide reversal to edgeSide=-1, got side=${tuiPane.tuiBandEdgeSide} edges=${tuiPane.tuiEdgeCount} off=${tuiPane.tuiBandOffsetY}');
+		tuiFix.submit();
+		tuiFix.dispose();
+
+		// 4. Alternate Scroll mode (CSI ? 1007 h without mouse tracking: less / man / git log) forwards arrow keys.
+		var altBackend = new RecordingBackend();
+		var altEmu = terminalkit.Emulator.open(80, 20, 100);
+		altEmu.feedString("\x1b[?1049h\x1b[?1007h");
+		var altFix = new Fixture(new TerminalSession(altBackend, altEmu), fonts);
+		require(altEmu.mouseMode() == 0 && altEmu.alternateScreen(), "Expected alt-screen with mouseMode=0");
+		altBackend.replies = "";
+		altBackend.writes = 0;
+		altFix.scroll(100.0, 100.0, 0.0, -40.0);
+		require(altBackend.writes == 1 && (altBackend.replies == "\x1b[A" || altBackend.replies == "\x1bOA"),
+			"Expected Alternate Scroll UP arrow, got writes=" + altBackend.writes + " replies=" + show(altBackend.replies));
+		altBackend.replies = "";
+		altBackend.writes = 0;
+		altFix.scroll(100.0, 100.0, 0.0, 40.0);
+		require(altBackend.writes == 1 && (altBackend.replies == "\x1b[B" || altBackend.replies == "\x1bOB"),
+			"Expected Alternate Scroll DOWN arrow, got writes=" + altBackend.writes + " replies=" + show(altBackend.replies));
+		altFix.dispose();
 	}
 
 	static function find(name:String):Null<String> {
@@ -239,13 +383,14 @@ class TerminalKeyTests {
 private class Fixture {
 	final context:UiContext;
 	final tab:ui.UiTerminalTab;
+	final view:ui.TerminalTabView;
 	public final pane:ui.TerminalPane;
 
 	public function new(session:TerminalSession, fonts:haxeon.ui.FontCollection) {
 		context = new UiContext(null, fonts);
 		pane = new ui.TerminalPane(session, function() {}, new ui.TerminalPalette(true), fonts);
 		tab = new ui.UiTerminalTab("keys", "Terminal", "/", pane);
-		var view = new ui.TerminalTabView(tab, function() {}, function(_, _) {}, null,
+		view = new ui.TerminalTabView(tab, function() {}, function(_, _) {}, null,
 			function(id) return ui.TerminalShortcutPolicy.allows(id, []));
 		// The pane learns its size while the first frame is laid out and asks for more, as the app does (size, then focus); the
 		// retention check (HAXEON_UI_VERIFY_RETENTION) compares settled frames only.
@@ -258,6 +403,10 @@ private class Fixture {
 	}
 
 	public function key(key:UiKey, modifiers:UiModifier, ?kind:String):Void context.key(kind == null ? UiEventKind.KeyDown : kind, key, modifiers);
+
+	public function scroll(x:Float, y:Float, dx:Float, dy:Float):Void context.scroll(x, y, dx, dy);
+
+	public function submit():Void context.submit(view, new LayoutFrame(640, 400));
 
 	public function dispose():Void {
 		tab.dispose();

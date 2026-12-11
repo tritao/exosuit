@@ -677,6 +677,35 @@ int main(void) {
     terminalkit_snapshot(restored);
     REQUIRE(strstr((const char*)terminalkit_text(restored), "live") != NULL);
     terminalkit_close(restored);
+    /* Direct +1 bottom peek row when scrolled into scrollback (and absent at live bottom). */
+    terminalkit_handle *peek = NULL;
+    REQUIRE(terminalkit_open(20, 4, 20, "xterm-256color", &peek));
+    REQUIRE(feed(peek, "L0\r\nL1\r\nL2\r\nL3\r\nL4\r\nL5\r\nL6\r\nL7\r\nL8\r\nL9") >= 0);
+    REQUIRE(terminalkit_snapshot(peek) > 0);
+    REQUIRE(terminalkit_row_id(peek, 4) == 0 && terminalkit_row_hash(peek, 4) == 0);
+    uint64_t live_bot_id = terminalkit_row_id(peek, 3);
+    uint64_t live_bot_hash = terminalkit_row_hash(peek, 3);
+    int peek_cur = 0, peek_tot = 0;
+    terminalkit_scrollback(peek, 1, &peek_cur, &peek_tot);
+    REQUIRE(peek_cur == 1 && peek_tot == 6);
+    REQUIRE(terminalkit_snapshot(peek) > 0);
+    REQUIRE(terminalkit_row_id(peek, 4) == live_bot_id && terminalkit_row_hash(peek, 4) == live_bot_hash);
+    uint8_t peek_buf[64];
+    uint32_t peek_len = sizeof(peek_buf);
+    REQUIRE(terminalkit_row_text_copy(peek, 4, peek_buf, &peek_len) == 0);
+    REQUIRE(peek_len >= 2 && peek_buf[0] == 'L' && peek_buf[1] == '9');
+    /* Deep scrollback (> rows): peek row is the next scrollback line below the viewport. */
+    terminalkit_scrollback(peek, 5, &peek_cur, &peek_tot);
+    REQUIRE(peek_cur == 5);
+    REQUIRE(terminalkit_snapshot(peek) > 0);
+    peek_len = sizeof(peek_buf);
+    REQUIRE(terminalkit_row_text_copy(peek, 4, peek_buf, &peek_len) == 0);
+    REQUIRE(peek_len >= 2 && peek_buf[0] == 'L' && peek_buf[1] == '5');
+    terminalkit_scrollback(peek, 0, &peek_cur, &peek_tot);
+    REQUIRE(terminalkit_snapshot(peek) > 0);
+    REQUIRE(terminalkit_row_id(peek, 4) == 0 && terminalkit_row_hash(peek, 4) == 0);
+    terminalkit_close(peek);
+
     terminalkit_close(kit);
     free(checkpoint);
     return 0;
