@@ -46,7 +46,8 @@ def main() -> int:
             reserve.bind(("127.0.0.1", 0))
             port = reserve.getsockname()[1]
         environment.update(EXOSUIT_PROJECT_ROOT=str(root), EXOSUIT_HAXEON_CLI_PYTHON=sys.executable,
-                           EXOSUIT_DEVTOOLS_PROFILER_PORT=str(port), HAXEON_HOME=str(home), HAXEON_ROOT=str(home))
+                           EXOSUIT_DEVTOOLS_PROFILER_PORT=str(port), HAXEON_HOME=str(home), HAXEON_ROOT=str(home),
+                           HL_GC_CONCURRENT_MARK=os.environ.get("HL_GC_CONCURRENT_MARK") or "1")
         libraries += [home / "out", vm_dir(home)]
         libraries += sorted(p for p in (root / "graphical/build/host/native").iterdir() if p.is_dir())
         environment[variable] = os.pathsep.join([*(str(p) for p in libraries), os.environ.get(variable, "")])

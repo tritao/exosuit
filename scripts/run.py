@@ -134,9 +134,13 @@ def main() -> int:
             "NKUI_DUMP_ON_TEXT_LAYOUT_FAILURE": os.environ.get("EXOSUIT_DEV_CORE_DUMPS", "1"),
         }
         environment.update(_windows_npm_codex_environment())
+        app_gc_environment = {
+            # Enable concurrent GC marking at VM startup for the desktop UI (overridable via HL_GC_CONCURRENT_MARK=0).
+            "HL_GC_CONCURRENT_MARK": os.environ.get("HL_GC_CONCURRENT_MARK") or "1",
+        }
         _enable_core_dumps()
         if launch_plan is None:
-            return run_cli(root_dir, arguments, environment)
+            return run_cli(root_dir, arguments, {**environment, **app_gc_environment})
         launch_plan.unlink(missing_ok=True)
         # The app gets the environment without the MSVC developer variables the CLI is given (with_msvc_environment).
         command, environment = cli_command(root_dir, arguments, environment, msvc=False)
@@ -149,7 +153,7 @@ def main() -> int:
             return agent_status
         if status != 0:
             return status
-        return _launch(json.loads(launch_plan.read_text(encoding="utf-8")), environment)
+        return _launch(json.loads(launch_plan.read_text(encoding="utf-8")), {**environment, **app_gc_environment})
     except OSError as error:
         print(f"Unable to run the Haxeon CLI: {error}", file=sys.stderr)
         return 127

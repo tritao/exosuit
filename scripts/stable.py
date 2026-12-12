@@ -298,6 +298,7 @@ def launch(arguments: list[str]) -> int:
             "EXOSUIT_PROJECT_ROOT": str(ROOT),
             "HAXEON_HOME": str(bundle / "haxeon"),
             "HAXEON_ROOT": str(bundle / "haxeon"),
+            "HL_GC_CONCURRENT_MARK": os.environ.get("HL_GC_CONCURRENT_MARK") or "1",
         }
     )
     # The process environment pins the server to this exact snapshot.
