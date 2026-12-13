@@ -46,8 +46,13 @@ class NewWindow {
 			#if wasm
 			return "A Wasm module cannot start another window";
 			#else
-			var child = process.ChildProcesses.startDetached(new std.process.Command(Sys.executablePath())
-				.args(arguments(program, key, Sys.getEnv(LIVE_MODULE_VARIABLE), Sys.getEnv(LIVE_ENTRY_VARIABLE), paths))
+			var executable = Sys.executablePath();
+			var launchArgs = arguments(program, key, Sys.getEnv(LIVE_MODULE_VARIABLE), Sys.getEnv(LIVE_ENTRY_VARIABLE), paths);
+			var executableName = haxe.io.Path.withoutDirectory(executable).toLowerCase();
+			if (executableName == "hl" || executableName == "hl.exe")
+				launchArgs.unshift("--gc-concurrent-mark");
+			var child = process.ChildProcesses.startDetached(new std.process.Command(executable)
+				.args(launchArgs)
 				.directory(Sys.getCwd()).env("EXOSUIT_TERMINAL_CLIENT_KEY", ""));
 			child.close();
 			slowestOpen = Math.max(slowestOpen, Sys.time() - began);

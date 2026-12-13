@@ -114,6 +114,7 @@ class ExohostDaemon {
 		};
 		if (lock == null)
 			return 0; // Another exohost owns this home; starting one is always safe to repeat.
+		configureCollector();
 		var code = 0;
 		try {
 			var daemon = new ExohostDaemon(login);
@@ -127,6 +128,15 @@ class ExohostDaemon {
 		try FileSystem.deleteFile(Path.join([home, "daemon.json"])) catch (_:Dynamic) {}
 		lock.release();
 		return code;
+	}
+
+	static function configureCollector():Void {
+		#if hl
+		if (Sys.getEnv("HL_GC_MIN_TRIGGER") == null)
+			std.memory.Collector.setMinimumTriggerBytes(haxe.Int64.ofInt(8 * 1024 * 1024));
+		if (Sys.getEnv("HL_GC_LIVE_RATIO") == null && Sys.getEnv("HL_GC_MARK_THRESHOLD") == null)
+			std.memory.Collector.setLiveTriggerRatio(0.50);
+		#end
 	}
 
 	function new(login:Bool) {

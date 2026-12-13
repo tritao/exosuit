@@ -67,6 +67,7 @@ class AgentMain {
 				Sys.exit(2);
 				return;
 			}
+		configureCollector();
 		var runtime = Runtime.start(), hub = new NativeRpcHub(runtime.events);
 		var report = new ExohostServiceLink(hub);
 		var code = 0;
@@ -89,6 +90,15 @@ class AgentMain {
 		hub.dispose();
 		runtime.dispose();
 		Sys.exit(code);
+	}
+
+	static function configureCollector():Void {
+		#if hl
+		if (Sys.getEnv("HL_GC_MIN_TRIGGER") == null)
+			std.memory.Collector.setMinimumTriggerBytes(haxe.Int64.ofInt(16 * 1024 * 1024));
+		if (Sys.getEnv("HL_GC_LIVE_RATIO") == null && Sys.getEnv("HL_GC_MARK_THRESHOLD") == null)
+			std.memory.Collector.setLiveTriggerRatio(0.50);
+		#end
 	}
 
 	static function parse(args:Array<String>):ServiceTarget {

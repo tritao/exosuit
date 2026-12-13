@@ -73,6 +73,7 @@ class TerminalHostMain {
 
 	public static function run(args:Array<String>):Int {
 		if (args.length != 1) return 2;
+		configureCollector();
 		var directory = args[0];
 		var logPath = Path.join([directory, "host.log"]);
 		try {
@@ -81,6 +82,15 @@ class TerminalHostMain {
 			log(logPath, "host failed: " + Std.string(failure));
 			return 1;
 		}
+	}
+
+	static function configureCollector():Void {
+		#if hl
+		if (Sys.getEnv("HL_GC_MIN_TRIGGER") == null)
+			std.memory.Collector.setMinimumTriggerBytes(haxe.Int64.ofInt(16 * 1024 * 1024));
+		if (Sys.getEnv("HL_GC_LIVE_RATIO") == null && Sys.getEnv("HL_GC_MARK_THRESHOLD") == null)
+			std.memory.Collector.setLiveTriggerRatio(0.50);
+		#end
 	}
 
 	static function log(path:String, message:String):Void {
@@ -184,26 +194,30 @@ class TerminalHostMain {
 
 		/**
 			Writes the last screen to its file, while the folder is this host's (after Restart Terminal a newer host's
-			`host.json` is there, and the screen in the folder is that one's). Returns false when it could not be written.
+			`host.json` is there, and the screen in the folder is that one's). Records whether the final post-exit screen
+			was saved in `screenSaved`, and returns true when the export was 4 MiB or larger so the caller can collect
+			after this frame returns without pinning `last` or `encoded` on the stack.
 		**/
 		function saveScreen():Bool {
 			screenDirty = false;
-			if (!ownsFolder()) return true;
+			if (!ownsFolder()) {
+				if (exited) screenSaved = true;
+				return false;
+			}
 			try {
 				var last:Array<Bytes> = [];
 				current(last);
 				var encoded = TerminalHostProtocol.encodeScreen(last);
 				core.LocalFiles.writeAtomicBytes(screenPath, encoded);
 				screenSaveAt = Sys.time() + Math.max(TerminalHostProtocol.SCREEN_SAVE_SECONDS, encoded.length / 1048576.0);
+				if (exited) screenSaved = true;
 				// The export is native memory HashLink's collector does not count (docs/haxeon-compiler-bugs.md): without a
 				// collection a host that saves a long history every half minute grows until other allocation starts one.
-				#if hl
-				if (encoded.length >= 4194304) hl.Gc.major();
-				#end
-				return true;
+				return encoded.length >= 4194304;
 			} catch (failure:Dynamic) {
 				log(logPath, "the last screen could not be written: " + Std.string(failure));
 				screenSaveAt = Sys.time() + TerminalHostProtocol.SCREEN_SAVE_SECONDS;
+				if (exited) screenSaved = false;
 				return false;
 			}
 		}
@@ -397,11 +411,11 @@ class TerminalHostMain {
 				}
 				if (exited) {
 					// Kept before the service hears of the end: it shows an ended terminal from this file.
-					screenSaved = saveScreen();
+					if (saveScreen()) std.memory.Collector.collectFully();
 					if (owner != null) outgoing.push(TerminalHostProtocol.number(TerminalHostProtocol.EXITED, exitCode));
 				}
 			}
-			if (!exited && screenDirty && now >= screenSaveAt) saveScreen();
+			if (!exited && screenDirty && now >= screenSaveAt && saveScreen()) std.memory.Collector.collectFully();
 			if (service != null && outgoing.length > 0) {
 				var sent = false;
 				while (outgoing.length > 0 && (unacknowledged == 0
@@ -423,7 +437,7 @@ class TerminalHostMain {
 			// The program ended and no service is attached to hear of it: the next service reads its last screen and exit code
 			// from the file (TerminalHosts.adopt), and the host is done. It waits on only while the file cannot be written.
 			if (exited && owner == null && !ending && waiting.length == 0 && (everAttached || now - startedAt >= 30)) {
-				if (!screenSaved && now >= screenSaveAt) screenSaved = saveScreen();
+				if (!screenSaved && now >= screenSaveAt) saveScreen();
 				if (screenSaved) {
 					log(logPath, "the program ended with no service attached: its last screen and exit code are in " + TerminalHostProtocol.SCREEN_FILE);
 					ending = true;

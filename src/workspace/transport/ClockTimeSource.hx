@@ -9,7 +9,7 @@ import std.time.TimeSource;
  * `milliseconds` turns an RPC deadline back into a reading of that clock.
  */
 class ClockTimeSource implements TimeSource {
-	static final origin:Instant = Instant.now();
+	static final origin:Instant = Instant.zero();
 
 	final clock:Void->Float;
 

@@ -46,13 +46,12 @@ def main() -> int:
             reserve.bind(("127.0.0.1", 0))
             port = reserve.getsockname()[1]
         environment.update(EXOSUIT_PROJECT_ROOT=str(root), EXOSUIT_HAXEON_CLI_PYTHON=sys.executable,
-                           EXOSUIT_DEVTOOLS_PROFILER_PORT=str(port), HAXEON_HOME=str(home), HAXEON_ROOT=str(home),
-                           HL_GC_CONCURRENT_MARK=os.environ.get("HL_GC_CONCURRENT_MARK") or "1")
+                           EXOSUIT_DEVTOOLS_PROFILER_PORT=str(port), HAXEON_HOME=str(home), HAXEON_ROOT=str(home))
         libraries += [home / "out", vm_dir(home)]
         libraries += sorted(p for p in (root / "graphical/build/host/native").iterdir() if p.is_dir())
         environment[variable] = os.pathsep.join([*(str(p) for p in libraries), os.environ.get(variable, "")])
         arguments = [arg for arg in sys.argv[1:] if arg != "--launch-exosuit"]
-        return subprocess.run([str(hl(home)), "--diagnostics", str(port),
+        return subprocess.run([str(hl(home)), "--gc-concurrent-mark", "--diagnostics", str(port),
                                str(root / "graphical/build/host/main.hl"), "--open-devtools", *arguments],
                               cwd=root, env=dict(os.environ, **environment)).returncode
     if any(arg.startswith(("--profiler-port=", "--profile-capture=")) for arg in sys.argv[1:]):
@@ -61,7 +60,7 @@ def main() -> int:
         build_bridge(root, home, bridge)
         environment.update(HAXEON_DEVTOOLS_BRIDGE=str(bridge), HAXEON_DEVTOOLS_RUNTIME=str(hl(home)))
         environment["HAXEON_DEVTOOLS_PROFILER_TOOL"] = str(vm_dir(home) / ("hlprof-live" + suffix))
-    return run_cli(root, ["run", "--project", str(root / "devtools/haxeon.json"), "--", *sys.argv[1:]], environment)
+    return run_cli(root, ["run", "--gc-concurrent-mark", "--project", str(root / "devtools/haxeon.json"), "--", *sys.argv[1:]], environment)
 
 
 if __name__ == "__main__":

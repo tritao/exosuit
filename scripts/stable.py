@@ -215,6 +215,7 @@ def save() -> Path:
             "platform": STABLE_ROOT.name,
             "revision": revision(),
             "createdAt": datetime.now(timezone.utc).isoformat(),
+            "gcConcurrentMarkFlag": True,
         }
         (staging / "stable.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         if final.exists():
@@ -298,7 +299,6 @@ def launch(arguments: list[str]) -> int:
             "EXOSUIT_PROJECT_ROOT": str(ROOT),
             "HAXEON_HOME": str(bundle / "haxeon"),
             "HAXEON_ROOT": str(bundle / "haxeon"),
-            "HL_GC_CONCURRENT_MARK": os.environ.get("HL_GC_CONCURRENT_MARK") or "1",
         }
     )
     # The process environment pins the server to this exact snapshot.
@@ -311,8 +311,18 @@ def launch(arguments: list[str]) -> int:
         ])
         environment["NK_APPLICATION_RELAUNCH_DISPLAY_NAME"] = "Exosuit Stable"
         environment["NK_APPLICATION_RELAUNCH_ICON"] = str(STABLE_ROOT / "exosuit.ico") + ",0"
+    supports_cm_flag = False
+    manifest_file = bundle / "stable.json"
+    if manifest_file.is_file():
+        try:
+            supports_cm_flag = bool(json.loads(manifest_file.read_text(encoding="utf-8")).get("gcConcurrentMarkFlag"))
+        except (OSError, ValueError):
+            supports_cm_flag = False
+    launch_command = [str(runtime), *(["--gc-concurrent-mark"] if supports_cm_flag else []), str(app), *arguments]
+    if not supports_cm_flag:
+        environment["HL_GC_CONCURRENT_MARK"] = os.environ.get("HL_GC_CONCURRENT_MARK") or "1"
     try:
-        result = subprocess.run([str(runtime), str(app), *arguments], env=environment, check=False)
+        result = subprocess.run(launch_command, env=environment, check=False)
     finally:
         marker.unlink(missing_ok=True)
     if result.returncode == 0:
