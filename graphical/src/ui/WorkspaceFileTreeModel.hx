@@ -36,6 +36,8 @@ private class WorkspaceDirectoryListing {
 	public var refreshing:Bool = false;
 	public var error:Null<String>;
 	public var limited:Bool = false;
+
+	public function new() {}
 }
 
 /** Lazy, paged tree projection over the negotiated workspace.files.read RPC. */

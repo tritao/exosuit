@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "off",
   "package": { "name": "exosuit-plugin-host-test" },
   "entry": "PluginHostTestMain",
   "sourceRoots": ["src"],

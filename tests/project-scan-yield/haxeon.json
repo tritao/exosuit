@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "off",
   "package": { "name": "exosuit-project-scan-yield" },
   "entry": "ProjectScanYieldTest",
   "sourceRoots": ["src"],

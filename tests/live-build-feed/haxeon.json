@@ -1,5 +1,6 @@
 {
 	"version": 1,
+	"nullSafety": "off",
 	"package": { "name": "exosuit-live-build-feed-test" },
 	"entry": "app.LiveBuildFeedTestMain",
 	"sourceRoots": ["src"],

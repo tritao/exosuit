@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "off",
   "package": {"name": "exosuit-workspace-target-test"},
   "entry": "app.WorkspaceTargetTestMain",
   "sourceRoots": ["src"],

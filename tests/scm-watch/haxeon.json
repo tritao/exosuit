@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "off",
   "package": { "name": "exosuit-scm-watch-test" },
   "entry": "app.ScmWatchTestMain",
   "sourceRoots": ["src", "../../graphical/src"],

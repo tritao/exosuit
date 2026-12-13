@@ -261,7 +261,7 @@ class RpcLifecycleTests {
 		require(!late.client.isOpen() && client.current() == ready[1], "stale connect callback replaced generation");
 		second.server.close();
 		client.poll();
-		now = 30 + 1e-4;
+		now += 20 + 1e-4;
 		client.poll();
 		var third = MemoryTransport.pair(4096, 16);
 		connector.callbacks[2](Ok(third.client));
@@ -282,8 +282,8 @@ class RpcLifecycleTests {
 		late = MemoryTransport.pair();
 		connector.callbacks[0](Ok(late.client));
 		require(!late.client.isOpen(), "timed-out attempt leaked transport");
-		// The retry is due at 1035 to an Instant's rounding, which can put it a hair after the millisecond.
-		now = 1035 + 1e-4;
+		// The retry is due 5 ms after the timed-out attempt, to an Instant's rounding.
+		now += 5 + 1e-4;
 		client.poll();
 		client.close();
 		require(connector.attempts[1].cancelled, "close did not cancel pending attempt");

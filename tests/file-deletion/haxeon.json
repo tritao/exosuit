@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "off",
   "package": { "name": "exosuit-file-deletion-test" },
   "entry": "app.FileDeletionTestMain",
   "sourceRoots": ["src"],

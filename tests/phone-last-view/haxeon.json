@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "off",
   "package": {"name": "exosuit-phone-last-view-test"},
   "entry": "app.PhoneLastViewTestMain",
   "sourceRoots": ["src", "../terminal-context-menu/src", "../../android/haxe/src"],

@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "off",
   "package": { "name": "exosuit-real-language-service-smoke" },
   "entry": "app.RealLanguageServiceSmokeMain",
   "sourceRoots": ["src"],

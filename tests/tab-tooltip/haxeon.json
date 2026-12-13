@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "off",
   "package": { "name": "exosuit-tab-tooltip-test" },
   "entry": "app.TabTooltipTestMain",
   "sourceRoots": ["src"],

@@ -1,5 +1,6 @@
 {
  "version":1,
+ "nullSafety": "off",
  "package":{"name":"exosuit-workspace-agents-test"},
  "entry":"app.AgentProviderTestMain",
  "sourceRoots":["src"],

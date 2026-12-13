@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "off",
   "package": {"name": "exosuit-agent-scope-test"},
   "entry": "app.AgentScopeTestMain",
   "sourceRoots": ["src"],

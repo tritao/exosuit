@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "off",
   "package": {"name": "exosuit-layout-modes-test"},
   "entry": "app.LayoutModesTestMain",
   "sourceRoots": ["src"],

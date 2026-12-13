@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "off",
   "package": {"name": "exosuit-terminal-context-menu-test"},
   "entry": "app.TerminalContextMenuTestMain",
   "sourceRoots": ["src"],

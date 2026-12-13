@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "off",
   "package": {"name": "exosuit-rpc-test"},
   "entry": "app.RpcTestMain",
   "sourceRoots": ["src", "../../src"],

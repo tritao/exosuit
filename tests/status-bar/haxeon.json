@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "off",
   "package": { "name": "exosuit-status-bar-test" },
   "entry": "app.StatusBarTestMain",
   "sourceRoots": ["src"],

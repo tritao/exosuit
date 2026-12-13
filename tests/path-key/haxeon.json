@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "off",
   "package": {"name": "exosuit-path-key-test"},
   "entry": "app.PathKeyTestMain",
   "sourceRoots": ["src", "../../src"],

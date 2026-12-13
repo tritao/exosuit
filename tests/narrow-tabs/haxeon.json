@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "off",
   "package": { "name": "exosuit-narrow-tabs-test" },
   "entry": "app.NarrowTabsTestMain",
   "sourceRoots": ["src"],

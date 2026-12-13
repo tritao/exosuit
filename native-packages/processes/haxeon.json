@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "off",
   "package": { "name": "processkit" },
   "sourceRoots": ["haxe"],
   "scopeSourceRoots": false,

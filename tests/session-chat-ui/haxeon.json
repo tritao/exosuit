@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "off",
   "package": {"name": "exosuit-session-chat-ui-test"},
   "entry": "app.SessionChatUiTestMain",
   "sourceRoots": ["src", "../button-theme/src", "../codex-markdown-layout/src", "../sidebar-layout/src", "../status-bar/src", "../session-projection/src", "../scm-fake/src", "../../agent/src"],

@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "off",
   "package": { "name": "exosuit-context-snapshots-test" },
   "entry": "app.ContextSnapshotsTestMain",
   "sourceRoots": ["src"],

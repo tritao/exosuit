@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "off",
   "package": {"name": "exosuit-session-diff-regression"},
   "entry": "app.SessionDiffRegressionMain",
   "sourceRoots": ["src", "../../agent/src"],

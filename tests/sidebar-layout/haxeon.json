@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "off",
   "package": { "name": "exosuit-sidebar-layout-test" },
   "entry": "app.SidebarLayoutTestMain",
   "sourceRoots": ["src"],

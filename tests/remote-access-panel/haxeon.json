@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "off",
   "package": {"name": "exosuit-remote-access-panel-test"},
   "entry": "app.RemoteAccessPanelTestMain",
   "sourceRoots": ["src"],

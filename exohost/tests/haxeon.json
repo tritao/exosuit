@@ -1,5 +1,6 @@
 {
   "version": 1,
+  "nullSafety": "off",
   "package": { "name": "exosuit-exohost-tests" },
   "entry": "app.ExohostUnitTests",
   "sourceRoots": ["src", "../src", "../../src"],

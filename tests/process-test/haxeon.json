@@ -1,5 +1,6 @@
 {
 	"version": 1,
+	"nullSafety": "off",
 	"package": { "name": "exosuit-process-test" },
 	"entry": "app.ProcessTestMain",
 	"sourceRoots": ["src"],
