@@ -1637,7 +1637,12 @@ class TerminalPane implements AgentTerminalPanel {
 		var fills = entry.fills;
 		if (fills.length == 0) return;
 		for (fill in fills) {
-			canvas.fillRectIfPositive(new Rect(8.0 + fill.start * cellWidth, y, (fill.end - fill.start) * cellWidth, rowHeight), fill.color);
+			var w = (fill.end - fill.start) * cellWidth;
+			if (w <= 0.0) continue;
+			canvas.save();
+			canvas.translate(8.0 + fill.start * cellWidth, y);
+			canvas.fillRectIfPositive(new Rect(0.0, 0.0, w, rowHeight), fill.color);
+			canvas.restore();
 		}
 	}
 
@@ -2688,6 +2693,18 @@ class TerminalPane implements AgentTerminalPanel {
 		}
 	}
 
+	inline function devicePixelScale():Float {
+		var ctx = pasteContext;
+		if (ctx == null) return 1.0;
+		var scale = ctx.environment.pixelDensity;
+		return Math.isFinite(scale) && scale > 0.0 ? scale : 1.0;
+	}
+
+	inline function snapDeviceY(offset:Float):Float {
+		var scale = devicePixelScale();
+		return scale == Math.floor(scale) ? offset : Math.round(offset * scale) / scale;
+	}
+
 	function resizeToViewport(width:Float, height:Float):Void {
 		var topInset = (showControlNotice() ? controlBarHeight() + 8.0 : 8.0) + bottomInset();
 		if (closed || width < 16.0 + cellWidth || height < topInset + rowHeight) return;
@@ -2944,7 +2961,8 @@ private class TerminalGridPlacer implements LayoutPlacer {
 
 	public function place(parentWidth:Float, parentHeight:Float, out:LayoutPlacement):Void {
 		out.x = 0.0;
-		out.y = pane.lastScrollback == pane.renderedScrollback ? pane.subRowOffsetY : 0.0;
+		var offset = pane.lastScrollback == pane.renderedScrollback ? pane.subRowOffsetY : 0.0;
+		out.y = pane.snapDeviceY(offset);
 		out.width = parentWidth;
 		out.height = (pane.visibleRowCount + 1) * pane.rowHeight;
 		out.shown = pane.visibleRowCount > 0;
@@ -2961,7 +2979,10 @@ private class TerminalBandPlacer implements LayoutPlacer {
 
 	public function place(parentWidth:Float, parentHeight:Float, out:LayoutPlacement):Void {
 		out.x = 0.0;
-		out.y = Math.round(pane.tuiBandOffsetY) - pane.tuiBandPadTop;
+		var scale = pane.devicePixelScale();
+		out.y = scale == Math.floor(scale)
+			? Math.round(pane.tuiBandOffsetY) - pane.tuiBandPadTop
+			: Math.round((pane.tuiBandOffsetY - pane.tuiBandPadTop) * scale) / scale;
 		out.width = parentWidth;
 		out.height = pane.tuiBandCanvasHeight;
 		out.shown = pane.tuiBandActive();

@@ -165,10 +165,12 @@ class EditorMinimap implements View {
 			}
 			var previewImage = painting.image;
 			if (previewImage != null) canvas.drawImage(previewImage, new Rect(4, tileTop - offset, geometry.width - 8, tileHeight));
-			var top = mapping.thumbTop(scroll.offsetY);
-			var visible = mapping.thumbHeightAt(scroll.offsetY);
-			canvas.fillRectIfPositive(new Rect(0, top, geometry.width, Math.max(2, visible)), color(theme.scrollbar, 0.25 * visibility.opacity));
-			canvas.fillRectIfPositive(new Rect(0, top, 2, Math.max(2, visible)), color(theme.scrollbar, 0.8 * visibility.opacity));
+			if (visibility.opacity > 0) {
+				var top = mapping.thumbTop(scroll.offsetY);
+				var visible = mapping.thumbHeightAt(scroll.offsetY);
+				canvas.fillRectIfPositive(new Rect(0, top, geometry.width, Math.max(2, visible)), color(theme.scrollbar, 0.25 * visibility.opacity));
+				canvas.fillRectIfPositive(new Rect(0, top, 2, Math.max(2, visible)), color(theme.scrollbar, 0.8 * visibility.opacity));
+			}
 		});
 		var navigate = function(event:UiEvent) {
 			var geometry = built.resolved;
