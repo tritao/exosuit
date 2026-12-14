@@ -24,8 +24,10 @@ function stopLoop() {
     clearTimeout(loopTimer);
     loopTimer = null;
   }
-  if (loopFrame !== null && typeof cancelAnimationFrame === "function") {
-    cancelAnimationFrame(loopFrame);
+  if (loopFrame !== null) {
+    if (typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(loopFrame);
+    }
     loopFrame = null;
   }
   if (Module && Module.haxeonWake === wake) delete Module.haxeonWake;
