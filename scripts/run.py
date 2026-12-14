@@ -34,6 +34,35 @@ def _windows_npm_codex_environment() -> dict[str, str]:
     }
 
 
+def _enable_windows_console() -> None:
+    """Enable UTF-8 output and ANSI virtual terminal processing on Windows consoles."""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+        kernel32 = ctypes.windll.kernel32
+        kernel32.SetConsoleOutputCP(65001)
+        enable_vt = 0x0004  # ENABLE_VIRTUAL_TERMINAL_PROCESSING
+        for handle_id in (-11, -12):  # STD_OUTPUT_HANDLE, STD_ERROR_HANDLE
+            handle = kernel32.GetStdHandle(handle_id)
+            if handle and handle != -1:
+                mode = ctypes.c_uint32()
+                if kernel32.GetConsoleMode(handle, ctypes.byref(mode)):
+                    kernel32.SetConsoleMode(handle, mode.value | enable_vt)
+    except Exception:
+        pass
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+
+
+def _use_color() -> bool:
+    return not os.environ.get("NO_COLOR") and os.environ.get("TERM") != "dumb" and sys.stdout.isatty()
+
+
 def _enable_core_dumps() -> None:
     if os.name == "nt":
         return
@@ -52,6 +81,7 @@ def _enable_core_dumps() -> None:
 
 
 def main() -> int:
+    _enable_windows_console()
     root_dir = Path(__file__).resolve().parent.parent
     self_hosted = os.environ.get("HAXEON_SELF_HOSTED", "0") == "1"
     agent_arguments = ["build", "--project", str(root_dir / "agent" / "haxeon.json")]
@@ -182,7 +212,9 @@ def _launch(plan: dict, environment: dict[str, str]) -> int:
         environment[variable] = library_path(Path(plan["program"]), Path(plan["command"]), haxeon,
                                              environment.get(variable, os.environ.get(variable, "")))
     command = [plan["command"], *plan["arguments"]]
-    print(f"Launching {plan.get('program', plan['command'])}", flush=True)
+    program = plan.get("program", plan["command"])
+    prefix = "\x1b[1;36mLaunching\x1b[0m" if _use_color() else "Launching"
+    print(f"{prefix} {program}", flush=True)
     if os.name != "nt":
         # The app takes this process's place: nothing stays resident above it.
         os.chdir(plan["cwd"])

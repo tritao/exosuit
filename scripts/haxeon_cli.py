@@ -86,6 +86,9 @@ def cli_command(
     _prepend_vm(environment, haxeon_root)
     if msvc:
         with_msvc_environment(environment)
+    # Match haxeon.exe's terminal detection so CLI/diagnostic colors work when launched via hl.exe haxeon-cli.hl.
+    environment.setdefault("HAXEON_STDOUT_TERMINAL", "1" if sys.stdout.isatty() else "0")
+    environment.setdefault("HAXEON_STDERR_TERMINAL", "1" if sys.stderr.isatty() else "0")
     return [str(hashlink), str(cli), *arguments], environment
 
 
