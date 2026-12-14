@@ -132,10 +132,17 @@ class ExohostDaemon {
 
 	static function configureCollector():Void {
 		#if hl
-		if (Sys.getEnv("HL_GC_MIN_TRIGGER") == null)
+		var keepMinTrigger = Sys.getEnv("HL_GC_MIN_TRIGGER") != null;
+		var keepLiveRatio = Sys.getEnv("HL_GC_LIVE_RATIO") != null || Sys.getEnv("HL_GC_MARK_THRESHOLD") != null;
+		var savedMinTrigger = keepMinTrigger ? std.memory.Collector.minimumTriggerBytes() : haxe.Int64.ofInt(0);
+		var savedLiveRatio = keepLiveRatio ? std.memory.Collector.liveTriggerRatio() : 0.0;
+		std.memory.Collector.setMode(std.memory.CollectorMode.LowMemory);
+		if (keepMinTrigger)
+			std.memory.Collector.setMinimumTriggerBytes(savedMinTrigger);
+		else
 			std.memory.Collector.setMinimumTriggerBytes(haxe.Int64.ofInt(8 * 1024 * 1024));
-		if (Sys.getEnv("HL_GC_LIVE_RATIO") == null && Sys.getEnv("HL_GC_MARK_THRESHOLD") == null)
-			std.memory.Collector.setLiveTriggerRatio(0.50);
+		if (keepLiveRatio)
+			std.memory.Collector.setLiveTriggerRatio(savedLiveRatio);
 		#end
 	}
 

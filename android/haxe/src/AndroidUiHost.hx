@@ -12,6 +12,7 @@ import nativekit.ffi.NativeKitTypes;
 	input reach the host through `events`, which `frame` polls.
 **/
 class AndroidUiHost {
+	static var collectorConfigured = false;
 	final surface:SurfaceHandle;
 	final events:EventPump;
 	final fonts:FontCollection;
@@ -33,6 +34,7 @@ class AndroidUiHost {
 
 	public function new(surfaceId:Int, width:Int, height:Int, framebufferWidth:Int, framebufferHeight:Int, scale:Float, regular:String,
 			mono:String, appFilesRoot:String, credentials:Null<haxe.io.Bytes>, credentialsUnreadable:Bool) {
+		configureCollector();
 		surface = new SurfaceHandle(surfaceId);
 		if (!surface.isValid()) throw "invalid surface";
 		// The Activity's NativeKitHost already started NativeKit, so Runtime.start (the only public way to a pump) would
@@ -62,6 +64,25 @@ class AndroidUiHost {
 		defer if (!attached) host.dispose();
 		host.resize(width, height, framebufferWidth, framebufferHeight, scale);
 		attached = true;
+	}
+
+	static function configureCollector():Void {
+		if (collectorConfigured) return;
+		collectorConfigured = true;
+		#if hl
+		// EmbeddedUiHost bypasses UiHost / FrameGcScheduler, so configure the collector once here.
+		// Interactive (concurrent marking on, 32 MiB floor, 0.75 live ratio) avoids stop-the-world
+		// pauses during 60-120fps touch scrolling while still bounding mobile heap growth against live data.
+		var keepMinTrigger = Sys.getEnv("HL_GC_MIN_TRIGGER") != null;
+		var keepLiveRatio = Sys.getEnv("HL_GC_LIVE_RATIO") != null || Sys.getEnv("HL_GC_MARK_THRESHOLD") != null;
+		var savedMinTrigger = keepMinTrigger ? std.memory.Collector.minimumTriggerBytes() : haxe.Int64.ofInt(0);
+		var savedLiveRatio = keepLiveRatio ? std.memory.Collector.liveTriggerRatio() : 0.0;
+		std.memory.Collector.setMode(std.memory.CollectorMode.Interactive);
+		if (keepMinTrigger)
+			std.memory.Collector.setMinimumTriggerBytes(savedMinTrigger);
+		if (keepLiveRatio)
+			std.memory.Collector.setLiveTriggerRatio(savedLiveRatio);
+		#end
 	}
 
 	function observeEvent(value:PlatformEvent):Void {
