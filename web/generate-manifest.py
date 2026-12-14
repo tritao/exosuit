@@ -18,7 +18,7 @@ for directory in ("src", "graphical/src"):
 # LanguageServerCommand resolves the checkout's VM through Haxeon's HashLinkPath, which lives with the compiler's sources.
 sources += ["../haxeon/src/build/HashLinkPath.hx", "../haxeon/src/compiler/core/InternalError.hx"]
 manifest = {
-    "version": 1, "package": {"name": "exosuit-web"}, "entry": "app.WebMain",
+    "version": 1, "nullSafety": "off", "package": {"name": "exosuit-web"}, "entry": "app.WebMain",
     "sourceRoots": ["src", "../src", "../graphical/src", "../haxeon/src"],
     "scopeSourceRoots": False, "sources": sources,
     "dependencies": {

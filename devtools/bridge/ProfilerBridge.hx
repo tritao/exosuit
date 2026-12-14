@@ -1,4 +1,4 @@
-import editor.profiler.ProfilerService;
+import editor.ProfilerService;
 import sys.thread.Mutex;
 import sys.thread.Lock;
 import sys.thread.Thread;

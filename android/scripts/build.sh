@@ -59,7 +59,7 @@ import json, os, sys
 path, haxeon, repo, android = sys.argv[1:]
 j = lambda *p: os.path.join(*p)
 project = {
-    "version": 1, "package": {"name": "exosuit-android"}, "entry": "Main",
+    "version": 1, "nullSafety": "off", "package": {"name": "exosuit-android"}, "entry": "Main",
     "sourceRoots": [j(android, "haxe/src"), j(repo, "src"), j(repo, "graphical/src")],
     "scopeSourceRoots": False,
     "dependencies": {

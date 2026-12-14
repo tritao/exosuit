@@ -43,6 +43,7 @@ class DynamicPlugin implements Plugin {
 	public function new(manifest:PluginManifest) {
 		this.manifest = manifest;
 		compiler = new Compiler(standardLibrary());
+		compiler.livePatching = true;
 		compiler.addFfiInterface("PluginHost.hxi", DynamicEditorApiSource.NATIVE_INTERFACE);
 		compiler.enablePublicationTracking();
 		compiler.update("pragtical/Editor.hx", DynamicEditorApiSource.CONTENT);

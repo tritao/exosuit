@@ -15,7 +15,7 @@ function Write-HaxeProject([string]$out) {
         'textmateregex'   = @{ path = Join-Path $RepoRoot 'native-packages/oniguruma' }
     }
     $project = [ordered]@{
-        version = 1; package = @{ name = 'exosuit-android' }; entry = 'Main'
+        version = 1; nullSafety = 'off'; package = @{ name = 'exosuit-android' }; entry = 'Main'
         sourceRoots = @((Join-Path $AndroidRoot 'haxe/src'), (Join-Path $RepoRoot 'src'), (Join-Path $RepoRoot 'graphical/src'))
         scopeSourceRoots = $false; dependencies = $dependencies; target = 'host'; outputDir = 'output'
     }

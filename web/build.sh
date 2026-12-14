@@ -76,7 +76,7 @@ cat > "$contract" <<JSON
 }
 JSON
 # The compiler runs as HashLink bytecode: Haxeon's tool cache builds it again when its sources change.
-compiler=$("$haxeon_dir/scripts/haxeon" dev tool-path compiler.tools.HaxeonCompiler)
+compiler=$("$haxeon_dir/scripts/haxeon" dev tool-path compiler.driver.HaxeonCompiler)
 python3 "$app_dir/web/generate-manifest.py"
 python3 "$materia_dir/tools/web/guest-arguments.py" "$app_dir/web/haxeon.json" "$build_dir/hxi" > "$build_dir/guest-arguments.txt"
 guest_arguments=()
