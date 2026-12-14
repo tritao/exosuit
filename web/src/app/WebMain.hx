@@ -78,10 +78,10 @@ class WebMain {
 			var filesAttached = false;
 			var attachedWorkbench:Null<workspace.client.WorkspaceWorkbenchClient> = null;
 			// ExosuitApp owns service/explorer polling once the workspace is attached.
-			// Preserve it when adding the browser connection lifecycle callback.
+			// Poll remote machines first so attachment changes and any buffered transport
+			// read flag (NativeRpcTransport.takeMore) feed ExosuitApp's wake cadence on this tick.
 			var pollEditor = context.onPoll;
 			context.onPoll = function() {
-				if (pollEditor != null) pollEditor();
 				machines.poll();
 				// Keep projections attached while a known workspace reconnects. Their
 				// clients disable mutations until the new authenticated connection is ready.
@@ -105,6 +105,7 @@ class WebMain {
 					attachedWorkbench = wanted;
 					if (wanted != null) app.attachWorkbench(wanted);
 				}
+				if (pollEditor != null) pollEditor();
 			};
 			app.registerSidebarDestination("remote-access", IconName.Radar, function() return remotePanel,
 				new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions("Remote Access", 30, true));
@@ -138,6 +139,26 @@ class WebMain {
 			Sys.println("exosuit: " + Std.string(error));
 			return -1;
 		}
+	}
+
+	/** Seconds until the next scheduled poll or frame deadline (0 for immediate rAF, Infinity to sleep until native wake). */
+	@:expose public static function wakeDelay():Float {
+		if (!running) return Math.POSITIVE_INFINITY;
+		#if wasm
+		return BrowserHost.wakeDelay();
+		#else
+		return 0.0;
+		#end
+	}
+
+	/** Cumulative submitted (0) or presented (nonzero) frames for browser diagnostics. */
+	@:expose public static function frameCount(presented:Int):Int {
+		if (!running) return 0;
+		#if wasm
+		return BrowserHost.frameCount(presented != 0);
+		#else
+		return 0;
+		#end
 	}
 
 	/** Diagnostics cross the host boundary as UTF-8 JSON, independent of the guest's value layout. */

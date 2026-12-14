@@ -10,13 +10,55 @@ report.remoteDeviceStore = window.ExosuitRemoteDeviceStore;
 let hostMemory = null;
 let guest = null;
 let departing = false;
+let loopActive = false;
+let loopTicking = false;
+let loopWoken = false;
+let loopFrame = null;
+let loopTimer = null;
+let canSleep = false;
 const pendingRemoteStoreRequests = new Set();
-window.addEventListener("pagehide", () => { departing = true; });
+
+function stopLoop() {
+  loopActive = false;
+  if (loopTimer !== null) {
+    clearTimeout(loopTimer);
+    loopTimer = null;
+  }
+  if (loopFrame !== null && typeof cancelAnimationFrame === "function") {
+    cancelAnimationFrame(loopFrame);
+    loopFrame = null;
+  }
+  if (Module && Module.haxeonWake === wake) delete Module.haxeonWake;
+}
+
+function wake() {
+  if (!loopActive || departing) return;
+  if (loopTicking) {
+    loopWoken = true;
+    return;
+  }
+  if (loopFrame !== null) return;
+  if (loopTimer !== null) {
+    clearTimeout(loopTimer);
+    loopTimer = null;
+  }
+  // Coalesce input, native and async browser callbacks to the next animation frame so
+  // high-rate pointer/wheel events render at most once per display vsync.
+  loopFrame = requestAnimationFrame(frame);
+}
+
+window.addEventListener("pagehide", () => {
+  departing = true;
+  stopLoop();
+});
 
 function completeRemoteStore(event, success) {
   pendingRemoteStoreRequests.delete(event.request);
   const callback = guest && guest["app.WebMain.remoteCredentialStored"];
-  if (callback) callback(event.request, success ? 1 : 0);
+  if (callback) {
+    callback(event.request, success ? 1 : 0);
+    wake();
+  }
 }
 
 function completeRemotePayload(request, kind, value, success) {
@@ -26,6 +68,7 @@ function completeRemotePayload(request, kind, value, success) {
   if (success) {
     if (typeof value !== "string" || value.length > 32768) {
       complete(request, kind, 0, 0);
+      wake();
       return;
     }
     for (let index = 0; index < value.length; index++)
@@ -34,6 +77,7 @@ function completeRemotePayload(request, kind, value, success) {
   } else {
     complete(request, kind, 0, 0);
   }
+  wake();
 }
 
 function listRemoteDevices(text) {
@@ -162,10 +206,14 @@ function hostContract() {
 }
 
 function frame(time) {
-  if (departing) return;
+  loopFrame = loopTimer = null;
+  if (departing || !loopActive) return;
+  loopTicking = true;
+  loopWoken = false;
   try {
-    const result = guest["app.WebMain.frame"](time);
+    const result = guest["app.WebMain.frame"](typeof time === "number" ? time : 0);
     if (result < 0) {
+      stopLoop();
       fail("The editor stopped with an error; see the console. " + nativeError());
       return;
     }
@@ -174,10 +222,25 @@ function frame(time) {
       report.state = "running";
       statusLine.hidden = true;
     }
-    if (result > 0) requestAnimationFrame(frame);
-    else report.state = "stopped";
+    if (result === 0) {
+      stopLoop();
+      report.state = "stopped";
+      return;
+    }
+    const frameCount = guest["app.WebMain.frameCount"];
+    if (typeof frameCount === "function") {
+      report.submissions = frameCount(0);
+      report.presentations = frameCount(1);
+    }
+    const delay = canSleep && Module.haxeonWakeSupported ? guest["app.WebMain.wakeDelay"]() : 0;
+    if (departing || !loopActive) return;
+    if (loopWoken || !(delay > 0)) loopFrame = requestAnimationFrame(frame);
+    else if (Number.isFinite(delay)) loopTimer = setTimeout(frame, Math.min(delay * 1000, 2147483647));
   } catch (error) {
+    stopLoop();
     fail("The editor failed: " + (error.stack || error.message));
+  } finally {
+    loopTicking = false;
   }
 }
 
@@ -195,14 +258,21 @@ async function startGuest() {
   if (departing) return;
   guest = started.exports;
   report.snapshot = () => guest["app.WebMain.snapshot"]();
-  report.openFirstWorkspace = () => guest["app.WebMain.openFirstWorkspace"]();
+  report.openFirstWorkspace = () => {
+    const result = guest["app.WebMain.openFirstWorkspace"]();
+    if (result === 0) wake();
+    return result;
+  };
   report.openDocumentation = () => guest["app.WebMain.openDocumentation"]();
   report.unavailable = started.unavailable;
   if (guest["app.WebMain.configure"](canvas.clientWidth, canvas.clientHeight) !== 0)
     throw new Error("the editor rejected the canvas size");
   if (guest["app.WebMain.main"]() !== 0)
     throw new Error("the editor did not start; see the console. " + nativeError());
-  requestAnimationFrame(frame);
+  canSleep = typeof guest["app.WebMain.wakeDelay"] === "function";
+  loopActive = true;
+  if (canSleep) Module.haxeonWake = wake;
+  loopFrame = requestAnimationFrame(frame);
 }
 
 var Module = {
