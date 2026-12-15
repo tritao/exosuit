@@ -163,6 +163,7 @@ class WorkbenchPanel implements View {
 			},
 			// Enter, Space or a double click do what a click does.
 			onActivate: function(key, event) {
+				clearPendingSelection();
 				if (openRow(key)) return true;
 				if (key == WorkbenchRowKey.NEW_WORKSPACE || key == WorkbenchRowKey.FOLDER_WORKSPACE) {
 					// A click already ran New Workspace… (or Add Workspace from Folder…) on its first press.
@@ -178,8 +179,7 @@ class WorkbenchPanel implements View {
 			// context, a session or terminal in its tab, going to its workspace first. Only the chevron expands.
 			onItemClicked: function(key, count) {
 				if (agentDraft != null || draft != null) return;
-				pendingEnterKey = null; // a later click is the user's choice; openRow below makes a new wish for its own row
-				pendingReveal = null; pendingSessionSelection = null; // and it outranks an older row waiting to be selected
+				clearPendingSelection();
 				if (key == WorkbenchRowKey.NEW_WORKSPACE && count == 1) { createWorkspace(); return; }
 				if (key == WorkbenchRowKey.FOLDER_WORKSPACE && count == 1) { createWorkspaceFromFolder(); return; }
 				openRow(key);
@@ -240,6 +240,7 @@ class WorkbenchPanel implements View {
 
 	/** Opens the row (a click, Enter or a double click); false for a row that opens nothing. */
 	function openRow(key:String):Bool {
+		clearPendingSelection();
 		// "exohost is not answering" row (no machine at all): trying again is its action.
 		if (key == WorkbenchRowKey.status("error") && model.machineMissing()) {
 			var act = actions;
@@ -253,10 +254,9 @@ class WorkbenchPanel implements View {
 			if (entry == null || act == null) return false;
 			var row = WorkbenchRowKey.machineWorkspace(id);
 			// The open workspace's row enters its root, keeping the keyboard on the tree.
-			if (row == model.openRow && focusRoot != null) { focusRoot(); pendingSessionSelection = null; }
+			if (row == model.openRow && focusRoot != null) focusRoot();
 			else act.open(entry);
-			tree.focusItem(row);
-			selectAfterEnter(row);
+			enterRow(row);
 			return true;
 		}
 		var row = WorkbenchRowKey.parse(key);
@@ -272,11 +272,7 @@ class WorkbenchPanel implements View {
 	function openInWorkspace(key:String, row:WorkbenchRowKey):Void {
 		if (row.kind == WorkbenchRowKind.Group) {
 			if (focusGroup != null) focusGroup(row.id);
-			// The switch brought in the context's front tab, whose row would take the selection: the entered row keeps it.
-			pendingSessionSelection = null;
-			// Entering a context rebuilds the window's views, which drops focus; keep the keyboard on this row.
-			tree.focusItem(key);
-			selectAfterEnter(key);
+			enterRow(key);
 			return;
 		}
 		if (row.kind == WorkbenchRowKind.Agent) {
@@ -288,7 +284,22 @@ class WorkbenchPanel implements View {
 		}
 	}
 
+	/** A click or keyboard activation is the user's choice and outranks an older pending enter, reveal or tab sync. */
+	function clearPendingSelection():Void {
+		pendingEnterKey = null;
+		pendingReveal = null;
+		pendingSessionSelection = null;
+	}
+
+	/** Entering a context rebuilds the window's views, which drops focus; keep the keyboard and selection on `key`. */
+	function enterRow(key:String):Void {
+		tree.focusItem(key);
+		selectAfterEnter(key);
+	}
+
 	function selectAfterEnter(key:String):Void {
+		// The switch brought in the context's front tab, whose row would take the selection: the entered row keeps it.
+		pendingSessionSelection = null;
 		pendingEnterKey = key; pendingEnterUntil = Sys.time() + 1.5;
 		requestFrame();
 	}

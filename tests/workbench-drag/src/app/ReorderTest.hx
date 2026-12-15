@@ -286,6 +286,22 @@ class ReorderTest {
   context.pointerDown(120,eonY,0);context.pointerUp(120,eonY,0);context.pointerDown(120,eonY,0);context.pointerUp(120,eonY,0);submit();
   require(opened.length>1 && opened.filter(function(id) return id!="eon").length==0,"a double click on another workspace's row did not open it: "+opened.join(","));
 
+  // Entering the workspace root, entering a group by keyboard (Enter), or opening another workspace drops any tab sync
+  // emitted by the switch and cancels an older pending reveal so the entered row stays selected.
+  panel.focusGroup=function(id) {focusedGroups.push(id);panel.syncActiveSession("t:resume|t1");};
+  panel.focusRoot=function() {focusedRoots++;panel.syncActiveSession("t:resume|r1");};
+  actions.onOpen=function(_) panel.syncActiveSession("t:resume|r1");
+  click("w:resume");
+  require(panel.tree.selectedKey=="w:resume","clicking the workspace root lost selection to its front tab: "+panel.tree.selectedKey);
+  context.key(UiEventKind.KeyDown,UiKey.Down);submit();
+  require(panel.tree.selectedKey==next,"setup did not select "+next+": "+panel.tree.selectedKey);
+  panel.revealNode("t:resume|t2");
+  context.key(UiEventKind.KeyDown,UiKey.Enter);submit();
+  require(panel.tree.selectedKey==next,"Enter on a group lost selection to pending reveal or tab sync: "+panel.tree.selectedKey);
+  click("w:eon");
+  require(panel.tree.selectedKey=="w:eon","clicking another workspace lost selection to its front tab: "+panel.tree.selectedKey);
+  actions.onOpen=null;
+
   context.dispose();fonts.dispose();client.dispose();connection.close();server.close();
   trace("PASS: re-ordering in the Workbench: insertion line, upper and lower drop zones, sessions, terminals and groups, moves between groups, the open group's first row, skipped rows reported, Alt+Up/Down, and the service's order after a reload");
  }

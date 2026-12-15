@@ -11,6 +11,7 @@ class FakeWorkbenchActions extends ui.WorkbenchActions {
  final machineView:ui.WorkbenchMachineView;
  final client:WorkspaceWorkbenchClient;
  public final opened:Array<String>=[];
+ public var onOpen:Null<MachineWorkspace->Void>;
  public function new(machineView:ui.WorkbenchMachineView,client:WorkspaceWorkbenchClient) {super(null);this.machineView=machineView;this.client=client;}
  override public function view():ui.WorkbenchMachineView {
   var open=machineView.openWorkspace;
@@ -29,7 +30,7 @@ class FakeWorkbenchActions extends ui.WorkbenchActions {
   return null;
  }
  override public function linked(id:String):Null<WorkspaceWorkbenchClient> return id==machineView.openWorkspace ? client : null;
- override public function open(entry:MachineWorkspace):Void opened.push(entry.id);
+ override public function open(entry:MachineWorkspace):Void {opened.push(entry.id);if(onOpen!=null) onOpen(entry);}
  override public function goTo(entry:MachineWorkspace,action:Void->Void,agents:Bool=false):Void opened.push(entry.id);
  override public function inWorkspace(entry:MachineWorkspace,action:WorkspaceWorkbenchClient->Void,agents:Bool=false):Void {
   if(entry.id==machineView.openWorkspace) action(client);
