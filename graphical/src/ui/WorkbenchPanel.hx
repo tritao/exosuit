@@ -179,6 +179,7 @@ class WorkbenchPanel implements View {
 			onItemClicked: function(key, count) {
 				if (agentDraft != null || draft != null) return;
 				pendingEnterKey = null; // a later click is the user's choice; openRow below makes a new wish for its own row
+				pendingReveal = null; pendingSessionSelection = null; // and it outranks an older row waiting to be selected
 				if (key == WorkbenchRowKey.NEW_WORKSPACE && count == 1) { createWorkspace(); return; }
 				if (key == WorkbenchRowKey.FOLDER_WORKSPACE && count == 1) { createWorkspaceFromFolder(); return; }
 				openRow(key);
@@ -252,7 +253,7 @@ class WorkbenchPanel implements View {
 			if (entry == null || act == null) return false;
 			var row = WorkbenchRowKey.machineWorkspace(id);
 			// The open workspace's row enters its root, keeping the keyboard on the tree.
-			if (row == model.openRow && focusRoot != null) focusRoot();
+			if (row == model.openRow && focusRoot != null) { focusRoot(); pendingSessionSelection = null; }
 			else act.open(entry);
 			tree.focusItem(row);
 			selectAfterEnter(row);
@@ -271,6 +272,8 @@ class WorkbenchPanel implements View {
 	function openInWorkspace(key:String, row:WorkbenchRowKey):Void {
 		if (row.kind == WorkbenchRowKind.Group) {
 			if (focusGroup != null) focusGroup(row.id);
+			// The switch brought in the context's front tab, whose row would take the selection: the entered row keeps it.
+			pendingSessionSelection = null;
 			// Entering a context rebuilds the window's views, which drops focus; keep the keyboard on this row.
 			tree.focusItem(key);
 			selectAfterEnter(key);
