@@ -14,10 +14,6 @@ from m19_common import *  # noqa: F401,F403
 FIXTURE = {"workspaces": ["alpha"], "open": "alpha", "appArgs": ["--open-workbench"]}
 
 
-def selected(s):
-    return (s["state"].get("workbench") or {}).get("selected")
-
-
 def run(gui):
     wid = attached(gui, "Alpha")
     root_row = "w:" + wid

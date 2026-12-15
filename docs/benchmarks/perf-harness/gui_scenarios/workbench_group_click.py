@@ -15,10 +15,6 @@ from m19_sessions_drag import new_terminal
 FIXTURE = {"workspaces": ["alpha"], "open": "alpha", "appArgs": ["--open-workbench"]}
 
 
-def selected(s):
-    return (s["state"].get("workbench") or {}).get("selected")
-
-
 def run(gui):
     wid = attached(gui, "Alpha")
     show_workbench(gui)

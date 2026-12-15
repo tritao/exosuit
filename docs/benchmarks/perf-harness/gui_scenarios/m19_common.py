@@ -107,6 +107,11 @@ def workspace_row(gui, wid):
     return gui.element("w:" + wid)
 
 
+def selected(s):
+    """The selected row key in the Workbench tree from a gui_driver snapshot, or None."""
+    return (s["state"].get("workbench") or {}).get("selected")
+
+
 def open_file(gui, name):
     """Double click a file in whichever Files tree is visible (the right panel, or the side bar's Files)."""
     gui.click(gui.element(name, role="4", timeout=20), count=2)

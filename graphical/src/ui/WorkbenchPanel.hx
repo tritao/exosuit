@@ -163,7 +163,6 @@ class WorkbenchPanel implements View {
 			},
 			// Enter, Space or a double click do what a click does.
 			onActivate: function(key, event) {
-				clearPendingSelection();
 				if (openRow(key)) return true;
 				if (key == WorkbenchRowKey.NEW_WORKSPACE || key == WorkbenchRowKey.FOLDER_WORKSPACE) {
 					// A click already ran New Workspace… (or Add Workspace from Folder…) on its first press.
@@ -179,9 +178,8 @@ class WorkbenchPanel implements View {
 			// context, a session or terminal in its tab, going to its workspace first. Only the chevron expands.
 			onItemClicked: function(key, count) {
 				if (agentDraft != null || draft != null) return;
-				clearPendingSelection();
-				if (key == WorkbenchRowKey.NEW_WORKSPACE && count == 1) { createWorkspace(); return; }
-				if (key == WorkbenchRowKey.FOLDER_WORKSPACE && count == 1) { createWorkspaceFromFolder(); return; }
+				if (key == WorkbenchRowKey.NEW_WORKSPACE && count == 1) { clearPendingSelection(); createWorkspace(); return; }
+				if (key == WorkbenchRowKey.FOLDER_WORKSPACE && count == 1) { clearPendingSelection(); createWorkspaceFromFolder(); return; }
 				openRow(key);
 			},
 			// Every workspace row can expand, by its chevron. One with a running service shows its groups, sessions and
