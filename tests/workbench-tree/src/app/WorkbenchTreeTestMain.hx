@@ -493,6 +493,12 @@ class WorkbenchTreeTestMain {
 		context.key(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, haxeon.ui.core.UiKey.Enter);
 		submit();
 		require(activated.join(",") == "g:resume|work", "Enter activated " + activated);
+		// A click on another row cancels the focus a row asked for, as WorkbenchPanel's onSelectionChanged does. This code has
+		// no null safety, and its calls into the strict tree check their arguments (ADR 0041): a click on a workbench row threw
+		// a Null access there while focusItem took a non-null key.
+		tree.focusItem("w:resume");
+		tree.focusItem(null);
+		submit();
 		tree.select("w:resume", false);
 		submit();
 		// Expanding a closed workspace only expands it: until its rows are in, it says it is loading.
