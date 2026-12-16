@@ -120,6 +120,11 @@ class WorkspaceAgentService implements WorkspaceAgents {
    var codex:CodexProvider = cast provider;
    codex.imageUploadAvailable = available;
    codex.imageIdentity = function(session,turn,item,path) return images().archive(session,turn,item,path);
+   if (available) {
+    codex.imageResolve = function(session, ids) return images().resolvePinned(session, ids);
+    codex.imagePin = function(session, thread, ids) return images().pin(session, thread, ids);
+    codex.imageUnpin = function(session, ids) images().unpin(session, ids);
+   }
   }
   if(Std.isOfType(provider,AgentImageConsumer)) {
    var consumer:AgentImageConsumer=cast provider;
@@ -234,10 +239,15 @@ class WorkspaceAgentService implements WorkspaceAgents {
      if(!consumer.supportsImageUpload() || !consumer.allowsImageAction(q.action)) {ctx.fail(Remote("unsupported_operation", "This agent action cannot attach images", false));return;}
      provider.action(q,ctx);return;
     }
-    if (q.action != "prompt" || !Std.isOfType(provider, CodexProvider)) {ctx.fail(Remote("unsupported_operation", "This provider does not support image attachments", false));return;}
+    if ((q.action != "prompt" && q.action != "queue" && q.action != "steer") || !Std.isOfType(provider, CodexProvider)) {ctx.fail(Remote("unsupported_operation", "This provider does not support image attachments", false));return;}
+    var codex:CodexProvider = cast provider;
+    if ((q.action == "queue" || q.action == "steer") && codex.hasInputRequest(q.id, q.request)) {
+     codex.action(q, ctx);
+     return;
+    }
     var paths = images().resolve(q.id, q.imageIds);
     if (paths == null) {ctx.fail(Remote("image_unavailable", "An image expired or is unavailable. Remove it and upload it again.", false));return;}
-    (cast provider:CodexProvider).actionWithImages(q,ctx,paths,function(thread) return images().pin(q.id,thread,q.imageIds),function() images().unpin(q.id,q.imageIds)); return;
+    codex.actionWithImages(q,ctx,paths,function(thread) return images().pin(q.id,thread,q.imageIds),function() images().unpin(q.id,q.imageIds)); return;
    }
    if(q.action == "read" && q.after == null) {
     activeReadId = q.id;
@@ -448,7 +458,8 @@ class WorkspaceAgentService implements WorkspaceAgents {
   if(made != null) made.clean(function(id) return owner(id) != null, function(id, thread) {
    var provider=owner(id);
    if (provider == null) return true; // An orphaned pinned lease has no proof that the native turn finished.
-   if(Std.isOfType(provider,PiProvider) && (cast provider:PiProvider).hasHeldImages(id)) return true;
+   if(Std.isOfType(provider,AgentImageConsumer) && (cast provider:AgentImageConsumer).hasHeldImages(id)) return true;
+   if(Std.isOfType(provider,CodexProvider) && (cast provider:CodexProvider).hasHeldImages(id)) return true;
    for (record in provider.records()) if (record.id == id)
     return record.thread != thread || record.state == "working" || record.state == "needs-attention" || record.state == "uncertain"
      || record.state == "disconnected" || record.state == "reconnecting" || record.state == "reconnect-failed";

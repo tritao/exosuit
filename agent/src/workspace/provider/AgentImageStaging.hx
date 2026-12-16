@@ -158,6 +158,19 @@ class AgentImageStaging {
     }
     return result;
   }
+  /** Resolves previously pinned images (used when draining queued/fallback Codex inputs whose draft was already accepted). */
+  public function resolvePinned(session:String, ids:Array<String>):Null<Array<String>> {
+    if (ids == null || ids.length == 0 || ids.length > 2) return null;
+    var result:Array<String> = [], seen:Map<String,Bool> = [];
+    for (id in ids) {
+      if (id == null || id.length < 24 || id.length > 256 || !~/^[A-Za-z0-9_-]+$/.match(id)) return null;
+      var item = entries.get(id);
+      if (item == null || item.session != session || item.path == null || !item.pinned || item.turn != null || seen.exists(id)
+        || !FileSystem.exists(item.path)) return null;
+      seen.set(id,true); result.push(item.path);
+    }
+    return result;
+  }
   public function pin(session:String, thread:String, ids:Array<String>):Bool {
     if (resolve(session, ids) == null) return false;
     for (id in ids) { var item = entries.get(id); item.pinned = true; item.thread = thread; item.updated = clock(); }

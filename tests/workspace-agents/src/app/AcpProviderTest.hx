@@ -704,7 +704,92 @@ class AcpProviderTest {
 				&& afterItems[1].state == "completed",
 				"Replayed agent message remained inProgress or text mismatch");
 
-			// 7. Hung RPC prevention: teardown during in-flight permissions/model-settings must settle RPC with error
+			// 7. Mid-turn live permissions, deferred mode sync fallback, follow-up queue auto-drain, and cancel-and-steer
+			var midTurnView = rpc2.action({workspace: "w", instance: "i", id: "acp-1", action: "prompt", text: "Long task", request: null});
+			require(midTurnView.record.state == "working" && midTurnView.supportsQueue == true && midTurnView.supportsSteering == true
+				&& midTurnView.inputToken != null, "ACP active turn did not advertise queue/steer capabilities");
+			var livePromptReq = t2.takeRequest("session/prompt");
+
+			// 7a. Live mid-turn permission switch sends session/set_config_option immediately without clobbering active turn
+			var livePermPending = rpc2.startActionResult({workspace: "w", instance: "i", id: "acp-1", action: "permissions", text: "auto", request: null});
+			var liveModeReq = t2.takeRequest("session/set_config_option");
+			require(Reflect.field(liveModeReq.params, "value") == "auto", "Mid-turn ACP permissions sent wrong mode value");
+			liveModeReq.done(new JsonRpcResponse({}, null));
+			var livePermRes = livePermPending();
+			var livePermView = livePermRes.view;
+			require(livePermRes.error == null && livePermView != null
+				&& livePermView.record.permissionMode == "auto" && livePermView.record.state == "working",
+				"Live mid-turn ACP permissions failed or corrupted active turn state");
+
+			// 7b. Mid-turn permission error falls back cleanly to deferred sync at turn end without failing active turn
+			var deferredPermPending = rpc2.startActionResult({workspace: "w", instance: "i", id: "acp-1", action: "permissions", text: "accept-edits", request: null});
+			var deferredModeReq = t2.takeRequest("session/set_config_option");
+			deferredModeReq.done(new JsonRpcResponse(null, "Busy switching mode"));
+			var deferredPermRes = deferredPermPending();
+			var deferredPermView = deferredPermRes.view;
+			require(deferredPermRes.error == null && deferredPermView != null
+				&& deferredPermView.record.permissionMode == "accept-edits" && deferredPermView.record.state == "working",
+				"Mid-turn ACP mode error killed active turn instead of deferring sync");
+
+			// 7c. Queue follow-up while turn is running; it stays pending until the turn finishes, then drains after deferred mode sync
+			var qTok = deferredPermView == null ? null : deferredPermView.inputToken;
+			var queuedView = rpc2.action({workspace: "w", instance: "i", id: "acp-1", action: "queue", text: "Follow-up task", request: qTok});
+			var qPending = queuedView.pendingInputs;
+			require(qPending != null && qPending.length == 1
+				&& qPending[0].state == "queued" && queuedView.record.state == "working",
+				"Queued ACP follow-up was not retained during active turn");
+			livePromptReq.done(new JsonRpcResponse({stopReason: "end_turn"}, null));
+			// Deferred mode sync runs first, then the queued follow-up starts automatically
+			var syncModeReq = t2.takeRequest("session/set_config_option");
+			require(Reflect.field(syncModeReq.params, "value") == "accept-edits", "Deferred ACP permission mode was not synced after turn");
+			syncModeReq.done(new JsonRpcResponse({}, null));
+			var drainedPromptReq = t2.takeRequest("session/prompt");
+			var drainedView = rpc2.action({workspace: "w", instance: "i", id: "acp-1", action: "read", text: "", request: null});
+			var drainedPending = drainedView.pendingInputs;
+			require(drainedView.record.state == "working" && drainedPending != null && drainedPending.length == 0,
+				"Queued ACP follow-up did not auto-drain after turn completion");
+
+			// 7d. Steer now during active turn cancels current turn (session/cancel) and immediately sends steering prompt
+			var steerTok = drainedView.inputToken;
+			var steerView = rpc2.action({workspace: "w", instance: "i", id: "acp-1", action: "steer", text: "Switch direction now", request: steerTok});
+			require(t2.notifications.length > 0 && t2.notifications[t2.notifications.length - 1].method == "session/cancel",
+				"ACP mid-turn steer did not send session/cancel");
+			var steerNative = steerView.nativePending;
+			require(steerNative != null && steerNative.length == 1
+				&& steerNative[0].kind == "steer", "ACP steer did not expose pending steer feedback");
+			drainedPromptReq.done(new JsonRpcResponse({stopReason: "cancelled"}, null));
+			var steeredPromptReq = t2.takeRequest("session/prompt");
+			steeredPromptReq.done(new JsonRpcResponse({stopReason: "end_turn"}, null));
+			var afterSteer = rpc2.action({workspace: "w", instance: "i", id: "acp-1", action: "read", text: "", request: null});
+			var sawSteerItem = false;
+			var steerItems = afterSteer.items;
+			if (steerItems != null) for (it in steerItems)
+				if (it.kind == "userMessage" && it.title == "You · Steering" && it.text == "Switch direction now") sawSteerItem = true;
+			require(afterSteer.record.state == "completed" && sawSteerItem,
+				"ACP cancel-and-steer did not deliver steering message with steering title");
+
+			// 7e. Deferred permission sync failure rolls back permissionMode and surfaces error; removing last queued item clears queuePaused
+			var rollbackPromptView = rpc2.action({workspace: "w", instance: "i", id: "acp-1", action: "prompt", text: "Turn for deferred rollback", request: null});
+			var rollbackPromptReq = t2.takeRequest("session/prompt");
+			var failPermPending = rpc2.startActionResult({workspace: "w", instance: "i", id: "acp-1", action: "permissions", text: "plan", request: null});
+			var failPermReq = t2.takeRequest("session/set_config_option");
+			failPermReq.done(new JsonRpcResponse(null, "Busy"));
+			var failPermRes = failPermPending();
+			require(failPermRes.error == null && failPermRes.view != null && failPermRes.view.record.permissionMode == "plan",
+				"Deferred ACP permission request did not defer cleanly");
+			var qPausedTok = rollbackPromptView.inputToken;
+			rpc2.action({workspace: "w", instance: "i", id: "acp-1", action: "queue", text: "Paused follow-up", request: qPausedTok});
+			rpc2.action({workspace: "w", instance: "i", id: "acp-1", action: "pause-queue", text: "", request: null});
+			var removedView = rpc2.action({workspace: "w", instance: "i", id: "acp-1", action: "remove-input", text: "", request: qPausedTok});
+			require(removedView.queuePaused == false, "Removing last queued ACP item did not reset queuePaused");
+			rollbackPromptReq.done(new JsonRpcResponse({stopReason: "end_turn"}, null));
+			var failedSyncReq = t2.takeRequest("session/set_config_option");
+			failedSyncReq.done(new JsonRpcResponse(null, "Mode plan rejected"));
+			var afterRollback = rpc2.action({workspace: "w", instance: "i", id: "acp-1", action: "read", text: "", request: null});
+			require(afterRollback.record.permissionMode == "accept-edits" && afterRollback.error != null,
+				"Deferred ACP permission sync failure did not roll back permissionMode and surface error");
+
+			// 8. Hung RPC prevention: teardown during in-flight permissions/model-settings must settle RPC with error
 			var pendingPerm = rpc2.startActionResult({workspace: "w", instance: "i", id: "acp-1", action: "permissions", text: "plan", request: null});
 			require(t2.requests.length == 1 && t2.requests[0].method == "session/set_config_option",
 				"Expected pending session/set_config_option before teardown");

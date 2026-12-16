@@ -551,6 +551,43 @@ class AgentProviderTestMain {
 		require(snapshot().items != null && snapshot().items[0].text == "Hello streamed world", "Typed streamed item lost across RPC");
 		require(snapshot().requests[0].detail.indexOf("Command: echo test") >= 0 && snapshot().requests[0].detail.indexOf("threadId") < 0, "Approval presentation leaked transport metadata or lost the command");
 		var approval = snapshot().requests[0].id;
+		// Mid-turn Codex permissions change persists immediately without locking or disrupting the active turn.
+		action("permissions", "full-access");
+		require(code == "" && snapshot().record.permissionProfile == "full-access"
+			&& snapshot().record.approvalPolicy == "never" && snapshot().record.sandboxPolicy == "dangerFullAccess"
+			&& snapshot().record.state == "needs-attention",
+			"Mid-turn Codex permission change failed or disrupted active turn");
+		action("permissions", "workspace-write");
+		require(code == "" && snapshot().record.permissionProfile == "workspace-write",
+			"Mid-turn Codex permission restore failed");
+		// Mid-turn native Codex `turn/steer`, graceful fallback to follow-up queue on -32601, and queue pause/remove.
+		require(snapshot().supportsSteering == true && snapshot().supportsQueue == true && snapshot().inputToken != null,
+			"Codex view did not advertise steering/queue capabilities");
+		var steerToken = snapshot().inputToken;
+		action("steer", "codex-midturn-steer", steerToken);
+		require(code == "" && snapshot().inputToken != steerToken && snapshot().record.state == "needs-attention",
+			"Mid-turn Codex turn/steer failed: " + code);
+		var afterSteerState:Dynamic = haxe.Json.parse(sys.io.File.getContent(root + "/fake-codex.json"));
+		require(Reflect.field(afterSteerState, "lastSteer") == "codex-midturn-steer",
+			"Fake Codex server did not receive turn/steer payload");
+		var fallbackToken = snapshot().inputToken;
+		action("steer", "steer-fallback", fallbackToken);
+		var fbPending = snapshot().pendingInputs;
+		require(code == "" && fbPending != null && fbPending.length == 1
+			&& fbPending[0].id == fallbackToken && fbPending[0].state == "queued",
+			"Unsupported Codex turn/steer did not fall back to queued follow-up");
+		var queueToken = snapshot().inputToken;
+		action("queue", "codex-queued-followup", queueToken);
+		var qPending = snapshot().pendingInputs;
+		require(code == "" && qPending != null && qPending.length == 2,
+			"Codex follow-up queue did not accept message during active turn");
+		action("pause-queue");
+		require(code == "" && snapshot().queuePaused == true, "Codex pause-queue failed");
+		action("remove-input", "", fallbackToken);
+		action("remove-input", "", queueToken);
+		var clearedPending = snapshot().pendingInputs;
+		require(code == "" && clearedPending != null && clearedPending.length == 0 && snapshot().queuePaused == false,
+			"Codex remove-input did not clear queued items and reset queuePaused");
 		var denied = false;
 		RpcCalls.call(observer, WorkspaceAgentProtocol.ACTION, {
 			workspace: "w",

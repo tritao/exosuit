@@ -57,6 +57,8 @@ private typedef PiSession = {
  var resumePrompt:Null<String>;
  /** Whether the conversation was read from Pi's session file yet (`importTranscript`). */
  var imported:Bool;
+ /** Permission mode baked into the currently running Pi extension process. */
+ var appliedPermissionMode:Null<String>;
 }
 
 /** Pi owns credentials, extensions and native session files. The daemon owns process lifetime and delivery. */
@@ -127,7 +129,7 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
  function inside(v:String):Bool return WorkspaceDirectories.persisted(v);
  function session(r:AgentRecord):PiSession return {record:r,process:null,transport:null,ready:false,policyReady:false,busy:false,error:null,
   conversation:new AgentConversation("Pi",r.replay,new AgentResponseArchive("pi",r.id,persistence)),dialogs:[],models:[],commands:null,commandsError:null,commandsLoading:false,serial:0,message:0,interrupted:false,pendingPrompts:0,revision:0,probe:0,inputs:new PiInputQueue(r),nativePending:[],nativeKnown:false,settled:false,
-  settling:false,currentModel:null,currentEffort:null,broken:null,resumePrompt:null,imported:false};
+  settling:false,currentModel:null,currentEffort:null,broken:null,resumePrompt:null,imported:false,appliedPermissionMode:r.permissionMode};
  /**
   * Replaces the shortened preview with the conversation Pi itself recorded in the session file, once per session and
   * only while no process streams into it. Without that file (nothing was ever sent, or it was removed) the preview stays.
@@ -234,6 +236,20 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
    AgentViewChanges.mark(s.record.id);
   });
  }
+ function restartForPolicy(s:PiSession,preserveQueue:Bool):Void {
+  if(!preserveQueue) {
+   fail(s,"Applying Pi policy");
+   launch(s);
+   return;
+  }
+  var t=s.transport, proc=s.process;
+  s.transport=null; s.ready=false; s.busy=false; s.settling=false;
+  s.nativePending=[]; s.nativeKnown=false; s.pendingPrompts=0; s.revision++; s.probe++;
+  s.dialogs.clear(); s.commands=null; s.commandsLoading=false; s.commandsError=null; s.error=null;
+  if(t != null) t.close("Applying Pi policy");
+  if(proc != null) {processes.release(proc); s.process=null;}
+  launch(s);
+ }
  function launch(s:PiSession):Void {
   if(s.transport != null) return;
   if(s.broken != null) {s.error=s.broken;AgentViewChanges.mark(s.record.id);return;}
@@ -241,7 +257,10 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
   if(s.record.thread != "" && !FileSystem.exists(s.record.thread) && s.record.nativeSessionRequired == true) {fail(s,"Pi session file is missing; refusing to create a replacement conversation");return;}
   try {
    if(!FileSystem.isDirectory(extensionDirectory)) throw "Pi extension directory is unavailable";
-   var source=PiPermissionExtension.source(s.record.permissionMode,s.record.cwd);
+   var rawLaunchMode=s.record.permissionMode;
+   var launchMode:String=rawLaunchMode == null ? "supervised" : rawLaunchMode;
+   s.appliedPermissionMode=launchMode;
+   var source=PiPermissionExtension.source(launchMode,s.record.cwd);
    var extension=extensionDirectory + "/pi-permissions-" + haxe.crypto.Sha256.encode(source).substr(0,16) + ".mjs";
    if(!FileSystem.exists(extension) || File.getContent(extension) != source) File.saveContent(extension,source);
    var args=prefix.concat(["--mode","rpc","--extension",extension]);
@@ -279,6 +298,10 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
      }
      function ready():Void {
       if(!s.policyReady) {fail(s,"Pi permission extension did not initialize; no prompt was sent");return;}
+      if(s.appliedPermissionMode != s.record.permissionMode) {
+       restartForPolicy(s, true);
+       return;
+      }
       s.ready=true;s.record.state=s.dialogs.keys().hasNext() ? "needs-attention" : "idle";
       try save(s) catch(_:Dynamic) {fail(s,"Pi initialization could not be saved");return;}
       refreshCommands(s);
@@ -286,6 +309,8 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
       if(waiting != null) {
        if(!s.busy && !s.dialogs.keys().hasNext()) startRun(s,waiting);
        else {s.error="Your message was not sent: Pi was waiting for an answer when it became ready. Send it again.";AgentViewChanges.mark(s.record.id);}
+      } else {
+       drain(s);
       }
      }
      function thinking():Void {
@@ -343,7 +368,7 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
  function dialog(s:PiSession,v:Dynamic):Void {
   var method=str(v,"method"),nativeId=str(v,"id");
   if(method == "notify") {
-   if(str(v,"message") == "exosuit-permissions/v1:"+s.record.permissionMode) {s.policyReady=true;return;}
+   if(str(v,"message") == "exosuit-permissions/v1:"+s.appliedPermissionMode) {s.policyReady=true;return;}
    s.conversation.put("notice-"+(++s.serial),s.record.turn == null ? "session" : s.record.turn,"system","Pi",str(v,"message"),"","completed");return;
   }
   if(method != "confirm" && method != "select" && method != "input" && method != "editor") return;
@@ -384,6 +409,10 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
    s.conversation.finish(s.record.turn,status);s.record.state=status;s.record.turn=null;s.busy=false;s.dialogs.clear();
    if(status!="completed") s.record.queuePaused=true;
    try save(s) catch(_:Dynamic) {fail(s,"Pi result could not be saved");return;}
+   if(s.appliedPermissionMode != s.record.permissionMode) {
+    restartForPolicy(s, status == "completed");
+    return;
+   }
    drain(s);
   });
  }
@@ -441,7 +470,9 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
   });
  }
  function drain(s:PiSession):Void {
-  if(!s.ready || s.busy || s.record.queuePaused==true || s.dialogs.keys().hasNext() || s.inputs.hasNativeOperation() || s.nativePending.length>0) return;
+  if(!s.ready || s.busy || s.dialogs.keys().hasNext() || s.inputs.hasNativeOperation() || s.nativePending.length>0) return;
+  if(s.appliedPermissionMode != s.record.permissionMode) {restartForPolicy(s, true);return;}
+  if(s.record.queuePaused==true) return;
   var next=s.inputs.next();if(next != null) startRun(s,next.text,next);
  }
  function nativeQueue(s:PiSession,v:Dynamic):Void {
@@ -650,6 +681,7 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
    if(input.state=="cancelled") {ctx.respond(view(s));return;}
    if(input.state!="queued" && input.state!="uncertain" && input.state!="rejected") {error("resolved","Pi already accepted this message; use Clear Pi pending messages for its native queue");return;}
    s.inputs.finish(input,"cancelled");
+   if(s.inputs.pending().length == 0) s.record.queuePaused = false;
    try save(s) catch(_:Dynamic) {error("storage_unavailable","Input removal could not be saved");return;}
    ctx.respond(view(s));return;
   }
@@ -657,6 +689,17 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
    if(q.action=="resume-queue" && !s.ready) {error(WorkspaceErrorCodes.AGENT_DISCONNECTED, "Resume Pi before resuming queued messages");return;}
    s.record.queuePaused=q.action=="pause-queue";
    try save(s) catch(_:Dynamic) {error("storage_unavailable","Queue policy could not be saved");return;}
+   ctx.respond(view(s));return;
+  }
+  if(q.action == "permissions") {
+   if(!mode(q.text)) {error("invalid_permissions","Choose supervised, acceptEdits or fullAccess");return;}
+   if(s.broken != null) {error(WorkspaceErrorCodes.AGENT_DISCONNECTED, s.broken);return;}
+   var previousMode = s.record.permissionMode;
+   s.record.permissionMode=q.text;
+   try save(s) catch(_:Dynamic) {s.record.permissionMode=previousMode;error("storage_unavailable","Pi policy could not be saved");return;}
+   if(s.appliedPermissionMode != s.record.permissionMode && s.transport != null && s.ready && !s.busy && !s.dialogs.keys().hasNext() && !s.inputs.hasNativeOperation()) {
+    restartForPolicy(s, true);
+   }
    ctx.respond(view(s));return;
   }
   if(q.action == "connect") {if(s.transport == null) launch(s);ctx.respond(view(s));return;}
@@ -681,6 +724,9 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
    if(!t.send(response)) {error("backpressure","Pi response was not queued");return;}
    s.dialogs.remove(q.request);s.record.state=s.dialogs.keys().hasNext() ? "needs-attention" : s.busy ? "working" : s.ready ? "idle" : "reconnecting";
    AgentViewChanges.mark(s.record.id);
+   if(!s.dialogs.keys().hasNext() && !s.busy && s.ready && !s.inputs.hasNativeOperation() && s.appliedPermissionMode != s.record.permissionMode) {
+    restartForPolicy(s, true);
+   }
    ctx.respond(view(s));return;
   }
   if(q.action == "stop") {
@@ -698,13 +744,6 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
    if(s.busy || s.dialogs.keys().hasNext()) {error(WorkspaceErrorCodes.AGENT_BUSY, "Wait for Pi to finish before refreshing commands");return;}
    refreshCommands(s);ctx.respond(view(s));return;
   }
-  if(q.action == "permissions") {
-   if(s.busy || s.dialogs.keys().hasNext()) {error(WorkspaceErrorCodes.AGENT_BUSY, "Wait for Pi to finish");return;}
-   if(!mode(q.text)) {error("invalid_permissions","Choose supervised, acceptEdits or fullAccess");return;}
-   s.record.permissionMode=q.text;
-   try save(s) catch(_:Dynamic) {error("storage_unavailable","Pi policy could not be saved");return;}
-   fail(s,"Applying Pi policy");launch(s);ctx.respond(view(s));return;
-  }
   if(q.action == "model-settings") {
    if(s.busy || s.dialogs.keys().hasNext()) {error(WorkspaceErrorCodes.AGENT_BUSY, "Wait for Pi to finish");return;}
    var model=q.model == null ? s.currentModel : q.model;
@@ -712,7 +751,10 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
    s.busy=true;s.record.state="reconnecting";AgentViewChanges.mark(s.record.id);
    function done():Void {
     s.busy=false;s.record.state="idle";
-    try save(s) catch(_:Dynamic) fail(s,"Pi settings could not be saved");
+    try save(s) catch(_:Dynamic) {fail(s,"Pi settings could not be saved");return;}
+    if(s.ready && !s.dialogs.keys().hasNext() && !s.inputs.hasNativeOperation() && s.appliedPermissionMode != s.record.permissionMode) {
+     restartForPolicy(s, true);
+    }
    }
    function thinking():Void {
     if(q.effort != null) setThinking(s,q.effort,done);
@@ -725,6 +767,17 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
   if(q.text==null || q.text.length>8192 || (StringTools.trim(q.text)=="" && (q.imageIds==null || q.imageIds.length==0)) || s.busy || s.dialogs.keys().hasNext()) {error(WorkspaceErrorCodes.AGENT_BUSY, "Pi is busy or the prompt is empty/too large");return;}
   if((q.effort != null && q.effort != s.currentEffort) || (q.model != null && q.model != s.currentModel)) {error(WorkspaceErrorCodes.INVALID_INPUT, "Apply Pi model/thinking settings before sending");return;}
   if(s.inputs.next()!=null && s.record.queuePaused!=true) {error(WorkspaceErrorCodes.AGENT_BUSY, "Queued messages will run first");return;}
+  if(s.appliedPermissionMode != s.record.permissionMode) {
+   if(q.imageIds != null && q.imageIds.length > 0) {
+    restartForPolicy(s, true);
+    error(WorkspaceErrorCodes.AGENT_DISCONNECTED, "Restarting Pi to apply the new permission mode; send images once ready");
+    return;
+   }
+   s.resumePrompt = q.text;
+   restartForPolicy(s, true);
+   ctx.respond(view(s));
+   return;
+  }
   var directTurn:Null<String>=null;
   if(q.imageIds!=null && q.imageIds.length>0) {
    var blocks=imageBlocks(s,q.imageIds);

@@ -42,6 +42,10 @@ private typedef ClaudeSession = {
  var fresh:Bool;
  /** Why the saved record cannot be resumed at all; the row stays so the user can see and remove it. */
  var broken:Null<String>;
+ var inputs:AgentInputQueue;
+ var changingMode:Bool;
+ var currentPermissionMode:String;
+ var pendingPermissionMode:Null<String>;
 }
 
 /** One native CLI process per session, owned by the workspace daemon, not an editor attachment. */
@@ -52,7 +56,11 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
  public var workspaceId:Null<String>=null;
  public var harnessBundle:Null<HarnessBundle>=null;
  public function supportsImageUpload():Bool return true;
- public function allowsImageAction(action:String):Bool return action == "prompt";
+ public function allowsImageAction(action:String):Bool return action == "prompt" || action == "queue" || action == "steer";
+ public function hasHeldImages(id:String):Bool {
+  var s=sessions.get(id);
+  return s != null && s.inputs.hasHeldImages();
+ }
  public function modelCatalog(q:AgentModelsQuery,ctx:RpcContext<AgentModelsPage>):Void {
   ctx.fail(Remote("unsupported_operation", "Load models from an attached session", false));
  }
@@ -113,7 +121,7 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
  function session(r:AgentRecord):ClaudeSession return {
   record:r,process:null,transport:null,ready:false,busy:false,error:null,conversation:new AgentConversation("Claude",r.replay,new AgentResponseArchive("claude",r.id,persistence)),
   approvals:[],models:[],message:"",currentModel:r.preferredModel,serial:0,interrupting:false,
-  imported:false,queued:null,fresh:false,broken:null
+  imported:false,queued:null,fresh:false,broken:null,inputs:new AgentInputQueue(r,"claude"),changingMode:false,currentPermissionMode:r.permissionMode,pendingPermissionMode:null
  };
  /**
   * Replaces the shortened preview with the conversation Claude itself recorded, once per session and only while no
@@ -135,6 +143,8 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
  function save(s:ClaudeSession):Void {
   if (storageFailed) throw "Agent storage requires recovery";
   s.record.replay=s.conversation.snapshot();
+  var replay=s.record.replay;
+  while(replay != null && replay.length > 0 && std.wire.MessagePack.encode(s.record).length > 16384) replay.shift();
   if (persistence != null) try persistence.saveAgent(s.record) catch(e:Dynamic) {storageFailed=true;throw e;}
   AgentViewChanges.mark(s.record.id);
  }
@@ -162,8 +172,9 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
  }
  static function copy(r:AgentRecord):AgentRecord {
   var result:AgentRecord = cast Reflect.copy(r);
-  // Replay is returned through paged views, never in the catalog.
+  // Replay and input receipts are returned through views, never in the catalog.
   result.replay=null;
+  result.inputMessages=null;
   return result;
  }
  function view(s:ClaudeSession,?before:Int):AgentView {
@@ -174,7 +185,9 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
   models:s.models,modelsNext:null,currentModel:s.currentModel,currentEffort:null,
   connectionState:s.ready ? "connected" : s.transport == null ? "disconnected" : "reconnecting",
   recoveryReason:s.ready ? null : "explicit-resume",error:s.error == null ? s.conversation.archiveError() : s.error,
-  promptResumes:!s.ready && s.broken == null && s.queued == null && s.record.state != "uncertain" && s.record.state != "reconnect-failed"
+  inputToken:s.inputs.token(),pendingInputs:s.inputs.pendingCopies(),queuePaused:s.record.queuePaused == true,
+  nativePending:[],inputBusy:s.inputs.hasActiveDelivery(),supportsSteering:true,supportsQueue:true,
+  promptResumes:!s.ready && s.broken == null && s.queued == null && s.record.state != "uncertain" && s.record.state != "reconnect-failed" && s.inputs.pending().length == 0
   };
  }
  public function messageContent(session:String,turn:String,item:String,token:String,offset:Int):Null<AgentContentChunk> {
@@ -182,7 +195,7 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
  }
  function fail(s:ClaudeSession,reason:String):Void {
   if (s.queued != null) {s.queued=null;reason="Your message was not sent: the session could not be resumed. " + reason;}
-  s.ready=false;s.busy=false;s.error=reason.substring(0,2048);s.approvals.clear();
+  s.ready=false;s.busy=false;s.changingMode=false;s.pendingPermissionMode=null;s.inputs.pause();s.error=reason.substring(0,2048);s.approvals.clear();
   s.record.state = s.record.state == "working" || s.record.state == "needs-attention" ? "uncertain" : "disconnected";
   s.record.turn=null;
   if(s.transport != null) s.transport.close(reason);
@@ -196,7 +209,7 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
  function releaseForArchive(s:ClaudeSession):Void {
   var t=s.transport, proc=s.process;
   var hadRuntime=t != null || proc != null || s.busy || s.ready || s.queued != null || s.approvals.keys().hasNext() || s.record.state != "disconnected";
-  s.transport=null; s.process=null; s.ready=false; s.busy=false; s.queued=null; s.interrupting=false; s.approvals.clear();
+  s.transport=null; s.process=null; s.ready=false; s.busy=false; s.changingMode=false; s.pendingPermissionMode=null; s.inputs.pause(); s.queued=null; s.interrupting=false; s.approvals.clear();
   s.record.state="disconnected"; s.record.turn=null; s.error=null;
   if(t != null) t.close("Session archived");
   if(proc != null) processes.release(proc);
@@ -224,6 +237,7 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
    }
   }
   s.fresh=!resume;
+  s.currentPermissionMode=s.record.permissionMode;
   var args=prefix.concat(["-p","--input-format","stream-json","--output-format","stream-json","--verbose",
    "--include-partial-messages","--permission-prompt-tool","stdio","--permission-mode",s.record.permissionMode]);
   args=args.concat(resume ? ["--resume",s.record.thread] : ["--session-id",s.record.thread]);
@@ -337,17 +351,57 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
     s.interrupting=false;
     s.conversation.finish(turn,s.record.state);s.record.turn=null;s.busy=false;s.approvals.clear();
     if(failed) s.error=str(v,"result");
-    try save(s) catch(_:Dynamic) fail(s,"Claude result could not be saved");
+    if(s.record.state != "completed" && s.inputs.pending().length > 0) s.record.queuePaused=true;
+    try save(s) catch(_:Dynamic) {fail(s,"Claude result could not be saved");return;}
     AgentViewChanges.mark(s.record.id);
+    var modeTransport = s.transport;
+    if(modeTransport != null) {
+     syncPendingPermissionMode(s, modeTransport, function() drain(s));
+    } else {
+     drain(s);
+    }
    default:
   }
+ }
+ function syncPendingPermissionMode(s:ClaudeSession,modeTransport:ClaudeTransport,onDone:Void->Void):Void {
+  var deferredMode = s.pendingPermissionMode;
+  if(deferredMode == null || s.changingMode || !s.ready || s.transport != modeTransport) {
+   onDone();
+   return;
+  }
+  if(deferredMode == s.currentPermissionMode) {
+   s.pendingPermissionMode = null;
+   onDone();
+   return;
+  }
+  s.changingMode = true;
+  modeTransport.request("set_permission_mode", {mode: deferredMode}, clock(), function(r) {
+   if(s.transport != modeTransport) return;
+   s.changingMode = false;
+   s.pendingPermissionMode = null;
+   if(r.error == null) {
+    s.currentPermissionMode = deferredMode;
+    s.record.permissionMode = deferredMode;
+    try save(s) catch(_:Dynamic) {}
+   } else {
+    s.record.permissionMode = s.currentPermissionMode;
+    s.error = r.error;
+    try save(s) catch(_:Dynamic) {}
+    AgentViewChanges.mark(s.record.id);
+   }
+   onDone();
+  });
  }
  public function poll():Void {
   nameBridge.poll();
   if(!storageFailed && nameBridge.available()) for(s in sessions) if(names(s).poll()) break;
   for(s in sessions) {
    var t=s.transport;
-   if(t != null) {t.poll(clock());if(t.failure != null && s.transport == t) fail(s,t.failure);}
+   if(t != null) {
+    t.poll(clock());
+    if(t.failure != null && s.transport == t) fail(s,t.failure);
+    else drain(s);
+   }
   }
  }
  public function create(q:AgentCreate,ctx:RpcContext<AgentRecord>):Void {
@@ -381,16 +435,17 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
   sessions.set(q.id,s);launch(s,q.thread != null);ctx.respond(copy(s.record));
  }
  /** Sends one prompt to the running process. Null when it was queued; else why it was not. */
- function deliver(s:ClaudeSession,q:AgentAction):Null<{code:String,message:String}> {
+ function deliver(s:ClaudeSession,q:AgentAction,?input:AgentInputMessage,isSteer:Bool=false):Null<{code:String,message:String}> {
   var t=s.transport;
   if(t == null || !s.ready) return {code:WorkspaceErrorCodes.AGENT_DISCONNECTED,message:"Explicitly resume this Claude session before sending requests"};
   function error(code:String,message:String):{code:String,message:String} return {code:code,message:message};
   if(q.text==null || q.text.length>8192 || (StringTools.trim(q.text)=="" && (q.imageIds==null || q.imageIds.length==0)) || s.busy || s.record.state == "uncertain") return error(WorkspaceErrorCodes.AGENT_BUSY, "Claude is busy or delivery requires reconciliation");
   if(q.effort != null || (q.model != null && q.model != s.record.preferredModel)) return error(WorkspaceErrorCodes.INVALID_INPUT, "Set the Claude model before sending; effort overrides are unsupported");
-  var turn="turn-" + (++s.serial) + "-" + Std.string(clock());
+  var turn=input != null ? "turn-" + input.id : "turn-" + (++s.serial) + "-" + Std.string(clock());
+  var itemId=input != null ? input.id : turn;
   var content:Dynamic=q.text;
   if(q.imageIds!=null && q.imageIds.length>0) {
-   var images=imagePrepare==null ? null : imagePrepare(s.record.id,q.imageIds,null,null);
+   var images=imagePrepare==null ? null : imagePrepare(s.record.id,q.imageIds,input != null ? turn : null,input != null ? itemId : null);
    if(images==null) return error("image_unavailable","An image is unavailable; remove it and upload it again");
    var blocks:Array<Dynamic>=[];
    if(q.text!="") blocks.push({type:"text",text:q.text});
@@ -398,17 +453,136 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
    content=blocks;
    var encoded=haxe.io.Bytes.ofString(Json.stringify({type:"user",session_id:s.record.thread,message:{role:"user",content:content},parent_tool_use_id:null}));
    if(encoded.length+1>ClaudeTransport.MAX_FRAME_BYTES) return error("image_unavailable","Images exceed the Claude input limit");
-   if(imageHold==null || !imageHold(s.record.id,s.record.thread,turn,turn,q.imageIds)) return error("image_unavailable","Could not retain this image for Claude");
+   if(input == null && (imageHold==null || !imageHold(s.record.id,s.record.thread,turn,itemId,q.imageIds))) return error("image_unavailable","Could not retain this image for Claude");
   }
   s.record.state="working";s.record.turn=turn;s.error=null;s.busy=true;
-  s.conversation.put(turn,turn,"userMessage","You",q.text,"","completed");
-  if(q.imageIds!=null && q.imageIds.length>0) s.conversation.attachImages(turn,turn,q.imageIds);
+  if(input != null) input.state="sending";
+  s.conversation.put(itemId,turn,"userMessage",isSteer ? "You · Steering" : "You",q.text,"","completed");
+  if(q.imageIds!=null && q.imageIds.length>0) s.conversation.attachImages(turn,itemId,q.imageIds);
   // Write-ahead state: a daemon crash must never cause an automatic prompt retry.
   try save(s) catch(_:Dynamic) {s.busy=false;s.record.state="uncertain";AgentViewChanges.mark(s.record.id);return error("storage_unavailable","Prompt was not queued");}
   if(!t.send({type:"user",session_id:s.record.thread,message:{role:"user",content:content},parent_tool_use_id:null})) {
    fail(s,"Claude prompt queue failed; explicitly resume before another prompt");return error("backpressure","Claude prompt was not queued");
   }
+  if(input != null) {
+   s.inputs.finish(input,"sent");
+   try save(s) catch(_:Dynamic) {}
+  }
   return null;
+ }
+ function sendMidTurnSteer(s:ClaudeSession,input:AgentInputMessage):Void {
+  var t=s.transport;
+  if(t == null || !s.ready) {
+   s.inputs.finish(input,"rejected","Resume Claude before steering");
+   try save(s) catch(_:Dynamic) {}
+   return;
+  }
+  var currentTurn = s.record.turn;
+  var turn:String = currentTurn == null ? "session" : currentTurn;
+  var content:Dynamic = input.text;
+  var ids = input.imageIds;
+  if(ids != null && ids.length > 0) {
+   var images = imagePrepare == null ? null : imagePrepare(s.record.id,ids,turn,input.id);
+   if(images == null) {
+    s.inputs.finish(input,"rejected","An image is unavailable; remove it and upload it again");
+    try save(s) catch(_:Dynamic) {}
+    return;
+   }
+   var blocks:Array<Dynamic> = [];
+   if(input.text != "") blocks.push({type:"text",text:input.text});
+   for(image in images) blocks.push({type:"image",source:{type:"base64",media_type:Reflect.field(image,"mimeType"),data:Reflect.field(image,"data")}});
+   content = blocks;
+   var encoded = haxe.io.Bytes.ofString(Json.stringify({type:"user",session_id:s.record.thread,message:{role:"user",content:content},parent_tool_use_id:null}));
+   if(encoded.length + 1 > ClaudeTransport.MAX_FRAME_BYTES) {
+    s.inputs.finish(input,"rejected","Images exceed the Claude input limit");
+    try save(s) catch(_:Dynamic) {}
+    return;
+   }
+  }
+  s.conversation.put(input.id,turn,"userMessage","You · Steering",input.text,"","completed");
+  if(ids != null && ids.length > 0) s.conversation.attachImages(turn,input.id,ids);
+  try save(s) catch(_:Dynamic) {
+   s.inputs.finish(input,"uncertain");
+   s.inputs.pause();
+   AgentViewChanges.mark(s.record.id);
+   return;
+  }
+  if(!t.send({type:"user",session_id:s.record.thread,message:{role:"user",content:content},parent_tool_use_id:null})) {
+   s.inputs.finish(input,"rejected","Claude input queue is full");
+   try save(s) catch(_:Dynamic) {}
+   return;
+  }
+  s.inputs.finish(input,"sent");
+  try save(s) catch(_:Dynamic) {}
+ }
+ function deliverInput(s:ClaudeSession,input:AgentInputMessage,isSteer:Bool):Void {
+  var action:AgentAction = {workspace:"",instance:"",id:s.record.id,action:"prompt",text:input.text,request:null,imageIds:input.imageIds};
+  var problem = deliver(s,action,input,isSteer);
+  if(problem != null) {
+   if(problem.code == "image_unavailable") {
+    if(isSteer) s.inputs.requeue(input);
+    if(s.inputs.pending().length > 0) s.record.queuePaused = true;
+    s.error = problem.message;
+   } else {
+    s.inputs.finish(input,"rejected",problem.message);
+    if(!isSteer && s.inputs.pending().length > 0) s.record.queuePaused = true;
+   }
+   try save(s) catch(_:Dynamic) {}
+  }
+ }
+ function drain(s:ClaudeSession):Void {
+  if(!s.ready || s.busy || s.changingMode || s.record.queuePaused == true || s.approvals.keys().hasNext() || s.inputs.hasActiveDelivery()) return;
+  var next = s.inputs.next();
+  if(next != null) deliverInput(s,next,false);
+ }
+ function submitInput(s:ClaudeSession,q:AgentAction,ctx:RpcContext<AgentView>):Void {
+  var kind = q.action == "queue" ? "queue" : "steer";
+  var text = q.text;
+  var ids = q.imageIds;
+  var reqId = q.request;
+  if(text == null || haxe.io.Bytes.ofString(text).length > AgentInputQueue.MAX_BYTES
+    || (StringTools.trim(text) == "" && (ids == null || ids.length == 0))
+    || reqId == null || !valid(reqId,128)) {
+   ctx.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "A current input token and a message of at most 4096 bytes are required", false));return;
+  }
+  var existing = s.inputs.find(reqId);
+  if(existing != null) {
+   if(existing.kind != kind || existing.fingerprint != AgentInputQueue.fingerprint(kind,text,ids))
+    ctx.fail(Remote("conflict", "Input token already belongs to another message", false));
+   else ctx.respond(view(s));
+   return;
+  }
+  if(reqId != s.inputs.token()) {ctx.fail(Remote("stale_input", "The input token has expired; refresh the session before submitting again", false));return;}
+  if(!s.ready || s.transport == null) {ctx.fail(Remote(WorkspaceErrorCodes.AGENT_DISCONNECTED, "Resume Claude before submitting messages", false));return;}
+  var isMidTurn = kind == "steer" && (s.busy || s.approvals.keys().hasNext());
+  if(kind == "steer" && (s.inputs.hasActiveDelivery() || (!isMidTurn && s.changingMode))) {ctx.fail(Remote(WorkspaceErrorCodes.AGENT_BUSY, "Wait for the pending Claude operation", false));return;}
+  if(!s.inputs.canAdd(text,kind,ids)) {ctx.fail(Remote("limit", "Pending inputs are limited to eight messages and 4096 total bytes", false));return;}
+  if(ids != null && ids.length > 0) {
+   var prepared = imagePrepare == null ? null : imagePrepare(s.record.id,ids,null,null);
+   if(prepared == null) {ctx.fail(Remote("image_unavailable", "An image is unavailable; remove it and upload it again", false));return;}
+   var previewBlocks:Array<Dynamic> = [];
+   if(text != "") previewBlocks.push({type:"text",text:text});
+   for(image in prepared) previewBlocks.push({type:"image",source:{type:"base64",media_type:Reflect.field(image,"mimeType"),data:Reflect.field(image,"data")}});
+   var encodedPreview = haxe.io.Bytes.ofString(Json.stringify({type:"user",session_id:s.record.thread,message:{role:"user",content:previewBlocks},parent_tool_use_id:null}));
+   if(encodedPreview.length + 1 > ClaudeTransport.MAX_FRAME_BYTES) {
+    ctx.fail(Remote("image_unavailable", "Images exceed the Claude input limit", false));return;
+   }
+   var activeTurn = s.record.turn;
+   var holdTurn:String = isMidTurn ? (activeTurn == null ? "session" : activeTurn) : "turn-" + reqId;
+   if(imageHold == null || !imageHold(s.record.id,s.record.thread,holdTurn,reqId,ids)) {
+    ctx.fail(Remote("image_unavailable", "Could not retain this image for Claude", false));return;
+   }
+  }
+  var input = s.inputs.add(reqId,kind,text,ids);
+  try save(s) catch(_:Dynamic) {fail(s,"Claude input could not be saved before delivery");ctx.fail(Remote("storage_unavailable","Claude input could not be saved",false));return;}
+  if(kind == "queue") {
+   drain(s);
+   ctx.respond(view(s));
+   return;
+  }
+  if(isMidTurn) sendMidTurnSteer(s,input);
+  else deliverInput(s,input,true);
+  ctx.respond(view(s));
  }
  public function action(q:AgentAction,ctx:RpcContext<AgentView>):Void {
   var s=sessions.get(q.id);
@@ -444,7 +618,7 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
    ctx.respond(view(s));return;
   }
   if(q.action == "delete") {
-   if(s.busy || s.record.state == "needs-attention") {error(WorkspaceErrorCodes.AGENT_BUSY, "Stop the turn before removing this session");return;}
+   if(s.busy || s.changingMode || s.record.state == "needs-attention" || s.inputs.pending().length > 0) {error(WorkspaceErrorCodes.AGENT_BUSY, "Stop the turn and remove pending inputs before removing this session");return;}
    var result=view(s);
    try {if(persistence != null) persistence.removeAgent(q.id);} catch(_:Dynamic) {storageFailed=true;error("storage_unavailable","Session could not be removed");return;}
    if(s.process != null) processes.release(s.process);
@@ -452,6 +626,73 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
    sessions.remove(q.id);AgentViewChanges.forget(q.id);ctx.respond(result);return;
   }
   if(isArchived(s)) {error(workspace.service.WorkspaceErrorCodes.AGENT_ARCHIVED,"Agent session is archived; unarchive it first");return;}
+  if(q.action == "queue" || q.action == "steer") {submitInput(s,q,ctx);return;}
+  if(q.action == "remove-input") {
+   var input = s.inputs.find(q.request);
+   if(input == null) {error("resolved","This input is no longer retained");return;}
+   if(input.state == "cancelled") {ctx.respond(view(s));return;}
+   if(input.state != "queued" && input.state != "uncertain" && input.state != "rejected") {error("resolved","Claude already accepted this message");return;}
+   s.inputs.finish(input,"cancelled");
+   s.inputs.clearPauseIfEmpty();
+   try save(s) catch(_:Dynamic) {error("storage_unavailable","Input removal could not be saved");return;}
+   ctx.respond(view(s));return;
+  }
+  if(q.action == "resume-queue" || q.action == "pause-queue") {
+   if(q.action == "resume-queue" && !s.ready) {error(WorkspaceErrorCodes.AGENT_DISCONNECTED,"Resume Claude before resuming queued messages");return;}
+   s.record.queuePaused = q.action == "pause-queue";
+   try save(s) catch(_:Dynamic) {error("storage_unavailable","Queue policy could not be saved");return;}
+   if(q.action == "resume-queue") drain(s);
+   ctx.respond(view(s));return;
+  }
+  if(q.action == "permissions") {
+   if(!mode(q.text)) {error(WorkspaceErrorCodes.INVALID_INPUT, "Unsupported Claude setting");return;}
+   var modeTransport = s.transport;
+   if(!s.ready || modeTransport == null) {
+    if(s.broken != null) {error(WorkspaceErrorCodes.AGENT_DISCONNECTED, s.broken);return;}
+    var previousMode = s.record.permissionMode;
+    s.record.permissionMode = q.text;
+    s.pendingPermissionMode = null;
+    try save(s) catch(_:Dynamic) {s.record.permissionMode = previousMode;error("storage_unavailable","Claude settings could not be saved");return;}
+    ctx.respond(view(s));return;
+   }
+   if(s.changingMode) {error(WorkspaceErrorCodes.AGENT_BUSY, "A permission change is already in progress");return;}
+   var wasMidTurn = s.busy || s.approvals.keys().hasNext();
+   s.changingMode = true;
+   modeTransport.request("set_permission_mode",{mode:q.text},clock(),function(r) {
+    if(s.transport != modeTransport) {
+     error("provider_error", r.error != null ? r.error : "Claude session disconnected", true);
+     return;
+    }
+    s.changingMode = false;
+    if(isArchived(s)) {
+     error(WorkspaceErrorCodes.AGENT_ARCHIVED, "Agent session is archived; unarchive it first");
+     return;
+    }
+    if(r.error != null) {
+     if(wasMidTurn || s.busy || s.approvals.keys().hasNext()) {
+      var previousMode = s.record.permissionMode;
+      s.record.permissionMode = q.text;
+      s.pendingPermissionMode = q.text;
+      try save(s) catch(_:Dynamic) {
+       s.record.permissionMode = previousMode;
+       s.pendingPermissionMode = null;
+       error("storage_unavailable","Claude settings could not be saved",true);return;
+      }
+      if(!s.busy && !s.approvals.keys().hasNext() && s.pendingPermissionMode != null) {
+       syncPendingPermissionMode(s, modeTransport, function() drain(s));
+      }
+      ctx.respond(view(s));
+      return;
+     }
+     fail(s,r.error);error("provider_error",r.error,true);return;
+    }
+    s.currentPermissionMode = q.text;
+    s.record.permissionMode = q.text;
+    s.pendingPermissionMode = null;
+    try save(s) catch(_:Dynamic) {fail(s,"Claude settings could not be saved");error("storage_unavailable","Claude settings could not be saved",true);return;}
+    ctx.respond(view(s));
+   });return;
+  }
   if(q.action == "inspect-name" || q.action == "rename-native") {
    if(!nativeNamingSupported()) {error("unsupported_operation","Native Claude naming is unavailable. Use Rename in Workbench or install the metadata adapter.");return;}
    var sync=names(s);
@@ -469,6 +710,7 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
    // Typing into a session whose process ended resumes it and sends: one action, the same conversation. A session
    // with a message of uncertain delivery still has to be resumed by hand first.
    if(q.action == "prompt" && s.broken == null && s.queued == null && s.record.state != "uncertain" && s.record.state != "reconnect-failed"
+     && s.inputs.pending().length == 0
      && (q.imageIds == null || q.imageIds.length == 0) && q.text != null && q.text.length <= 8192 && StringTools.trim(q.text) != ""
      && q.effort == null && (q.model == null || q.model == s.record.preferredModel)) {
     s.queued=q;
@@ -483,17 +725,18 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
   if(q.action == "models") {ctx.respond(view(s));return;}
   if(q.action == "stop") {
    s.interrupting=true;
+   if(s.inputs.pending().length > 0) s.record.queuePaused=true;
+   try save(s) catch(_:Dynamic) {}
    t.request("interrupt",{},clock(),function(r) {
     if(r.error != null) {fail(s,r.error);error("provider_error",r.error,true);return;}
     ctx.respond(view(s));
    });return;
   }
-  if(q.action == "permissions" || q.action == "model-settings") {
-   if(s.busy || s.approvals.keys().hasNext()) {error(WorkspaceErrorCodes.AGENT_BUSY, "Wait for this turn to finish");return;}
-   var permissions=q.action == "permissions";
-   if(permissions ? !mode(q.text) : q.effort != null || (q.model != null && !valid(q.model,256))) {error(WorkspaceErrorCodes.INVALID_INPUT, "Unsupported Claude setting");return;}
+  if(q.action == "model-settings") {
+   if(s.busy || s.changingMode || s.approvals.keys().hasNext()) {error(WorkspaceErrorCodes.AGENT_BUSY, "Wait for this turn to finish");return;}
+   if(q.effort != null || (q.model != null && !valid(q.model,256))) {error(WorkspaceErrorCodes.INVALID_INPUT, "Unsupported Claude setting");return;}
    s.busy=true;
-   t.request(permissions ? "set_permission_mode" : "set_model",permissions ? {mode:q.text} : {model:q.model},clock(),function(r) {
+   t.request("set_model",{model:q.model},clock(),function(r) {
     s.busy=false;
     if(isArchived(s)) {
      error(WorkspaceErrorCodes.AGENT_ARCHIVED, "Agent session is archived; unarchive it first");
@@ -504,12 +747,13 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
      return;
     }
     if(r.error != null) {fail(s,r.error);error("provider_error",r.error,true);return;}
-    if(permissions) s.record.permissionMode=q.text;else {s.record.preferredModel=q.model;s.currentModel=q.model;}
+    s.record.preferredModel=q.model;s.currentModel=q.model;
     try save(s) catch(_:Dynamic) {fail(s,"Claude settings could not be saved");error("storage_unavailable","Claude settings could not be saved",true);return;}
     ctx.respond(view(s));
    });return;
   }
   if(q.action == "prompt") {
+   if(s.changingMode) {error(WorkspaceErrorCodes.AGENT_BUSY, "A permission change is already in progress");return;}
    var problem=deliver(s,q);
    if(problem != null) error(problem.code,problem.message); else ctx.respond(view(s));
    return;
@@ -549,7 +793,7 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
  }
  public function activeCount():Int {
   var n = 0;
-  for(s in sessions) if(s.busy || s.record.state == "needs-attention") n++;
+  for(s in sessions) if(s.busy || s.changingMode || s.record.state == "needs-attention" || (s.inputs.next() != null && s.record.queuePaused != true)) n++;
   return n;
  }
  public function updateActivityCount():Int {

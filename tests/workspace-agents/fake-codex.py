@@ -153,6 +153,16 @@ for line in messages():
   send({'id':799,'method':'item/commandExecution/requestApproval','params':{'threadId':'another-clients-thread','turnId':'foreign-turn','itemId':'foreign-command','command':'unrelated'}})
   pending[700]={'threadId':t['id'],'turnId':turn['id'],'itemId':'command','command':'echo test','cwd':t['cwd'],'reason':'Fixture approval'}
   send({'id':700,'method':'item/commandExecution/requestApproval','params':pending[700]})
+ elif method=='turn/steer':
+  v=load();t=v['threads'][params['threadId']]
+  steer_text=params['input'][0]['text']
+  if steer_text=='steer-fallback':
+   send({'id':i,'error':{'code':-32601,'message':'Method not found'}})
+  else:
+   assert params['expectedTurnId']==t['turn']['id']
+   v['lastSteer']=steer_text;save(v)
+   reply(i,{'turnId':t['turn']['id']})
+   event('item/completed',{'threadId':t['id'],'turnId':t['turn']['id'],'item':{'id':'steer-msg','type':'userMessage','content':[{'type':'text','text':steer_text}]}})
  elif method=='turn/interrupt':
   v=load();t=v['threads'][params['threadId']];assert params['turnId']==t['turn']['id']
   t['turn']['status']='interrupted';t['status']={'type':'idle'};save(v)

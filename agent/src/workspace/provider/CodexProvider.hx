@@ -30,6 +30,8 @@ private typedef Session = {
 	var reconnectAt:Float;
 	var reconnectBlocked:Bool;
 	var eventRevision:Int;
+	var inputs:AgentInputQueue;
+	var steeringInFlight:Bool;
 }
 
 private typedef PendingApproval = {var wireId:Dynamic; var method:String; var detail:String; var reviewable:Bool; var questions:Array<String>; var structured:Null<Array<AgentQuestion>>;}
@@ -38,6 +40,18 @@ private typedef PendingApproval = {var wireId:Dynamic; var method:String; var de
 class CodexProvider implements AgentMessageSource implements AgentRequestCounts {
 	public var imageUploadAvailable:Bool = false;
 	public var imageIdentity:Null<(String,String,String,String)->Null<String>>;
+	public var imageResolve:Null<(String, Array<String>) -> Null<Array<String>>>;
+	public var imagePin:Null<(String, String, Array<String>) -> Bool>;
+	public var imageUnpin:Null<(String, Array<String>) -> Void>;
+	public function hasHeldImages(id:String):Bool {
+		var s = sessions.get(id);
+		return s != null && s.inputs.hasHeldImages();
+	}
+
+	public function hasInputRequest(id:String, requestId:Null<String>):Bool {
+		var s = sessions.get(id);
+		return s != null && s.inputs.find(requestId) != null;
+	}
 	function imageFor(session:String):(String,String,String)->Null<String> {
 		return function(turn,item,path) return imageIdentity == null ? null : imageIdentity(session,turn,item,path);
 	}
@@ -156,7 +170,9 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 					reconnectAttempts: 0,
 					reconnectAt: 0,
 					reconnectBlocked: problem != null || workspace.service.WorkspaceArchive.isItemArchived(r.archived, r.group, initialGroups),
-					eventRevision: 0
+					eventRevision: 0,
+					inputs: new AgentInputQueue(r, "codex"),
+					steeringInFlight: false
 				});
 				if (problem != null) sessions.get(r.id).error = problem;
 			}
@@ -209,6 +225,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			nameMetadata:r.nameMetadata,
 			order: r.order,
 			archived: workspace.service.WorkspaceProtocol.archivedFlag(r.archived),
+			queuePaused: r.queuePaused,
 			parentRef: r.parentRef,
 			notifyParent: r.notifyParent
 		};
@@ -235,7 +252,14 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			recoveryReason: recoveryReason(s),
 			requests: pending.requests,
 			requestsOmitted: pending.omitted,
-			error: s.error
+			error: s.error,
+			inputToken: s.inputs.token(),
+			pendingInputs: s.inputs.pendingCopies(),
+			queuePaused: s.record.queuePaused == true,
+			nativePending: [],
+			inputBusy: s.steeringInFlight || s.inputs.hasActiveDelivery(),
+			supportsSteering: true,
+			supportsQueue: true
 		};
 	}
 
@@ -321,6 +345,8 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			|| s.record.state != "disconnected";
 		s.attached = false;
 		s.busy = false;
+		s.steeringInFlight = false;
+		s.inputs.pause();
 		s.requests.clear();
 		s.reconnectAt = 0;
 		s.reconnectAttempts = 0;
@@ -550,6 +576,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			var currentGroups = groups();
 			if(!storageFailed && !nativeNamingUnsupported) for(s in sessions) if(!isArchived(s, currentGroups) && names(s).poll()) break;
 			reconcileNextSession();
+			for (s in sessions) if (!isArchived(s, currentGroups)) drain(s);
 			updateRecoveryStatus();
 		}
 	}
@@ -577,6 +604,8 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		for (s in sessions) {
 			s.attached = false;
 			s.busy = false;
+			s.steeringInFlight = false;
+			s.inputs.pause();
 			s.requests.clear();
 			if (isArchived(s, currentGroups)) continue;
 			s.error = reason;
@@ -777,7 +806,9 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			s.record.state = state;
 			s.requests.clear();
 			s.busy = false;
+			if (state != "completed" && s.inputs.pending().length > 0) s.record.queuePaused = true;
 			save(s);
+			if (state == "completed") drain(s);
 		} else if (method == "thread/status/changed") {
 			s.eventRevision++;
 			var state = Reflect.field(params, "status");
@@ -1082,26 +1113,27 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			ctx.fail(Remote("provider_starting", status + "; retry when connected", false));
 			return;
 		}
+		var createdRecord:AgentRecord = {
+			id: q.id,
+			provider: "codex",
+			name: q.name,
+			group: q.group,
+			cwd: cwd,
+			thread: q.thread == null ? "" : q.thread,
+			state: "creating",
+			turn: null,
+			workspaceRoot: directories.root,
+			sandboxPolicy: permissionProfile == null ? null : permissionProfile.sandboxPolicy,
+			approvalPolicy: permissionProfile == null ? null : permissionProfile.approvalPolicy,
+			permissionProfile: permissionProfile == null ? null : permissionProfile.id,
+			preferredModel: defaultModel,
+			preferredEffort: defaultEffort,
+			nameMetadata:{source:"native",nativeName:null},
+			parentRef: q.parentRef,
+			notifyParent: q.notifyParent
+		};
 		var s:Session = {
-			record: {
-				id: q.id,
-				provider: "codex",
-				name: q.name,
-				group: q.group,
-				cwd: cwd,
-				thread: q.thread == null ? "" : q.thread,
-				state: "creating",
-				turn: null,
-				workspaceRoot: directories.root,
-				sandboxPolicy: permissionProfile == null ? null : permissionProfile.sandboxPolicy,
-				approvalPolicy: permissionProfile == null ? null : permissionProfile.approvalPolicy,
-				permissionProfile: permissionProfile == null ? null : permissionProfile.id,
-				preferredModel: defaultModel,
-				preferredEffort: defaultEffort,
-				nameMetadata:{source:"native",nativeName:null},
-				parentRef: q.parentRef,
-				notifyParent: q.notifyParent
-			},
+			record: createdRecord,
 			activity: "",
 			conversation: new CodexConversation(imageFor(q.id), q.id),
 			historyPages: new CodexHistoryPages(imageFor(q.id)),
@@ -1114,7 +1146,9 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			reconnectAttempts: 0,
 			reconnectAt: 0,
 			reconnectBlocked: false,
-			eventRevision: 0
+			eventRevision: 0,
+			inputs: new AgentInputQueue(createdRecord, "codex"),
+			steeringInFlight: false
 		};
 		// Reserve before the side effect. Ambiguous create is retained, never retried as new.
 		try
@@ -1260,8 +1294,8 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			return;
 		}
 		if (q.action == "delete") {
-			if (s.busy || s.record.state == "working" || s.record.state == "needs-attention") {
-				ctx.fail(Remote(WorkspaceErrorCodes.AGENT_BUSY, "Wait for this Codex turn to finish before removing its Workbench leaf", false));
+			if (s.busy || s.steeringInFlight || s.record.state == "working" || s.record.state == "needs-attention" || s.inputs.pending().length > 0) {
+				ctx.fail(Remote(WorkspaceErrorCodes.AGENT_BUSY, "Wait for this Codex turn to finish and remove pending inputs before removing its Workbench leaf", false));
 				return;
 			}
 			var result = view(s);
@@ -1341,10 +1375,6 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				ctx.fail(Remote("invalid_permissions", "Choose a supported Codex permission preset", false));
 				return;
 			}
-			if (s.busy || s.record.state == "working" || s.record.state == "needs-attention") {
-				ctx.fail(Remote(WorkspaceErrorCodes.AGENT_BUSY, "Wait for the Codex turn to finish before changing permissions", false));
-				return;
-			}
 			var previousSandbox = s.record.sandboxPolicy;
 			var previousApproval = s.record.approvalPolicy;
 			var previousProfile = s.record.permissionProfile;
@@ -1358,6 +1388,46 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				ctx.fail(Remote("storage_unavailable", "Codex permission choice could not be saved", false));
 				return;
 			}
+			ctx.respond(view(s));
+			return;
+		}
+		if (q.action == "remove-input") {
+			var input = s.inputs.find(q.request);
+			if (input == null) {
+				ctx.fail(Remote("resolved", "This input is no longer retained", false));
+				return;
+			}
+			if (input.state == "cancelled") {
+				ctx.respond(view(s));
+				return;
+			}
+			if (input.state != "queued" && input.state != "uncertain" && input.state != "rejected") {
+				ctx.fail(Remote("resolved", "Codex already accepted this message", false));
+				return;
+			}
+			var rawHeld = input.imageIds;
+			var heldIds = rawHeld == null ? null : rawHeld.copy();
+			s.inputs.finish(input, "cancelled");
+			s.inputs.clearPauseIfEmpty();
+			if (heldIds != null && heldIds.length > 0 && imageUnpin != null) imageUnpin(s.record.id, heldIds);
+			try save(s) catch (_:Dynamic) {
+				ctx.fail(Remote("storage_unavailable", "Input removal could not be saved", false));
+				return;
+			}
+			ctx.respond(view(s));
+			return;
+		}
+		if (q.action == "resume-queue" || q.action == "pause-queue") {
+			if (q.action == "resume-queue" && (!s.attached || phase != "ready")) {
+				ctx.fail(Remote(WorkspaceErrorCodes.AGENT_DISCONNECTED, "Reconnect this agent before resuming queued messages", false));
+				return;
+			}
+			s.record.queuePaused = q.action == "pause-queue";
+			try save(s) catch (_:Dynamic) {
+				ctx.fail(Remote("storage_unavailable", "Queue policy could not be saved", false));
+				return;
+			}
+			if (q.action == "resume-queue") drain(s);
 			ctx.respond(view(s));
 			return;
 		}
@@ -1447,9 +1517,13 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			ctx.fail(Remote(WorkspaceErrorCodes.AGENT_DISCONNECTED, "Reconnect this agent before sending requests", false));
 			return;
 		}
+		if (q.action == "queue" || q.action == "steer") {
+			submitInput(s, q, imagePaths, pinImages, unpinImages, ctx);
+			return;
+		}
 		if (q.action == "prompt") {
 			if (q.text == null || q.text.length > 8192 || (q.text.length == 0 && imagePaths.length == 0)
-				|| s.busy
+				|| s.busy || s.steeringInFlight || s.inputs.hasActiveDelivery()
 				|| (s.record.state != "idle" && s.record.state != "completed" && s.record.state != "failed" && s.record.state != "interrupted")) {
 				ctx.fail(Remote(WorkspaceErrorCodes.AGENT_BUSY, "Agent is busy or prompt is invalid", false));
 				return;
@@ -1536,6 +1610,8 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				ctx.fail(Remote("unknown_turn", "Reconcile the active turn before interrupting", false));
 				return;
 			}
+			if (s.inputs.pending().length > 0) s.record.queuePaused = true;
+			try save(s) catch (_:Dynamic) {}
 			call("turn/interrupt", {threadId: s.record.thread, turnId: s.record.turn}, function(r) {
 				if (r.error != null) {
 					s.error = r.error;
@@ -1612,10 +1688,256 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		return n;
 	}
 
+	static function isSteerFallbackError(reason:Null<String>):Bool {
+		if (reason == null) return false;
+		var lower = reason.toLowerCase();
+		return lower.indexOf("method not found") >= 0
+			|| lower.indexOf("unknown method") >= 0
+			|| lower.indexOf("unsupported method") >= 0
+			|| lower.indexOf("method not supported") >= 0
+			|| lower.indexOf("no active turn") >= 0
+			|| lower.indexOf("turn not active") >= 0
+			|| lower.indexOf("not in progress") >= 0
+			|| lower.indexOf("expectedturnid") >= 0
+			|| lower.indexOf("turn mismatch") >= 0
+			|| lower.indexOf("turn already completed") >= 0;
+	}
+
+	function startQueuedTurn(s:Session, input:AgentInputMessage, ?resolvedPaths:Array<String>, ?unpinImages:Void->Void):Void {
+		if (!s.attached || phase != "ready" || s.busy || s.record.turn != null
+			|| s.record.state == "working" || s.record.state == "needs-attention" || s.record.state == "uncertain"
+			|| s.requests.keys().hasNext()) return;
+		var rawImageIds = input.imageIds;
+		var imageIds = rawImageIds == null ? null : rawImageIds.copy();
+		var imagePaths:Array<String> = resolvedPaths != null ? resolvedPaths : [];
+		if (imageIds != null && imageIds.length > 0 && imagePaths.length == 0) {
+			var resolved = imageResolve == null ? null : imageResolve(s.record.id, imageIds);
+			if (resolved == null) {
+				if (s.inputs.pending().length > 0) s.record.queuePaused = true;
+				s.error = "Queued image is unavailable; remove this input and retry";
+				try save(s) catch (_:Dynamic) {}
+				return;
+			}
+			imagePaths = resolved;
+		}
+		var effectiveModel = s.record.preferredModel;
+		var effectiveEffort = s.record.preferredEffort;
+		var previousState = s.record.state;
+		input.state = "sending";
+		s.busy = true;
+		s.record.state = "working";
+		s.error = null;
+		append(s, "\nYou: " + input.text + "\n");
+		try save(s) catch (_:Dynamic) {
+			s.busy = false;
+			s.record.state = "uncertain";
+			s.inputs.finish(input, "uncertain");
+			s.inputs.pause();
+			AgentViewChanges.mark(s.record.id);
+			return;
+		}
+		var params:Dynamic = {threadId: s.record.thread, input: turnInput(input.text, imagePaths), cwd: s.record.cwd};
+		if (effectiveModel != null) Reflect.setField(params, "model", effectiveModel);
+		if (effectiveEffort != null) Reflect.setField(params, "effort", effectiveEffort);
+		if (s.record.approvalPolicy != null) Reflect.setField(params, "approvalPolicy", s.record.approvalPolicy);
+		if (s.record.sandboxPolicy != null) Reflect.setField(params, "sandboxPolicy", {type: s.record.sandboxPolicy});
+		call("turn/start", params, function(r) {
+			s.busy = false;
+			if (isArchived(s)) {
+				if (imagePaths.length > 0) {
+					if (unpinImages != null) unpinImages();
+					else if (imageIds != null && imageUnpin != null) imageUnpin(s.record.id, imageIds);
+					else AgentImageStaging.unpinPaths(s.record.id, imagePaths);
+				}
+				return;
+			}
+			if (r.error != null) {
+				var message = r.error;
+				for (path in imagePaths) message = StringTools.replace(message, path, "[attached image]");
+				s.error = message;
+				s.record.state = "uncertain";
+				s.inputs.finish(input, "uncertain");
+				s.inputs.pause();
+				try save(s) catch (_:Dynamic) {}
+				return;
+			}
+			var t = Reflect.field(r.result, "turn");
+			s.record.turn = string(t, "id");
+			if (effectiveModel != null) {
+				s.currentModel = effectiveModel;
+				s.currentEffort = effectiveEffort;
+			} else if (effectiveEffort != null) s.currentEffort = effectiveEffort;
+			s.inputs.finish(input, "sent");
+			try save(s) catch (_:Dynamic) {}
+		}, function(reason) {
+			s.busy = false;
+			if (imagePaths.length > 0) {
+				if (unpinImages != null) unpinImages();
+				else if (imageIds != null && imageUnpin != null) imageUnpin(s.record.id, imageIds);
+				else AgentImageStaging.unpinPaths(s.record.id, imagePaths);
+			}
+			if (isArchived(s)) return;
+			var message = reason;
+			for (path in imagePaths) message = StringTools.replace(message, path, "[attached image]");
+			s.error = message;
+			s.record.state = previousState;
+			s.inputs.finish(input, "rejected", message);
+			if (s.inputs.pending().length > 0) s.record.queuePaused = true;
+			try save(s) catch (_:Dynamic) {}
+		});
+	}
+
+	function drain(s:Session):Void {
+		if (!s.attached || phase != "ready" || s.busy || s.steeringInFlight || s.record.turn != null
+			|| s.record.queuePaused == true || s.requests.keys().hasNext() || s.inputs.hasActiveDelivery()) return;
+		if (s.record.state != "idle" && s.record.state != "completed" && s.record.state != "failed" && s.record.state != "interrupted")
+			return;
+		var next = s.inputs.next();
+		if (next != null) startQueuedTurn(s, next);
+	}
+
+	function submitInput(s:Session, q:AgentAction, imagePaths:Array<String>, pinImages:Null<String->Bool>, unpinImages:Null<Void->Void>, ctx:RpcContext<AgentView>):Void {
+		var kind = q.action == "queue" ? "queue" : "steer";
+		var text = q.text;
+		var ids = q.imageIds;
+		var reqId = q.request;
+		if (text == null || haxe.io.Bytes.ofString(text).length > AgentInputQueue.MAX_BYTES
+			|| (StringTools.trim(text) == "" && imagePaths.length == 0)
+			|| reqId == null || !valid(reqId, 128)) {
+			ctx.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "A current input token and a message of at most 4096 bytes are required", false));
+			return;
+		}
+		var existing = s.inputs.find(reqId);
+		if (existing != null) {
+			if (existing.kind != kind || existing.fingerprint != AgentInputQueue.fingerprint(kind, text, ids))
+				ctx.fail(Remote("conflict", "Input token already belongs to another message", false));
+			else
+				ctx.respond(view(s));
+			return;
+		}
+		if (reqId != s.inputs.token()) {
+			ctx.fail(Remote("stale_input", "The input token has expired; refresh the session before submitting again", false));
+			return;
+		}
+		if (s.record.state == "uncertain") {
+			ctx.fail(Remote(WorkspaceErrorCodes.AGENT_BUSY, "Confirm the previous Codex turn before submitting another message", false));
+			return;
+		}
+		if (kind == "steer" && (s.steeringInFlight || s.inputs.hasActiveDelivery())) {
+			ctx.fail(Remote(WorkspaceErrorCodes.AGENT_BUSY, "Wait for the pending Codex steer operation", false));
+			return;
+		}
+		if (!s.inputs.canAdd(text, kind, ids)) {
+			ctx.fail(Remote("limit", "Pending inputs are limited to eight messages and 4096 total bytes", false));
+			return;
+		}
+		if (imagePaths.length > 0) {
+			var pinned = pinImages != null ? pinImages(s.record.thread)
+				: (ids != null && imagePin != null && imagePin(s.record.id, s.record.thread, ids));
+			if (!pinned) {
+				ctx.fail(Remote("image_unavailable", "An image expired or is unavailable. Remove it and upload it again.", false));
+				return;
+			}
+		}
+		var activeTurn = s.record.turn;
+		var isActive = (s.record.state == "working" || s.record.state == "needs-attention") && activeTurn != null && activeTurn != "";
+		var initialState = kind == "queue" ? "queued" : (isActive ? "steering" : "sending");
+		var input = s.inputs.add(reqId, kind, text, ids, initialState);
+		try save(s) catch (_:Dynamic) {
+			s.inputs.rollback(input);
+			if (imagePaths.length > 0) {
+				if (unpinImages != null) unpinImages();
+				else if (ids != null && imageUnpin != null) imageUnpin(s.record.id, ids);
+			}
+			ctx.fail(Remote("storage_unavailable", "Codex input could not be saved", false));
+			return;
+		}
+		if (kind == "queue") {
+			drain(s);
+			ctx.respond(view(s));
+			return;
+		}
+		if (!isActive) {
+			if (s.busy || s.record.turn != null || s.requests.keys().hasNext()
+				|| s.record.state == "working" || s.record.state == "needs-attention") {
+				// Turn is starting or awaiting approval without a steerable turnId: queue it so it runs cleanly next.
+				s.inputs.requeue(input);
+				try save(s) catch (_:Dynamic) {}
+			} else {
+				startQueuedTurn(s, input, imagePaths, unpinImages);
+			}
+			ctx.respond(view(s));
+			return;
+		}
+		// Native mid-turn Codex steering via `turn/steer` with graceful fallback to follow-up queue on older servers.
+		s.steeringInFlight = true;
+		append(s, "\nYou (steer): " + text + "\n");
+		var steerParams = {
+			threadId: s.record.thread,
+			expectedTurnId: activeTurn,
+			input: turnInput(text, imagePaths)
+		};
+		call("turn/steer", steerParams, function(r) {
+			s.steeringInFlight = false;
+			if (isArchived(s)) {
+				ctx.fail(Remote(WorkspaceErrorCodes.AGENT_ARCHIVED, "Agent session is archived; unarchive it first", false));
+				return;
+			}
+			if (r.error != null) {
+				if (isSteerFallbackError(r.error)) {
+					s.inputs.requeue(input);
+					try save(s) catch (_:Dynamic) {}
+					drain(s);
+					ctx.respond(view(s));
+					return;
+				}
+				var message = r.error;
+				for (path in imagePaths) message = StringTools.replace(message, path, "[attached image]");
+				s.inputs.finish(input, "uncertain");
+				s.inputs.pause();
+				try save(s) catch (_:Dynamic) {}
+				ctx.fail(Remote("provider_error", message, true));
+				return;
+			}
+			s.inputs.finish(input, "sent");
+			try save(s) catch (_:Dynamic) {}
+			ctx.respond(view(s));
+		}, function(reason) {
+			s.steeringInFlight = false;
+			if (isArchived(s)) {
+				if (imagePaths.length > 0) {
+					if (unpinImages != null) unpinImages();
+					else if (ids != null && imageUnpin != null) imageUnpin(s.record.id, ids);
+					else AgentImageStaging.unpinPaths(s.record.id, imagePaths);
+				}
+				ctx.fail(Remote(WorkspaceErrorCodes.AGENT_ARCHIVED, "Agent session is archived; unarchive it first", false));
+				return;
+			}
+			if (isSteerFallbackError(reason)) {
+				s.inputs.requeue(input);
+				try save(s) catch (_:Dynamic) {}
+				drain(s);
+				ctx.respond(view(s));
+				return;
+			}
+			if (imagePaths.length > 0) {
+				if (unpinImages != null) unpinImages();
+				else if (ids != null && imageUnpin != null) imageUnpin(s.record.id, ids);
+				else AgentImageStaging.unpinPaths(s.record.id, imagePaths);
+			}
+			var message = reason;
+			for (path in imagePaths) message = StringTools.replace(message, path, "[attached image]");
+			s.inputs.finish(input, "rejected", message);
+			try save(s) catch (_:Dynamic) {}
+			ctx.respond(view(s));
+		});
+	}
+
 	public function activeCount():Int {
 		var n = 0;
 		for (s in sessions)
-			if (s.record.state == "working" || s.record.state == "needs-attention" || s.busy)
+			if (s.record.state == "working" || s.record.state == "needs-attention" || s.busy || s.steeringInFlight
+				|| (s.inputs.next() != null && s.record.queuePaused != true))
 				n++;
 		return n;
 	}

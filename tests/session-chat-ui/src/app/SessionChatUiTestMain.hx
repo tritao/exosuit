@@ -604,7 +604,7 @@ class SessionChatUiTestMain {
           activate(footerContext,find(footerRoot,"Select worktree"));activate(footerContext,find(footerRoot,"Select branch"));
           require(worktreeCalls==1 && branchCalls==1,"Stale footer controls followed a replaced session");
           footerClient.record.thread="thread";footerClient.record.state="working";
-          footerClient.view.supportsQueue=true;footerClient.view.inputToken="input";footerRoot=footerBuild();
+          footerClient.view.supportsQueue=true;footerClient.view.supportsSteering=true;footerClient.view.inputToken="input";footerRoot=footerBuild();
           checkComposerActions(footerRoot,true);
           footerPanel.prompt="queued message";footerRoot=footerBuild();checkComposerActions(footerRoot,true);
           footerContext.dispose();
@@ -716,8 +716,9 @@ class SessionChatUiTestMain {
         var firstThumbnail:Null<haxeon.ui.Image> = null;
         for (stateId in draftContext.stateStore.paths.keys()) {
           var statePath = draftContext.stateStore.paths.get(stateId);
-          if (statePath != null && statePath.toString().indexOf("draft-thumbnail") >= 0 && draftContext.stateStore.handles.exists(stateId))
-            firstThumbnail = cast Reflect.field(draftContext.stateStore.handles.get(stateId).value, "image");
+          var handle = draftContext.stateStore.handles.get(stateId);
+          if (statePath != null && statePath.toString().indexOf("draft-thumbnail") >= 0 && handle != null)
+            firstThumbnail = cast Reflect.field(handle.value, "image");
         }
         require(firstThumbnail != null && !firstThumbnail.isDisposed(), "Thumbnail texture was not created");
         require(draftContext.focusWidget(find(draftRoot, "Codex prompt").id), "Cannot focus context draft");
@@ -753,8 +754,9 @@ class SessionChatUiTestMain {
         var removedThumbnail:Null<haxeon.ui.Image> = null;
         for (stateId in draftContext.stateStore.paths.keys()) {
           var statePath = draftContext.stateStore.paths.get(stateId);
-          if (statePath != null && statePath.toString().indexOf("draft-thumbnail") >= 0 && draftContext.stateStore.handles.exists(stateId))
-            removedThumbnail = cast Reflect.field(draftContext.stateStore.handles.get(stateId).value, "image");
+          var handle = draftContext.stateStore.handles.get(stateId);
+          if (statePath != null && statePath.toString().indexOf("draft-thumbnail") >= 0 && handle != null)
+            removedThumbnail = cast Reflect.field(handle.value, "image");
         }
         require(removedThumbnail != null && !removedThumbnail.isDisposed(), "Remove test thumbnail missing");
         click(draftContext, find(draftRoot, "Remove image"), 1000, 1000); draftRoot = draftBuild();
@@ -763,8 +765,9 @@ class SessionChatUiTestMain {
         var unmountedThumbnail:Null<haxeon.ui.Image> = null;
         for (stateId in draftContext.stateStore.paths.keys()) {
           var statePath = draftContext.stateStore.paths.get(stateId);
-          if (statePath != null && statePath.toString().indexOf("draft-thumbnail") >= 0 && draftContext.stateStore.handles.exists(stateId))
-            unmountedThumbnail = cast Reflect.field(draftContext.stateStore.handles.get(stateId).value, "image");
+          var handle = draftContext.stateStore.handles.get(stateId);
+          if (statePath != null && statePath.toString().indexOf("draft-thumbnail") >= 0 && handle != null)
+            unmountedThumbnail = cast Reflect.field(handle.value, "image");
         }
         require(unmountedThumbnail != null && !unmountedThumbnail.isDisposed(), "Unmount test thumbnail missing");
         draftContext.dispose();
@@ -867,7 +870,89 @@ class SessionChatUiTestMain {
           acpRoot = acpBuild();
           click(acpContext, find(acpRoot, "Stop"), 1000, 900);
           require(acpClient.actions.indexOf("stop::null") >= 0, "Stop was not shown or wired during needs-attention for " + acp.provider);
+          // Mid-turn permissions and steering/queueing stay enabled during working and needs-attention (all providers).
+          acpClient.record.state = "working";
+          acpClient.view.supportsQueue = true;
+          acpClient.view.supportsSteering = true;
+          acpClient.view.inputToken = "acp-tok-1";
+          acpClient.view.permissionModes = ["default", "accept-edits", "auto", "plan", "build"];
+          acpRoot = acpBuild();
+          var permBtnWorking = find(acpRoot, "Permissions · Accept edits  ▾");
+          require(permBtnWorking.enabled, "Permissions button remained disabled while working for " + acp.provider);
+          acpMenu = null;
+          activate(acpContext, permBtnWorking);
+          require(acpMenu != null && acpMenu.length == 5, "Server-advertised ACP permission modes did not populate menu while working");
+          selectMenu(acpMenu, "Build");
+          require(acpClient.actions.indexOf("permissions:build:null") >= 0, "Mid-turn ACP permissions selection did not fire action");
+          // Enter queues and Steer now steers during active turn.
+          var acpPrompt = find(acpRoot, acp.label + " prompt");
+          require(acpContext.focusWidget(acpPrompt.id), "Cannot focus prompt during active turn for " + acp.provider);
+          acpContext.text(UiEventKind.TextInput, "Follow up while running");
+          acpRoot = acpBuild();
+          acpClient.acceptActions = false;
+          acpContext.key(UiEventKind.KeyDown, UiKey.Enter);
+          require(acpClient.actions.indexOf("queue:Follow up while running:null") >= 0,
+            "Enter did not queue message during active turn for " + acp.provider);
+          click(acpContext, find(acpRoot, "Steer now"), 1000, 900);
+          require(acpClient.actions.indexOf("steer:Follow up while running:null") >= 0,
+            "Steer now did not steer during active turn for " + acp.provider);
+          // Pending approval request still allows permissions change and Enter-to-queue / Steer now.
+          acpClient.record.state = "needs-attention";
+          acpClient.view.requests = [{id: "req-1", method: "item/commandExecution/requestApproval", detail: "Run tests", reviewable: true}];
+          acpClient.view.pendingInputs = [{id: "acp-tok-0", kind: "queue", text: "Queued item", fingerprint: "0000000000000000000000000000000000000000000000000000000000000000", state: "queued"}];
+          acpClient.view.items = [{id: "u1", turn: "t1", kind: "userMessage", title: "You · Steering", text: "Steered mid-turn", detail: "", state: "completed", truncated: false}];
+          acpRoot = acpBuild();
+          require(find(acpRoot, "Permissions · Accept edits  ▾").enabled, "Permissions button remained disabled during approval request");
+          find(acpRoot, "You · Steering");
+          find(acpRoot, "Remove queued message");
+          find(acpRoot, "Pause queued messages");
+          acpClient.actions = [];
+          require(acpContext.focusWidget(find(acpRoot, acp.label + " prompt").id), "Cannot refocus prompt during approval request for " + acp.provider);
+          acpContext.key(UiEventKind.KeyDown, UiKey.Enter);
+          require(acpClient.actions.indexOf("queue:Follow up while running:null") >= 0,
+            "Enter did not queue during non-prompt approval request for " + acp.provider);
           acpContext.dispose();
+        }
+        // Mid-turn permissions and steering/queueing across Codex, Claude, and Pi as well.
+        for (mid in [
+          {provider: "codex", mode: null, label: "Permissions · Workspace access  ▾", choice: "Full access", expected: "permissions:full-access:null"},
+          {provider: "claude", mode: "default", label: "Permissions · default  ▾", choice: "acceptEdits", expected: "permissions:acceptEdits:null"},
+          {provider: "pi", mode: "supervised", label: "Permissions · Supervised  ▾", choice: "Full access", expected: "permissions:fullAccess:null"}
+        ]) {
+          var midClient = new FakeAgent();
+          midClient.record.provider = mid.provider;
+          if (mid.provider == "codex") {
+            midClient.record.permissionProfile = "workspace-write";
+            midClient.record.sandboxPolicy = "workspaceWrite";
+            midClient.record.approvalPolicy = "on-request";
+          } else {
+            midClient.record.permissionMode = mid.mode;
+          }
+          midClient.record.state = "working";
+          midClient.view.supportsQueue = true;
+          midClient.view.supportsSteering = true;
+          midClient.view.inputToken = "mid-tok";
+          var midMenu:Array<haxeon.ui.widgets.overlays.Menu.MenuItem> = null;
+          var midContext = new UiContext(null, fonts, ui.ExosuitPalette.theme(true));
+          midContext.setStyleSheet(ui.ExosuitPalette.styleSheet(midContext.buildContext.theme, true));
+          var midPanel = new CodexSessionPanel(function() return midClient, "session", "/repo", function() {},
+            new style.Theme(), new syntax.SyntaxRegistry(), function(items, _, _) midMenu = items, function(_) {});
+          function midBuild():RenderNode return midContext.submit(midPanel, new LayoutFrame(1000, 900));
+          var midRoot = midBuild();
+          var midPerm = find(midRoot, mid.label);
+          require(midPerm.enabled, "Permissions button disabled while working for " + mid.provider);
+          activate(midContext, midPerm);
+          require(midMenu != null && midMenu.length >= 3, "Mid-turn permissions menu did not open for " + mid.provider);
+          selectMenu(midMenu, mid.choice);
+          require(midClient.actions.indexOf(mid.expected) >= 0, "Mid-turn permissions choice did not fire for " + mid.provider);
+          midPanel.prompt = "Steer " + mid.provider;
+          midRoot = midBuild();
+          require(find(midRoot, "Queue message").enabled && find(midRoot, "Steer now").enabled,
+            "Queue/Steer buttons were not enabled while working for " + mid.provider);
+          click(midContext, find(midRoot, "Steer now"), 1000, 900);
+          require(midClient.actions.indexOf("steer:Steer " + mid.provider + ":null") >= 0,
+            "Steer now failed while working for " + mid.provider);
+          midContext.dispose();
         }
         var planClient=new FakeAgent(),planContext=new UiContext(null,fonts,ui.ExosuitPalette.theme(true));
         planClient.view.supportsMessageContent=true;

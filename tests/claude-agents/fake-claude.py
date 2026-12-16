@@ -45,6 +45,7 @@ for line in sys.stdin:
    emit({'type':'user','uuid':'echo-image','message':{'content':images}})
   emit({'type':'system','subtype':'init','session_id':session,'model':'test-model'})
   if text in ('crash','image-crash'):os._exit(7)
+  if text=='claude-steer':continue
   if text=='malformed':print('{broken',flush=True);continue
   if text=='oversized':sys.stdout.write('x'*(6*1024*1024+1));sys.stdout.flush();continue
   if text in ('approval','question','question-structured','wait','large-approval'):

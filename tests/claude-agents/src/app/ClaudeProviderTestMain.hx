@@ -98,7 +98,34 @@ class ClaudeProviderTestMain {
   action("permissions","plan");require(currentView().record.permissionMode=="plan","Permission choice was not saved");
   action("permissions","unsupportedMode");require(code==WorkspaceErrorCodes.INVALID_INPUT,"Unsafe unsupported mode accepted");
   action("prompt","approval");until("needs-attention");var request=currentView().requests[0].id;
-  action("approve","",request);require(code=="","Approval reply failed");until("completed");
+  // Mid-turn live permission change, native mid-turn stdin steer, and queued follow-up auto-drain.
+  require(currentView().supportsQueue==true && currentView().supportsSteering==true && currentView().inputToken!=null,
+   "Claude active view did not advertise queue/steering support");
+  action("permissions","acceptEdits");
+  require(code=="" && currentView().record.permissionMode=="acceptEdits" && currentView().record.state=="needs-attention",
+   "Mid-turn Claude permission change failed or disrupted active approval turn");
+  var steerTok=currentView().inputToken;
+  action("steer","claude-steer",steerTok);
+  require(code=="" && currentView().record.state=="needs-attention" && currentView().inputToken!=steerTok,
+   "Mid-turn Claude steer failed or disrupted active turn");
+  var sawClaudeSteer=false;
+  for(it in items()) if(it.kind=="userMessage" && it.title=="You · Steering" && it.text=="claude-steer") sawClaudeSteer=true;
+  require(sawClaudeSteer,"Claude mid-turn steering message missing from transcript");
+  var queueTok=currentView().inputToken;
+  action("queue","claude-followup",queueTok);
+  var pendingAfterQueue=currentView().pendingInputs;
+  require(code=="" && pendingAfterQueue!=null && pendingAfterQueue.length==1 && pendingAfterQueue[0].state=="queued",
+   "Claude follow-up was not queued during active turn");
+  action("approve","",request);require(code=="","Approval reply failed");
+  wait(function() {
+   action("read");
+   var donePending=currentView().pendingInputs;
+   return currentView().record.state=="completed" && donePending!=null && donePending.length==0;
+  });
+  var sawFollowup=false;
+  for(it in items()) if(it.kind=="userMessage" && it.text=="claude-followup") sawFollowup=true;
+  require(sawFollowup,"Queued Claude follow-up did not auto-drain after approval turn completed");
+  action("permissions","plan");require(code=="" && currentView().record.permissionMode=="plan","Restore plan mode failed");
   action("approve","",request);require(code=="resolved","Duplicate approval accepted");
   action("prompt","large-approval");until("needs-attention");request=currentView().requests[0].id;
   require(!currentView().requests[0].reviewable,"Truncated request was reviewable");

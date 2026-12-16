@@ -100,7 +100,25 @@ class PiProviderTestMain {
   action("permissions","acceptEdits");until("idle");require(currentView().record.permissionMode=="acceptEdits","Permission choice was not saved");
   action("permissions","auto");require(code=="invalid_permissions","Unsupported mode accepted");
   action("prompt","approval");until("needs-attention");var request=currentView().requests[0].id;
-  action("approve","",request);require(code=="","Approval reply failed");until("completed");
+  // Mid-turn Pi permission change persists immediately and defers process restart until the active turn settles.
+  action("permissions","fullAccess");
+  require(code=="" && currentView().record.permissionMode=="fullAccess" && currentView().record.state=="needs-attention"
+   && currentView().connectionState=="connected",
+   "Mid-turn Pi permission change failed or aborted active turn");
+  var queuedAfterPerm = currentView().inputToken;
+  action("queue","after-midturn-policy",queuedAfterPerm);
+  var piPending = currentView().pendingInputs;
+  require(code=="" && piPending!=null && piPending.length==1,
+   "Pi follow-up queue failed after mid-turn permission change");
+  action("approve","",request);require(code=="","Approval reply failed");
+  wait(function() {
+   action("read");
+   var drainedPi = currentView().pendingInputs;
+   return currentView().record.state=="completed" && currentView().connectionState=="connected"
+    && currentView().record.permissionMode=="fullAccess"
+    && drainedPi!=null && drainedPi.length==0;
+  });
+  action("permissions","acceptEdits");until("idle");require(currentView().record.permissionMode=="acceptEdits","Restore Pi acceptEdits failed");
   action("approve","",request);require(code=="resolved","Duplicate approval accepted");
   action("prompt","large-approval");until("needs-attention");request=currentView().requests[0].id;
   require(!currentView().requests[0].reviewable,"Truncated request was reviewable");

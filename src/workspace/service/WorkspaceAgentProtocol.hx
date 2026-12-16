@@ -235,6 +235,8 @@ import std.wire.WireError;
 	@:optional @:id(28) var historyOmitted:Null<Bool>;
 	/** The session's process is not running, and a prompt sent now resumes the same conversation and is then delivered. */
 	@:optional @:id(29) var promptResumes:Null<Bool>;
+	/** Provider-advertised permission mode IDs (e.g. ACP session modes); absent uses provider defaults. */
+	@:optional @:id(30) var permissionModes:Null<Array<String>>;
 }
 
 @:wire typedef AgentContentQuery = {

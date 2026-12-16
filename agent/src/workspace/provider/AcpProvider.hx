@@ -56,6 +56,11 @@ private typedef AcpSession = {
 	var interrupting:Bool;
 	var queued:Null<AgentAction>;
 	var broken:Null<String>;
+	var inputs:AgentInputQueue;
+	var changingMode:Bool;
+	var pendingPermissionMode:Null<String>;
+	var pendingSteer:Null<AgentInputMessage>;
+	var pendingTurnAfterMode:Bool;
 }
 
 private typedef AcpDiscoveryTask = {
@@ -79,7 +84,11 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 	public var workspaceId:Null<String> = null;
 	public var harnessBundle:Null<HarnessBundle> = null;
 	public function supportsImageUpload():Bool return spec.supportsImages;
-	public function allowsImageAction(action:String):Bool return spec.supportsImages && action == "prompt";
+	public function allowsImageAction(action:String):Bool return spec.supportsImages && (action == "prompt" || action == "queue" || action == "steer");
+	public function hasHeldImages(id:String):Bool {
+		var s = sessions.get(id);
+		return s != null && s.inputs.hasHeldImages();
+	}
 
 	final spec:AcpProviderSpec;
 	final directories:WorkspaceDirectories;
@@ -336,12 +345,18 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 		replayCleared: false,
 		interrupting: false,
 		queued: null,
-		broken: null
+		broken: null,
+		inputs: new AgentInputQueue(r, spec.kind),
+		changingMode: false,
+		pendingPermissionMode: null,
+		pendingSteer: null,
+		pendingTurnAfterMode: false
 	};
 
 	static function copy(r:AgentRecord):AgentRecord {
 		var result:AgentRecord = cast Reflect.copy(r);
 		result.replay = null;
+		result.inputMessages = null;
 		return result;
 	}
 
@@ -354,6 +369,9 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 	function save(s:AcpSession):Void {
 		if (storageFailed) throw "Agent storage requires recovery";
 		s.record.replay = s.conversation.snapshot();
+		var replay = s.record.replay;
+		while (replay != null && replay.length > 0 && std.wire.MessagePack.encode(s.record).length > 16384)
+			replay.shift();
 		if (persistence != null) try persistence.saveAgent(s.record) catch (e:Dynamic) {
 			storageFailed = true;
 			throw e;
@@ -371,6 +389,13 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 				options: r.options.length > 0 ? r.options : null
 			}
 		]);
+		var steerPending = s.pendingSteer;
+		var nativePending:Array<AgentNativeInput> = steerPending == null ? [] : [{
+			kind: "steer",
+			text: steerPending.text.substr(0, 2048),
+			truncated: steerPending.text.length > 2048
+		}];
+		var advertisedModes = s.modes.length > 0 ? s.modes.copy() : (spec.permissionModes.length > 0 ? spec.permissionModes.copy() : null);
 		return {
 			record: shown(s),
 			activity: "",
@@ -391,8 +416,17 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			connectionState: s.ready ? "connected" : s.transport == null ? "disconnected" : "reconnecting",
 			recoveryReason: s.ready ? null : "explicit-resume",
 			error: s.error == null ? s.conversation.archiveError() : s.error,
+			inputToken: s.inputs.token(),
+			pendingInputs: s.inputs.pendingCopies(),
+			queuePaused: s.record.queuePaused == true,
+			nativePending: nativePending,
+			inputBusy: s.inputs.hasActiveDelivery(),
+			supportsSteering: true,
+			supportsQueue: true,
+			permissionModes: advertisedModes,
 			promptResumes: !s.ready && s.broken == null && s.queued == null
 				&& s.record.state != "uncertain" && s.record.state != "reconnect-failed"
+				&& s.inputs.pending().length == 0
 		};
 	}
 
@@ -405,6 +439,11 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 		s.transport = null;
 		s.ready = false;
 		s.busy = false;
+		s.changingMode = false;
+		s.pendingPermissionMode = null;
+		s.pendingSteer = null;
+		s.pendingTurnAfterMode = false;
+		s.inputs.pause();
 		s.activeMessageId = null;
 		s.activeThoughtId = null;
 		s.activeUserId = null;
@@ -1028,7 +1067,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 		AgentViewChanges.mark(s.record.id);
 	}
 
-	function deliver(s:AcpSession, q:AgentAction):Null<{code:String, message:String}> {
+	function deliver(s:AcpSession, q:AgentAction, ?input:AgentInputMessage, isSteer:Bool = false):Null<{code:String, message:String}> {
 		var t = s.transport;
 		if (t == null || !s.ready)
 			return {code: WorkspaceErrorCodes.AGENT_DISCONNECTED, message: "Explicitly resume this " + spec.displayName + " session before sending requests"};
@@ -1040,13 +1079,14 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			|| (q.effort != null && q.effort != s.currentEffort && q.effort != s.record.preferredEffort))
 			return err(WorkspaceErrorCodes.INVALID_INPUT, "Apply " + spec.displayName + " model/thinking settings before sending");
 
-		var turn = "turn-" + (++s.serial) + "-" + Std.string(clock());
+		var turn = input != null ? "turn-" + input.id : "turn-" + (++s.serial) + "-" + Std.string(clock());
+		var itemId = input != null ? input.id : turn;
 		var blocks:Array<Dynamic> = [];
 		if (q.text != "") blocks.push({type: "text", text: q.text});
 		if (hasImages) {
 			if (!s.supportsImagePrompt || !imageUploadAvailable)
 				return err("unsupported_operation", spec.displayName + " does not support image attachments on this session");
-			var images = imagePrepare == null ? null : imagePrepare(s.record.id, q.imageIds, null, null);
+			var images = imagePrepare == null ? null : imagePrepare(s.record.id, q.imageIds, input != null ? turn : null, input != null ? itemId : null);
 			if (images == null)
 				return err("image_unavailable", "An image is unavailable; remove it and upload it again");
 			// Estimate serialized frame size without double-stringifying multi-MiB base64 payloads.
@@ -1064,7 +1104,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			}
 			if (estimatedBytes > AcpTransport.MAX_FRAME_BYTES)
 				return err("image_unavailable", "Images exceed the " + spec.displayName + " input limit");
-			if (imageHold == null || !imageHold(s.record.id, s.record.thread, turn, turn, q.imageIds))
+			if (input == null && (imageHold == null || !imageHold(s.record.id, s.record.thread, turn, itemId, q.imageIds)))
 				return err("image_unavailable", "Could not retain this image for " + spec.displayName);
 		}
 
@@ -1076,8 +1116,9 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 		s.activeMessageId = null;
 		s.activeThoughtId = null;
 		s.activeUserId = null;
-		s.conversation.put(turn, turn, "userMessage", "You", q.text, "", "completed");
-		if (hasImages) s.conversation.attachImages(turn, turn, q.imageIds);
+		if (input != null) input.state = "sending";
+		s.conversation.put(itemId, turn, "userMessage", isSteer ? "You · Steering" : "You", q.text, "", "completed");
+		if (hasImages) s.conversation.attachImages(turn, itemId, q.imageIds);
 
 		// Write-ahead persistence before wire send: a daemon crash never replays a prompt silently.
 		try save(s) catch (_:Dynamic) {
@@ -1101,14 +1142,208 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 				else if (stopReason == "refusal") s.record.state = "failed";
 				else s.record.state = "completed";
 			}
+			var hadSteer = s.pendingSteer != null;
 			s.interrupting = false;
 			s.conversation.finish(turn, s.record.state);
 			s.record.turn = null;
 			s.busy = false;
 			s.approvals.clear();
-			try save(s) catch (_:Dynamic) fail(s, spec.displayName + " result could not be saved");
+			if (!hadSteer && s.record.state != "completed" && s.inputs.pending().length > 0) s.record.queuePaused = true;
+			try save(s) catch (_:Dynamic) {
+				s.pendingSteer = null;
+				s.pendingTurnAfterMode = false;
+				fail(s, spec.displayName + " result could not be saved");
+				return;
+			}
+			if (s.changingMode) {
+				// Mode change RPC is still in flight; defer pending steer / drain until it settles.
+				s.pendingTurnAfterMode = true;
+				return;
+			}
+			syncPendingPermissionMode(s, t, function() finishAfterTurn(s, t));
 		});
+		if (input != null) {
+			s.inputs.finish(input, "sent");
+			try save(s) catch (_:Dynamic) {}
+		}
 		return null;
+	}
+
+	function finishAfterTurn(s:AcpSession, modeTransport:AcpClientTransport):Void {
+		if (s.transport != modeTransport || !s.ready) return;
+		var nextSteer = s.pendingSteer;
+		s.pendingSteer = null;
+		if (nextSteer != null) {
+			deliverInput(s, nextSteer, true);
+		} else {
+			drain(s);
+		}
+	}
+
+	function syncPendingPermissionMode(s:AcpSession, modeTransport:AcpClientTransport, onDone:Void -> Void):Void {
+		var deferredMode = s.pendingPermissionMode;
+		if (deferredMode == null || s.changingMode || !s.ready || s.transport != modeTransport) {
+			onDone();
+			return;
+		}
+		if (deferredMode == s.currentMode) {
+			s.pendingPermissionMode = null;
+			onDone();
+			return;
+		}
+		s.changingMode = true;
+		sendModeChange(s, modeTransport, deferredMode, function(err) {
+			if (s.transport != modeTransport) return;
+			s.changingMode = false;
+			s.pendingPermissionMode = null;
+			if (err == null) {
+				s.currentMode = deferredMode;
+				s.record.permissionMode = deferredMode;
+				try save(s) catch (_:Dynamic) {}
+			} else {
+				if (s.currentMode != null) s.record.permissionMode = s.currentMode;
+				s.error = err;
+				try save(s) catch (_:Dynamic) {}
+				AgentViewChanges.mark(s.record.id);
+			}
+			onDone();
+		});
+	}
+
+	function deliverInput(s:AcpSession, input:AgentInputMessage, isSteer:Bool):Void {
+		var action:AgentAction = {
+			workspace: "",
+			instance: "",
+			id: s.record.id,
+			action: "prompt",
+			text: input.text,
+			request: null,
+			imageIds: input.imageIds
+		};
+		var problem = deliver(s, action, input, isSteer);
+		if (problem != null) {
+			if (problem.code == "image_unavailable") {
+				if (s.inputs.pending().length > 0) s.record.queuePaused = true;
+				s.error = problem.message;
+				if (isSteer) s.inputs.requeue(input);
+			} else {
+				s.inputs.finish(input, "rejected", problem.message);
+				if (!isSteer) s.record.queuePaused = true;
+			}
+			try save(s) catch (_:Dynamic) {}
+		}
+	}
+
+	function drain(s:AcpSession):Void {
+		if (!s.ready || s.busy || s.changingMode || s.record.queuePaused == true
+			|| s.approvals.keys().hasNext() || s.pendingSteer != null || s.inputs.hasActiveDelivery()) return;
+		var next = s.inputs.next();
+		if (next != null) deliverInput(s, next, false);
+	}
+
+	function submitInput(s:AcpSession, q:AgentAction, ctx:RpcContext<AgentView>):Void {
+		var kind = q.action == "queue" ? "queue" : "steer";
+		var text = q.text;
+		var ids = q.imageIds;
+		var reqId = q.request;
+		if (text == null || Bytes.ofString(text).length > AgentInputQueue.MAX_BYTES
+			|| (StringTools.trim(text) == "" && (ids == null || ids.length == 0))
+			|| reqId == null || !valid(reqId, 128)) {
+			ctx.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "A current input token and a message of at most 4096 bytes are required", false));
+			return;
+		}
+		var existing = s.inputs.find(reqId);
+		if (existing != null) {
+			if (existing.kind != kind || existing.fingerprint != AgentInputQueue.fingerprint(kind, text, ids))
+				ctx.fail(Remote("conflict", "Input token already belongs to another message", false));
+			else
+				ctx.respond(view(s));
+			return;
+		}
+		if (reqId != s.inputs.token()) {
+			ctx.fail(Remote("stale_input", "The input token has expired; refresh the session before submitting again", false));
+			return;
+		}
+		var t = s.transport;
+		if (!s.ready || t == null) {
+			ctx.fail(Remote(WorkspaceErrorCodes.AGENT_DISCONNECTED, "Resume " + spec.displayName + " before submitting messages", false));
+			return;
+		}
+		var active = s.busy || s.approvals.keys().hasNext();
+		if (kind == "steer" && (s.pendingSteer != null || s.inputs.hasActiveDelivery() || (!active && s.changingMode))) {
+			ctx.fail(Remote(WorkspaceErrorCodes.AGENT_BUSY, "Wait for the pending " + spec.displayName + " operation", false));
+			return;
+		}
+		if (!s.inputs.canAdd(text, kind, ids)) {
+			ctx.fail(Remote("limit", "Pending inputs are limited to eight messages and 4096 total bytes", false));
+			return;
+		}
+		if (ids != null && ids.length > 0) {
+			if (!s.supportsImagePrompt || !imageUploadAvailable) {
+				ctx.fail(Remote("unsupported_operation", spec.displayName + " does not support image attachments on this session", false));
+				return;
+			}
+			var prepared = imagePrepare == null ? null : imagePrepare(s.record.id, ids, null, null);
+			if (prepared == null) {
+				ctx.fail(Remote("image_unavailable", "An image is unavailable; remove it and upload it again", false));
+				return;
+			}
+			var holdTurn = "turn-" + reqId;
+			if (imageHold == null || !imageHold(s.record.id, s.record.thread, holdTurn, reqId, ids)) {
+				ctx.fail(Remote("image_unavailable", "Could not retain this image for " + spec.displayName, false));
+				return;
+			}
+		}
+		var initialState = kind == "queue" ? "queued" : (active ? "steering" : "sending");
+		var input = s.inputs.add(reqId, kind, text, ids, initialState);
+		try save(s) catch (_:Dynamic) {
+			fail(s, spec.displayName + " input could not be saved before delivery");
+			ctx.fail(Remote("storage_unavailable", spec.displayName + " input could not be saved", false));
+			return;
+		}
+		if (kind == "queue") {
+			drain(s);
+			ctx.respond(view(s));
+			return;
+		}
+		// kind == "steer"
+		if (!active) {
+			deliverInput(s, input, true);
+			ctx.respond(view(s));
+			return;
+		}
+		// ACP v1 has no native mid-turn steer RPC; cancel the active turn cleanly and immediately send the steering prompt.
+		s.pendingSteer = input;
+		s.interrupting = true;
+		for (approval in s.approvals) {
+			if (!t.respond(approval.wireId, {outcome: {outcome: "cancelled"}})) {
+				s.pendingSteer = null;
+				s.interrupting = false;
+				s.inputs.finish(input, "rejected", spec.displayName + " permission cancel could not be queued");
+				try save(s) catch (_:Dynamic) {}
+				ctx.respond(view(s));
+				return;
+			}
+		}
+		s.approvals.clear();
+		if (s.record.state == "needs-attention") s.record.state = "working";
+		if (!s.busy) {
+			s.pendingSteer = null;
+			s.interrupting = false;
+			deliverInput(s, input, true);
+			ctx.respond(view(s));
+			return;
+		}
+		if (!t.notify("session/cancel", {sessionId: s.record.thread})) {
+			s.pendingSteer = null;
+			s.interrupting = false;
+			s.inputs.finish(input, "rejected", spec.displayName + " cancel notification could not be queued");
+			try save(s) catch (_:Dynamic) {}
+			ctx.respond(view(s));
+			return;
+		}
+		AgentViewChanges.mark(s.record.id);
+		ctx.respond(view(s));
 	}
 
 	function isArchived(s:AcpSession, ?groupList:Array<workspace.service.WorkspaceProtocol.WorkspaceGroup>):Bool
@@ -1123,6 +1358,11 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 		s.process = null;
 		s.ready = false;
 		s.busy = false;
+		s.changingMode = false;
+		s.pendingPermissionMode = null;
+		s.pendingSteer = null;
+		s.pendingTurnAfterMode = false;
+		s.inputs.pause();
 		s.queued = null;
 		s.interrupting = false;
 		s.approvals.clear();
@@ -1256,8 +1496,8 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			return;
 		}
 		if (q.action == "delete") {
-			if (s.busy || s.record.state == "needs-attention") {
-				error(WorkspaceErrorCodes.AGENT_BUSY, "Stop the turn before removing this session");
+			if (s.busy || s.changingMode || s.pendingSteer != null || s.record.state == "needs-attention" || s.inputs.pending().length > 0) {
+				error(WorkspaceErrorCodes.AGENT_BUSY, "Stop the turn and remove pending inputs before removing this session");
 				return;
 			}
 			var result = view(s);
@@ -1289,6 +1529,126 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			error(workspace.service.WorkspaceErrorCodes.AGENT_ARCHIVED, "Agent session is archived; unarchive it first");
 			return;
 		}
+		if (q.action == "queue" || q.action == "steer") {
+			submitInput(s, q, ctx);
+			return;
+		}
+		if (q.action == "remove-input") {
+			var input = s.inputs.find(q.request);
+			if (input == null) {
+				error("resolved", "This input is no longer retained");
+				return;
+			}
+			if (input.state == "cancelled") {
+				ctx.respond(view(s));
+				return;
+			}
+			if (input.state != "queued" && input.state != "uncertain" && input.state != "rejected") {
+				error("resolved", spec.displayName + " already accepted this message");
+				return;
+			}
+			s.inputs.finish(input, "cancelled");
+			s.inputs.clearPauseIfEmpty();
+			try save(s) catch (_:Dynamic) {
+				error("storage_unavailable", "Input removal could not be saved");
+				return;
+			}
+			ctx.respond(view(s));
+			return;
+		}
+		if (q.action == "resume-queue" || q.action == "pause-queue") {
+			if (q.action == "resume-queue" && !s.ready) {
+				error(WorkspaceErrorCodes.AGENT_DISCONNECTED, "Resume " + spec.displayName + " before resuming queued messages");
+				return;
+			}
+			s.record.queuePaused = q.action == "pause-queue";
+			try save(s) catch (_:Dynamic) {
+				error("storage_unavailable", "Queue policy could not be saved");
+				return;
+			}
+			if (q.action == "resume-queue") drain(s);
+			ctx.respond(view(s));
+			return;
+		}
+		if (q.action == "permissions") {
+			var allowedModes = s.modes.length > 0 ? s.modes : spec.permissionModes;
+			if (!validMode(q.text, allowedModes)) {
+				error(WorkspaceErrorCodes.INVALID_INPUT, "Unsupported " + spec.displayName + " permission mode");
+				return;
+			}
+			var modeTransport = s.transport;
+			if (!s.ready || modeTransport == null) {
+				if (s.broken != null) {
+					error(WorkspaceErrorCodes.AGENT_DISCONNECTED, s.broken);
+					return;
+				}
+				var previousMode = s.record.permissionMode;
+				s.record.permissionMode = q.text;
+				s.pendingPermissionMode = null;
+				try save(s) catch (_:Dynamic) {
+					s.record.permissionMode = previousMode;
+					error("storage_unavailable", spec.displayName + " settings could not be saved");
+					return;
+				}
+				ctx.respond(view(s));
+				return;
+			}
+			if (s.changingMode) {
+				error(WorkspaceErrorCodes.AGENT_BUSY, "A permission change is already in progress");
+				return;
+			}
+			var wasMidTurn = s.busy || s.approvals.keys().hasNext();
+			s.changingMode = true;
+			sendModeChange(s, modeTransport, q.text, function(err) {
+				if (s.transport != modeTransport) {
+					error("provider_error", err != null ? err : "Session transport closed", true);
+					return;
+				}
+				s.changingMode = false;
+				if (modeTransport.failure != null) {
+					error("provider_error", err != null ? err : "Session transport closed", true);
+					return;
+				}
+				if (err != null) {
+					if (wasMidTurn || s.busy || s.approvals.keys().hasNext()) {
+						// Active turn rejected live mode change: persist immediately and sync at turn end without interrupting.
+						var previousMode = s.record.permissionMode;
+						s.record.permissionMode = q.text;
+						s.pendingPermissionMode = q.text;
+						try save(s) catch (_:Dynamic) {
+							s.record.permissionMode = previousMode;
+							s.pendingPermissionMode = null;
+							error("storage_unavailable", spec.displayName + " settings could not be saved", true);
+							return;
+						}
+						// If the turn already settled while the rejection was in flight, sync now before delivering steer/queue.
+						if (!s.busy && !s.approvals.keys().hasNext()) {
+							s.pendingTurnAfterMode = false;
+							syncPendingPermissionMode(s, modeTransport, function() finishAfterTurn(s, modeTransport));
+						}
+						ctx.respond(view(s));
+						return;
+					}
+					fail(s, err);
+					error("provider_error", err, true);
+					return;
+				}
+				s.currentMode = q.text;
+				s.record.permissionMode = q.text;
+				s.pendingPermissionMode = null;
+				try save(s) catch (_:Dynamic) {
+					fail(s, spec.displayName + " settings could not be saved");
+					error("storage_unavailable", spec.displayName + " settings could not be saved", true);
+					return;
+				}
+				if (s.pendingTurnAfterMode && !s.busy && !s.approvals.keys().hasNext()) {
+					s.pendingTurnAfterMode = false;
+					finishAfterTurn(s, modeTransport);
+				}
+				ctx.respond(view(s));
+			});
+			return;
+		}
 		if (q.action == "connect") {
 			if (s.broken != null) {
 				error("session_unavailable", s.broken);
@@ -1301,6 +1661,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 		if (!s.ready || s.transport == null) {
 			if (q.action == "prompt" && s.broken == null && s.queued == null
 				&& s.record.state != "uncertain" && s.record.state != "reconnect-failed"
+				&& s.inputs.pending().length == 0
 				&& (q.imageIds == null || q.imageIds.length == 0)
 				&& q.text != null && q.text.length <= 8192 && StringTools.trim(q.text) != "") {
 				s.queued = q;
@@ -1324,6 +1685,14 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 		}
 		if (q.action == "stop") {
 			var hasApprovals = s.approvals.keys().hasNext();
+			var pendingSteer = s.pendingSteer;
+			if (pendingSteer != null) {
+				s.inputs.finish(pendingSteer, "cancelled");
+				s.pendingSteer = null;
+			}
+			s.pendingTurnAfterMode = false;
+			if (s.inputs.pending().length > 0) s.record.queuePaused = true;
+			try save(s) catch (_:Dynamic) {}
 			if (!s.busy && !hasApprovals) {
 				ctx.respond(view(s));
 				return;
@@ -1348,41 +1717,8 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			ctx.respond(view(s));
 			return;
 		}
-		if (q.action == "permissions") {
-			if (s.busy || s.approvals.keys().hasNext()) {
-				error(WorkspaceErrorCodes.AGENT_BUSY, "Wait for this turn to finish");
-				return;
-			}
-			var allowedModes = s.modes.length > 0 ? s.modes : spec.permissionModes;
-			if (!validMode(q.text, allowedModes)) {
-				error(WorkspaceErrorCodes.INVALID_INPUT, "Unsupported " + spec.displayName + " permission mode");
-				return;
-			}
-			s.busy = true;
-			sendModeChange(s, t, q.text, function(err) {
-				s.busy = false;
-				if (s.transport != t) {
-					error("provider_error", err != null ? err : "Session transport closed", true);
-					return;
-				}
-				if (err != null) {
-					fail(s, err);
-					error("provider_error", err, true);
-					return;
-				}
-				s.currentMode = q.text;
-				s.record.permissionMode = q.text;
-				try save(s) catch (_:Dynamic) {
-					fail(s, spec.displayName + " settings could not be saved");
-					error("storage_unavailable", spec.displayName + " settings could not be saved", true);
-					return;
-				}
-				ctx.respond(view(s));
-			});
-			return;
-		}
 		if (q.action == "model-settings") {
-			if (s.busy || s.approvals.keys().hasNext()) {
+			if (s.busy || s.changingMode || s.approvals.keys().hasNext()) {
 				error(WorkspaceErrorCodes.AGENT_BUSY, "Wait for this turn to finish");
 				return;
 			}
@@ -1456,6 +1792,10 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			return;
 		}
 		if (q.action == "prompt") {
+			if (s.changingMode) {
+				error(WorkspaceErrorCodes.AGENT_BUSY, "A permission change is already in progress");
+				return;
+			}
 			var problem = deliver(s, q);
 			if (problem != null) error(problem.code, problem.message);
 			else ctx.respond(view(s));
@@ -1499,6 +1839,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			if (t != null) {
 				t.poll(now);
 				if (t.failure != null && s.transport == t) fail(s, t.failure);
+				else drain(s);
 			}
 		}
 		var i = discoveries.length - 1;
@@ -1528,7 +1869,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 
 	public function activeCount():Int {
 		var count = 0;
-		for (s in sessions) if (s.busy || s.record.state == "needs-attention") count++;
+		for (s in sessions) if (s.busy || s.changingMode || s.pendingSteer != null || s.record.state == "needs-attention" || (s.inputs.next() != null && s.record.queuePaused != true)) count++;
 		return count;
 	}
 

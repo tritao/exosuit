@@ -538,8 +538,8 @@ class CodexSessionPanel implements View {
     };
   }
 
-  static function acpPermissionModes(current:Null<String>):Array<String> {
-    var modes = ["default", "accept-edits", "auto", "plan"];
+  static function acpPermissionModes(current:Null<String>, ?advertised:Null<Array<String>>):Array<String> {
+    var modes = advertised != null && advertised.length > 0 ? advertised.copy() : ["default", "accept-edits", "auto", "plan"];
     if (current != null && current != "" && modes.indexOf(current) < 0) modes.push(current);
     return modes;
   }
@@ -579,13 +579,14 @@ class CodexSessionPanel implements View {
       var currentCatalog = currentClient.agents();
       if (currentCatalog == null || currentCatalog.root != root) return false;
       var current = currentClient.agentView(id);
-      return current != null && current.record.thread == thread && current.record.state != "working"
-        && current.record.state != "needs-attention" && current.requests.length == 0;
+      return current != null && current.record.thread == thread
+        && current.record.state != "creating" && current.record.state != "reconnect-failed"
+        && current.connectionState != "reconnecting";
     };
     if (isAcpProvider(initial.record.provider)) {
       var currentMode = initial.record.permissionMode == null || initial.record.permissionMode == "" ? "default" : initial.record.permissionMode;
       var choices:Array<MenuItem> = [];
-      for (mode in acpPermissionModes(currentMode)) {
+      for (mode in acpPermissionModes(currentMode, initial.permissionModes)) {
         var selectedMode = mode;
         choices.push(new MenuItem(mode, acpPermissionLabel(mode) + (currentMode == mode ? "  ✓" : ""), function() {
           if (validMenu()) client.agentAction(id, "permissions", selectedMode, null);
@@ -603,10 +604,10 @@ class CodexSessionPanel implements View {
         var label = usesSupervisedModes(initial.record.provider) ? piPermissionLabel(mode)
           : (mode == "bypassPermissions" ? "Bypass permissions" : mode);
         choices.push(new MenuItem(mode, label + (initial.record.permissionMode == mode ? "  ✓" : ""), function() {
-          client.agentAction(id, "permissions", selectedMode, null);
+          if (validMenu()) client.agentAction(id, "permissions", selectedMode, null);
         }));
       }
-      showMenu(choices, event, function() return !client.agentBusy());
+      showMenu(choices, event, validMenu);
       return;
     }
     var selectedLabel = CodexPermissions.labelForRecord(initial.record.permissionProfile,
@@ -616,9 +617,7 @@ class CodexSessionPanel implements View {
       var choice = profile;
       var selected = selectedLabel == profile.label;
       items.push(new MenuItem(profile.id, profile.label + (selected ? "  ✓" : ""), function() {
-        var currentClient = getClient();
-        if (currentClient != null && currentClient.canControlAgents() && !currentClient.agentBusy())
-          currentClient.agentAction(id, "permissions", choice.id, null);
+        if (validMenu()) client.agentAction(id, "permissions", choice.id, null);
       }));
     }
     showMenu(items, event, validMenu);
@@ -704,16 +703,26 @@ class CodexSessionPanel implements View {
     // The service resumes a session whose process ended when a prompt arrives, so the prompt stays usable.
     var promptResumes = view.promptResumes == true && connectionState == "disconnected";
     var canSend = control && (connectionReady || promptResumes) && !working && view.requests.length == 0 && !deliveryUncertain;
-    var piActive = view.supportsQueue == true && (working || view.record.state == "needs-attention");
+    var activeTurn = working || view.record.state == "needs-attention";
+    var turnInputActive = activeTurn && (view.supportsQueue == true || view.supportsSteering == true);
     var canQueue = control && connectionReady && view.supportsQueue == true && view.inputToken != null && !deliveryUncertain;
     var canSteer = control && connectionReady && view.supportsSteering == true && view.inputToken != null && view.inputBusy != true && !deliveryUncertain;
+    var promptAnswersRequest = false;
+    for (req in view.requests) {
+      var structured = req.method == "item/tool/requestUserInput" && req.questions != null && req.questions.length > 0 && req.reviewable;
+      var selectChoices = req.method == "item/tool/requestUserInput" && req.inputKind == "select" && req.options != null && req.options.length > 0;
+      if (req.method == "item/tool/requestUserInput" && !structured && !selectChoices) {
+        promptAnswersRequest = true;
+        break;
+      }
+    }
     var recovery = recoveryPresentation(view.recoveryReason);
     var stateLabel = view.record.state == "reconnecting" ? "Reconnecting…"
       : view.record.state == "reconnect-failed" ? recovery.label : view.record.state;
     var effortModel = findModel(view.models, selectedModel == "" ? view.currentModel : selectedModel);
     var composedPrompt = withTextContext(prompt, textContext);
     var promptBytes = haxe.io.Bytes.ofString(composedPrompt).length;
-    var submitLimit = piActive ? 4096 : 8192;
+    var submitLimit = turnInputActive ? 4096 : 8192;
     var imagesSupported = imageDrafts.length == 0 || view.supportsImageUpload == true;
     var submitAction = function(action:String) {
       syncSubmittingImages(client, imageThread);
@@ -755,7 +764,8 @@ class CodexSessionPanel implements View {
     var touch = !autoFocusPrompt() || context.environment.pointer == EnvironmentPointer.Coarse;
     var phoneHeader = compactPhoneHeader();
     var keyboardOpen = touch && context.textInput.isActive();
-    var submit = function() {if (view.requests.length == 0) submitAction(piActive ? "queue" : "prompt");};
+    var activePrimaryAction = view.supportsQueue == true ? "queue" : "steer";
+    var submit = function() {if (!promptAnswersRequest) submitAction(turnInputActive ? activePrimaryAction : "prompt");};
     var inputStyle = new LayoutStyle();
     var lineCount = prompt.split("\n").length;
     var inputHeight = touch
@@ -798,7 +808,8 @@ class CodexSessionPanel implements View {
       : isAcpProvider(view.record.provider) ? acpPermissionLabel(view.record.permissionMode)
       : view.record.provider == "claude" ? (view.record.permissionMode == null ? "default" : view.record.permissionMode)
       : CodexPermissions.labelForRecord(view.record.permissionProfile, view.record.sandboxPolicy, view.record.approvalPolicy);
-    var permissionsEnabled = control && !working && view.requests.length == 0;
+    var permissionsEnabled = control && connectionState != "reconnecting"
+      && view.record.state != "creating" && view.record.state != "reconnect-failed";
     var permissions = new Button((touch ? "" : "Permissions · ") + permissionLabel + "  ▾", headerButtonStyle, null, "codex-permissions", permissionsEnabled,
       ButtonVariant.Navigation, null, ["chrome-action"], null, null, new SessionLineIcon("lock", tokens.textSecondary), null, null, null, null,
       "Permissions · " + permissionLabel + "  ▾", function(event) {
@@ -865,7 +876,6 @@ class CodexSessionPanel implements View {
     style.height = LayoutAxis.grow(touch ? MIN_TOUCH_ACTIVITY_HEIGHT : MIN_ACTIVITY_HEIGHT);
     style.width = LayoutAxis.grow();
     var activity:Array<KeyedView> = [];
-    appendPendingInputs(activity, client, view, control, connectionReady);
     var requestCards = buildRequestCards(client, view, tokens, control, connectionReady, touch);
     var history = client.agentHistory(id);
     if (history.detached || history.resetRequired) {
@@ -896,6 +906,7 @@ class CodexSessionPanel implements View {
       workingStyle.padding = new Insets(16, 10, 16, 10);
       activity.push(new KeyedView("working", new Text("●  " + providerName(view.record.provider) + " is working…", workingStyle, tokens.accent)));
     }
+    appendPendingInputs(activity, client, view, tokens, control, connectionReady, touch);
 
     var error = client.agentError() == null ? view.error : client.agentError();
     if ((view.record.state == "reconnect-failed" || connectionState == "disconnected")
@@ -1027,7 +1038,7 @@ class CodexSessionPanel implements View {
         new KeyedView("card", new Column("agent-sticky-approval", cardRows, stickyInner))
       ], stickyFrame)));
     }
-    var suggestions = (canSend || (canQueue && view.requests.length == 0)) && !dismissSuggestions ? AgentCommandCompletion.matches(view.commands,prompt) : [];
+    var suggestions = (canSend || (canQueue && !promptAnswersRequest)) && !dismissSuggestions ? AgentCommandCompletion.matches(view.commands,prompt) : [];
     if (suggestionIndex >= suggestions.length) suggestionIndex = 0;
     var completionRows:Array<KeyedView> = [];
     function complete(index:Int):Void {
@@ -1048,12 +1059,21 @@ class CodexSessionPanel implements View {
     var sendStyle = new LayoutStyle(); sendStyle.width = LayoutAxis.fixed(iconSize); sendStyle.height = LayoutAxis.fixed(iconSize);
     sendStyle.padding = new Insets(sendPad, sendPad, sendPad, sendPad);
     sendStyle.radiusTopLeft = sendStyle.radiusTopRight = sendStyle.radiusBottomLeft = sendStyle.radiusBottomRight = iconSize / 2.0;
-    var send = new Button("", sendStyle, function() submitAction(piActive ? "queue" : "prompt"), "codex-send",
-      (piActive ? canQueue : canSend) && imagesSupported && !contextLoading && !imageUploading && promptBytes <= submitLimit && (StringTools.trim(prompt) != "" || imageDrafts.length > 0),
-      ButtonVariant.Primary, null, null, IconName.ArrowUp, null, null, null, null, null, 16, piActive ? "Queue message" : "Send");
-    var hint = new Text(deliveryUncertain ? "Sending is paused until you confirm the last message" : (piActive ? (view.requests.length > 0 ? "Answer the request, or use Queue / Steer" : "Enter to queue · Shift+Enter for newline") : "Enter to send · Shift+Enter for newline") + (view.commands == null ? "" : " · / commands · $ skills"), paragraph("").style, tokens.textSecondary);
+    var sendAction = turnInputActive ? activePrimaryAction : "prompt";
+    var sendAllowed = sendAction == "queue" ? canQueue : sendAction == "steer" ? canSteer : canSend;
+    var sendLabel = sendAction == "queue" ? "Queue message" : sendAction == "steer" ? "Steer now" : "Send";
+    var send = new Button("", sendStyle, function() submitAction(sendAction), "codex-send",
+      sendAllowed && imagesSupported && !contextLoading && !imageUploading && promptBytes <= submitLimit && (StringTools.trim(prompt) != "" || imageDrafts.length > 0),
+      ButtonVariant.Primary, null, null, IconName.ArrowUp, null, null, null, null, null, 16, sendLabel);
+    var hint = new Text(deliveryUncertain ? "Sending is paused until you confirm the last message"
+      : (turnInputActive
+        ? (promptAnswersRequest ? "Answer the request, or use Queue / Steer"
+          : (view.supportsQueue == true && view.supportsSteering == true ? "Enter to queue · Steer now to redirect · Shift+Enter for newline"
+            : view.supportsSteering == true ? "Enter to steer · Shift+Enter for newline"
+            : "Enter to queue · Shift+Enter for newline"))
+        : "Enter to send · Shift+Enter for newline") + (view.commands == null ? "" : " · / commands · $ skills"), paragraph("").style, tokens.textSecondary);
     var footerControls:Array<KeyedView> = [];
-    if (piActive) {
+    if (turnInputActive && view.supportsSteering == true && sendAction != "steer") {
       var steer = new Button("Steer now",null,function() submitAction("steer"),"agent-steer",
         canSteer && imagesSupported && !contextLoading && !imageUploading && promptBytes <= 4096 && (StringTools.trim(prompt) != "" || imageDrafts.length > 0));
       footerControls.push(new KeyedView("steer",steer));
@@ -1173,7 +1193,7 @@ class CodexSessionPanel implements View {
     if (touch) {
       // Compact 2-row thumb-zone composer:
       // Row 1: growing prompt input (44-110dp) + inline 44x44 circular Send/Stop button.
-      var showInlineStop = working && !piActive;
+      var showInlineStop = working && !turnInputActive;
       var primaryBtn:View = showInlineStop
         ? new Button("", sendStyle, function() client.agentAction(id, "stop", "", null), "codex-stop", control && connectionReady,
             ButtonVariant.Secondary, null, null, IconName.Close, null, null, null, null, null, 16, "Stop")
@@ -1189,12 +1209,12 @@ class CodexSessionPanel implements View {
       // Row 2: single non-wrapping 44dp strip ([+ Attach] + compact scrollable [Model] [Effort] [Mode] pills).
       var stripItems:Array<KeyedView> = [];
       for (action in contextActions) stripItems.push(action);
-      if (piActive) {
+      if (turnInputActive && view.supportsSteering == true && sendAction != "steer") {
         var steerBtn = new Button("Steer", touchButtonStyle(true), function() submitAction("steer"), "agent-steer",
           canSteer && imagesSupported && !contextLoading && !imageUploading && promptBytes <= 4096 && (StringTools.trim(prompt) != "" || imageDrafts.length > 0));
         stripItems.push(new KeyedView("steer", steerBtn));
       }
-      if (!showInlineStop && (piActive || (canStopAttention && (view.record.state == "needs-attention" || view.requests.length > 0)))) {
+      if (!showInlineStop && (turnInputActive || (canStopAttention && (view.record.state == "needs-attention" || view.requests.length > 0)))) {
         var stopStripStyle = new LayoutStyle();
         stopStripStyle.height = LayoutAxis.fixed(44.0);
         stopStripStyle.padding = new Insets(12, 0, 12, 0);
@@ -1225,7 +1245,7 @@ class CodexSessionPanel implements View {
       var trailing:Array<KeyedView> = [new KeyedView("spacer", new Column("composer-spacer", [], spacerStyle))];
       for (action in contextActions) trailing.push(action);
       for (action in footerControls) trailing.push(action);
-      var trailingStyle = new LayoutStyle(); trailingStyle.width = LayoutAxis.grow(piActive ? 170 : 110); trailingStyle.childGap = 6;
+      var trailingStyle = new LayoutStyle(); trailingStyle.width = LayoutAxis.grow(turnInputActive ? 170 : 110); trailingStyle.childGap = 6;
       trailingStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
       modelControls.push(new KeyedView("trailing", new Row("composer-trailing", trailing, trailingStyle)));
       composerBodyRows = [
@@ -1239,7 +1259,7 @@ class CodexSessionPanel implements View {
     var composerChildren:Array<KeyedView> = [new KeyedView("content", new Column("codex-composer", composerBodyRows, composerStyle))];
     if (showWorkspaceFooter) composerChildren.push(workspaceStrip);
     rows.push(new KeyedView("composer", new Column("codex-composer-frame", composerChildren, composerFrame)));
-    if (piActive && !touch) rows.push(new KeyedView("composer-hint", hint));
+    if (turnInputActive && !touch) rows.push(new KeyedView("composer-hint", hint));
     var viewport = new LayoutStyle();
     var minSessionHeight = touch ? MIN_TOUCH_SESSION_HEIGHT : (MIN_SESSION_HEIGHT + inputStyle.height.value - 56);
     viewport.height = LayoutAxis.grow(minSessionHeight);
@@ -1338,52 +1358,85 @@ class CodexSessionPanel implements View {
     return new KeyedView("workspace-strip", new Row("agent-workspace-strip", stripItems, stripStyle));
   }
 
-  /** The queued, steering and Pi-pending inputs, appended to the transcript's `activity`. */
-  function appendPendingInputs(activity:Array<KeyedView>, client:WorkspaceAgentClient, view:AgentView, control:Bool, connectionReady:Bool):Void {
+  /** The queued, steering and provider-pending inputs, appended at the bottom of the transcript `activity`. */
+  function appendPendingInputs(activity:Array<KeyedView>, client:WorkspaceAgentClient, view:AgentView, tokens:ThemeTokens, control:Bool, connectionReady:Bool, touch:Bool = false):Void {
     var id = view.record.id;
+    var providerLabel = providerName(view.record.provider);
     var pending = view.pendingInputs == null ? [] : view.pendingInputs;
+    var nativePending = view.nativePending == null ? [] : view.nativePending;
     var queuedCount = 0;
+    var pendingCards:Array<KeyedView> = [];
     for (input in pending) {
-      if (input.kind == "queue" && input.state == "queued") queuedCount++;
-      if (input.state == "steering") continue;
+      if (input.state == "queued") queuedCount++;
+      if (input.state == "steering" && nativePending.length > 0) continue;
       var entry = input;
-      var title = (entry.kind == "queue" ? "Follow-up" : entry.kind == "steer" ? "Steering" : "Clear Pi queue") + " · " + entry.state;
+      var title = (entry.kind == "queue" ? "Follow-up" : entry.kind == "steer" ? "Steering" : "Clear " + providerLabel + " queue") + " · " + entry.state;
       var message = title + "\n" + entry.text.substr(0,512);
       if (entry.text.length > 512) message += "\nPreview shortened. Use as draft to review the full message.";
       if (entry.error != null) message += "\n" + entry.error;
-      if (entry.state == "uncertain") message += "\nDelivery is uncertain. Check Pi’s history before sending a new copy.";
+      if (entry.state == "uncertain") message += "\nDelivery is uncertain. Check " + providerLabel + "’s history before sending a new copy.";
       var controls:Array<KeyedView> = [];
       if (entry.state == "queued" || entry.state == "uncertain" || entry.state == "rejected") {
-        var remove = new Button(entry.state == "queued" ? "Remove queued message" : "Dismiss input",null,
-          function() client.agentAction(id,"remove-input","",entry.id),"agent-remove-input-"+entry.id,control);
+        var remove = quietButton(entry.state == "queued" ? "Remove queued message" : "Dismiss input",
+          function() client.agentAction(id,"remove-input","",entry.id),"agent-remove-input-"+entry.id,control, touch: touch);
         controls.push(new KeyedView("remove",remove));
         if (entry.text != "") {
-          var draft = new Button("Use as draft",null,function() {prompt=entry.text;promptRevision++;promptFocusRequested=false;invalidate();},null,control);
+          var draft = quietButton("Use as draft",function() {prompt=entry.text;promptRevision++;promptFocusRequested=false;invalidate();},null,control, touch: touch);
           controls.push(new KeyedView("draft",draft));
         }
       }
-      activity.push(new KeyedView("pending-input-"+entry.id,new Column("pending-input-"+entry.id,[
-        new KeyedView("text",paragraph(message)),new KeyedView("controls",new Row("controls",controls))
-      ])));
+      var cardStyle = new LayoutStyle();
+      cardStyle.width = LayoutAxis.grow(0, 880);
+      cardStyle.padding = new Insets(14, 10, 14, 10);
+      cardStyle.childGap = 6;
+      cardStyle.background = tokens.surfaceRaised;
+      cardStyle.radiusTopLeft = cardStyle.radiusTopRight = cardStyle.radiusBottomLeft = cardStyle.radiusBottomRight = 6;
+      var cardChildren:Array<KeyedView> = [new KeyedView("text", paragraph(message))];
+      if (controls.length > 0) {
+        var controlsStyle = new LayoutStyle();
+        controlsStyle.width = LayoutAxis.grow();
+        controlsStyle.childGap = 8;
+        controlsStyle.wrapMode = haxeon.ui.LayoutStyle.LayoutWrapMode.Wrap;
+        cardChildren.push(new KeyedView("controls", new Row("controls", controls, controlsStyle)));
+      }
+      pendingCards.push(new KeyedView("pending-input-"+entry.id, new Column("pending-input-"+entry.id, cardChildren, cardStyle)));
     }
     if (view.supportsQueue == true && queuedCount > 0) {
-      var queueControl = new Button(view.queuePaused == true ? "Resume queued messages" : "Pause queued messages",null,
+      var queueControl = quietButton(view.queuePaused == true ? "Resume queued messages" : "Pause queued messages",
         function() client.agentAction(id,view.queuePaused == true ? "resume-queue" : "pause-queue","",null),"agent-queue-policy",
-        control && (view.queuePaused != true || connectionReady));
-      activity.unshift(new KeyedView("queue-state",new Column("agent-queue-state",[
+        control && (view.queuePaused != true || connectionReady), touch: touch);
+      var queueBarStyle = new LayoutStyle();
+      queueBarStyle.width = LayoutAxis.grow(0, 880);
+      queueBarStyle.padding = new Insets(12, 8, 12, 8);
+      queueBarStyle.childGap = 8;
+      queueBarStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
+      queueBarStyle.wrapMode = haxeon.ui.LayoutStyle.LayoutWrapMode.Wrap;
+      queueBarStyle.background = tokens.surfaceRaised;
+      queueBarStyle.radiusTopLeft = queueBarStyle.radiusTopRight = queueBarStyle.radiusBottomLeft = queueBarStyle.radiusBottomRight = 6;
+      activity.push(new KeyedView("queue-state",new Row("agent-queue-state",[
         new KeyedView("label",paragraph(Std.string(queuedCount)+" queued follow-up(s)"+(view.queuePaused == true ? " · Paused" : ""))),
         new KeyedView("control",queueControl)
-      ])));
+      ], queueBarStyle)));
     }
-    var nativePending = view.nativePending == null ? [] : view.nativePending;
+    for (card in pendingCards) activity.push(card);
     if (nativePending.length > 0) {
-      var clear = new Button("Clear Pi pending messages",null,function() client.agentAction(id,"clear-native-queue","",null),"agent-clear-native-inputs",
-        control && connectionReady && view.inputBusy != true);
-      activity.push(new KeyedView("native-clear",clear));
+      var nativeStyle = new LayoutStyle();
+      nativeStyle.width = LayoutAxis.grow(0, 880);
+      nativeStyle.padding = new Insets(14, 10, 14, 10);
+      nativeStyle.childGap = 6;
+      nativeStyle.background = tokens.surfaceRaised;
+      nativeStyle.radiusTopLeft = nativeStyle.radiusTopRight = nativeStyle.radiusBottomLeft = nativeStyle.radiusBottomRight = 6;
+      var nativeRows:Array<KeyedView> = [];
+      if (view.record.provider == "pi") {
+        var clear = quietButton("Clear Pi pending messages",function() client.agentAction(id,"clear-native-queue","",null),"agent-clear-native-inputs",
+          control && connectionReady && view.inputBusy != true, touch: touch);
+        nativeRows.push(new KeyedView("native-clear",clear));
+      }
       for (index in 0...nativePending.length) {
         var nativeInput = nativePending[index];
-        activity.push(new KeyedView("native-input-"+index,paragraph("Pi pending · "+(nativeInput.kind == "steer" ? "Steering" : "Follow-up")+"\n"+nativeInput.text+(nativeInput.truncated ? "\nPreview shortened" : ""))));
+        nativeRows.push(new KeyedView("native-input-"+index,paragraph(providerLabel + " pending · "+(nativeInput.kind == "steer" ? "Steering" : "Follow-up")+"\n"+nativeInput.text+(nativeInput.truncated ? "\nPreview shortened" : ""))));
       }
+      activity.push(new KeyedView("native-pending", new Column("agent-native-pending", nativeRows, nativeStyle)));
     }
   }
 
@@ -1622,7 +1675,9 @@ class CodexSessionPanel implements View {
           roleStyle.childGap = 8;
           var labelStyle = new LayoutStyle();
           labelStyle.width = LayoutAxis.grow();
-          var role = item.kind == "userMessage" ? "You" : item.kind == "agentMessage" ? providerName(view.record.provider) : item.title + " · " + item.state;
+          var role = item.kind == "userMessage" ? (item.title != null && item.title != "" ? item.title : "You")
+            : item.kind == "agentMessage" ? providerName(view.record.provider)
+            : item.title + " · " + item.state;
           var roleChildren:Array<KeyedView> = [new KeyedView("label", new Text(role, labelStyle,
             item.kind == "agentMessage" ? tokens.accent : tokens.textSecondary, TextStyleOverride.text(12)))];
           if ((!tool || item.kind == "plan") && displayText != "") {

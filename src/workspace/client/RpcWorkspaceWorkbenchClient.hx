@@ -1106,6 +1106,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     if (!sameCommands(a.commands, b.commands)) return false;
     if (!sameInputMessages(a.pendingInputs, b.pendingInputs)) return false;
     if (!sameNativeInputs(a.nativePending, b.nativePending)) return false;
+    if (!sameStrings(a.permissionModes, b.permissionModes)) return false;
     return true;
   }
 
