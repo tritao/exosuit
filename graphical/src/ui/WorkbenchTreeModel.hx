@@ -362,7 +362,7 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 			return new WorkbenchGroupLabel(group.name, folder, first, owner == null ? null : owner.name, anotherWindow(row.workspace, group.id), rows.isArchived(key));
 		}
 		var shown = rows.label(key);
-		return shown == null ? new Text("") : new WorkbenchSessionLabel(shown.name, shown.state, shown.text, shown.archived);
+		return shown == null ? new Text("") : new WorkbenchSessionLabel(shown.name, shown.state, shown.text, shown.archived, shown.activity, shown.isTerminal == true, key);
 	}
 
 	/**

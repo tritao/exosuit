@@ -1512,7 +1512,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       value.terminals = records;
       var key = value.instance;
       for (group in value.groups) key += "|g:" + group.id + ":" + group.revision;
-      for (record in records) key += "|t:" + record.id + ":" + record.revision + ":" + record.available;
+      for (record in records) key += "|t:" + record.id + ":" + record.revision + ":" + record.available + ":" + (record.activity == null ? "" : record.activity);
       if (catalog == null) {
         var name = timelineName;
         ConnectTimeline.mark("catalog-first-read", name == null ? workspaceRoot : name(), records.length + " terminals");

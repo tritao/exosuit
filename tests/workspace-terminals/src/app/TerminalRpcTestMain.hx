@@ -40,6 +40,7 @@ class TerminalRpcTestMain {
     TerminalServiceTests.run(root);
     TerminalControlTests.run(root);
     TerminalCatalogTests.run(root);
+    TerminalActivityTests.run(root);
     ServesRootTests.run(root, runtime);
     WorkspaceLinksTests.run(runtime);
     TerminalCloseServiceTests.run(root);

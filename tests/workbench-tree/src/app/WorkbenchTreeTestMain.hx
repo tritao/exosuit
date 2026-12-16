@@ -11,8 +11,11 @@ import haxeon.ui.core.UiContext;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.widgets.collections.TreeView;
 import exohost.MachineCatalog.MachineWorkspace;
+import ui.ActivityIndicator;
+import ui.ActivityIndicator.ActivityKind;
 import ui.AgentScope;
 import ui.CatalogThrottle;
+import ui.TerminalStateLabels;
 import ui.WorkbenchMachineLabel;
 import ui.WorkbenchMachineView;
 import ui.WorkbenchMachineView.WorkbenchWorkspaceState;
@@ -126,6 +129,7 @@ class WorkbenchTreeTestMain {
 		workspaceRoot();
 		notes();
 		rendered();
+		activityIndicator();
 		Sys.println("workbench-tree: ok");
 	}
 
@@ -607,6 +611,148 @@ class WorkbenchTreeTestMain {
 		tree.setExpanded("w:resume", true);
 		submit();
 		require(!Lambda.exists(labels(), function(label) return label.indexOf("another window") >= 0), "no other window, no marker: " + labels());
+		context.dispose();
+	}
+
+	/** ActivityIndicator state mapping, 30 Hz animation lifecycle (0 frames when paused/idle/stopped/reduced-motion), and Workbench row integration. */
+	static function activityIndicator():Void {
+		// Agent state mapping.
+		for (s in ["working", "creating", "reconnecting"])
+			require(ActivityIndicator.forAgentState(s) == ActivityKind.Active, "agent active state: " + s);
+		for (s in ["needs-attention", "uncertain"])
+			require(ActivityIndicator.forAgentState(s) == ActivityKind.Paused, "agent paused state: " + s);
+		require(ActivityIndicator.forAgentState("completed") == ActivityKind.Completed, "agent completed state");
+		for (s in ["idle", "disconnected"])
+			require(ActivityIndicator.forAgentState(s) == ActivityKind.Idle, "agent idle state: " + s);
+		require(ActivityIndicator.forAgentState("interrupted") == ActivityKind.Stopped, "agent stopped state");
+		for (s in ["failed", "reconnect-failed"])
+			require(ActivityIndicator.forAgentState(s) == ActivityKind.Failed, "agent failed state: " + s);
+
+		// Terminal state + activity mapping.
+		require(ActivityIndicator.forTerminalState("starting", null) == ActivityKind.Active, "terminal starting");
+		require(ActivityIndicator.forTerminalState("running", "busy") == ActivityKind.Active, "terminal running+busy");
+		require(ActivityIndicator.forTerminalState("running", "attention") == ActivityKind.Paused, "terminal running+attention");
+		require(ActivityIndicator.forTerminalState("running", null) == ActivityKind.Idle, "terminal running+null");
+		require(ActivityIndicator.forTerminalState("running", "idle") == ActivityKind.Idle, "terminal running+idle");
+		require(ActivityIndicator.forTerminalState("exited", null) == ActivityKind.Stopped, "terminal exited");
+		require(ActivityIndicator.forTerminalState("exited", "busy") == ActivityKind.Stopped, "terminal exited ignores activity");
+		require(ActivityIndicator.forTerminalState("lost", null) == ActivityKind.Stopped, "terminal lost");
+		require(ActivityIndicator.forTerminalState("failed", null) == ActivityKind.Failed, "terminal failed");
+
+		// Terminal state labels.
+		require(TerminalStateLabels.display("running", null, "busy") == "active", "running+busy label");
+		require(TerminalStateLabels.display("running", null, "attention") == "waiting for input", "running+attention label");
+		require(TerminalStateLabels.display("running", null, "idle") == "idle", "running+idle label");
+		require(TerminalStateLabels.display("running", null, null) == "idle", "running+null label");
+		require(TerminalStateLabels.display("exited", null) == "stopped", "exited label");
+		require(TerminalStateLabels.display("exited", "claude") == "resumable", "exited agent terminal label");
+		require(TerminalStateLabels.display("lost", null) == "session ended", "lost label");
+
+		// UiContext animation scheduling contract: active schedules ~30 Hz delayed animation; paused/idle/completed/stopped/failed/reducedMotion schedule ZERO frames.
+		var fonts = haxeon.ui.FontCollection.create();
+		fonts.add(testing.TestFonts.sans());
+		var context = new UiContext(null, fonts);
+		var frame = new haxeon.ui.LayoutFrame(200, 100);
+		frame.deltaSeconds = 0.04;
+
+		// Active -> schedules a delayed animation (~30 Hz), not continuous every-frame spin.
+		context.submit(new ActivityIndicator("ind-1", ActivityKind.Active, 14.0, "Agent"), frame);
+		require(context.buildContext.animations.activeCount == 1, "active indicator did not track an animation");
+		require(!context.needsAnimationFrame, "active indicator should use stepped DelayedAnimation, not continuous needsAnimationFrame");
+		var wait = context.animationWaitSeconds();
+		require(wait > 0.0 && wait <= 0.05, "active indicator expected ~30 Hz delay, got " + wait);
+
+		// Paused -> cancels animation immediately (0 frames, wait < 0).
+		context.submit(new ActivityIndicator("ind-1", ActivityKind.Paused, 14.0, "Agent"), frame);
+		require(!context.needsAnimationFrame, "paused indicator requested animation frame");
+		require(context.animationWaitSeconds() < 0.0, "paused indicator left a scheduled wait: " + context.animationWaitSeconds());
+		require(context.buildContext.animations.activeCount == 0, "paused indicator leaked active animation");
+
+		// Idle, Completed, Stopped, Failed -> all 0 frames and wait < 0.
+		for (k in [ActivityKind.Idle, ActivityKind.Completed, ActivityKind.Stopped, ActivityKind.Failed]) {
+			context.submit(new ActivityIndicator("ind-1", k, 14.0, "Agent"), frame);
+			require(!context.needsAnimationFrame, "static indicator requested frame: " + k);
+			require(context.animationWaitSeconds() < 0.0, "static indicator left scheduled wait: " + k);
+			require(context.buildContext.animations.activeCount == 0, "static indicator leaked animation: " + k);
+		}
+
+		// Active with reducedMotion enabled -> static, 0 frames, wait < 0.
+		context.buildContext.environment.reducedMotion = true;
+		context.submit(new ActivityIndicator("ind-1", ActivityKind.Active, 14.0, "Agent"), frame);
+		require(!context.needsAnimationFrame, "reducedMotion active indicator requested frame");
+		require(context.animationWaitSeconds() < 0.0, "reducedMotion active indicator left scheduled wait");
+		require(context.buildContext.animations.activeCount == 0, "reducedMotion active indicator scheduled animation");
+
+		// Re-enable motion -> active animates again, then unmount disposes and cancels handle.
+		context.buildContext.environment.reducedMotion = false;
+		context.submit(new ActivityIndicator("ind-1", ActivityKind.Active, 14.0, "Agent"), frame);
+		require(context.buildContext.animations.activeCount == 1 && context.animationWaitSeconds() > 0.0, "re-enabled active indicator did not resume");
+		context.submit(new haxeon.ui.widgets.text.Text("unmounted"), frame);
+		require(!context.needsAnimationFrame && context.animationWaitSeconds() < 0.0 && context.buildContext.animations.activeCount == 0,
+			"unmounted active indicator leaked animation");
+
+		// Workbench rows: terminal activity flows through TerminalCatalog and WorkspaceCatalogMirror, and collapses cancel animations.
+		var model = new WorkbenchTreeModel();
+		var rootPath = "C:/work/act";
+		var termCat:TerminalCatalog = {
+			instance: "i", next: null, workspaceRoot: rootPath,
+			groups: [group("work", "Work", null, 0)],
+			terminals: [
+				{id: "t-busy", name: "Build", group: "work", cwd: rootPath, instance: "i", state: "running", exitCode: 0, available: true, revision: Int64.ofInt(1), activity: "busy"},
+				{id: "t-attn", name: "Prompt", group: "work", cwd: rootPath, instance: "i", state: "running", exitCode: 0, available: true, revision: Int64.ofInt(1), activity: "attention"},
+				{id: "t-idle", name: "Shell", group: "work", cwd: rootPath, instance: "i", state: "running", exitCode: 0, available: true, revision: Int64.ofInt(1), activity: "idle"},
+				{id: "t-stop", name: "Done", group: "work", cwd: rootPath, instance: "i", state: "exited", exitCode: 0, available: true, revision: Int64.ofInt(1)}
+			]
+		};
+		var agentCat:AgentCatalog = {
+			instance: "i", root: rootPath, status: "ready", next: null,
+			records: [
+				{id: "a-pause", name: "Claude", group: "work", cwd: rootPath, thread: "th", state: "needs-attention", turn: null, workspaceRoot: rootPath}
+			]
+		};
+		model.update(view([workspaceEntry("act", "act", [rootPath])], "act"), ["act" => lists(termCat, agentCat)]);
+		var treeStyle = new LayoutStyle(); treeStyle.width = LayoutAxis.grow(); treeStyle.height = LayoutAxis.grow();
+		var tree = new TreeView("activity-tree", model, treeStyle, hasChildrenHint: model.expandable);
+		var renderedRoot:RenderNode = null;
+		for (_ in 0...2) renderedRoot = context.submit(tree, new haxeon.ui.LayoutFrame(320, 400));
+		var texts:Array<String> = [];
+		renderedRoot.walk(function(n) {
+			if (n.semantics != null && n.semantics.role == AccessibilityRole.Text && n.semantics.label != null) texts.push(n.semantics.label);
+		});
+		require(texts.indexOf("Build · active") >= 0, "missing busy terminal label: " + texts);
+		require(texts.indexOf("Prompt · waiting for input") >= 0, "missing attention terminal label: " + texts);
+		require(texts.indexOf("Shell · idle") >= 0, "missing idle terminal label: " + texts);
+		require(texts.indexOf("Done · stopped") >= 0, "missing stopped terminal label: " + texts);
+		require(texts.indexOf("Claude · waiting for input") >= 0, "missing paused agent label: " + texts);
+		// Exactly 1 active row (t-busy) -> 1 scheduled animation.
+		require(context.buildContext.animations.activeCount == 1 && context.animationWaitSeconds() > 0.0,
+			"expected 1 active animation for busy row, got " + context.buildContext.animations.activeCount);
+		// Collapse group -> busy row leaves tree -> 0 scheduled animations.
+		tree.setExpanded("g:act|work", false);
+		for (_ in 0...2) context.submit(tree, new haxeon.ui.LayoutFrame(320, 400));
+		require(!context.needsAnimationFrame && context.animationWaitSeconds() < 0.0 && context.buildContext.animations.activeCount == 0,
+			"collapsing group with active row did not cancel animation");
+
+		// Catalog mirror snapshot also preserves terminal activity.
+		var mirror = new WorkspaceCatalogMirror();
+		mirror.apply({
+			ref: {machine: "m", workspace: "act"}, instance: "i", token: "i.1", reset: true, more: false,
+			name: "act", folders: [rootPath], scratch: null, status: "running", attention: 1,
+			groups: [group("work", "Work", null, 0)],
+			sessions: [],
+			terminals: [
+				{id: "t-m", name: "Watcher", group: "work", directory: rootPath, state: "running", exitCode: 0, available: true, revision: Int64.ofInt(1), agentProvider: null, attention: 1, order: 0, activity: "attention"}
+			],
+			removedGroups: [], removedSessions: [], removedTerminals: [], watching: true
+		});
+		var mirrorRows = WorkbenchRows.build("act", copy(mirror), null);
+		require(mirrorRows != null, "mirror rows built");
+		var mirrorLabel = mirrorRows.label(WorkbenchRowKey.terminal("act", "t-m"));
+		require(mirrorLabel != null && mirrorLabel.activity == "attention" && mirrorLabel.text == "waiting for input",
+			"mirror terminal activity not propagated: " + mirrorLabel);
+
+		context.dispose();
+		fonts.dispose();
 	}
 }
 

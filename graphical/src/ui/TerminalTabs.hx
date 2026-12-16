@@ -270,7 +270,9 @@ class TerminalTabs {
 				showTerminalContextMenu(terminal, event);
 			}, terminalCommandSkipsShell);
 			if (app.host.panelTerminals.length == 1) return view;
-			items.push(new TabItem("terminal:" + terminal.id, terminal.title, view));
+			var kind = terminalActivityKind(terminal);
+			items.push(new TabItem("terminal:" + terminal.id, terminal.title, view, true, null, null, 0,
+				new ActivityIndicator("panel-terminal-activity:" + terminal.id, kind, 13.0, terminal.title)));
 		}
 		var active = app.host.activePanelTerminal();
 		var style = new LayoutStyle();
@@ -462,6 +464,23 @@ class TerminalTabs {
 				}
 			}
 		}
+	}
+	function terminalRecord(terminal:UiTerminalTab):Null<workspace.service.WorkspaceTerminalProtocol.TerminalRecord> {
+		if (!terminal.remote) return null;
+		var client = terminalClient(terminal);
+		var catalog = client == null ? null : client.terminalCatalog();
+		if (catalog == null) return null;
+		for (candidate in catalog.terminals)
+			if (matchesCatalogTerminal(terminal, candidate)) return candidate;
+		return null;
+	}
+	function terminalActivityKind(terminal:UiTerminalTab):ActivityIndicator.ActivityKind {
+		var record = terminalRecord(terminal);
+		var pane = terminalPaneOf(terminal);
+		var state = record != null ? record.state : terminal.panel.status();
+		var liveActivity = pane == null ? null : pane.activity();
+		var activity = liveActivity != null ? liveActivity : (record == null ? null : record.activity);
+		return ActivityIndicator.forTerminalState(state, activity);
 	}
 	function closeCatalogTerminal(client:workspace.client.WorkspaceWorkbenchClient, record:workspace.service.WorkspaceTerminalProtocol.TerminalRecord):Void {
 		if(!client.canControlTerminals()) return;

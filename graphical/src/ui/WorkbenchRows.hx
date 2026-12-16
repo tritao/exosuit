@@ -114,7 +114,11 @@ class WorkbenchRows {
 				if (!eff || showArchived) {
 					var key = WorkbenchRowKey.terminal(workspace, t.id);
 					built.terminals.set(t.id, t);
-					built.labels.set(key, {name: t.name, state: t.state, text: eff ? "archived" : TerminalStateLabels.display(t.state, t.agentProvider), archived: eff});
+					built.labels.set(key, {
+						name: t.name, state: t.state,
+						text: eff ? "archived" : TerminalStateLabels.display(t.state, t.agentProvider, t.activity),
+						archived: eff, activity: eff ? null : t.activity, isTerminal: true
+					});
 					if (eff) built.archivedRows.set(key, true);
 					items.push({kind: WorkbenchRowKind.Terminal, id: t.id, group: t.group, order: t.order});
 				}
@@ -127,7 +131,11 @@ class WorkbenchRows {
 					if (!eff || showArchived) {
 						var key = WorkbenchRowKey.agent(workspace, a.id);
 						built.agents.set(a.id, a);
-						built.labels.set(key, {name: a.name, state: a.state, text: eff ? "archived" : agentStateLabel(a.state, a.provider), archived: eff});
+						built.labels.set(key, {
+							name: a.name, state: a.state,
+							text: eff ? "archived" : agentStateLabel(a.state, a.provider),
+							archived: eff, activity: null, isTerminal: false
+						});
 						if (eff) built.archivedRows.set(key, true);
 						items.push({kind: WorkbenchRowKind.Agent, id: a.id, group: a.group, order: a.order});
 					}
@@ -139,7 +147,11 @@ class WorkbenchRows {
 				if (eff) built.hasArchivedItems = true;
 				if (!eff || showArchived) {
 					var key = WorkbenchRowKey.terminal(workspace, t.id);
-					built.labels.set(key, {name: t.name, state: t.state, text: eff ? "archived" : TerminalStateLabels.display(t.state, t.agentProvider), archived: eff});
+					built.labels.set(key, {
+						name: t.name, state: t.state,
+						text: eff ? "archived" : TerminalStateLabels.display(t.state, t.agentProvider, t.activity),
+						archived: eff, activity: eff ? null : t.activity, isTerminal: true
+					});
 					if (eff) built.archivedRows.set(key, true);
 					items.push({kind: WorkbenchRowKind.Terminal, id: t.id, group: t.group, order: t.order});
 				}
@@ -150,7 +162,11 @@ class WorkbenchRows {
 				if (eff) built.hasArchivedItems = true;
 				if (!eff || showArchived) {
 					var key = WorkbenchRowKey.agent(workspace, a.id);
-					built.labels.set(key, {name: a.name, state: a.state, text: eff ? "archived" : agentStateLabel(a.state, a.provider), archived: eff});
+					built.labels.set(key, {
+						name: a.name, state: a.state,
+						text: eff ? "archived" : agentStateLabel(a.state, a.provider),
+						archived: eff, activity: null, isTerminal: false
+					});
 					if (eff) built.archivedRows.set(key, true);
 					items.push({kind: WorkbenchRowKind.Agent, id: a.id, group: a.group, order: a.order});
 				}
@@ -185,6 +201,9 @@ class WorkbenchRows {
 	/** Claude, Pi, Antigravity and OpenCode continue the same conversation when a prompt arrives; a Codex session is only disconnected. */
 	public static function agentStateLabel(state:String, ?provider:String):String {
 		return switch (state) {
+			case "working": "active";
+			case "needs-attention", "uncertain": "waiting for input";
+			case "interrupted": "stopped";
 			case "reconnecting": "Reconnecting…";
 			case "reconnect-failed": "Session unavailable";
 			// Stopped with the service; a message (or Resume) continues the same conversation.
@@ -294,8 +313,8 @@ class WorkbenchRows {
 	}
 }
 
-/** What a session or terminal row shows: its name, its state, the state as words, and whether archived. */
-typedef RowLabel = {name:String, state:String, text:String, archived:Bool};
+/** What a session or terminal row shows: its name, its state, the state as words, whether archived, and ephemeral terminal activity. */
+typedef RowLabel = {name:String, state:String, text:String, archived:Bool, ?activity:Null<String>, ?isTerminal:Bool};
 
 /** Where a row sorts among its siblings: by position when it has one, then by kind, then by arrival. */
 private class RowPlace {

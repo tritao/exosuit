@@ -35,6 +35,7 @@ class RpcTerminalBackend implements TerminalBackend {
   var controlUnavailable:Bool = false;
   var controlOffered:Bool = false;
   var terminalState:String = "running";
+  var terminalActivity:Null<String> = null;
   var historyAvailable:Bool = true;
   var restartable:Bool = false;
   /** The view has seen the terminal's state once since it was opened. */
@@ -226,6 +227,7 @@ class RpcTerminalBackend implements TerminalBackend {
   /** The terminal failed: what is typed now is kept on screen as not sent (`write`), never sent. */
   public function keepsUnsentInput():Bool return !closed && failure != null;
   public function isSynchronized():Bool return synchronized;
+  public function activity():Null<String> return terminalState == "running" ? terminalActivity : null;
   public function canControl():Bool return controller && terminalState == "running";
   public function hasControlGrant():Bool {
     var client = provider();
@@ -385,12 +387,14 @@ class RpcTerminalBackend implements TerminalBackend {
     var prevController = controller;
     var prevControlled = controlled;
     var prevState = terminalState;
+    var prevActivity = terminalActivity;
     var prevRestartable = restartable;
     var prevOffered = controlOffered;
     observedColumns = info.columns;
     if (info.name != null && StringTools.trim(info.name) != "") name = info.name;
     observedRows = info.rows;
     terminalState = info.state;
+    terminalActivity = info.state == "running" ? info.activity : null;
     if (terminalState == "running") restartError = null;
     if (info.agentProvider != null) agentProvider = info.agentProvider;
     historyAvailable = info.historyAvailable != false;
@@ -413,7 +417,7 @@ class RpcTerminalBackend implements TerminalBackend {
       writeBytes = 0;
     }
     if (prevController != controller || prevControlled != controlled || prevState != terminalState
-        || prevRestartable != restartable || prevOffered != controlOffered) {
+        || prevActivity != terminalActivity || prevRestartable != restartable || prevOffered != controlOffered) {
       notifyControlChanged();
     }
     if (autoClaimControl && !controlReleased && !controlOffered && attached && !controlled && info.state == "running")

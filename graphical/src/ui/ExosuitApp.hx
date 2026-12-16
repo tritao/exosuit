@@ -2778,9 +2778,13 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			}
    var agent=UiEditorTabs.agent(item);
    if(agent!=null) {
-    var key=UiEditorTabs.key(item), tab=new TabItem(key,agent.title,agent.panel,true,IconName.Terminal,
-     onClose: function() { agent.panel.cancelPendingPaste(); host.closeTab(item,paneId,true); });
-    tooltips.set(key, SessionFolderChooser.tooltip(agent.title, sessionFolder(agent.resource, agent.workspaceRoot, false)));
+    var key=UiEditorTabs.key(item);
+    var agentKind=ActivityIndicator.forAgentState(agent.panel.sessionState());
+    var tab=new TabItem(key,agent.title,agent.panel,true,null,null,0,
+     new ActivityIndicator("tab-activity:"+key,agentKind,14.0,agent.title),
+     function() { agent.panel.cancelPendingPaste(); host.closeTab(item,paneId,true); });
+    tooltips.set(key, SessionFolderChooser.tooltip(agent.title + " · " + ActivityIndicator.statusWord(agentKind),
+     sessionFolder(agent.resource, agent.workspaceRoot, false)));
     items.push(tab);continue;
    }
 			var workspaceFile = UiEditorTabs.workspaceFile(item);
@@ -2809,13 +2813,16 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			var terminal = UiEditorTabs.terminal(item);
 			if (terminal != null) {
 				var terminalKey = UiEditorTabs.key(item);
+				var terminalKind = terminalTabs.terminalActivityKind(terminal);
 				var terminalTab = new TabItem(terminalKey, terminal.title, new TerminalTabView(terminal,
 					function() host.activateEditorTab(terminalKey, paneId),
 					function(bounds, id) host.editorResolved(paneId, bounds, id),
-					function(event) terminalTabs.showTerminalContextMenu(terminal, event), terminalTabs.terminalCommandSkipsShell), true, IconName.Terminal,
-					onClose: function() host.closeTab(item, paneId, true));
-				tooltips.set(terminalKey, SessionFolderChooser.tooltip(terminal.title, terminal.remote
-					? sessionFolder(terminal.resourceId, terminal.workspaceRoot, true) : terminal.cwd));
+					function(event) terminalTabs.showTerminalContextMenu(terminal, event), terminalTabs.terminalCommandSkipsShell),
+					true, null, null, 0,
+					new ActivityIndicator("tab-activity:" + terminalKey, terminalKind, 14.0, terminal.title),
+					function() host.closeTab(item, paneId, true));
+				tooltips.set(terminalKey, SessionFolderChooser.tooltip(terminal.title + " · " + ActivityIndicator.statusWord(terminalKind),
+					terminal.remote ? sessionFolder(terminal.resourceId, terminal.workspaceRoot, true) : terminal.cwd));
 				items.push(terminalTab);
 				continue;
 			}

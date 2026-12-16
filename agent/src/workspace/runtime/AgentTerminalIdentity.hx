@@ -3,6 +3,19 @@ package workspace.runtime;
 import haxe.io.Path;
 import sys.FileSystem;
 
+private typedef ClaudeCommandHook = {
+ var type:String;
+ var timeout:Int;
+ var command:String;
+ @:optional var shell:String;
+}
+
+private typedef AntigravityCommandHook = {
+ var type:String;
+ var command:String;
+ var timeout:Int;
+}
+
 /**
  * How a provider terminal says which conversation it is in. Each terminal has a folder in the service's state (never the
  * user's own provider settings) holding `sessions.log`, to which its provider appends a line each time it goes on with a
@@ -51,50 +64,84 @@ class AgentTerminalIdentity {
    if (!FileSystem.exists(parent)) FileSystem.createDirectory(parent);
    if (!FileSystem.exists(full)) FileSystem.createDirectory(full);
    var log = Path.join([full, "sessions.log"]);
+   var activityLog = Path.join([full, "activity.log"]);
    // Best effort: a log that cannot be removed leaves the reporting on, as before haxeon's deletes threw.
    if (fresh && FileSystem.exists(log)) try FileSystem.deleteFile(log) catch (_:Dynamic) {}
+   if (FileSystem.exists(activityLog)) try FileSystem.deleteFile(activityLog) catch (_:Dynamic) {}
    var windows = Sys.systemName() == "Windows";
    switch (provider) {
     case "claude":
      // Windows: PowerShell, which every Windows has (Git Bash is optional); elsewhere the hook's default shell.
-     var hook:Dynamic = windows
+     var hook:ClaudeCommandHook = windows
       ? {type: "command", shell: "powershell", timeout: 10,
        command: "$t=[Console]::In.ReadToEnd(); Add-Content -LiteralPath '" + log + "' -Value $t"}
       : {type: "command", timeout: 10, command: "cat >> '" + log + "'; echo >> '" + log + "'"};
+     function claudeActivityHook(state:String):ClaudeCommandHook
+      return windows
+       ? {type: "command", shell: "powershell", timeout: 5,
+        command: "Add-Content -LiteralPath '" + activityLog + "' -Value '" + state + "'"}
+       : {type: "command", timeout: 5, command: "printf '%s\\n' '" + state + "' >> '" + activityLog + "'"};
      var settings = Path.join([full, "claude-settings.json"]);
-     sys.io.File.saveContent(settings, haxe.Json.stringify({hooks: {SessionStart: [{hooks: [hook]}]}}, null, " "));
+     sys.io.File.saveContent(settings, haxe.Json.stringify({hooks: {
+      SessionStart: [{hooks: [hook]}],
+      UserPromptSubmit: [{hooks: [claudeActivityHook("working")]}],
+      PreToolUse: [{hooks: [claudeActivityHook("working")]}],
+      Notification: [{hooks: [claudeActivityHook("waiting")]}],
+      Stop: [{hooks: [claudeActivityHook("idle")]}]
+     }}, null, " "));
      return ["--settings", settings];
     case "codex":
      // The program gets the turn as JSON in its last argument. The setting is a TOML list of literal strings: it has
      // no `"`, which a Windows command shim would take as quoting.
      var script = Path.join([full, windows ? "codex-notify.ps1" : "codex-notify.sh"]);
      sys.io.File.saveContent(script, windows
-      ? "param([string]$turn)\r\nAdd-Content -LiteralPath '" + log + "' -Value $turn\r\n"
-      : "printf '%s\\n' \"$1\" >> '" + log + "'\n");
+      ? "param([string]$turn)\r\nAdd-Content -LiteralPath '" + log + "' -Value $turn\r\nAdd-Content -LiteralPath '" + activityLog + "' -Value 'idle'\r\n"
+      : "printf '%s\\n' \"$1\" >> '" + log + "'\nprintf 'idle\\n' >> '" + activityLog + "'\n");
      var program = windows ? ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", script] : ["sh", script];
      return ["-c", "notify=[" + [for (part in program) "'" + part + "'"].join(",") + "]"];
     case "pi":
      var extension = Path.join([full, "pi-identity.mjs"]);
+     var actJson = haxe.Json.stringify(activityLog);
      sys.io.File.saveContent(extension, 'import { appendFileSync } from "node:fs";\n'
+      + "function reportActivity(state) { try { appendFileSync(" + actJson + ', state + "\\n"); } catch {} }\n'
       + "export default function (pi) {\n"
       + ' pi.on("session_start", (_event, ctx) => {\n'
       + "  try { appendFileSync(" + haxe.Json.stringify(log)
       + ', JSON.stringify({ session_id: ctx.sessionManager.getSessionId() }) + "\\n"); } catch {}\n'
-      + " });\n}\n");
+      + '  reportActivity("idle");\n'
+      + " });\n"
+      + ' try { pi.on("agent_start", () => reportActivity("working")); } catch {}\n'
+      + ' try { pi.on("turn_start", () => reportActivity("working")); } catch {}\n'
+      + ' try { pi.on("agent_end", () => reportActivity("idle")); } catch {}\n'
+      + "}\n");
      return ["--extension", extension];
     case "antigravity":
      var agentsDir = Path.join([full, ".agents"]);
      if (!FileSystem.exists(agentsDir)) FileSystem.createDirectory(agentsDir);
-     var script = Path.join([full, windows ? "agy-identity.ps1" : "agy-identity.sh"]);
-     sys.io.File.saveContent(script, windows
-      ? "$t=[Console]::In.ReadToEnd()\r\nAdd-Content -LiteralPath '" + log + "' -Value $t\r\nWrite-Output '{}'\r\n"
-      : "cat >> '" + log + "'\necho >> '" + log + "'\nprintf '{}\\n'\n");
-     var command = windows
-      ? "powershell -NoProfile -ExecutionPolicy Bypass -File \"" + script + "\""
-      : "sh '" + script + "'";
-     var handler:Dynamic = {type: "command", command: command, timeout: 10};
+     // SessionStart and Stop record conversationId to sessions.log; high-frequency activity hooks write only to activity.log
+     // so tool payloads never bloat sessions.log past MAX_LOG_BYTES.
+     var identityScript = Path.join([full, windows ? "agy-identity.ps1" : "agy-identity.sh"]);
+     sys.io.File.saveContent(identityScript, windows
+      ? "param([string]$state)\r\n$t=[Console]::In.ReadToEnd()\r\nif ($t) { Add-Content -LiteralPath '" + log + "' -Value $t }\r\nif ($state) { Add-Content -LiteralPath '" + activityLog + "' -Value $state }\r\nWrite-Output '{}'\r\n"
+      : "state=\"$1\"\ncat >> '" + log + "'\necho >> '" + log + "'\nif [ -n \"$state\" ]; then printf '%s\\n' \"$state\" >> '" + activityLog + "'; fi\nprintf '{}\\n'\n");
+     var activityScript = Path.join([full, windows ? "agy-activity.ps1" : "agy-activity.sh"]);
+     sys.io.File.saveContent(activityScript, windows
+      ? "param([string]$state)\r\nif ($state) { Add-Content -LiteralPath '" + activityLog + "' -Value $state }\r\nWrite-Output '{}'\r\n"
+      : "if [ -n \"$1\" ]; then printf '%s\\n' \"$1\" >> '" + activityLog + "'; fi\nprintf '{}\\n'\n");
+     function agyHandler(targetScript:String, ?state:String):AntigravityCommandHook {
+      var cmd = windows
+       ? "powershell -NoProfile -ExecutionPolicy Bypass -File \"" + targetScript + "\"" + (state == null ? "" : " " + state)
+       : "sh '" + targetScript + "'" + (state == null ? "" : " " + state);
+      return {type: "command", command: cmd, timeout: 10};
+     }
      var hooks = Path.join([agentsDir, "hooks.json"]);
-     sys.io.File.saveContent(hooks, haxe.Json.stringify({"exosuit-identity": {SessionStart: [handler], Stop: [handler]}}, null, " "));
+     sys.io.File.saveContent(hooks, haxe.Json.stringify({"exosuit-identity": {
+      SessionStart: [agyHandler(identityScript, "idle")],
+      BeforeAgent: [agyHandler(activityScript, "working")],
+      BeforeTool: [agyHandler(activityScript, "working")],
+      Notification: [agyHandler(activityScript, "waiting")],
+      Stop: [agyHandler(identityScript, "idle")]
+     }}, null, " "));
      return ["--add-dir", full];
     default:
    }
@@ -125,6 +172,32 @@ class AgentTerminalIdentity {
     pos = m.pos + m.len;
    }
    return last;
+  } catch (_:Dynamic) {}
+  return null;
+ }
+
+ /**
+  * Reads the latest hook-reported activity state ("working", "waiting", "idle") from `activity.log` in `folder`
+  * if its file size differs from `lastSize`. Returns null when unchanged, missing, or unreadable.
+  */
+ public static function readActivity(folder:Null<String>, lastSize:Int):Null<{state:String, size:Int}> {
+  if (folder == null) return null;
+  try {
+   var log = Path.join([folder, "activity.log"]);
+   var metadata = core.LocalFiles.metadata(log);
+   if (metadata == null || metadata.size <= 0 || metadata.size == lastSize || metadata.size > MAX_LOG_BYTES) return null;
+   var bytes = sys.io.File.getBytes(log);
+   var tail = 512;
+   var from = bytes.length > tail ? bytes.length - tail : 0;
+   var text = bytes.getString(from, bytes.length - from);
+   var lines = text.split("\n");
+   var i = lines.length - 1;
+   while (i >= 0) {
+    var line = StringTools.trim(lines[i]);
+    if (line == "working" || line == "waiting" || line == "idle")
+     return {state: line, size: bytes.length};
+    i--;
+   }
   } catch (_:Dynamic) {}
   return null;
  }

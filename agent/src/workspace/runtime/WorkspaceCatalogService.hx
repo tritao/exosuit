@@ -345,9 +345,10 @@ class WorkspaceCatalogService {
 		return out.toString();
 	}
 
-	/** A terminal needs attention when it exited with a failure. */
+	/** A terminal needs attention when it exited with a failure or signalled attention while running. */
 	static function terminalAttention(record:TerminalRecord):Int
-		return record.state == "exited" && record.exitCode != 0 ? 1 : 0;
+		return (record.state == "exited" && record.exitCode != 0)
+			|| (record.state == "running" && record.activity == "attention") ? 1 : 0;
 
 	/** A non-negative decimal, or null: tokens come from clients, so nothing looser is trusted. */
 	static function number(text:String):Null<Int> {

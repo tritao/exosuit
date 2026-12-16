@@ -60,6 +60,8 @@ import workspace.service.WorkspaceTerminalProtocol.TerminalRecord;
 	/** Position among the siblings in its group; absent means not yet placed. */
 	@:optional @:id(11) var order:Null<Int>;
 	@:optional @:id(12) var archived:Null<Bool>;
+	/** Ephemeral terminal activity ("busy", "idle", "attention") for running terminals; absent otherwise. */
+	@:optional @:id(14) var activity:Null<String>;
 }
 
 /**
@@ -207,6 +209,7 @@ class WorkspaceCatalogProtocol {
 			agentProvider: record.agentProvider,
 			attention: attention,
 			order: record.order,
-			archived: WorkspaceProtocol.archivedFlag(record.archived)
+			archived: WorkspaceProtocol.archivedFlag(record.archived),
+			activity: record.activity
 		};
 }

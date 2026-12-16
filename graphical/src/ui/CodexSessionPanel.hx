@@ -92,6 +92,17 @@ class CodexSessionPanel implements View {
     requestAnchor = null; transcriptViewport = null; historyNodes.clear();
     clearTranscriptCache();
   }
+
+  /** Current lifecycle state of this agent session for tab activity indicators. */
+  public function sessionState():String {
+    var client = getClient();
+    if (client == null) return "disconnected";
+    var view = client.agentView(resource);
+    if (view != null) return view.record.state;
+    var catalog = client.agents();
+    if (catalog != null) for (record in catalog.records) if (record.id == resource) return record.state;
+    return "idle";
+  }
   var historyAnchor:Null<{key:String, y:Float}> = null;
   /** The offset that puts `historyAnchor` back where it was, measured by its geometry callback and set by the next build. */
   var historyAnchorOffset:Null<Float> = null;

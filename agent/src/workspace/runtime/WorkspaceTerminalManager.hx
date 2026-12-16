@@ -35,6 +35,13 @@ private class RuntimeTerminal {
   public var rows:Int;
   public var state:String = "running";
   public var exitCode:Int = 0;
+  /** Ephemeral activity state ("idle" | "busy" | "attention") for running terminals; null when not running. */
+  public var activity:Null<String> = "idle";
+  public var lastOutputAt:Float = 0.0;
+  public final activityScanner:TerminalActivityScanner = new TerminalActivityScanner();
+  public var hookState:Null<String> = null;
+  public var hookLogSize:Int = 0;
+  public var nextHookCheckAt:Float = 0.0;
   /** The output and sizes since the host's last screen, for views reading on (REPLAY); one further behind takes a snapshot. */
   public final replay:TerminalReplayLog;
   /** Views waiting for the host's screen, and the history part of the screen being received. */
@@ -76,8 +83,15 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
   public static inline final REPLAY_BYTES = 2 * 1024 * 1024;
   /** An ended terminal no view has read for this long gives up its journal; its last screen stays in its host's folder. */
   public static inline final UNLOAD_SECONDS = 30.0;
+  /** Seconds of PTY output quiet before a "busy" terminal transitions back to "idle". */
+  public static inline final ACTIVITY_IDLE_SECONDS = 1.5;
+  static inline final HOOK_CHECK_SECONDS = 0.25;
   /** UNLOAD_SECONDS; tests shorten it. */
   public var unloadSeconds:Float = UNLOAD_SECONDS;
+  /** ACTIVITY_IDLE_SECONDS; tests may shorten or use `clock`. */
+  public var activityIdleSeconds:Float = ACTIVITY_IDLE_SECONDS;
+  /** Wall-clock seconds source; tests may override for deterministic timing. */
+  public var clock:Void->Float = Sys.time;
   /**
     How often, and how many times, lost terminals are looked at again after the service starts or one is lost while it
     runs: a host that was slow to answer, or ran while no service did, is taken back. Later a view opening one does it.
@@ -173,6 +187,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       } else t.backend = kept;
       t.state = "running";
       t.exitCode = 0;
+      resetActivity(t, "idle");
       updateRecord(record, "running", 0, true);
       return t;
     }
@@ -218,6 +233,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       }
       t.state = "exited";
       t.exitCode = 0;
+      resetActivity(t, null);
       answerWaiting(t);
     }
     if (!attached && hosts.hostRuns(id)) hosts.end(id, reason);
@@ -295,6 +311,22 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     return "Terminal " + number;
   }
 
+  static function resetActivity(t:RuntimeTerminal, value:Null<String>):Void {
+    t.activity = value;
+    t.lastOutputAt = 0.0;
+    t.hookState = null;
+    t.hookLogSize = 0;
+    t.nextHookCheckAt = 0.0;
+    t.activityScanner.reset();
+  }
+
+  function liveActivity(id:String, state:String):Null<String> {
+    if (state != "running") return null;
+    var t = terminals.get(id);
+    if (t == null) return "idle";
+    return t.state == "running" ? t.activity : null;
+  }
+
   function copy(r:TerminalRecord):TerminalRecord return {
     id: r.id,
     name: r.name,
@@ -310,7 +342,8 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     agentProvider: r.agentProvider,
     order: r.order,
     agentSession: r.agentSession,
-    archived: WorkspaceProtocol.archivedFlag(r.archived)
+    archived: WorkspaceProtocol.archivedFlag(r.archived),
+    activity: liveActivity(r.id, r.state)
   };
   function archivedError(id:String):Null<RpcError> {
     var record = catalog.get(id);
@@ -320,6 +353,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
   function save(r:TerminalRecord):Void {
     if (storageFailed) throw "Terminal metadata storage unavailable";
     r.available = false;
+    r.activity = null;
     try {
       if (persistence != null) persistence.saveTerminal(r);
     } catch (e:Dynamic) {
@@ -354,6 +388,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     unloaded.remove(id);
     t.state = record.state;
     t.exitCode = record.exitCode;
+    resetActivity(t, record.state == "running" ? "idle" : null);
     terminals.set(id, t);
     return t;
   }
@@ -446,7 +481,8 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     historyAvailable: t.state == "running" || hosts.hasLastScreen(t.id),
     agentProvider: record == null ? null : record.agentProvider,
     controlled: owner != null,
-    archived: record == null ? null : WorkspaceProtocol.archivedFlag(record.archived)
+    archived: record == null ? null : WorkspaceProtocol.archivedFlag(record.archived),
+    activity: t.state == "running" ? t.activity : null
     };
   }
   function error(code:String):RpcError return Remote(code, code, false);
@@ -664,6 +700,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
             backend.close();
             runtime.backend = null;
             runtime.state = "exited";
+            resetActivity(runtime, null);
           }
         }
         if (persistence != null) persistence.removeTerminal(r.id);
@@ -953,6 +990,11 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       inputSequence.set(r.id, r.sequence);
       try {
         t.backend.write(r.data);
+        if (t.activity == "attention") {
+          t.activity = "idle";
+          if (t.hookState == "waiting") t.hookState = null;
+          notifyChanges();
+        }
         c.respond(info(t, connection));
       } catch (_:Dynamic) {
         c.fail(Remote("input_failed", "Input delivery is uncertain", true)
@@ -1063,6 +1105,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         t.replay.continueFrom(t.replay.endCursor + 1, t.replay.endOffset);
         var restartingTheme:Null<TerminalTheme> = r.theme;
         t.state = "running"; t.exitCode = 0;
+        resetActivity(t, "idle");
         applyTheme(t, restartingTheme);
         var running = copy(starting); running.state = "running"; running.revision += 1;
         save(running);
@@ -1074,7 +1117,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         ServiceLog.note('terminal ${r.id} could not be restarted: ${Std.string(failure)}');
         if (t != null) {
           if (t.backend != null) t.backend.close();
-          t.backend = null; t.state = "failed";
+          t.backend = null; t.state = "failed"; resetActivity(t, null);
           var current = catalog.get(r.id);
           var failed = copy(current == null ? record : current); failed.state = "failed"; failed.revision += 1;
           try save(failed) catch (_:Dynamic) {}
@@ -1092,6 +1135,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     var record = catalog.get(t.id);
     // endOffset too: output can grow the newest journal record without a new cursor (TerminalReplayLog.output).
     return Std.string(t.replay.endCursor) + ":" + Std.string(t.replay.endOffset) + ":" + Std.string(t.replay.startCursor) + ":" + t.state + ":" + t.exitCode + ":"
+      + (t.state == "running" && t.activity != null ? t.activity : "") + ":"
       + controlStamp(t, connection) + ":"
       + (record == null ? "" : Std.string(record.revision));
   }
@@ -1102,7 +1146,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
   }
   function notifyChanges():Void {
     if (watchers.length == 0) return;
-    var now = Sys.time();
+    var now = clock();
     var toNotify:Null<Array<{connection:RpcConnection, id:String}>> = null;
     var keep = 0;
     for (i in 0...watchers.length) {
@@ -1152,9 +1196,18 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
   function handleTerminalEvent(t:RuntimeTerminal, event:TerminalEvent):Void {
     if (event.kind == "output") {
       t.replay.output(event.data, event.length);
+      if (event.length > 0 && t.state == "running") {
+        t.lastOutputAt = clock();
+        if (t.activityScanner.scan(event.data, event.length)) {
+          t.activity = "attention";
+        } else if (t.activity != "attention") {
+          t.activity = "busy";
+        }
+      }
     } else if (event.kind == "status") {
       t.state = event.state;
       t.exitCode = event.exitCode;
+      if (t.state != "running") resetActivity(t, null);
     } else if (event.kind == "geometry") {
       // The size of the host's screen (see HostedPtyBackend.pollEvents).
       if (event.columns != t.columns || event.rows != t.rows) {
@@ -1166,6 +1219,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       // A new connection to the host: what came before is not continued by what follows. Views behind this point
       // find a gap and take the host's screen.
       t.replay.cut();
+      t.activityScanner.reset();
     } else if (event.kind == "history") {
       t.history = event.data;
     } else if (event.kind == "snapshot") {
@@ -1188,7 +1242,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       }
     }
     if (closedControllers != null) for (id in closedControllers) clearController(id);
-    var now = Sys.time();
+    var now = clock();
     snapshotPages.prune(now);
     for (t in terminals) {
       // A view that stopped waiting (its call expired or its connection closed) is not answered.
@@ -1209,14 +1263,37 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         // The fault is this service's: the program is not ended for it. The host keeps it and it is taken back later.
         ServiceLog.note('terminal ${t.id}: reading from its host failed in this service (${Std.string(failure)}); the host keeps the program');
         t.state = "lost";
+        resetActivity(t, null);
         adoptChecksLeft = ADOPT_RETRIES;
-        nextAdoptCheck = Sys.time() + ADOPT_RETRY_SECONDS;
+        nextAdoptCheck = clock() + ADOPT_RETRY_SECONDS;
       }
       if (t.state != "running") {
         ServiceLog.note('terminal ended: ${t.id} is ${t.state}, exit code ${t.exitCode}');
+        resetActivity(t, null);
         backend.close();
         t.backend = null;
         answerWaiting(t);
+      } else {
+        var rec = catalog.get(t.id);
+        if (rec != null && rec.agentProvider != null && hosts.stateDirectory != null && now >= t.nextHookCheckAt) {
+          t.nextHookCheckAt = now + HOOK_CHECK_SECONDS;
+          var hook = AgentTerminalIdentity.readActivity(AgentTerminalIdentity.folder(hosts.stateDirectory, t.id), t.hookLogSize);
+          if (hook != null) {
+            t.hookLogSize = hook.size;
+            t.hookState = hook.state;
+            if (hook.state == "working") {
+              t.activity = "busy";
+              t.lastOutputAt = now;
+            } else if (hook.state == "waiting") {
+              t.activity = "attention";
+            } else if (hook.state == "idle") {
+              t.activity = "idle";
+            }
+          }
+        }
+        if (t.activity == "busy" && t.hookState != "working" && now - t.lastOutputAt >= activityIdleSeconds) {
+          t.activity = "idle";
+        }
       }
       var record = catalog.get(t.id);
       if (record != null &&(record.state != t.state || record.exitCode != t.exitCode) && !storageFailed) {
@@ -1252,6 +1329,12 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       var remaining = now < watch.notifiedAt ? 0.0 : watch.notifiedAt + PACED_RENOTIFY_SECONDS - now;
       if (remaining < 0.0) remaining = 0.0;
       if (earliest < 0.0 || remaining < earliest) earliest = remaining;
+    }
+    for (t in terminals) {
+      if (t.state != "running" || t.activity != "busy" || t.hookState == "working") continue;
+      var idleIn = t.lastOutputAt + activityIdleSeconds - now;
+      if (idleIn < 0.0) idleIn = 0.0;
+      if (earliest < 0.0 || idleIn < earliest) earliest = idleIn;
     }
     return earliest;
   }

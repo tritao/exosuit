@@ -361,6 +361,9 @@ class TerminalPane implements AgentTerminalPanel {
 	public function status():String
 		return session.status;
 
+	public function activity():Null<String>
+		return remoteBackend == null ? null : remoteBackend.activity();
+
 	public function workspaceName():Null<String> return remoteBackend == null ? null : remoteBackend.name;
 
 	/**

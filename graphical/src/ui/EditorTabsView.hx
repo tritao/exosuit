@@ -93,7 +93,7 @@ class EditorTabsView implements View {
 					widths.set(widthKey, width);
 				}
 				naturalWidths.push(width);
-				chrome += 20.0 + (filenames.get(item.key) != null ? 28.0 : item.icon != null ? 22.0 : 0.0) +
+				chrome += 20.0 + (filenames.get(item.key) != null ? 28.0 : (item.icon != null || item.iconView != null) ? 22.0 : 0.0) +
 					(item.onClose != null ? 28.0 : 0.0);
 			}
 			var available = (labelViewportWidth > 0 ? labelViewportWidth : context.viewportWidth) - chrome;
