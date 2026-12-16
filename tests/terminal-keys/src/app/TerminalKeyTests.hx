@@ -153,7 +153,45 @@ class TerminalKeyTests {
 		require(backend.replies == "hello" && backend.writes == 1,
 			"Normal paste wrote " + backend.writes + " times (" + show(backend.replies) + ")");
 		fixture.dispose();
+		runCopyOnSelectTests(fonts);
 		runSmoothScrollAndTuiRelocation(fonts);
+	}
+
+	/** Verifies highlight-select copies automatically by default and Ctrl+C copies active selections instead of sending ^C. */
+	static function runCopyOnSelectTests(fonts:haxeon.ui.FontCollection):Void {
+		var backend = new RecordingBackend();
+		var emulator = terminalkit.Emulator.open(80, 20);
+		emulator.feedString("hello world\r\n");
+		var fix = new Fixture(new TerminalSession(backend, emulator), fonts);
+		var pane = fix.pane;
+		var copied:Array<String> = [];
+		pane.copyWriter = function(text) copied.push(text);
+		require(pane.copyOnSelect, "copyOnSelect must default to true");
+		pane.poll();
+		fix.submit();
+
+		// 1. Highlight drag across "hello" copies automatically on pointer release.
+		var cw = pane.cellWidth;
+		var rh = pane.rowHeight;
+		var x0 = 8.0 + cw * 0.2;
+		var x1 = 8.0 + cw * 4.5;
+		var y0 = 4.0 + rh * 0.5;
+		fix.drag(x0, y0, x1, y0);
+		require(copied.length == 1 && copied[0] == "hello",
+			"Highlight drag did not auto-copy 'hello': " + Std.string(copied));
+
+		// 2. Ctrl+C while selection is active copies and clears selection without sending ^C (0x03).
+		backend.replies = "";
+		fix.key(UiKey.C, UiModifier.Control);
+		require(copied.length == 2 && copied[1] == "hello",
+			"Ctrl+C with active selection did not copy: " + Std.string(copied));
+		require(backend.replies == "", "Ctrl+C with active selection leaked bytes to PTY: " + show(backend.replies));
+		require(!pane.hasSelection, "Ctrl+C with active selection should clear selection");
+
+		// 3. Subsequent Ctrl+C with no selection sends ^C (0x03) to the PTY as usual.
+		fix.key(UiKey.C, UiModifier.Control);
+		require(backend.replies == "\x03", "Ctrl+C without selection did not send ^C: " + show(backend.replies));
+		fix.dispose();
 	}
 
 	/** Verifies direct +1 peek smooth scrollback, rowHash TUI relocation, touchpad notch accumulation, and TUI band glide. */
@@ -436,6 +474,12 @@ private class Fixture {
 	public function key(key:UiKey, modifiers:UiModifier, ?kind:String):Void context.key(kind == null ? UiEventKind.KeyDown : kind, key, modifiers);
 
 	public function scroll(x:Float, y:Float, dx:Float, dy:Float):Void context.scroll(x, y, dx, dy);
+
+	public function drag(x0:Float, y0:Float, x1:Float, y1:Float):Void {
+		context.pointerDown(x0, y0, 0);
+		context.pointerMove(x1, y1);
+		context.pointerUp(x1, y1, 0);
+	}
 
 	public function submit():Void context.submit(view, new LayoutFrame(640, 400));
 

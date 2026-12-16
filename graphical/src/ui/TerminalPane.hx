@@ -230,6 +230,10 @@ class TerminalPane implements AgentTerminalPanel {
 	var focusGeneration:Int = 0;
 	var closed:Bool = false;
 	var selectionPointer:Int = -1;
+	/** Automatically copy highlighted terminal selections to the clipboard on pointer release (default on). */
+	public var copyOnSelect:Bool = true;
+	/** Optional test seam overriding clipboard writes without touching the system clipboard. */
+	var copyWriter:Null<String->Void> = null;
 	/** A drag the program would have copied itself, but this pane cannot send input: copy it here on release. */
 	var selectionCopiesOnRelease = false;
 	var selectionColumn:Int = 0;
@@ -2262,9 +2266,8 @@ class TerminalPane implements AgentTerminalPanel {
 				else selectionGesture.complete(event.x, event.y);
 				selectionPointer = -1;
 				if (!selectionMoved) clearSelection();
-				else if (selectionCopiesOnRelease) {
-					var selected = session.emulator.selectionText();
-					if (selected != null && selected.length > 0) context.clipboard.writeText(selected);
+				else if (event.kind != UiEventKind.PointerCancel && (copyOnSelect || selectionCopiesOnRelease)) {
+					copySelection(context.clipboard);
 				}
 				selectionCopiesOnRelease = false;
 				event.releasePointer();
@@ -2340,17 +2343,25 @@ class TerminalPane implements AgentTerminalPanel {
 			if (event.key == UiKey.C &&
 				(event.modifiers & (UiModifier.Control | UiModifier.Shift)) ==
 				(UiModifier.Control | UiModifier.Shift)) {
-				var selected = session.emulator.selectionText();
-				if (selected != null && selected.length > 0) context.clipboard.writeText(selected);
+				copySelection(context.clipboard);
 				event.preventDefault();
 				return;
 			}
 			var chord = event.modifiers & (UiModifier.Control | UiModifier.Shift | UiModifier.Alt | UiModifier.Super);
 			// A terminal that takes no input (ended, read only) has no use for ^C: copy instead.
-			if (event.key == UiKey.C && chord == UiModifier.Control && (!canSendInput() || session.status != "running")) {
-				copySelection(context.clipboard);
-				event.preventDefault();
-				return;
+			// When text is actively selected in a live terminal, Ctrl+C also copies and clears the selection
+			// (a subsequent Ctrl+C with no selection sends ^C as usual).
+			if (event.key == UiKey.C && chord == UiModifier.Control) {
+				if (!canSendInput() || session.status != "running") {
+					copySelection(context.clipboard);
+					event.preventDefault();
+					return;
+				}
+				if (hasSelection && copySelection(context.clipboard)) {
+					clearSelection();
+					event.preventDefault();
+					return;
+				}
 			}
 			// Ctrl+Shift+V always pastes. On Windows plain Ctrl+V pastes too, as in Windows
 			// Terminal; Win+V clipboard history also lands here as an injected Ctrl+V.
@@ -2757,7 +2768,9 @@ class TerminalPane implements AgentTerminalPanel {
 	public function copySelection(clipboard:haxeon.ui.core.ClipboardService):Bool {
 		var selected = selectedText();
 		if (selected == null) return false;
-		clipboard.writeText(selected);
+		var writer = copyWriter;
+		if (writer != null) writer(selected);
+		else clipboard.writeText(selected);
 		return true;
 	}
 
