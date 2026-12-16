@@ -2618,24 +2618,26 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	}
 
 	/**
-		The status bar, in a scope of its own: it runs in every root build, and alone when the active view's `editing` signal
-		moves (RootChangeDetector before a frame), so a caret move, a selection or typing does not build the root.
-		A TrackedScope keeps its body while the body function compares equal, and on haxeon main the bound method does in
-		every build: the status bar then kept "No document open" after a file opened. A new revision per root build runs it.
+		The status bar, in a single RevisionScope: kept across root builds while its inputs' revision is unchanged, and
+		rerun alone when the active view's `editing` signal moves (RootChangeDetector before a frame), so caret moves,
+		selections and typing never rebuild the root or nest two scopes sharing one physical root node.
 	**/
 	function statusBar():View
-		return new RevisionScope("status-bar-scope", statusBarContent, Std.string(++statusBarBuilds));
-
-	var statusBarBuilds = 0;
+		return new RevisionScope("status-bar", statusBarContent, statusBarInputs().revision);
 
 	function statusBarContent():View {
+		var activeView = host.activeView();
+		// The read is the subscription so caret moves and typing patch only this scope.
+		if (activeView != null) activeView.editing.value;
+		return new StatusBarView(statusBarInputs().props);
+	}
+
+	function statusBarInputs():{props:ui.StatusBarView.StatusBarData, revision:String} {
 		var active = host.activeDocument();
 		var tab = host.activeTab();
 		var terminal = tab == null ? null : UiEditorTabs.terminal(tab);
 		// A diff view's document is generated, never saved, so it has no unsaved changes to flag.
 		var activeView = host.activeView(), diff = activeView != null && activeView.diffDocument != null;
-		// The read is the subscription.
-		if (activeView != null) activeView.editing.value;
 		var label = active == null ? (terminal == null ? "No document open" : terminal.title) :
 			(active.title + (active.dirty && !diff ? " *" : "") + " - " + active.encodingLabel());
 		var image = tab == null ? null : UiEditorTabs.image(tab);
@@ -2658,27 +2660,31 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var trailing = languageStatus.length > 0 ? languageStatus : '${host.activePane.items.length} open';
 		if (image != null) trailing = "Whole Image · " + image.image.width + " × " + image.image.height + " px · " + FileSizeLabel.format(image.sizeBytes);
 		else if (unsupported != null) trailing = (unsupported.file.binary ? "Binary file" : "Unsupported encoding") + " · " + FileSizeLabel.format(unsupported.file.sizeBytes);
-		return new RevisionScope("status-bar", function() return new StatusBarView({
-			document: label,
-			cursor: cursor,
-			indentation: active == null ? null : indentation,
-			indentationDetails: indentationDetails,
-			openIndentation: function() application.configuration.openIndentationCommandView(active),
-			items: host.getPluginStatusItems().items(),
-			runCommand: function(command) { application.commands.perform(command, application.context); requestFrame(); },
-			status: trailing,
-			remoteDetails: remoteDetails,
-			notification: notification,
-			notificationsVisible: notificationsVisible,
-			unread: center.unreadCount(),
-			viewport: function() return new Rect(0, 0, viewportWidth, viewportHeight),
-			tooltipDelay: application.settings.current.tabTooltipDelay,
-			openRemote: function() showSidebarMode("remote-access"),
-			showNotification: function(entry) showNotifications(entry),
-			dismissNotification: function() { center.dismissToast(); requestFrame(); },
-			toggleNotifications: function() { if (notificationsVisible) hideNotifications(); else showNotifications(); }
-		}), (active == null ? "" : Std.string(active.id)) + ":" + cursor + ":" + indentationDetails + ":" + remoteDetails + ":" + label + ":" + trailing + ":" +
-			host.getPluginStatusItems().revision + ":" + (notification == null ? 0 : notification.id) + ":" + center.revision + ":" + notificationsVisible + ":" + application.settings.current.tabTooltipDelay);
+		var revision = (active == null ? "" : Std.string(active.id)) + ":" + (activeView != null ? "1" : "0") + ":" + cursor + ":" + indentationDetails + ":" + remoteDetails + ":" + label + ":" + trailing + ":" +
+			host.getPluginStatusItems().revision + ":" + (notification == null ? 0 : notification.id) + ":" + center.revision + ":" + notificationsVisible + ":" + application.settings.current.tabTooltipDelay;
+		return {
+			props: {
+				document: label,
+				cursor: cursor,
+				indentation: active == null ? null : indentation,
+				indentationDetails: indentationDetails,
+				openIndentation: function() application.configuration.openIndentationCommandView(active),
+				items: host.getPluginStatusItems().items(),
+				runCommand: function(command) { application.commands.perform(command, application.context); requestFrame(); },
+				status: trailing,
+				remoteDetails: remoteDetails,
+				notification: notification,
+				notificationsVisible: notificationsVisible,
+				unread: center.unreadCount(),
+				viewport: function() return new Rect(0, 0, viewportWidth, viewportHeight),
+				tooltipDelay: application.settings.current.tabTooltipDelay,
+				openRemote: function() showSidebarMode("remote-access"),
+				showNotification: function(entry) showNotifications(entry),
+				dismissNotification: function() { center.dismissToast(); requestFrame(); },
+				toggleNotifications: function() { if (notificationsVisible) hideNotifications(); else showNotifications(); }
+			},
+			revision: revision
+		};
 	}
 
 	function showFilesScope():Void {
