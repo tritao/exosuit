@@ -328,9 +328,9 @@ class TerminalPane implements AgentTerminalPanel {
 
 	public function terminate(force:Bool):Void session.terminate(force);
 
-	public function configureAgent(provider:String):Void {
+	public function configureAgent(provider:String, ?agentSession:String):Void {
 		if (remoteBackend == null) throw "Agent CLIs require a workspace-owned terminal";
-		remoteBackend.configureAgent(provider);
+		remoteBackend.configureAgent(provider, agentSession);
 	}
 	/** For a host on a slow link: see RpcTerminalBackend.recentHistoryBytes. Call right after opening. */
 	public function recentHistoryOnly(bytes:Int):Void if (remoteBackend != null) remoteBackend.recentHistoryBytes = bytes;

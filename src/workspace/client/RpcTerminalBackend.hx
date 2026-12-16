@@ -19,6 +19,7 @@ class RpcTerminalBackend implements TerminalBackend {
   final provider:Void -> Null<WorkspaceRpcEndpoint>;
   var create:Bool;
   var agentProvider:Null<String>;
+  var agentSession:Null<String>;
   var connection:Null<RpcConnection>;
   var instance:String = "";
   var attached:Bool = false;
@@ -215,10 +216,13 @@ class RpcTerminalBackend implements TerminalBackend {
   public function id():String return terminalId;
   /** A Claude Code, Codex, Pi, Antigravity or OpenCode terminal: restarting it continues the same conversation. */
   public function resumesConversation():Bool return agentProvider != null;
-  public function configureAgent(provider:String):Void {
+  public function configureAgent(provider:String, ?session:String):Void {
     if (!create || attached || pending || ["codex","claude","pi","antigravity","opencode"].indexOf(provider) < 0)
       throw "Agent launch mode must be selected before creating the terminal";
+    if (session != null && !SessionIdDetector.validId(session))
+      throw "Invalid conversation id";
     agentProvider = provider;
+    agentSession = session;
   }
   public function isAttached():Bool return attached;
   public function usesNotifications():Bool return eventDriven;
@@ -720,6 +724,7 @@ class RpcTerminalBackend implements TerminalBackend {
           columns: columns,
           rows: rows,
           group: group, directory: directory, watch: true, paced: true, theme: theme, agentProvider: agentProvider,
+          agentSession: agentSession,
           clientKey: autoClaimControl ? clientKey() : null
         }, rpcTimeout(), function(info) {
           // The daemon owns the resource even if its view closed before the reply.

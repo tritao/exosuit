@@ -794,7 +794,8 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       }
       if ((r.group != null || r.directory != null) && capabilities.indexOf(WorkspaceProtocol.TREE) < 0) { c.fail(error("unsupported")); return; }
       if (!valid(r.workspace, r.instance, r.id) || !size(r.columns, r.rows) || !validTheme(r.theme) || !validAgentProvider(r.agentProvider)
-          || !SessionLineage.validRef(r.parentRef) || (r.name != null && !validName(r.name))) {
+          || !SessionLineage.validRef(r.parentRef) || (r.name != null && !validName(r.name))
+          || (r.agentSession != null && (r.agentProvider == null || !AgentTerminalResume.valid(r.agentSession)))) {
         c.fail(error("invalid_request"));
         return;
       }
@@ -867,6 +868,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
             available : false,
             revision : 1,
             agentProvider: r.agentProvider,
+            agentSession: r.agentSession,
             order: nextOrder(selectedGroup, groupList),
             parentRef: r.parentRef,
             notifyParent: r.notifyParent,

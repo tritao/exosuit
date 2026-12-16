@@ -40,7 +40,8 @@ class AgentTerminalResume {
    case "opencode": "OpenCode";
    default: "Pi";
   };
-  if (!restart) id = null;
+  var initialResume = !restart && record.agentSession != null && valid(record.agentSession);
+  if (!restart && !initialResume) id = null;
   if (id == null) {
    if (provider == "codex" || provider == "antigravity")
     return {arguments: reporting, session: null, note: restart ? "── " + name + " restarted (new conversation) ──" : plain.note};
@@ -51,8 +52,8 @@ class AgentTerminalResume {
   }
   var resumed = "── " + name + " resumed ──";
   return switch (provider) {
-   // Claude keeps no record of a conversation in which nothing was said yet; that one is begun again under its id.
-   case "claude": ClaudeTranscript.locate(id, record.cwd) != null
+   // Claude keeps no record of a conversation in which nothing was said yet; an explicit initial resume still tries `--resume`.
+   case "claude": (initialResume || ClaudeTranscript.locate(id, record.cwd) != null)
     ? {arguments: reporting.concat(["--resume", id]), session: id, note: resumed}
     : {arguments: reporting.concat(["--session-id", id]), session: id, note: "── Claude Code restarted ──"};
    case "codex": {arguments: reporting.concat(["resume", id]), session: id, note: resumed};
@@ -65,7 +66,7 @@ class AgentTerminalResume {
  }
 
  /** An id a provider is given on its command line: letters, digits, `.`, `_` and `-`, beginning with a letter or digit. */
- static function valid(id:String):Bool return ~/^[0-9A-Za-z][0-9A-Za-z._-]{0,127}$/.match(id);
+ public static function valid(id:String):Bool return ~/^[0-9A-Za-z][0-9A-Za-z._-]{0,127}$/.match(id);
 
  static function newUuid(seed:String):String {
   var hex = haxe.crypto.Sha256.encode(Std.string(Sys.time()) + ":" + Math.random() + ":" + seed);

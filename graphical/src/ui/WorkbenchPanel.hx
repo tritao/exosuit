@@ -452,6 +452,7 @@ class WorkbenchPanel implements View {
 				WorkbenchActions.providerLabel(provider)),
 			new MenuItem("new-agent-with", "New Agent Session With…", function() { if (event != null) showMenu(providerItems(id, group, provider), event, function() return true); }, canAgent),
 			new MenuItem("new-chat-with", "New Chat With…", function() { if (event != null) showMenu(chatItems(id, group), event, function() return true); }, actions != null),
+			new MenuItem("resume-session-id", "Resume Session by ID…", function() resumeById(id, group), actions != null),
 			new MenuItem("new-terminal", "New Terminal", function() make(id, group, true),
 				known == null || known.canCreateGroupedTerminals() && !known.terminalCatalogBusy()),
 			new MenuItem("new-group", "New Group", function() inWorkspace(id, function(_) {
@@ -495,6 +496,14 @@ class WorkbenchPanel implements View {
 		var workspace = id == null ? model.openWorkspace : id, act = actions;
 		if (workspace == null || act == null) return;
 		goThere(workspace, function() { reveal(workspace); act.createChat(provider, group); });
+	}
+
+	/** Resume Session by ID…: switches to workspace `id` (the open one when null) and prompts for a conversation GUID. */
+	public function resumeById(id:Null<String>, group:String):Void {
+		syncState();
+		var workspace = id == null ? model.openWorkspace : id, act = actions;
+		if (workspace == null || act == null) return;
+		goThere(workspace, function() { reveal(workspace); act.resumeSessionById(group); });
 	}
 
 	/** New Chat With…: every provider, each opening its chat in the workspace. */

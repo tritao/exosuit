@@ -118,7 +118,7 @@ class TerminalTabs {
 		A new terminal in a tab here, in `group`: of the workspace the window shows, or of workspace `workspaceId` (New
 		Terminal on its row), whose link the window holds and which keeps the terminal.
 	**/
-	function newTerminalTab(?group:String, ?agentProvider:String, ?directory:String, ?workspaceId:String):Null<UiTerminalTab> {
+	function newTerminalTab(?group:String, ?agentProvider:String, ?directory:String, ?workspaceId:String, ?agentSession:String):Null<UiTerminalTab> {
 		var here = workspaceId == null;
 		var client = here ? app.workbenchClient : app.linkOf(workspaceId);
 		if (!here && client == null) { app.application.reportError("terminal", "Workspace is not connected"); return null; }
@@ -149,7 +149,7 @@ class TerminalTabs {
 			if (directory != null) cwd = directory;
 			var resource = workspace.client.WorkspaceIds.create("workspace-terminal");
 			return createTerminalTab(ResourceViewIdentity.view(root, resource), agentProvider == null ? "Terminal" : agentProvider,
-				cwd, false, true, resource, root, group, directory, agentProvider, id);
+				cwd, false, true, resource, root, group, directory, agentProvider, id, agentSession);
 		}
 		var number = allocateTerminalNumber(), title = "Terminal " + number;
 		var id = app.createWorkspaceTerminal != null && app.application.workspace.activeProject != null
@@ -170,7 +170,7 @@ class TerminalTabs {
             if (terminal != null && remote) terminal.retainOnClose = true;
             return terminal;
         }
-	function createTerminalTab(id:String, title:String, cwd:String, restored:Bool, ?remoteOwner:Bool, ?resource:String, ?workspaceRoot:String, ?group:String, ?directory:String, ?agentProvider:String, ?workspaceId:String):Null<UiTerminalTab> {
+	function createTerminalTab(id:String, title:String, cwd:String, restored:Bool, ?remoteOwner:Bool, ?resource:String, ?workspaceRoot:String, ?group:String, ?directory:String, ?agentProvider:String, ?workspaceId:String, ?agentSession:String):Null<UiTerminalTab> {
 		if (workspaceId != null && resource != null) app.terminalWorkspaces.set(resource, workspaceId);
 		var isRemote = remoteOwner == null ? StringTools.startsWith(id, "workspace-terminal-") : remoteOwner;
 		if (restored && !isRemote && ~/^Terminal [1-9][0-9]*$/.match(title)) {
@@ -209,7 +209,7 @@ class TerminalTabs {
 			if (agentProvider != null) {
 				if (!Std.isOfType(panel, AgentTerminalPanel)) { panel.close(); throw "This terminal host cannot launch agent CLIs"; }
 				var agentPanel:AgentTerminalPanel = cast panel;
-				try agentPanel.configureAgent(agentProvider) catch (failure:Dynamic) { panel.close(); throw failure; }
+				try agentPanel.configureAgent(agentProvider, agentSession) catch (failure:Dynamic) { panel.close(); throw failure; }
 			}
 			return new UiTerminalTab(id, title, cwd, panel,isRemote,resource,workspaceRoot);
 		} catch (error:Dynamic) {

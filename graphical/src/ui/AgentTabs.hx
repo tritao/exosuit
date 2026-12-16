@@ -626,7 +626,7 @@ class AgentTabs {
   if (terminal) { createAgentTerminal(provider, group, directory); return; }
   createIntegratedAgent(provider, group, directory);
  }
- function createIntegratedAgent(provider:String, group:String, ?directory:String, ?explicitClient:workspace.client.WorkspaceWorkbenchClient):Void {
+ function createIntegratedAgent(provider:String, group:String, ?directory:String, ?explicitClient:workspace.client.WorkspaceWorkbenchClient, ?thread:String):Void {
   var client = explicitClient != null ? explicitClient : app.workbenchClient;
   if(client == null || !client.agentService().canControlAgents() || client.agentService().agentCreation() != null) {
    app.application.reportError("agent", "The worktree group is ready; connect to start an integrated session");
@@ -641,7 +641,68 @@ class AgentTabs {
    defaults.effort=settings.codexDefaultEffort == "model-default" ? null : settings.codexDefaultEffort;
    defaults.permissionProfile=settings.codexDefaultPermissions;
   }
-  client.agentService().createAgent(group,null,function(r) openCreatedAgent(r, client),defaults,function(message) showStartFailure(provider,group,directory,message));
+  client.agentService().createAgent(group,thread,function(r) openCreatedAgent(r, client),defaults,function(message) showStartFailure(provider,group,directory,message));
+ }
+ /** Prompts for a conversation GUID, auto-detects its local harness, and resumes it as a Terminal or Chat session. */
+ public function promptResumeSessionById(group:String):Void {
+  app.host.openCommandView(new commandview.CommandViewProvider("Resume session ID (GUID): ", [], function(_) {}, function(_, raw, _) {
+   var sessionId = workspace.client.SessionIdDetector.normalize(raw);
+   if (sessionId == null) {
+    app.application.reportError("agent", "Enter a valid conversation ID (letters, digits, ., _, -)");
+    app.host.closeCommandView();
+    app.requestFrame();
+    return;
+   }
+   var detected = workspace.client.SessionIdDetector.detect(sessionId);
+   var preferTerminal = app.application.settings.current.agentSessionMode == "terminal";
+   var ordered:Array<String> = [];
+   for (m in detected.matches) if (ordered.indexOf(m) < 0) ordered.push(m);
+   for (p in WorkbenchActions.PROVIDERS) if (ordered.indexOf(p) < 0) ordered.push(p);
+   var entries:Array<commandview.CommandViewEntry> = [];
+   var modes = preferTerminal ? ["terminal", "chat"] : ["chat", "terminal"];
+   for (p in ordered) {
+    var isDetected = detected.matches.indexOf(p) >= 0;
+    var label = providerLabel(p);
+    for (m in modes) {
+     var modeLabel = m == "terminal" ? "Terminal" : "Chat";
+     var title = label + " · " + modeLabel + (isDetected ? " (detected)" : "");
+     entries.push(new commandview.CommandViewEntry(title, isDetected ? "Found locally" : "", m + ":" + p));
+    }
+   }
+   var shortId = sessionId.length > 14 ? sessionId.substr(0, 8) + "…" + sessionId.substr(sessionId.length - 4) : sessionId;
+   app.host.openCommandView(new commandview.CommandViewProvider("Resume " + shortId + " as: ", entries, function(_) {}, function(entry, _, _) {
+    app.host.closeCommandView();
+    if (entry == null) { app.requestFrame(); return; }
+    var sep = entry.value.indexOf(":");
+    if (sep <= 0) { app.requestFrame(); return; }
+    var mode = entry.value.substr(0, sep);
+    var provider = entry.value.substr(sep + 1);
+    resumeSessionById(provider, group, sessionId, mode == "chat");
+   }));
+  }));
+ }
+ /** Resumes an existing conversation `sessionId` in `group` as either a Chat or Terminal session. */
+ public function resumeSessionById(provider:String, group:String, sessionId:String, chat:Bool):Void {
+  var normalized = workspace.client.SessionIdDetector.normalize(sessionId);
+  if (normalized == null) {
+   app.application.reportError("agent", "Invalid conversation ID");
+   app.requestFrame(); return;
+  }
+  var terminal = !chat;
+  if (!canCreateSession(terminal)) {
+   lastCreateError = "Cannot resume session while the workspace is disconnected or another session operation is in progress.";
+   app.application.reportError("agent", lastCreateError);
+   app.requestFrame(); return;
+  }
+  var catalog = app.workbenchClient == null ? null : app.workbenchClient.terminalCatalog();
+  if (catalog != null && workspace.service.WorkspaceArchive.isGroupArchived(group, catalog.groups)) {
+   lastCreateError = "Group is archived — unarchive it to resume a session.";
+   app.application.reportError("agent", lastCreateError);
+   app.requestFrame(); return;
+  }
+  var dir = sessionDirectory(group);
+  if (terminal) { createAgentTerminal(provider, group, dir, normalized); return; }
+  createIntegratedAgent(provider, group, dir, null, normalized);
  }
  var startFailures = 0;
  /**
@@ -664,13 +725,13 @@ class AgentTabs {
   return catalog == null ? "" : catalog.workspaceRoot;
  }
  static function providerLabel(provider:String):String return provider == "claude" ? "Claude" : provider == "pi" ? "Pi" : provider == "antigravity" ? "Antigravity" : provider == "opencode" ? "OpenCode" : "Codex";
- function createAgentTerminal(provider:String, group:String, ?directory:String):Void {
+ function createAgentTerminal(provider:String, group:String, ?directory:String, ?agentSession:String):Void {
   var client = app.workbenchClient, catalog = client == null ? null : client.terminalCatalog();
   if (catalog == null || catalog.agentProviders == null || catalog.agentProviders.indexOf(provider) < 0) {
    lastCreateError = "This workspace service cannot start " + provider + " agent terminals.";
    app.application.reportError("agent", "This workspace service cannot start " + provider + " agent terminals"); return;
   }
-  var terminal = app.terminalTabs.newTerminalTab(group, provider, directory);
+  var terminal = app.terminalTabs.newTerminalTab(group, provider, directory, null, agentSession);
   if (terminal != null) app.terminalTabs.showTerminalInEditor(terminal);
   else lastCreateError = "Could not start " + providerLabel(provider) + " terminal.";
  }

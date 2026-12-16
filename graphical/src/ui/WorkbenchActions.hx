@@ -32,6 +32,10 @@ class WorkbenchActions {
 	public function createChat(provider:String, group:String):Void
 		app.agentTabs.createProviderChat(provider, group);
 
+	/** Resume Session by ID…: prompts for a conversation GUID and resumes it as Terminal or Chat in `group`. */
+	public function resumeSessionById(group:String):Void
+		app.agentTabs.promptResumeSessionById(group);
+
 	/** How long an action waits for its workspace's rows before it is given up, with a message. */
 	static inline final WAIT_SECONDS = 60.0;
 

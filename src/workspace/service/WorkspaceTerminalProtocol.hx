@@ -40,6 +40,8 @@ import std.wire.WireError;
 @:optional @:id(22) var notifyParent:Null<Bool>;
 /** When true, open/watch without claiming the terminal's SET_CONTROL lease (for headless dispatch clients). */
 @:optional @:id(23) var noControl:Null<Bool>;
+/** Optional existing conversation/session GUID to resume immediately on first agent terminal start. */
+@:optional @:id(24) var agentSession:Null<String>;
 }
 @:wire typedef TerminalInfo = {@: id(1) var id: String;
 @:id(2) var cwd:String;

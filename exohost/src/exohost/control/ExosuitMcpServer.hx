@@ -134,6 +134,7 @@ class ExosuitMcpServer {
 						effort: {type: "string", description: "Optional reasoning effort"},
 						permissions: {type: "string", description: "Permission tier (full-access, workspace-write, read-only, plan); defaults to inheriting parent's level"},
 						name: {type: "string", description: "Display name in Workbench"},
+						resume: {type: "string", description: "Existing conversation/session GUID to resume (auto-detects provider locally when omitted)"},
 						notifyParent: {type: "boolean", description: "If true and parent is Chat, auto-queue a notification turn when child finishes or needs attention"}
 					}
 				}

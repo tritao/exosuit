@@ -666,6 +666,19 @@ class ExohostDispatch {
 				return;
 			}
 			var reqProvider = ExohostRecords.stringField(params, "provider");
+			var rawResume = ExohostRecords.stringField(params, "resume");
+			var reqResume:Null<String> = null;
+			if (rawResume != null && StringTools.trim(rawResume) != "") {
+				reqResume = workspace.client.SessionIdDetector.normalize(rawResume);
+				if (reqResume == null) {
+					reply.resolve(failPayload(new ControlError("invalid_request", "resume must be a valid conversation id")));
+					return;
+				}
+				if (reqProvider == null || reqProvider == "") {
+					var detected = workspace.client.SessionIdDetector.detect(reqResume);
+					if (detected.provider != null) reqProvider = detected.provider;
+				}
+			}
 			var reqPrompt = ExohostRecords.stringField(params, "prompt");
 			var reqCwd = ExohostRecords.stringField(params, "cwd");
 			var reqModel = ExohostRecords.stringField(params, "model");
@@ -743,7 +756,7 @@ class ExohostDispatch {
 						id: childId,
 						group: group,
 						name: childName,
-						thread: null,
+						thread: reqResume,
 						defaultModel: reqModel,
 						defaultEffort: reqEffort,
 						permissionProfile: mappedPerm,
@@ -799,6 +812,10 @@ class ExohostDispatch {
 						: parentTerminal != null ? parentTerminal.agentProvider
 						: parentAgent != null ? parentAgent.provider
 						: null;
+					if (reqResume != null && termProvider == null) {
+						reply.resolve(failPayload(new ControlError("invalid_request", "provider could not be auto-detected for resume; specify --provider")));
+						return;
+					}
 					var openReq:TerminalOpen = {
 						workspace: "workspace",
 						instance: link.instance,
@@ -810,6 +827,7 @@ class ExohostDispatch {
 						directory: directory,
 						watch: true,
 						agentProvider: termProvider,
+						agentSession: reqResume,
 						parentRef: parent,
 						name: reqName != null && StringTools.trim(reqName) != "" ? StringTools.trim(reqName) : null,
 						permissionMode: inheritedPerm,

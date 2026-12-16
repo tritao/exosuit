@@ -180,7 +180,68 @@ class HarnessBundleTest {
 			Sys.putEnv("EXOSUIT_EXOHOST_HOME", prevExohostHome == null ? "" : prevExohostHome);
 			require(FileSystem.readDirectory(fakeHome).length == 0, "Global HOME/USERPROFILE was touched during launch generation");
 
-			Sys.println("PASS: HarnessBundle zero-global-state skill/MCP injection for all 5 harnesses + shell + Windows path quoting");
+			// 9. Verify SessionIdDetector (read-only local GUID detection + normalization) and AgentTerminalResume initial-start resume.
+			require(workspace.client.SessionIdDetector.normalize("  {6995022c-b63e-4973-b66b-8fc23d073e7e}  ") == "6995022c-b63e-4973-b66b-8fc23d073e7e",
+				"SessionIdDetector.normalize failed on braced GUID");
+			require(workspace.client.SessionIdDetector.normalize("bad;rm -rf /") == null,
+				"SessionIdDetector.normalize failed to reject shell metacharacters");
+			var detectHome = Path.join([root, "detect-home"]);
+			var agyBrain = Path.join([detectHome, ".gemini", "antigravity-cli", "brain", "6995022c-b63e-4973-b66b-8fc23d073e7e"]);
+			var claudeProj = Path.join([detectHome, ".claude", "projects", "demo"]);
+			var codexDay = Path.join([detectHome, ".codex", "sessions", "2026", "12", "15"]);
+			for (d in [
+				detectHome,
+				Path.join([detectHome, ".gemini"]),
+				Path.join([detectHome, ".gemini", "antigravity-cli"]),
+				Path.join([detectHome, ".gemini", "antigravity-cli", "brain"]),
+				agyBrain,
+				Path.join([detectHome, ".claude"]),
+				Path.join([detectHome, ".claude", "projects"]),
+				claudeProj,
+				Path.join([detectHome, ".codex"]),
+				Path.join([detectHome, ".codex", "sessions"]),
+				Path.join([detectHome, ".codex", "sessions", "2026"]),
+				Path.join([detectHome, ".codex", "sessions", "2026", "12"]),
+				codexDay
+			]) if (!FileSystem.exists(d)) FileSystem.createDirectory(d);
+			File.saveContent(Path.join([claudeProj, "11111111-2222-3333-4444-555555555555.jsonl"]), "{}\n");
+			File.saveContent(Path.join([codexDay, "rollout-2026-12-15-aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee.jsonl"]), "{}\n");
+			var prevClaudeCfg = Sys.getEnv("CLAUDE_CONFIG_DIR");
+			var prevCodexHome = Sys.getEnv("CODEX_HOME");
+			Sys.putEnv("CLAUDE_CONFIG_DIR", "");
+			Sys.putEnv("CODEX_HOME", "");
+			try {
+				require(workspace.client.SessionIdDetector.detect("6995022c-b63e-4973-b66b-8fc23d073e7e", detectHome).provider == "antigravity",
+					"SessionIdDetector did not detect Antigravity GUID");
+				require(workspace.client.SessionIdDetector.detect("11111111-2222-3333-4444-555555555555", detectHome).provider == "claude",
+					"SessionIdDetector did not detect Claude GUID");
+				require(workspace.client.SessionIdDetector.detect("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", detectHome).provider == "codex",
+					"SessionIdDetector did not detect Codex GUID");
+				require(workspace.client.SessionIdDetector.detect("00000000-0000-0000-0000-000000000000", detectHome).provider == null,
+					"SessionIdDetector matched unknown GUID");
+			} catch (e:Dynamic) {
+				Sys.putEnv("CLAUDE_CONFIG_DIR", prevClaudeCfg == null ? "" : prevClaudeCfg);
+				Sys.putEnv("CODEX_HOME", prevCodexHome == null ? "" : prevCodexHome);
+				throw e;
+			}
+			Sys.putEnv("CLAUDE_CONFIG_DIR", prevClaudeCfg == null ? "" : prevClaudeCfg);
+			Sys.putEnv("CODEX_HOME", prevCodexHome == null ? "" : prevCodexHome);
+
+			function makeResumeRec(prov:String, sid:String):workspace.service.WorkspaceTerminalProtocol.TerminalRecord return {
+				id: "t-resume", name: "Resume", group: "", cwd: root, workspaceRoot: root, instance: "i1",
+				state: "starting", exitCode: 0, available: false, revision: 1, agentProvider: prov, agentSession: sid
+			};
+			var agyResume = workspace.runtime.AgentTerminalResume.plan(makeResumeRec("antigravity", "6995022c-b63e-4973-b66b-8fc23d073e7e"), false);
+			require(agyResume.arguments.indexOf("--resume") >= 0 && agyResume.arguments.indexOf("6995022c-b63e-4973-b66b-8fc23d073e7e") >= 0
+				&& agyResume.session == "6995022c-b63e-4973-b66b-8fc23d073e7e", "AgentTerminalResume failed initial antigravity resume");
+			var claudeResume = workspace.runtime.AgentTerminalResume.plan(makeResumeRec("claude", "11111111-2222-3333-4444-555555555555"), false);
+			require(claudeResume.arguments.indexOf("--resume") >= 0 && claudeResume.arguments.indexOf("11111111-2222-3333-4444-555555555555") >= 0,
+				"AgentTerminalResume failed initial claude resume");
+			var codexResume = workspace.runtime.AgentTerminalResume.plan(makeResumeRec("codex", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"), false);
+			require(codexResume.arguments.indexOf("resume") >= 0 && codexResume.arguments.indexOf("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee") >= 0,
+				"AgentTerminalResume failed initial codex resume");
+
+			Sys.println("PASS: HarnessBundle zero-global-state skill/MCP injection for all 5 harnesses + shell + Windows path quoting + GUID resume");
 		} catch (e:Dynamic) {
 			restoreHome();
 			removeTree(root);

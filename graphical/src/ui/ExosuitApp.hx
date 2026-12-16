@@ -798,7 +798,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		requestFrame();
 	}
 
-	/** New Chat with <provider>: a session in the open workspace, in the chat view (the Workbench's New Chat With…). */
+	/** New Chat with <provider> and Resume Session by ID… in the Command Palette. */
 	function installChatCommands():Void {
 		for (provider in WorkbenchActions.PROVIDERS) {
 			var chosen = provider;
@@ -807,6 +807,10 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			}, function(_) return workbenchPanel != null && workbenchPanel.model.openWorkspace != null,
 				"New Chat with " + WorkbenchActions.providerLabel(chosen));
 		}
+		application.commands.add("agent:resume-by-id", function(_) {
+			if (workbenchPanel != null) workbenchPanel.resumeById(null, workspace.service.WorkspaceProtocol.ROOT_GROUP);
+		}, function(_) return workbenchPanel != null && workbenchPanel.model.openWorkspace != null,
+			"Resume Session by ID…");
 	}
 
 	function installCommands():Void {

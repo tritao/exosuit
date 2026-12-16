@@ -418,7 +418,7 @@ class ExosuitCtl {
 			var parent:Null<String> = ExosuitMcpServer.envParent();
 			var mode:Null<String> = null, provider:Null<String> = null, prompt:Null<String> = null;
 			var cwd:Null<String> = null, model:Null<String> = null, effort:Null<String> = null;
-			var permissions:Null<String> = null, name:Null<String> = null, after:Null<String> = null;
+			var permissions:Null<String> = null, name:Null<String> = null, after:Null<String> = null, resume:Null<String> = null;
 			var requestId:Null<String> = null, decision = "approve", answerText:Null<String> = null;
 			var limit:Null<Int> = null, since:Null<Int> = null, idleAfterMs:Null<Int> = null;
 			var recursive = false, notifyParent = false, noSubmit = false, noScrollback = false, noCascade = false, deleteFlag = false;
@@ -443,6 +443,7 @@ class ExosuitCtl {
 					case "--effort": effort = nextVal();
 					case "--permissions": permissions = nextVal();
 					case "--name": name = nextVal();
+					case "--resume": resume = nextVal();
 					case "--after": after = nextVal();
 					case "--request": requestId = nextVal();
 					case "--decision": decision = nextVal();
@@ -491,6 +492,7 @@ class ExosuitCtl {
 					if (effort != null) Reflect.setField(params, "effort", effort);
 					if (permissions != null) Reflect.setField(params, "permissions", permissions);
 					if (name != null) Reflect.setField(params, "name", name);
+					if (resume != null) Reflect.setField(params, "resume", resume);
 					if (notifyParent) Reflect.setField(params, "notifyParent", true);
 					report(call("exosuit.dispatch.spawn", params, null));
 				case "send":
