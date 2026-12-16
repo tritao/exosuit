@@ -24,11 +24,12 @@ class WorkbenchSessionLabel implements View {
 	final name:String;
 	final state:String;
 	final status:String;
-	public function new(name:String, state:String, status:String) {
-		this.name = name; this.state = state; this.status = status;
+	final archived:Bool;
+	public function new(name:String, state:String, status:String, archived:Bool = false) {
+		this.name = name; this.state = state; this.status = status; this.archived = archived;
 	}
 	public function body(context:BuildContext):ViewRoot {
-		var icon = switch (state) {
+		var icon = archived ? IconName.Cube : switch (state) {
 			case "running", "working": IconName.Play;
 			case "completed": IconName.Check;
 			case "exited", "lost": IconName.Stop;
@@ -36,7 +37,7 @@ class WorkbenchSessionLabel implements View {
 			case "idle", "disconnected": IconName.Pause;
 			default: IconName.AlertTriangle;
 		};
-		var color = switch (state) {
+		var color = archived ? context.theme.tokens.textSecondary : switch (state) {
 			case "running", "working", "starting", "creating", "reconnecting": context.theme.tokens.accent;
 			case "completed": context.theme.tokens.success;
 			case "failed", "reconnect-failed": context.theme.tokens.danger;
@@ -51,18 +52,35 @@ class WorkbenchSessionLabel implements View {
 		statusStyle.height = LayoutAxis.grow();
 		statusStyle.childDistribution = haxeon.ui.LayoutStyle.LayoutDistribution.Center;
 		statusStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
-		var row = new Row("workbench-session-label", [
-			new KeyedView("name", new MiddleEllipsisText("session-name", name, false, TextStyleOverride.text(ExosuitPalette.WORKBENCH_TEXT_SIZE))),
-			new KeyedView("status", new Row("session-status-slot", [
-				new KeyedView("icon", new Icon("session-status", icon, 14, color))
-			], statusStyle))
-		], style);
-		var description = name + " · " + status;
+		var nameView:View = archived ? new MutedSessionText("session-name", name, false, ExosuitPalette.WORKBENCH_TEXT_SIZE)
+			: new MiddleEllipsisText("session-name", name, false, TextStyleOverride.text(ExosuitPalette.WORKBENCH_TEXT_SIZE));
+		var children:Array<KeyedView> = [new KeyedView("name", nameView)];
+		if (archived) children.push(new KeyedView("archived", new MutedSessionText("session-archived", "archived", true, 12)));
+		children.push(new KeyedView("status", new Row("session-status-slot", [
+			new KeyedView("icon", new Icon("session-status", icon, 14, color))
+		], statusStyle)));
+		var row = new Row("workbench-session-label", children, style);
+		var description = name + " · " + (archived ? "archived" : status);
 		var tooltip = new TabTooltip("session-details", row, new Text(description),
 			function() return new Rect(0, 0, context.viewportWidth, context.viewportHeight), fillAnchor: true,
 			requirePointerMovement: true);
 		var label = new haxeon.ui.core.RootModifier();
 		label.semantics = new Semantics(AccessibilityRole.Text, description);
 		return context.build(tooltip, label);
+	}
+}
+
+private class MutedSessionText implements View {
+	final key:String;
+	final value:String;
+	final shrink:Bool;
+	final size:Float;
+	public function new(key:String, value:String, shrink:Bool, size:Float) {
+		this.key = key; this.value = value; this.shrink = shrink; this.size = size;
+	}
+	public function body(context:BuildContext):ViewRoot {
+		var node = new MiddleEllipsisText(key, value, shrink, TextStyleOverride.text(size)).makeNode(context);
+		node.layout.textColor = context.theme.tokens.textSecondary;
+		return node;
 	}
 }

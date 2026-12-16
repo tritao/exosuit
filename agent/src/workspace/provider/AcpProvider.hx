@@ -1088,6 +1088,36 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 		return null;
 	}
 
+	function isArchived(s:AcpSession, ?groupList:Array<workspace.service.WorkspaceProtocol.WorkspaceGroup>):Bool
+		return workspace.service.WorkspaceArchive.isItemArchived(s.record.archived, s.record.group, groupList == null ? groups() : groupList);
+
+	function releaseForArchive(s:AcpSession):Void {
+		var transport = s.transport;
+		var proc = s.process;
+		var hadRuntime = transport != null || proc != null || s.busy || s.ready || s.queued != null
+			|| s.approvals.keys().hasNext() || s.record.state != "disconnected";
+		s.transport = null;
+		s.process = null;
+		s.ready = false;
+		s.busy = false;
+		s.queued = null;
+		s.interrupting = false;
+		s.approvals.clear();
+		s.record.state = "disconnected";
+		s.record.turn = null;
+		s.error = null;
+		if (transport != null) transport.close("Session archived");
+		if (proc != null) processes.release(proc);
+		if (hadRuntime) {
+			try save(s) catch (_:Dynamic) {}
+			AgentViewChanges.mark(s.record.id);
+		}
+	}
+
+	public function enforceArchived(groupList:Array<workspace.service.WorkspaceProtocol.WorkspaceGroup>):Void {
+		for (s in sessions) if (isArchived(s, groupList)) releaseForArchive(s);
+	}
+
 	public function create(q:AgentCreate, ctx:RpcContext<AgentRecord>):Void {
 		if (storageFailed) {
 			ctx.fail(Remote("storage_unavailable", "Agent storage requires recovery", false));
@@ -1101,6 +1131,10 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			return;
 		}
 		var previous = sessions.get(q.id);
+		if (previous == null && workspace.service.WorkspaceArchive.isGroupArchived(q.group, groups())) {
+			ctx.fail(Remote(workspace.service.WorkspaceErrorCodes.GROUP_ARCHIVED, "Group is archived; unarchive it first", false));
+			return;
+		}
 		if (previous != null) {
 			if (previous.record.name != q.name || previous.record.group != q.group
 				|| (q.thread != null && previous.record.thread != q.thread)
@@ -1166,6 +1200,18 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			error("storage_unavailable", "Agent storage requires recovery");
 			return;
 		}
+		if (q.action == "archive" || q.action == "unarchive") {
+			var wantArchived = q.action == "archive";
+			try AgentMetadata.setArchived(s.record, wantArchived, function() save(s)) catch (_:Dynamic) {
+				storageFailed = true;
+				error("storage_unavailable", "Session archive state could not be saved");
+				return;
+			}
+			if (wantArchived || isArchived(s)) releaseForArchive(s);
+			AgentViewChanges.mark(s.record.id);
+			ctx.respond(view(s));
+			return;
+		}
 		if (q.action == "move" || q.action == "rename") {
 			try {
 				var err = q.action == "move"
@@ -1180,15 +1226,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 				error("storage_unavailable", "Session metadata could not be saved");
 				return;
 			}
-			ctx.respond(view(s));
-			return;
-		}
-		if (q.action == "connect") {
-			if (s.broken != null) {
-				error("session_unavailable", s.broken);
-				return;
-			}
-			if (s.transport == null) launch(s, s.record.thread != "");
+			if (q.action == "move" && isArchived(s)) releaseForArchive(s);
 			ctx.respond(view(s));
 			return;
 		}
@@ -1220,6 +1258,19 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			if (transport != null) transport.close("Session deleted");
 			if (proc != null) processes.release(proc);
 			ctx.respond(result);
+			return;
+		}
+		if (isArchived(s)) {
+			error(workspace.service.WorkspaceErrorCodes.AGENT_ARCHIVED, "Agent session is archived; unarchive it first");
+			return;
+		}
+		if (q.action == "connect") {
+			if (s.broken != null) {
+				error("session_unavailable", s.broken);
+				return;
+			}
+			if (s.transport == null) launch(s, s.record.thread != "");
+			ctx.respond(view(s));
 			return;
 		}
 		if (!s.ready || s.transport == null) {

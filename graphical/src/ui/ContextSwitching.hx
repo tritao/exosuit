@@ -32,7 +32,10 @@ class ContextSwitching {
 		if (active.kind != workspace.ContextKind.Group || app.workbenchActions.isWaiting()) return;
 		var client = app.workbenchClient, catalog = client == null ? null : client.terminalCatalog();
 		if (catalog == null || catalog.next != null) return;
-		for (group in catalog.groups) if (group.id == active.id) return;
+		for (group in catalog.groups) if (group.id == active.id) {
+			if (workspace.service.WorkspaceArchive.isGroupArchived(group.id, catalog.groups)) break;
+			return;
+		}
 		active.useWorkspace();
 		app.requestFrame();
 	}
@@ -69,10 +72,11 @@ class ContextSwitching {
 		}
 		app.requestFrame();
 	}
-	/** Enters group `id` of the open workspace if its catalog still has it. */
+	/** Enters group `id` of the open workspace if its catalog still has it and it is not archived. */
 	function focusGroupIfKnown(id:String):Void {
 		var client = app.workbenchClient, catalog = client == null ? null : client.terminalCatalog();
-		if (catalog != null && Lambda.exists(catalog.groups, function(group) return group.id == id)) app.focusGroupById(id);
+		if (catalog != null && Lambda.exists(catalog.groups, function(group) return group.id == id)
+			&& !workspace.service.WorkspaceArchive.isGroupArchived(id, catalog.groups)) app.focusGroupById(id);
 	}
 	/** The editor window `--context=` asked for: once exohost lists the machine's workspaces, opens that workspace and group. */
 	public function startInContext(key:Null<String>):Void {
@@ -108,11 +112,19 @@ class ContextSwitching {
 		var target = previousContext();
 		if (target != null) switchToContext(target);
 	}
-	/** The most recent context before this one that can still be entered; stale entries are skipped. */
+	/** Whether `info` refers to a group that is currently archived in its workspace's catalog. */
+	function isArchivedContext(info:workspace.ContextInfo):Bool {
+		if (info.isRoot()) return false;
+		var client = info.workspace == app.application.activeContext.contextWorkspaceId ? app.workbenchClient : app.workbenchActions.linked(info.workspace);
+		var catalog = client == null ? null : client.terminalCatalog();
+		return catalog != null && workspace.service.WorkspaceArchive.isGroupArchived(info.group, catalog.groups);
+	}
+	/** The most recent context before this one that can still be entered; stale or archived entries are skipped. */
 	function previousContext(?excludingWorkspace:String):Null<workspace.ContextInfo> {
 		var active = app.application.activeContext, activeKey = active.key();
 		for (info in active.recent) {
 			if (info.key() == activeKey || excludingWorkspace != null && info.workspace == excludingWorkspace) continue;
+			if (isArchivedContext(info)) continue;
 			if (contextStillExists(info) && (info.workspace == active.contextWorkspaceId || app.machineClient != null && app.machineClient.workspaceById(info.workspace) != null)) return info;
 		}
 		return null;
@@ -137,7 +149,7 @@ class ContextSwitching {
 		var recent = active.recent;
 		for (index in 0...recent.length) {
 			var info = recent[index];
-			if (info.key() == activeKey || !contextStillExists(info)) continue;
+			if (info.key() == activeKey || !contextStillExists(info) || isArchivedContext(info)) continue;
 			var name = info.isRoot() ? info.workspaceLabel : info.workspaceLabel + " / " + info.label;
 			entries.push(new commandview.CommandViewEntry(name, app.host.contextIsWarm(info.key()) ? "open" : "", "ctx:" + info.key(), null, null, "Recent"));
 		}
@@ -148,7 +160,8 @@ class ContextSwitching {
 			entries.push(new commandview.CommandViewEntry("Recovered: " + key.split("#")[0], app.host.recoveredSummary(key), "rec:" + key, null, null, "Recovered"));
 		var client = app.workbenchClient, catalog = client == null ? null : client.terminalCatalog();
 		if (catalog != null) for (group in catalog.groups)
-			entries.push(new commandview.CommandViewEntry(group.name, "group", "grp:" + group.id, null, null, "Groups"));
+			if (!workspace.service.WorkspaceArchive.isGroupArchived(group.id, catalog.groups))
+				entries.push(new commandview.CommandViewEntry(group.name, "group", "grp:" + group.id, null, null, "Groups"));
 		app.host.openCommandView(new commandview.CommandViewProvider("Switch to: ", entries, function(_) {}, function(entry, _, _) {
 			if (entry == null) return;
 			app.host.closeCommandView();

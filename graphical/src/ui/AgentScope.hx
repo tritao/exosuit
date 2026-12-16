@@ -70,10 +70,10 @@ class AgentScope {
 		return new AgentScope(WorkspaceProtocol.ROOT_GROUP, owner == null ? "Workspace" : owner.name, directory);
 	}
 
-	/** A group of the open workspace's scope. */
+	/** A group of the open workspace's scope; archived groups are excluded. */
 	static function scopeFor(model:WorkbenchTreeModel, group:Null<WorkspaceGroup>):Null<AgentScope> {
 		var rows = model.open();
-		if (group == null || rows == null) return null;
+		if (group == null || rows == null || rows.isGroupArchived(group.id)) return null;
 		var directory = model.directory(model.openWorkspace, group);
 		if (directory == null || directory.length == 0) return null;
 		var ancestors:Array<String> = [], visited:Map<String, Bool> = [group.id => true], parent = group.parent;
@@ -97,7 +97,7 @@ class AgentScope {
 		var result = attached.copy();
 		var rows = model.open(), id = model.openWorkspace;
 		if (rows == null || id == null) return result;
-		var groups = [for (group in rows.groups) if (!WorkspaceProtocol.isRoot(group.id)) group];
+		var groups = [for (group in rows.groups) if (!WorkspaceProtocol.isRoot(group.id) && !rows.isGroupArchived(group.id)) group];
 		groups.sort(function(a, b) return a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 		for (group in groups) {
 			var directory = model.directory(id, group);

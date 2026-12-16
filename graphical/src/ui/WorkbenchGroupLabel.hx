@@ -24,26 +24,33 @@ class WorkbenchGroupLabel implements View {
 	final workspaceName:Null<String>;
 	/** Another editor window has this group focused (M19 Phase 8). */
 	final anotherWindow:Bool;
-	public function new(name:String, directory:Null<String>, root:Null<String>, ?workspaceName:String, anotherWindow:Bool = false) {
-		this.name = name; this.directory = directory; this.root = root; this.workspaceName = workspaceName; this.anotherWindow = anotherWindow;
+	final archived:Bool;
+	public function new(name:String, directory:Null<String>, root:Null<String>, ?workspaceName:String, anotherWindow:Bool = false, archived:Bool = false) {
+		this.name = name; this.directory = directory; this.root = root; this.workspaceName = workspaceName; this.anotherWindow = anotherWindow; this.archived = archived;
 	}
 	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle(); style.width = LayoutAxis.stretch(); style.childGap = 6;
 		style.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center; style.clipHorizontal = true;
+		var nameView:View = archived ? new MutedName(name)
+			: new Text(name, null, null, haxeon.ui.core.TextStyleOverride.text(ExosuitPalette.WORKBENCH_TEXT_SIZE));
 		var children = [
-			new KeyedView("icon", new Icon("group-folder", IconName.FolderClosed, 14)),
-			new KeyedView("name", new Text(name, null, null,
-				haxeon.ui.core.TextStyleOverride.text(ExosuitPalette.WORKBENCH_TEXT_SIZE)))
+			new KeyedView("icon", new Icon("group-folder", IconName.FolderClosed, 14, archived ? context.theme.tokens.textSecondary : null)),
+			new KeyedView("name", nameView)
 		];
 		if (directory != null) children.push(new KeyedView("directory", new MutedDirectory(shortDirectory(directory, root))));
+		if (archived) children.push(new KeyedView("archived", new MutedDirectory("archived")));
 		if (anotherWindow) children.push(new KeyedView("window", new MutedDirectory(WorkbenchMachineLabel.OTHER_WINDOW)));
 		var row = new Row("workbench-group-label", children, style);
+		var tipText = (directory == null ? name : name + "\n" + directory)
+			+ (archived ? "\nArchived" : "")
+			+ (anotherWindow ? "\n" + WorkbenchMachineLabel.OTHER_WINDOW_TIP : "");
 		var tooltip = new haxeon.ui.widgets.overlays.Tooltip("group-directory-tooltip", row,
-			new Text((directory == null ? name : name + "\n" + directory) + (anotherWindow ? "\n" + WorkbenchMachineLabel.OTHER_WINDOW_TIP : "")), 0, 28,
+			new Text(tipText), 0, 28,
 			fillAnchor: true, requirePointerMovement: true);
 		var semantics = new Semantics(AccessibilityRole.Text);
 		semantics.label = "Group " + name + (workspaceName == null ? "" : " in workspace " + workspaceName)
-			+ (directory == null ? "" : " · " + directory);
+			+ (directory == null ? "" : " · " + directory)
+			+ (archived ? ", archived" : "");
 		if (anotherWindow) semantics.label += ", " + WorkbenchMachineLabel.OTHER_WINDOW_TIP.toLowerCase();
 		var label = new haxeon.ui.core.RootModifier();
 		label.semantics = semantics;
@@ -72,6 +79,17 @@ private class MutedDirectory implements View {
 	public function body(context:BuildContext):ViewRoot {
 		var node = new MiddleEllipsisText("group-directory", value, true,
 			new haxeon.ui.core.TextStyleOverride(null, 12)).makeNode(context);
+		node.layout.textColor = context.theme.tokens.textSecondary;
+		return node;
+	}
+}
+
+private class MutedName implements View {
+	final value:String;
+	public function new(value:String) this.value = value;
+	public function body(context:BuildContext):ViewRoot {
+		var node = new MiddleEllipsisText("group-name-archived", value, false,
+			haxeon.ui.core.TextStyleOverride.text(ExosuitPalette.WORKBENCH_TEXT_SIZE)).makeNode(context);
 		node.layout.textColor = context.theme.tokens.textSecondary;
 		return node;
 	}

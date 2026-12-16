@@ -9,6 +9,8 @@ import workspace.service.TerminalSnapshotPages;
 import workspace.service.WorkspaceTerminals;
 import workspace.service.WorkspaceTerminalPersistence;
 import workspace.service.WorkspaceProtocol;
+import workspace.service.WorkspaceArchive;
+import workspace.service.WorkspaceErrorCodes;
 import terminalsession.TerminalEvent;
 import terminalsession.TerminalProfile;
 import workspace.runtime.AgentTerminalResume;
@@ -94,6 +96,8 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
   final watchers:Array<{connection:RpcConnection, id:String, stamp:String, controlStamp:String, paced:Bool, notified:Bool, notifiedAt:Float}> = [];
   /** A paced view that has not pulled this long after a CHANGED is told again (the notification may have been lost). */
   static inline final PACED_RENOTIFY_SECONDS = 5.0;
+  static inline final ARCHIVED_MESSAGE = "Terminal is archived; unarchive it first";
+  static inline final GROUP_ARCHIVED_MESSAGE = "Group is archived; unarchive it first";
   final snapshotPages = new TerminalSnapshotPages();
   final journalBytes:Int;
   final catalog:Map<String, TerminalRecord> = [];
@@ -126,6 +130,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     this.persistence = persistence;
     // Without a group source the workspace has no groups: terminals sit in the workspace root.
     this.groups = groups == null ? function() return [] : groups;
+    var initialGroups = this.groups();
     var stored = persistence == null ?[] : persistence.loadTerminals();
     for (record in stored) {
       // The service's start folder is the workspace's root for its terminals; a record keeps the one it was made under.
@@ -136,8 +141,15 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       }
       record.available = false;
       catalog.set(record.id, record);
-      // A terminal whose host kept running while no service did: this generation takes it over.
-      if (record.state == "running" || record.state == "starting" || record.state == "lost") adoptRecord(record);
+      if (isArchived(record, initialGroups)) {
+        // Archived terminals must never adopt a running host; end any stray host while preserving screen.bin.
+        if (hosts.hostRuns(record.id)) hosts.end(record.id, "the terminal is archived");
+        if (record.state == "running" || record.state == "starting" || record.state == "lost")
+          updateRecord(record, "exited", 0, false);
+      } else if (record.state == "running" || record.state == "starting" || record.state == "lost") {
+        // A terminal whose host kept running while no service did: this generation takes it over.
+        adoptRecord(record);
+      }
     }
     // No host may be left running unseen: one whose terminal has no record is logged (exohost lists it; the user ends it).
     if (persistence != null) try hosts.sweep([for (id in catalog.keys()) id]) catch (_:Dynamic) {}
@@ -183,6 +195,51 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     if (adopted) updated.instance = instance;
     updated.revision += 1;
     try save(updated) catch (_:Dynamic) {}
+  }
+
+  function isArchived(record:TerminalRecord, ?groupList:Array<WorkspaceGroup>):Bool
+    return WorkspaceArchive.isItemArchived(record.archived, record.group, groupList == null ? groups() : groupList);
+
+  /** Stops any live host/backend for an archived terminal while preserving its metadata, screen.bin and agent identity. */
+  function stopArchivedRuntime(id:String, reason:String):Void {
+    clearController(id);
+    var t = terminals.get(id);
+    var attached = false;
+    if (t != null) {
+      var backend = t.backend;
+      if (backend != null) {
+        attached = t.state == "running" || t.state == "starting";
+        if (attached) {
+          ServiceLog.note('terminal stopped because it was archived: ${id}');
+          backend.kill();
+        }
+        backend.close();
+        t.backend = null;
+      }
+      t.state = "exited";
+      t.exitCode = 0;
+      answerWaiting(t);
+    }
+    if (!attached && hosts.hostRuns(id)) hosts.end(id, reason);
+  }
+
+  /** Stops all running or lost terminals that are effectively archived under `groupList` (called when groups change). */
+  public function enforceArchived(?groupList:Array<WorkspaceGroup>):Void {
+    var currentGroups = groupList == null ? groups() : groupList;
+    var changed = false;
+    var records = [for (r in catalog) r];
+    for (record in records) {
+      if (!isArchived(record, currentGroups)) continue;
+      var t = terminals.get(record.id);
+      var needsStop = record.state == "running" || record.state == "starting" || record.state == "lost"
+        || (t != null && (t.state == "running" || t.state == "starting" || t.backend != null))
+        || hosts.hostRuns(record.id);
+      if (!needsStop) continue;
+      stopArchivedRuntime(record.id, "the terminal or its group was archived");
+      if (record.state != "exited") updateRecord(record, "exited", 0, false);
+      changed = true;
+    }
+    if (changed) notifyChanges();
   }
 
   function knownGroup(id:String):Bool return WorkspaceProtocol.knownGroup(id, groups());
@@ -252,8 +309,14 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     workspaceRoot: root,
     agentProvider: r.agentProvider,
     order: r.order,
-    agentSession: r.agentSession
+    agentSession: r.agentSession,
+    archived: WorkspaceProtocol.archivedFlag(r.archived)
   };
+  function archivedError(id:String):Null<RpcError> {
+    var record = catalog.get(id);
+    return record != null && isArchived(record) ? Remote(WorkspaceErrorCodes.TERMINAL_ARCHIVED, ARCHIVED_MESSAGE, false) : null;
+  }
+
   function save(r:TerminalRecord):Void {
     if (storageFailed) throw "Terminal metadata storage unavailable";
     r.available = false;
@@ -274,7 +337,11 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     if (t != null) return t;
     var found = catalog.get(id);
     if (found == null) return null;
-    if (found.state == "lost" || found.state == "running" || found.state == "starting") {
+    if (isArchived(found)) {
+      if (hosts.hostRuns(id)) hosts.end(id, "the terminal is archived");
+      if (found.state == "running" || found.state == "starting" || found.state == "lost")
+        updateRecord(found, "exited", 0, false);
+    } else if (found.state == "lost" || found.state == "running" || found.state == "starting") {
       t = adoptRecord(found);
       if (t != null) return t;
     }
@@ -322,7 +389,15 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       if (lost == null) lost = [];
       lost.push(r);
     }
-    if (lost != null) for (record in lost) if (hosts.hostRuns(record.id)) adoptRecord(record);
+    if (lost != null) {
+      var currentGroups = groups();
+      for (record in lost) {
+        if (isArchived(record, currentGroups)) {
+          if (hosts.hostRuns(record.id)) hosts.end(record.id, "the terminal is archived");
+          updateRecord(record, "exited", 0, false);
+        } else if (hosts.hostRuns(record.id)) adoptRecord(record);
+      }
+    }
   }
 
   public function snapshot():TerminalCatalog {
@@ -370,7 +445,8 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     restartable: true,
     historyAvailable: t.state == "running" || hosts.hasLastScreen(t.id),
     agentProvider: record == null ? null : record.agentProvider,
-    controlled: owner != null
+    controlled: owner != null,
+    archived: record == null ? null : WorkspaceProtocol.archivedFlag(record.archived)
     };
   }
   function error(code:String):RpcError return Remote(code, code, false);
@@ -533,14 +609,25 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       updated.name = StringTools.trim(r.name);
       updated.group = r.group;
       if (r.order != null) updated.order = r.order;
+      if (r.archived != null) updated.archived = WorkspaceProtocol.archivedFlag(r.archived);
+      var nowArchived = isArchived(updated);
+      if (nowArchived && updated.state != "exited") {
+        updated.state = "exited";
+        updated.exitCode = 0;
+      }
       updated.revision += 1;
       try {
         save(updated);
-        c.respond(copy(updated));
       } catch (_:Dynamic) {
-        c.fail(Remote("storage_failed", "Terminal metadata requires recovery", true)
-        );
+        c.fail(Remote("storage_failed", "Terminal metadata requires recovery", true));
+        return;
       }
+      if (nowArchived) {
+        try stopArchivedRuntime(updated.id, "the terminal was archived")
+        catch (e:Dynamic) ServiceLog.note('terminal archive teardown failed for ${updated.id}: ' + Std.string(e));
+      }
+      notifyChanges();
+      c.respond(copy(updated));
     }
     );
     connection.register(WorkspaceTerminalProtocol.FORGET, function(r, c) {
@@ -630,6 +717,8 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         c.fail(error("invalid_request"));
         return;
       }
+      var archOpen = archivedError(r.id);
+      if (archOpen != null) { c.fail(archOpen); return; }
       var t = r.create ? terminals.get(r.id) : loaded(r.id);
       // The last screen of a failed start that a view loaded does not answer its Retry.
       if (r.create && t != null && t.state == "failed" && t.backend == null) {
@@ -668,6 +757,10 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
           // Without a group the terminal goes to the workspace root.
           var selectedGroup = r.group != null ? r.group : WorkspaceProtocol.ROOT_GROUP;
           if (!knownGroup(selectedGroup)) { c.fail(error("unknown_group")); return; }
+          if (WorkspaceArchive.isGroupArchived(selectedGroup, groupList)) {
+            c.fail(Remote(WorkspaceErrorCodes.GROUP_ARCHIVED, GROUP_ARCHIVED_MESSAGE, false));
+            return;
+          }
           // The explicit directory, else the group's or nearest ancestor's folder, else the root (ADR 0006).
           var chosen = new WorkspaceDirectories(root).forSession(groupList, selectedGroup, r.directory);
           if (chosen.path == null) { c.fail(Remote("invalid_directory", chosen.error, false)); return; }
@@ -809,6 +902,8 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         c.fail(error("invalid_request"));
         return;
       }
+      var archCtrl = archivedError(r.id);
+      if (archCtrl != null) { c.fail(archCtrl); return; }
       var t = loaded(r.id);
       if (t == null) {
         c.fail(error("unknown_terminal"));
@@ -836,6 +931,8 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         c.fail(error("invalid_request"));
         return;
       }
+      var archInput = archivedError(r.id);
+      if (archInput != null) { c.fail(archInput); return; }
       var t = terminals.get(r.id);
       if (t == null || t.state != "running" || t.backend == null) {
         c.fail(error("terminal_not_running"));
@@ -872,6 +969,8 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         c.fail(error("invalid_request"));
         return;
       }
+      var archResize = archivedError(r.id);
+      if (archResize != null) { c.fail(archResize); return; }
       var t = terminals.get(r.id);
       if (t == null) {
         c.fail(error("unknown_terminal"));
@@ -927,6 +1026,8 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       if (!valid(r.workspace, r.instance, r.id) || !validTheme(r.theme)) { c.fail(error("invalid_request")); return; }
       var record = catalog.get(r.id);
       if (record == null) { c.fail(error("unknown_terminal")); return; }
+      var archRestart = archivedError(r.id);
+      if (archRestart != null) { c.fail(archRestart); return; }
       var t = terminals.get(r.id);
       if (record.state == "running" || record.state == "starting" || t != null && t.state == "running") {
         c.fail(error("terminal_running")); return;

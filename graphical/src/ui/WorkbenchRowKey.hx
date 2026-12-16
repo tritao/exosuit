@@ -45,6 +45,7 @@ class WorkbenchRowKey {
 		service not running, or this window could not connect to it.
 	**/
 	public static inline final NOTE_EMPTY = "none";
+	public static inline final NOTE_ALL_ARCHIVED = "all-archived";
 	public static inline final NOTE_LOADING = "loading-rows";
 	public static inline final NOTE_IDLE = "not-running";
 	public static inline final NOTE_FAILED = "failed";

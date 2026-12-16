@@ -174,6 +174,39 @@ class UiWorkbenchHost implements WorkbenchHost {
 		return result;
 	}
 
+	/** Every open agent tab across the active panes and warm inactive contexts. */
+	public function allAgentTabs():Array<UiAgentTab> {
+		var result:Array<UiAgentTab> = [];
+		for (pane in panes) for (item in pane.items) {
+			var agent = UiEditorTabs.agent(item);
+			if (agent != null && result.indexOf(agent) < 0) result.push(agent);
+		}
+		for (state in contextLayouts) for (pane in state.panes) for (item in pane.items) {
+			var agent = UiEditorTabs.agent(item);
+			if (agent != null && result.indexOf(agent) < 0) result.push(agent);
+		}
+		return result;
+	}
+
+	/** Removes a terminal tab from every warm inactive context layout so switching back cannot resurrect a disposed view. */
+	public function detachTerminalFromContextLayouts(tab:UiTerminalTab):Void {
+		for (state in contextLayouts) {
+			var pIdx = state.panelTerminals.indexOf(tab);
+			if (pIdx >= 0) {
+				state.panelTerminals.splice(pIdx, 1);
+				if (pIdx < state.activePanelTerminalIndex) state.activePanelTerminalIndex--;
+				else if (pIdx == state.activePanelTerminalIndex) state.activePanelTerminalIndex = Std.int(Math.min(pIdx, state.panelTerminals.length - 1));
+			}
+			state.hiddenTerminals.remove(tab);
+			for (pane in state.panes) for (item in pane.items.copy()) {
+				if (UiEditorTabs.terminal(item) != tab) continue;
+				var index = tabIndex(pane.items, item); pane.items.splice(index, 1);
+				if (pane.activeIndex > index) pane.activeIndex--;
+				else if (pane.activeIndex == index) pane.activeIndex = Std.int(Math.min(index, pane.items.length - 1));
+			}
+		}
+	}
+
 	public function terminalNumberInUse(number:Int):Bool {
 		var id = "terminal-" + number, title = "Terminal " + number;
 		for (terminal in allTerminalTabs()) if (!terminal.disposed && (terminal.id == id || terminal.title == title)) return true;
@@ -360,6 +393,13 @@ class UiWorkbenchHost implements WorkbenchHost {
  }
 
  public function closeAgentTabs(resource:String, workspaceRoot:String):Void {
+  for(state in contextLayouts) for(pane in state.panes) for(item in pane.items.copy()) {
+   var agent=UiEditorTabs.agent(item);
+   if(agent==null||agent.resource!=resource||agent.workspaceRoot!=workspaceRoot) continue;
+   var index=tabIndex(pane.items,item);pane.items.splice(index,1);UiEditorTabs.dispose(item);
+   if(pane.activeIndex>index) pane.activeIndex--;
+   else if(pane.activeIndex==index) pane.activeIndex=Std.int(Math.min(index,pane.items.length-1));
+  }
   var targets:Array<{var item:UiEditorTab; var paneId:String;}> = [];
   for(pane in panes) for(item in pane.items) {
    var agent=UiEditorTabs.agent(item);

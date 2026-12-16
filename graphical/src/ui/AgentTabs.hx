@@ -312,7 +312,8 @@ class AgentTabs {
    || !client.agentService().canControlAgents() || client.agentService().agentCreation() != null) return false;
   if (sessionWorktreeRepository(resource, root, explicitClient) != null) return true;
   for (candidate in catalog.groups)
-   if (SessionGroupDirectory.resolve(catalog.groups, root, candidate.id, record.provider) != null) return true;
+   if (!workspace.service.WorkspaceArchive.isGroupArchived(candidate.id, catalog.groups)
+    && SessionGroupDirectory.resolve(catalog.groups, root, candidate.id, record.provider) != null) return true;
   return false;
  }
  /** Starts a new session in an existing group; it never retargets this native thread. */
@@ -329,6 +330,7 @@ class AgentTabs {
   if (sessionWorktreeRepository(resource, root, explicitClient) != null)
    entries.push(new commandview.CommandViewEntry("New worktree…", "Create a worktree and start a new session", "@new"));
   for (candidate in catalog.groups) {
+   if (workspace.service.WorkspaceArchive.isGroupArchived(candidate.id, catalog.groups)) continue;
    var resolved = SessionGroupDirectory.resolve(catalog.groups, root, candidate.id, provider);
    if (resolved == null) continue;
    offered.set(candidate.id, resolved);
@@ -615,6 +617,12 @@ class AgentTabs {
    app.application.reportError("agent", "Cannot create an agent session while the workspace is disconnected or another session operation is in progress. Wait and try again.");
    app.requestFrame(); return;
   }
+  var catalog = app.workbenchClient == null ? null : app.workbenchClient.terminalCatalog();
+  if (catalog != null && workspace.service.WorkspaceArchive.isGroupArchived(group, catalog.groups)) {
+   lastCreateError = "Group is archived — unarchive it to start an agent session.";
+   app.application.reportError("agent", lastCreateError);
+   app.requestFrame(); return;
+  }
   if (terminal) { createAgentTerminal(provider, group, directory); return; }
   createIntegratedAgent(provider, group, directory);
  }
@@ -681,6 +689,7 @@ class AgentTabs {
   if(client == null) return;
   var groups=client.terminalCatalog();
   if(groups != null && groups.workspaceRoot != record.workspaceRoot) return;
+  if(groups != null && workspace.service.WorkspaceArchive.isItemArchived(record.archived, record.group, groups.groups)) return;
   if(groups != null) app.application.activeContext.openSessionGroup(record.group,groups.groups,record.workspaceRoot);
   var id=ResourceViewIdentity.view(record.workspaceRoot,record.id,"agent");
   app.host.attachAgent(makeAgentTab(id,record.id,record.workspaceRoot,record.name,client));
@@ -693,6 +702,39 @@ class AgentTabs {
   var client = explicitClient != null ? explicitClient : app.workbenchClient;
   var catalog = client == null ? null : client.agentService().agents();
   if(catalog == null) return;
-  for(record in catalog.records) if(record.id == resource) {openCreatedAgent(record, client);return;}
+  var groups = client.terminalCatalog();
+  for(record in catalog.records) if(record.id == resource) {
+   if(groups != null && workspace.service.WorkspaceArchive.isItemArchived(record.archived, record.group, groups.groups)) return;
+   openCreatedAgent(record, client);return;
+  }
+ }
+ /** Closes any open agent tabs (across active panes, warm contexts, and all linked workspaces) whose catalog record is now effectively archived. */
+ function closeArchivedAgents():Void {
+  var tabs = app.host.allAgentTabs();
+  if(tabs.length == 0) return;
+  var closedAny = false;
+  function checkClient(client:Null<workspace.client.WorkspaceWorkbenchClient>):Void {
+   if(client == null) return;
+   var agents = client.agentService().agents();
+   var groups = client.terminalCatalog();
+   if(agents == null || agents.next != null || groups == null || groups.next != null || agents.root != groups.workspaceRoot) return;
+   for(tab in tabs) {
+    if(tab.workspaceRoot != agents.root) continue;
+    for(record in agents.records) if(record.id == tab.resource) {
+     if(workspace.service.WorkspaceArchive.isItemArchived(record.archived, record.group, groups.groups)) {
+      app.host.closeAgentTabs(tab.resource, tab.workspaceRoot);
+      closedAny = true;
+     }
+     break;
+    }
+   }
+  }
+  checkClient(app.workbenchClient);
+  var held = app.links;
+  if(held != null) for(id in held.heldIds()) {
+   var link = held.get(id);
+   if(link != null && link != app.workbenchClient) checkClient(link);
+  }
+  if(closedAny) app.requestFrame();
  }
 }

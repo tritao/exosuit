@@ -203,7 +203,8 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			preferredModel: r.preferredModel,
 			preferredEffort: r.preferredEffort,
 			nameMetadata:r.nameMetadata,
-			order: r.order
+			order: r.order,
+			archived: workspace.service.WorkspaceProtocol.archivedFlag(r.archived)
 		};
 
 	function view(s:Session, ?before:Int):AgentView {
@@ -300,9 +301,52 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 	 */
 	var opened:Bool = false;
 
+	function isArchived(s:Session, ?groupList:Array<WorkspaceGroup>):Bool
+		return workspace.service.WorkspaceArchive.isItemArchived(s.record.archived, s.record.group, groupList == null ? groups() : groupList);
+
+	function releaseForArchive(s:Session, ?groupList:Array<WorkspaceGroup>):Void {
+		var wasRecovering = recoveringSession == s;
+		if (wasRecovering) recoveringSession = null;
+		var changed = s.attached || s.busy || wasRecovering || s.requests.keys().hasNext() || s.record.turn != null
+			|| s.record.state != "disconnected";
+		s.attached = false;
+		s.busy = false;
+		s.requests.clear();
+		s.reconnectAt = 0;
+		s.reconnectAttempts = 0;
+		s.reconnectBlocked = false;
+		s.error = null;
+		s.record.turn = null;
+		if (s.record.state != "disconnected") s.record.state = "disconnected";
+		if (changed) {
+			try save(s) catch (_:Dynamic) {}
+			AgentViewChanges.mark(s.record.id);
+		}
+		var currentGroups = groupList == null ? groups() : groupList;
+		var anyActive = false;
+		for (other in sessions) if (!isArchived(other, currentGroups)) { anyActive = true; break; }
+		if (!anyActive) {
+			opened = false;
+			connectionGeneration++;
+			recoveringSession = null;
+			if (starter != null) { processes.release(starter); starter = null; }
+			if (transport != null) { var t = transport; transport = null; t.close("All sessions archived"); }
+			if (proxy != null) { processes.release(proxy); proxy = null; }
+			if (phase != "stopped") { phase = "stopped"; recoveryStatusMode = -1; }
+		} else if (wasRecovering && phase == "ready") {
+			reconcileNextSession();
+			updateRecoveryStatus();
+		}
+	}
+
+	public function enforceArchived(groupList:Array<WorkspaceGroup>):Void {
+		for (s in sessions) if (isArchived(s, groupList)) releaseForArchive(s, groupList);
+	}
+
 	function hasRecoverableSessions():Bool {
+		var currentGroups = groups();
 		for (s in sessions)
-			if (s.record.thread != "" && !s.attached && !s.reconnectBlocked) return true;
+			if (s.record.thread != "" && !s.attached && !s.reconnectBlocked && !isArchived(s, currentGroups)) return true;
 		return false;
 	}
 
@@ -329,8 +373,8 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 
 	function updateRecoveryStatus():Void {
 		if (phase != "ready") return;
-		var retrying = false, blocked = false;
-		for (s in sessions) if (s.record.thread != "" && !s.attached) {
+		var retrying = false, blocked = false, currentGroups = groups();
+		for (s in sessions) if (s.record.thread != "" && !s.attached && !isArchived(s, currentGroups)) {
 			if (s.reconnectBlocked) blocked = true; else retrying = true;
 		}
 		var mode = retrying ? 2 : blocked ? 1 : 0;
@@ -357,7 +401,8 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		status = withVersions(reason);
 		if (permanent || isPermanentProviderError(reason)) {
 			startupBlocked = true;
-			for (s in sessions) if (s.record.thread != "") {
+			var currentGroups = groups();
+			for (s in sessions) if (s.record.thread != "" && !isArchived(s, currentGroups)) {
 				s.attached = false;
 				s.busy = false;
 				s.reconnectBlocked = true;
@@ -375,7 +420,8 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			return;
 		connectionGeneration++;
 		retryAt = 0;
-		for (s in sessions) if (s.record.thread != "" && !s.attached && !s.reconnectBlocked) {
+		var currentGroups = groups();
+		for (s in sessions) if (s.record.thread != "" && !s.attached && !s.reconnectBlocked && !isArchived(s, currentGroups)) {
 			s.record.state = "reconnecting";
 			s.error = null;
 			AgentViewChanges.mark(s.record.id);
@@ -471,7 +517,8 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		if (opened && (phase == "stopped" || phase == "failed") && !startupBlocked && hasRecoverableSessions() && clock() >= retryAt)
 			start();
 		if (phase == "ready") {
-			if(!storageFailed && !nativeNamingUnsupported) for(s in sessions) if(names(s).poll()) break;
+			var currentGroups = groups();
+			if(!storageFailed && !nativeNamingUnsupported) for(s in sessions) if(!isArchived(s, currentGroups) && names(s).poll()) break;
 			reconcileNextSession();
 			updateRecoveryStatus();
 		}
@@ -496,10 +543,12 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		var permanent = isPermanentProviderError(reason);
 		if (permanent) startupBlocked = true;
 		else scheduleConnectionRetry();
+		var currentGroups = groups();
 		for (s in sessions) {
 			s.attached = false;
 			s.busy = false;
 			s.requests.clear();
+			if (isArchived(s, currentGroups)) continue;
 			s.error = reason;
 			if (s.record.thread != "") {
 				if (permanent) {
@@ -518,9 +567,10 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 
 	function reconcileNextSession():Void {
 		if (phase != "ready" || recoveringSession != null) return;
-		var s:Null<Session> = null;
+		var s:Null<Session> = null, currentGroups = groups();
 		for (candidate in sessions)
-			if (candidate.record.thread != "" && !candidate.attached && !candidate.busy && !candidate.reconnectBlocked && clock() >= candidate.reconnectAt)
+			if (candidate.record.thread != "" && !candidate.attached && !candidate.busy && !candidate.reconnectBlocked
+				&& !isArchived(candidate, currentGroups) && clock() >= candidate.reconnectAt)
 				if (s == null || Reflect.compare(candidate.record.id, s.record.id) < 0) s = candidate;
 		if (s == null) return;
 		var generation = connectionGeneration;
@@ -531,7 +581,8 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		AgentViewChanges.mark(s.record.id);
 		loadThread(s, function(r) {
 			if (generation != connectionGeneration) return;
-			recoveringSession = null;
+			if (recoveringSession == s) recoveringSession = null;
+			if (isArchived(s)) return;
 			s.busy = false;
 			if (r.error != null) {
 				s.attached = false;
@@ -569,9 +620,11 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		return Std.isOfType(x, String) ? x : "";
 	}
 
-	function threadSession(thread:String):Null<Session> {
+	function threadSession(thread:String, includeArchived:Bool = false):Null<Session> {
+		if (thread == "") return null;
+		var currentGroups = includeArchived ? null : groups();
 		for (s in sessions)
-			if (s.record.thread == thread && thread != "")
+			if (s.record.thread == thread && (includeArchived || !isArchived(s, currentGroups)))
 				return s;
 		return null;
 	}
@@ -748,7 +801,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		var eventRevision = s.eventRevision;
 		var restoredActive = false;
 		var restoredTurn:Null<String> = null;
-		function stale():Bool return generation != connectionGeneration;
+		function stale():Bool return generation != connectionGeneration || isArchived(s);
 		function connectionChanged():Void done(new JsonRpcResponse(null, "Codex connection changed during session recovery"));
 		// Read metadata first: no thread from another project is resumed or policy-mutated.
 		readThreadMetadata(s, function(r) {
@@ -942,7 +995,12 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			ctx.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid agent identity", false));
 			return;
 		}
-		var cwd = directories.forAgent(groups(), q.group, q.directory, error -> ctx.fail(error));
+		var groupList = groups();
+		if (workspace.service.WorkspaceArchive.isGroupArchived(q.group, groupList)) {
+			ctx.fail(Remote(WorkspaceErrorCodes.GROUP_ARCHIVED, "Group is archived; unarchive it first", false));
+			return;
+		}
+		var cwd = directories.forAgent(groupList, q.group, q.directory, error -> ctx.fail(error));
 		if (cwd == null) return;
 		var previous = sessions.get(q.id);
 		if (previous != null) {
@@ -960,7 +1018,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			ctx.fail(Remote("limit", "Agent catalog is full", false));
 			return;
 		}
-		if (q.thread != null && threadSession(q.thread) != null) {
+		if (q.thread != null && threadSession(q.thread, true) != null) {
 			ctx.fail(Remote("conflict", "Thread already attached", false));
 			return;
 		}
@@ -1116,7 +1174,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		}
 		if (q.action == "read") {
 			// The first read of a saved session starts Codex, which then reconnects every saved session.
-			if (!s.attached) opened = true;
+			if (!s.attached && !isArchived(s)) opened = true;
 			if(q.after != null && CodexHistoryPages.isNative(q.after)) {nativeHistory(s,q.after,ctx);return;}
 			var before:Null<Int> = null;
 			if (q.after != null) {
@@ -1127,6 +1185,20 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				}
 			}
 			ctx.respond(view(s, before));
+			return;
+		}
+		if (q.action == "archive" || q.action == "unarchive") {
+			var wantArchived = q.action == "archive";
+			try {
+				AgentMetadata.setArchived(s.record, wantArchived, function() save(s));
+			} catch (_:Dynamic) {
+				storageFailed = true;
+				ctx.fail(Remote("storage_unavailable", "Session archive state could not be saved", false));
+				return;
+			}
+			if (wantArchived || isArchived(s)) releaseForArchive(s);
+			AgentViewChanges.mark(s.record.id);
+			ctx.respond(view(s));
 			return;
 		}
 		if (q.action == "move" || q.action == "rename") {
@@ -1143,6 +1215,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				ctx.fail(Remote("storage_unavailable", "Session metadata could not be saved", false));
 				return;
 			}
+			if (q.action == "move" && isArchived(s)) releaseForArchive(s);
 			ctx.respond(view(s));
 			return;
 		}
@@ -1163,6 +1236,10 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			sessions.remove(q.id);
 			AgentViewChanges.forget(q.id);
 			ctx.respond(result);
+			return;
+		}
+		if (isArchived(s)) {
+			ctx.fail(Remote(WorkspaceErrorCodes.AGENT_ARCHIVED, "Agent session is archived; unarchive it first", false));
 			return;
 		}
 		if (q.action == "models") {
@@ -1272,6 +1349,10 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			}
 			s.busy = true;
 			loadThread(s, function(r) {
+				if (isArchived(s)) {
+					ctx.fail(Remote(WorkspaceErrorCodes.AGENT_ARCHIVED, "Agent session is archived; unarchive it first", false));
+					return;
+				}
 				s.busy = false;
 				if (r.error != null) {
 					s.attached = false;

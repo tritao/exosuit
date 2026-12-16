@@ -17,4 +17,13 @@ class WorkspaceErrorCodes {
 
 	/** The request's arguments are invalid; the message says which. */
 	public static inline final INVALID_INPUT = "invalid_input";
+
+	/** The workspace group (or an ancestor) is archived; unarchive it first. */
+	public static inline final GROUP_ARCHIVED = "group_archived";
+
+	/** The agent session (directly or via its group) is archived; unarchive it first. */
+	public static inline final AGENT_ARCHIVED = "agent_archived";
+
+	/** The terminal (directly or via its group) is archived; unarchive it first. */
+	public static inline final TERMINAL_ARCHIVED = "terminal_archived";
 }

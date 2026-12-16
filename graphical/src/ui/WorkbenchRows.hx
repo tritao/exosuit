@@ -2,6 +2,7 @@ package ui;
 
 import workspace.client.WorkspaceCatalogMirror;
 import workspace.service.GroupFolders;
+import workspace.service.WorkspaceArchive;
 import workspace.service.WorkspaceAgentProtocol.AgentCatalog;
 import workspace.service.WorkspaceAgentProtocol.AgentRecord;
 import workspace.service.WorkspaceProtocol;
@@ -29,11 +30,17 @@ typedef WorkbenchRowSource = {
 class WorkbenchRows {
 	public final workspace:String;
 	public final groups:Map<String, WorkspaceGroup> = [];
+	/** Every group in the source (including archived ones when hidden), for effective-archive checks. */
+	final allGroups:Map<String, WorkspaceGroup> = [];
 	/** The terminal and session records by id, from the link's lists; empty for rows drawn from a catalog copy. */
 	public final terminals:Map<String, TerminalRecord> = [];
 	public final agents:Map<String, AgentRecord> = [];
 	/** Whether the rows come from the link's lists, so the records above are there to act on. */
 	public final live:Bool;
+	/** Whether archived rows are included in this projection. */
+	public final showArchived:Bool;
+	/** Whether the source had at least one effectively archived group, terminal or session. */
+	public var hasArchivedItems(default, null):Bool = false;
 	/** The service's root folder, as its terminal list names it; null for rows drawn from a catalog copy. */
 	public final root:Null<String>;
 	/** The rows directly in the workspace: its top-level groups, then the sessions and terminals in no group. */
@@ -41,6 +48,10 @@ class WorkbenchRows {
 	/** Each group row's rows. */
 	public final kids:Map<String, Array<String>> = [];
 	final places:Map<String, RowPlace> = [];
+	/** Highest stored order per parent group (ROOT_GROUP at root) across ALL items, including hidden archived ones. */
+	final maxOrders:Map<String, Int> = [];
+	/** Row keys that are effectively archived (directly or via an archived group/ancestor). */
+	final archivedRows:Map<String, Bool> = [];
 	/** The group each row sits in as the tree shows it (ROOT_GROUP at the workspace root). */
 	final placedIn:Map<String, String> = [];
 	/** Each session's and terminal's name and state, by row key. */
@@ -49,57 +60,127 @@ class WorkbenchRows {
 	final snapshotRevision:Int;
 	final draft:Null<WorkspaceGroup>;
 
-	function new(workspace:String, source:WorkbenchRowSource, draft:Null<WorkspaceGroup>, live:Bool, root:Null<String>) {
-		this.workspace = workspace; this.source = source; this.draft = draft; this.live = live; this.root = root;
+	function new(workspace:String, source:WorkbenchRowSource, draft:Null<WorkspaceGroup>, live:Bool, root:Null<String>, showArchived:Bool) {
+		this.workspace = workspace; this.source = source; this.draft = draft; this.live = live; this.root = root; this.showArchived = showArchived;
 		snapshotRevision = source.snapshot == null ? -1 : source.snapshot.revision;
+	}
+
+	function noteOrder(parent:Null<String>, order:Null<Int>):Void {
+		if (order == null) return;
+		var key = parent == null ? WorkspaceProtocol.ROOT_GROUP : parent;
+		var current = maxOrders.get(key);
+		if (current == null || order > current) maxOrders.set(key, order);
 	}
 
 	/**
 		Lays out `source`'s rows: from its lists once the terminal list is read and the session list too (or there is no
 		catalog copy to wait with), else from its catalog copy; null when it has neither. `draft` is a group being named
-		in this workspace, shown before the service has it.
+		in this workspace, shown before the service has it. Effectively archived groups and items are excluded before
+		layout when `showArchived` is false, so children of archived groups never orphan onto `top`.
 	**/
-	public static function build(workspace:String, source:WorkbenchRowSource, draft:Null<WorkspaceGroup>):Null<WorkbenchRows> {
+	public static function build(workspace:String, source:WorkbenchRowSource, draft:Null<WorkspaceGroup>, showArchived:Bool = false):Null<WorkbenchRows> {
 		var lists = source.terminals, sessions = source.agents, snapshot = source.snapshot;
 		var items:Array<RowItem> = [];
 		var built:WorkbenchRows;
-		var ordered:Array<WorkspaceGroup>;
-		if (lists != null && (sessions != null || snapshot == null)) {
-			built = new WorkbenchRows(workspace, source, draft, true, lists.workspaceRoot);
-			ordered = lists.groups.copy();
-			for (t in lists.terminals) {
-				built.terminals.set(t.id, t);
-				built.labels.set(WorkbenchRowKey.terminal(workspace, t.id), {name: t.name, state: t.state, text: TerminalStateLabels.display(t.state, t.agentProvider)});
-				items.push({kind: WorkbenchRowKind.Terminal, id: t.id, group: t.group, order: t.order});
+		var allOrdered:Array<WorkspaceGroup>;
+		var liveLists:Null<TerminalCatalog> = lists != null && (sessions != null || snapshot == null) ? lists : null;
+		if (liveLists != null) {
+			built = new WorkbenchRows(workspace, source, draft, true, liveLists.workspaceRoot, showArchived);
+			allOrdered = liveLists.groups.copy();
+		} else if (snapshot != null) {
+			built = new WorkbenchRows(workspace, source, draft, false, null, showArchived);
+			allOrdered = snapshot.groupList().copy();
+		} else return null;
+		if (draft != null && !Lambda.exists(allOrdered, function(g) return g.id == draft.id)) allOrdered.push(draft);
+		for (g in allOrdered) {
+			built.allGroups.set(g.id, g);
+			built.noteOrder(g.parent, WorkspaceProtocol.order(g.order));
+		}
+		var visibleGroups:Array<WorkspaceGroup> = [];
+		for (g in allOrdered) {
+			var eff = WorkspaceArchive.isGroupArchivedInMap(g.id, built.allGroups);
+			if (eff) built.hasArchivedItems = true;
+			if (!eff || showArchived) {
+				visibleGroups.push(g);
+				built.groups.set(g.id, g);
+				if (eff) built.archivedRows.set(WorkbenchRowKey.group(workspace, g.id), true);
+			}
+		}
+		if (liveLists != null) {
+			for (t in liveLists.terminals) {
+				built.noteOrder(t.group, t.order);
+				var eff = WorkspaceArchive.isItemArchivedInMap(t.archived, t.group, built.allGroups);
+				if (eff) built.hasArchivedItems = true;
+				if (!eff || showArchived) {
+					var key = WorkbenchRowKey.terminal(workspace, t.id);
+					built.terminals.set(t.id, t);
+					built.labels.set(key, {name: t.name, state: t.state, text: eff ? "archived" : TerminalStateLabels.display(t.state, t.agentProvider), archived: eff});
+					if (eff) built.archivedRows.set(key, true);
+					items.push({kind: WorkbenchRowKind.Terminal, id: t.id, group: t.group, order: t.order});
+				}
 			}
 			if (sessions != null)
 				for (a in sessions.records) {
-					built.agents.set(a.id, a);
-					built.labels.set(WorkbenchRowKey.agent(workspace, a.id), {name: a.name, state: a.state, text: agentStateLabel(a.state, a.provider)});
-					items.push({kind: WorkbenchRowKind.Agent, id: a.id, group: a.group, order: a.order});
+					built.noteOrder(a.group, a.order);
+					var eff = WorkspaceArchive.isItemArchivedInMap(a.archived, a.group, built.allGroups);
+					if (eff) built.hasArchivedItems = true;
+					if (!eff || showArchived) {
+						var key = WorkbenchRowKey.agent(workspace, a.id);
+						built.agents.set(a.id, a);
+						built.labels.set(key, {name: a.name, state: a.state, text: eff ? "archived" : agentStateLabel(a.state, a.provider), archived: eff});
+						if (eff) built.archivedRows.set(key, true);
+						items.push({kind: WorkbenchRowKind.Agent, id: a.id, group: a.group, order: a.order});
+					}
 				}
 		} else if (snapshot != null) {
-			built = new WorkbenchRows(workspace, source, draft, false, null);
-			ordered = snapshot.groupList();
 			for (t in snapshot.terminalList()) {
-				built.labels.set(WorkbenchRowKey.terminal(workspace, t.id), {name: t.name, state: t.state, text: TerminalStateLabels.display(t.state, t.agentProvider)});
-				items.push({kind: WorkbenchRowKind.Terminal, id: t.id, group: t.group, order: t.order});
+				built.noteOrder(t.group, t.order);
+				var eff = WorkspaceArchive.isItemArchivedInMap(t.archived, t.group, built.allGroups);
+				if (eff) built.hasArchivedItems = true;
+				if (!eff || showArchived) {
+					var key = WorkbenchRowKey.terminal(workspace, t.id);
+					built.labels.set(key, {name: t.name, state: t.state, text: eff ? "archived" : TerminalStateLabels.display(t.state, t.agentProvider), archived: eff});
+					if (eff) built.archivedRows.set(key, true);
+					items.push({kind: WorkbenchRowKind.Terminal, id: t.id, group: t.group, order: t.order});
+				}
 			}
 			for (a in snapshot.sessionList()) {
-				built.labels.set(WorkbenchRowKey.agent(workspace, a.id), {name: a.name, state: a.state, text: agentStateLabel(a.state, a.provider)});
-				items.push({kind: WorkbenchRowKind.Agent, id: a.id, group: a.group, order: a.order});
+				built.noteOrder(a.group, a.order);
+				var eff = WorkspaceArchive.isItemArchivedInMap(a.archived, a.group, built.allGroups);
+				if (eff) built.hasArchivedItems = true;
+				if (!eff || showArchived) {
+					var key = WorkbenchRowKey.agent(workspace, a.id);
+					built.labels.set(key, {name: a.name, state: a.state, text: eff ? "archived" : agentStateLabel(a.state, a.provider), archived: eff});
+					if (eff) built.archivedRows.set(key, true);
+					items.push({kind: WorkbenchRowKind.Agent, id: a.id, group: a.group, order: a.order});
+				}
 			}
-		} else return null;
-		if (draft != null && !Lambda.exists(ordered, function(g) return g.id == draft.id)) ordered.push(draft);
-		for (g in ordered) built.groups.set(g.id, g);
-		built.layOut(ordered, items);
+		}
+		built.layOut(visibleGroups, items);
 		return built;
 	}
 
-	/** Whether these rows were built from `source` as it is now, with the same group being named. */
-	public function sameSource(next:WorkbenchRowSource, nextDraft:Null<WorkspaceGroup>):Bool
+	/** Whether these rows were built from `source` as it is now, with the same group being named and archive visibility. */
+	public function sameSource(next:WorkbenchRowSource, nextDraft:Null<WorkspaceGroup>, nextShowArchived:Bool = false):Bool
 		return next.revision == source.revision && next.terminals == source.terminals && next.agents == source.agents
-			&& next.snapshot == source.snapshot && (next.snapshot == null || next.snapshot.revision == snapshotRevision) && nextDraft == draft;
+			&& next.snapshot == source.snapshot && (next.snapshot == null || next.snapshot.revision == snapshotRevision)
+			&& nextDraft == draft && nextShowArchived == showArchived;
+
+	/** Whether `key` is effectively archived (directly or via an archived ancestor group). */
+	public function isArchived(key:String):Bool
+		return archivedRows.get(key) == true;
+
+	/** Whether group `id` is effectively archived (directly or via an ancestor). */
+	public function isGroupArchived(id:Null<String>):Bool
+		return WorkspaceArchive.isGroupArchivedInMap(id, allGroups);
+
+	/** Whether group `id` has a strict ancestor that is archived. */
+	public function isGroupInheritedArchived(id:Null<String>):Bool
+		return WorkspaceArchive.hasArchivedAncestorInMap(id, allGroups);
+
+	/** Whether an item in `groupId` is archived because of its group or an ancestor group. */
+	public function isItemInheritedArchived(groupId:Null<String>):Bool
+		return WorkspaceArchive.isGroupArchivedInMap(groupId, allGroups);
 
 	/** Claude, Pi, Antigravity and OpenCode continue the same conversation when a prompt arrives; a Codex session is only disconnected. */
 	public static function agentStateLabel(state:String, ?provider:String):String {
@@ -195,9 +276,10 @@ class WorkbenchRows {
 		return items == null ? [] : items.copy();
 	}
 
-	/** The position after every placed row in `parent` (null for the workspace root): one step past the last, or 0 in a group with none. */
+	/** The position after every placed row in `parent` (null for the workspace root), including hidden archived siblings: one step past the last, or 0 in a group with none. */
 	public function nextOrder(parent:Null<String>):Int {
-		var last:Null<Int> = null, into = parent == null ? WorkspaceProtocol.ROOT_GROUP : parent;
+		var into = parent == null ? WorkspaceProtocol.ROOT_GROUP : parent;
+		var last:Null<Int> = maxOrders.get(into);
 		for (key => place in places) {
 			var order = place.order;
 			if (order != null && placedIn.get(key) == into && (last == null || order > last)) last = order;
@@ -212,8 +294,8 @@ class WorkbenchRows {
 	}
 }
 
-/** What a session or terminal row shows: its name, its state, and the state as words. */
-typedef RowLabel = {name:String, state:String, text:String};
+/** What a session or terminal row shows: its name, its state, the state as words, and whether archived. */
+typedef RowLabel = {name:String, state:String, text:String, archived:Bool};
 
 /** Where a row sorts among its siblings: by position when it has one, then by kind, then by arrival. */
 private class RowPlace {

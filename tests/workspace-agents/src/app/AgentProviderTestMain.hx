@@ -418,6 +418,7 @@ class AgentProviderTestMain {
 			executable = Sys.args()[1], bridge=Sys.args()[2],
 			codexScript:Null<String> = Sys.args().length >= 4 ? Sys.args()[3] : null,
 			clock = function() return Sys.time() * 1000;
+		AgentArchiveTest.run(root, executable, bridge, codexScript);
 		var processes = new ProcessManager();
 		var seed = new WorkspaceService("w", "e", [
 			{

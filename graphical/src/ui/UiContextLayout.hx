@@ -6,7 +6,7 @@ class UiContextLayout {
 	public final activePane:UiEditorPane;
 	public final panelTerminals:Array<UiTerminalTab>;
 	public final hiddenTerminals:Array<UiTerminalTab>;
-	public final activePanelTerminalIndex:Int;
+	public var activePanelTerminalIndex:Int;
 	public final chrome:Array<String>;
 	public function new(panes:Array<UiEditorPane>, activePane:UiEditorPane, panelTerminals:Array<UiTerminalTab>,
 		hiddenTerminals:Array<UiTerminalTab>, activePanelTerminalIndex:Int, chrome:Array<String>) {

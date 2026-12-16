@@ -819,7 +819,8 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     var delivery = deliveryAction ? deliveryKey(id) : null;
     var mutate = action != "read";
     // These replace the catalog record, and their callers read it, so they are accepted once it is in place.
-    var updatesRecord = action == "rename" || action == "move" || action == "inspect-name" || action == "rename-native";
+    var updatesRecord = action == "rename" || action == "move" || action == "inspect-name" || action == "rename-native"
+      || action == "archive" || action == "unarchive";
     if (mutate) {
       if (agentMutation) return;
       agentReadPermanentError.remove(id);
@@ -1131,7 +1132,8 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       || a.permissionProfile != b.permissionProfile || a.preferredModel != b.preferredModel
       || a.preferredEffort != b.preferredEffort || a.provider != b.provider || a.permissionMode != b.permissionMode
       || a.nativeSessionRequired != b.nativeSessionRequired || a.inputSerial != b.inputSerial
-      || a.queuePaused != b.queuePaused || a.order != b.order) return false;
+      || a.queuePaused != b.queuePaused || a.order != b.order
+      || WorkspaceProtocol.isArchived(a.archived) != WorkspaceProtocol.isArchived(b.archived)) return false;
     if (!sameNameMetadata(a.nameMetadata, b.nameMetadata)) return false;
     if (!sameInputMessages(a.inputMessages, b.inputMessages)) return false;
     if (!sameActivityItems(a.replay, b.replay)) return false;
@@ -1406,6 +1408,8 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
 
   public function canReorder():Bool return rpc() != null && has(WorkspaceProtocol.ORDER);
 
+  public function canArchive():Bool return rpc() != null && has(WorkspaceProtocol.ARCHIVE);
+
   public function canReadTerminals():Bool return rpc() != null && has(WorkspaceTerminalProtocol.READ);
 
   public function canControlTerminals():Bool return rpc() != null
@@ -1560,7 +1564,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     refreshTerminals(false);
   }
 
-  public function renameTerminal(record:WorkspaceTerminalProtocol.TerminalRecord, name:String, group:String, ?order:Int):Void {
+  public function renameTerminal(record:WorkspaceTerminalProtocol.TerminalRecord, name:String, group:String, ?order:Int, ?archived:Null<Bool>):Void {
     var connection = rpc();
     if (record.workspaceRoot != root() || connection == null || !catalogReady()) return;
     RpcCalls.call(connection,
@@ -1572,7 +1576,8 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       name: name,
       group: group,
       expectedRevision: record.revision,
-      order: order
+      order: order,
+      archived: archived
     },
       rpcTimeoutMs(2000),
       function(_) catalogCompleted(connection),
@@ -1591,7 +1596,8 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     cwd:Null<String>,
     order:Int,
     create:Bool,
-    ?done:(Null<WorkspaceProtocol.WorkspaceGroup>, Null<String>)->Void
+    ?done:(Null<WorkspaceProtocol.WorkspaceGroup>, Null<String>)->Void,
+    ?archived:Null<Bool>
   ):Void {
     var connection = rpc(), epoch = endpoint.workspaceEpoch();
     if (owner != instance()) {
@@ -1604,6 +1610,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       if (done != null) done(null, "Workspace group editing is unavailable");
       return;
     }
+    var nextArchived = archived != null ? WorkspaceProtocol.archivedFlag(archived) : WorkspaceProtocol.archivedFlag(group.archived);
     RpcCalls.call(connection,
       WorkspaceProtocol.GROUP,
       {
@@ -1616,7 +1623,8 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       action : create ? "create" : "update",
       parent : parent,
       cwd : cwd,
-      order : order
+      order : order,
+      archived : nextArchived
     },
       rpcTimeoutMs(2000),
       function(result) { catalogCompleted(connection); if (done != null) done(result.group, null); },
@@ -1629,7 +1637,8 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
     if (owner != instance() || connection == null || epoch == null || !canRemoveGroups() || !catalogReady()) return;
     RpcCalls.call(connection, WorkspaceProtocol.GROUP, {
       workspace:"workspace", epoch:epoch, operation:WorkspaceIds.create("operation"), group:group.id,
-      expectedRevision:group.revision, name:group.name, action:"delete", parent:group.parent, cwd:group.cwd, order:group.order
+      expectedRevision:group.revision, name:group.name, action:"delete", parent:group.parent, cwd:group.cwd, order:group.order,
+      archived:WorkspaceProtocol.archivedFlag(group.archived)
     }, rpcTimeoutMs(2000), function(_) catalogCompleted(connection), function(error) catalogFailed(connection,error));
   }
 

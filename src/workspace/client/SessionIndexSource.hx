@@ -1,6 +1,7 @@
 package workspace.client;
 
 import workspace.client.WorkspaceCatalogMirror;
+import workspace.service.WorkspaceArchive;
 import workspace.service.WorkspaceCatalogProtocol;
 import workspace.sessions.SessionIndex;
 import workspace.sessions.SessionIndex.SessionEntry;
@@ -59,6 +60,8 @@ class SessionIndexSource {
 			terminals:Bool = true):Array<SessionEntry> {
 		var result:Array<SessionEntry> = [];
 		if (sessions) for (session in mirror.sessionList()) {
+			if (WorkspaceArchive.isItemArchivedInMap(session.archived, session.group, mirror.groups))
+				continue;
 			var kind = switch session.provider {
 				case null, "codex": SessionKind.Codex;
 				case "claude": SessionKind.Claude;
@@ -70,6 +73,8 @@ class SessionIndexSource {
 				stateOf(session.state, session.attention)));
 		}
 		if (terminals) for (terminal in mirror.terminalList()) {
+			if (WorkspaceArchive.isItemArchivedInMap(terminal.archived, terminal.group, mirror.groups))
+				continue;
 			var kind = switch terminal.agentProvider {
 				case null, "": SessionKind.Terminal;
 				case "codex": SessionKind.Codex;

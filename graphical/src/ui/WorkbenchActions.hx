@@ -468,12 +468,19 @@ class WorkbenchActions {
 			return false;
 		};
 		if (!valid()) return;
-		var save = function(parent:Null<String>, cwd:Null<String>, order:Int) {
+		var save = function(parent:Null<String>, cwd:Null<String>, order:Int, ?archived:Null<Bool>) {
 			if (!valid()) return;
-			client.changeGroup(catalog.instance, group, group.name, parent, cwd, order, false);
+			client.changeGroup(catalog.instance, group, group.name, parent, cwd, order, false, null, archived);
 			app.requestFrame();
 		};
 		switch action {
+			case "archive":
+				if (client.canArchive()) {
+					save(group.parent, group.cwd, workspace.service.WorkspaceProtocol.order(group.order), true);
+					closeTabsForArchivedGroup(client, group.id);
+				}
+			case "unarchive":
+				if (client.canArchive()) save(group.parent, group.cwd, workspace.service.WorkspaceProtocol.order(group.order), false);
 			case "inherit":
 				if (GroupContextActions.canInherit(group)) save(group.parent, null, workspace.service.WorkspaceProtocol.order(group.order));
 			case "remove":
@@ -482,7 +489,8 @@ class WorkbenchActions {
 				}
 			case "parent":
 				var entries = [new commandview.CommandViewEntry("Top level", group.parent == null ? "Current parent" : "Move out of the current group", "")];
-				for (candidate in catalog.groups) if (GroupContextActions.canParent(group.id, candidate.id, catalog.groups))
+				for (candidate in catalog.groups) if (!workspace.service.WorkspaceArchive.isGroupArchived(candidate.id, catalog.groups)
+					&& GroupContextActions.canParent(group.id, candidate.id, catalog.groups))
 					entries.push(new commandview.CommandViewEntry(candidate.name, candidate.id == group.parent ? "Current parent" : "Move group here", candidate.id));
 				app.host.openCommandView(new commandview.CommandViewProvider("Move Group: ", entries, function(_) {}, function(entry, _, _) {
 					if (entry == null) return;
@@ -508,17 +516,41 @@ class WorkbenchActions {
 		}
 		app.requestFrame();
 	}
+	/** Proactively closes open terminal and agent views belonging to `groupId` or its descendants in `client`. */
+	public function closeTabsForArchivedGroup(client:workspace.client.WorkspaceWorkbenchClient, groupId:String):Void {
+		var catalog = client.terminalCatalog();
+		if (catalog == null) return;
+		var simulated = [for (g in catalog.groups) g.id == groupId
+			? {id: g.id, name: g.name, cwd: g.cwd, revision: g.revision, parent: g.parent, order: g.order, archived: true} : g];
+		for (terminal in catalog.terminals)
+			if (workspace.service.WorkspaceArchive.isItemArchived(terminal.archived, terminal.group, simulated))
+				app.terminalTabs.disposeCatalogTerminalViews(terminal);
+		var agentCat = client.agentService().agents();
+		if (agentCat != null)
+			for (record in agentCat.records)
+				if (workspace.service.WorkspaceArchive.isItemArchived(record.archived, record.group, simulated))
+					app.host.closeAgentTabs(record.id, record.workspaceRoot);
+	}
 	/** A catalog terminal's menu, acting through `client`, the link of the terminal's workspace. */
 	function catalogTerminalActions(client:workspace.client.WorkspaceWorkbenchClient, record:workspace.service.WorkspaceTerminalProtocol.TerminalRecord):Array<MenuItem> {
 		var catalog = client.terminalCatalog();
 		var owner = catalog == null ? null : catalog.instance;
+		var groups = catalog == null ? [] : catalog.groups;
+		var inherited = workspace.service.WorkspaceArchive.isGroupArchived(record.group, groups);
+		var archived = workspace.service.WorkspaceArchive.isItemArchived(record.archived, record.group, groups);
+		var canArchive = client.canArchive();
 		return TerminalContextActions.build(record, client.canReadTerminals(),
 			client.canControlTerminals(), client.terminalCatalogBusy(), function(action) {
 				if (!app.terminalTabs.currentCatalogTerminal(client, record, owner)) return;
+				var latest = client.terminalCatalog();
+				var latestGroups = latest == null ? [] : latest.groups;
+				var latestInherited = workspace.service.WorkspaceArchive.isGroupArchived(record.group, latestGroups);
+				var latestArchived = workspace.service.WorkspaceArchive.isItemArchived(record.archived, record.group, latestGroups);
 				// Menus and command pickers can outlive a permission or state change.
 				var allowed = false;
 				for (item in TerminalContextActions.build(record, client.canReadTerminals(), client.canControlTerminals(),
-					client.terminalCatalogBusy(), function(_) {})) if (item.key == "terminal-" + action) allowed = item.enabled;
+					client.terminalCatalogBusy(), function(_) {}, latestArchived, latestInherited, client.canArchive()))
+					if (item.key == "terminal-" + action) allowed = item.enabled;
 				if (!allowed) return;
 				switch action {
 					case "open": app.terminalTabs.openCatalogTerminal(client, record);
@@ -526,13 +558,18 @@ class WorkbenchActions {
 					case "group": moveCatalogTerminalGroup(client, record);
 					case "stop": client.stopTerminal(record);
 					case "restart": client.restartTerminal(record);
+					case "archive":
+						client.renameTerminal(record, record.name, record.group, null, true);
+						app.terminalTabs.disposeCatalogTerminalViews(record);
+					case "unarchive":
+						client.renameTerminal(record, record.name, record.group, null, false);
 					case "close": app.terminalTabs.closeCatalogTerminal(client, record);
 					case "editor", "panel":
 						if (app.terminalTabs.openCatalogTerminal(client, record)) for (tab in app.host.allTerminalTabs())
 							if (TerminalTabs.matchesCatalogTerminal(tab, record)) { app.terminalTabs.placeTerminal(tab, action == "editor"); break; }
 				}
 				app.requestFrame();
-			});
+			}, archived, inherited, canArchive);
 	}
 	function renameCatalogTerminal(client:workspace.client.WorkspaceWorkbenchClient, record:workspace.service.WorkspaceTerminalProtocol.TerminalRecord):Void {
 		var catalog = client.terminalCatalog();
@@ -574,12 +611,15 @@ class WorkbenchActions {
 		}));
 		app.requestFrame();
 	}
-	/** Move to Group… choices: the workspace root, then every group, with `current` marked. */
+	/** Move to Group… choices: the workspace root, then every active (non-archived) group, with `current` marked. */
 	static function groupChoices(current:String, name:String, groups:Array<workspace.service.WorkspaceProtocol.WorkspaceGroup>):Array<commandview.CommandViewEntry> {
 		var root = workspace.service.WorkspaceProtocol.ROOT_GROUP;
 		var entries = [new commandview.CommandViewEntry("Workspace", current == root ? "Current group" : "Move " + name + " out of its group", root)];
-		for (group in groups) entries.push(new commandview.CommandViewEntry(group.name,
-			group.id == current ? "Current group" : "Move " + name + " here", group.id));
+		for (group in groups) {
+			if (workspace.service.WorkspaceArchive.isGroupArchived(group.id, groups)) continue;
+			entries.push(new commandview.CommandViewEntry(group.name,
+				group.id == current ? "Current group" : "Move " + name + " here", group.id));
+		}
 		return entries;
 	}
 }

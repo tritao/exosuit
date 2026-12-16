@@ -306,6 +306,10 @@ class AgentMain {
 			for (terminal in terminals.snapshot().terminals) if (terminal.group == group) return false;
 			return agents.groupIsEmpty(group);
 		};
+		service.onGroupChanged = function(allGroups) {
+			terminals.enforceArchived(allGroups);
+			agents.enforceArchived(allGroups);
+		};
 		var server = new WorkspaceRpcServer(service, clock, null, {workspace: "workspace", root: directories.root, instance: instance},
 			terminals, agents, files, scm);
 		var watch = new AgentIdentityWatch(Path.join([stateDirectory, "workspace.json"]), function() return identity);

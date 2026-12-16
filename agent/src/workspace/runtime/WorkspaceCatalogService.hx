@@ -5,6 +5,7 @@ import haxeon.rpc.RpcError;
 import std.wire.MessagePack;
 import workspace.service.WorkspaceAgentProtocol;
 import workspace.service.WorkspaceAgentProtocol.AgentRecord;
+import workspace.service.WorkspaceArchive;
 import workspace.service.WorkspaceCatalogProtocol;
 import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceProtocol.WorkspaceGroup;
@@ -294,14 +295,15 @@ class WorkspaceCatalogService {
 		}
 		for (terminal in terminals()) {
 			held.terminals.set(terminal.id, terminal);
-			var attention = terminalAttention(terminal);
+			var attention = WorkspaceArchive.isItemArchivedInMap(terminal.archived, terminal.group, held.groups) ? 0 : terminalAttention(terminal);
 			held.terminalAttention += attention;
 			if (note(2, terminal.id, MessagePack.encode(WorkspaceCatalogProtocol.terminal(terminal, attention)))) terminalsChanged = true;
 		}
 		for (session in sessions()) {
 			held.sessions.set(session.id, session);
 			var waiting = counts.get(session.id);
-			var attention = WorkspaceCatalogProtocol.sessionAttention(session, waiting == null ? 0 : waiting);
+			var attention = WorkspaceArchive.isItemArchivedInMap(session.archived, session.group, held.groups)
+				? 0 : WorkspaceCatalogProtocol.sessionAttention(session, waiting == null ? 0 : waiting);
 			held.sessionAttention += attention;
 			if (note(3, session.id, MessagePack.encode(WorkspaceCatalogProtocol.session(session, attention)))) sessionsChanged = true;
 		}
@@ -473,19 +475,22 @@ class WorkspaceCatalogService {
 				var cwd = group.cwd;
 				page.groups.push({
 					id: group.id, name: shrink(group.name, shrunk), cwd: cwd, revision: group.revision,
-					parent: group.parent, order: group.order
+					parent: group.parent, order: group.order, archived: WorkspaceProtocol.archivedFlag(group.archived)
 				});
 			case 2:
 				var terminal = records.terminals.get(id);
 				if (terminal == null) return false;
-				var item = WorkspaceCatalogProtocol.terminal(terminal, terminalAttention(terminal));
+				var attention = WorkspaceArchive.isItemArchivedInMap(terminal.archived, terminal.group, records.groups) ? 0 : terminalAttention(terminal);
+				var item = WorkspaceCatalogProtocol.terminal(terminal, attention);
 				item.name = shrink(item.name, shrunk);
 				page.terminals.push(item);
 			default:
 				var session = records.sessions.get(id);
 				if (session == null) return false;
 				var waiting = records.requests.get(id);
-				var item = WorkspaceCatalogProtocol.session(session, WorkspaceCatalogProtocol.sessionAttention(session, waiting == null ? 0 : waiting));
+				var attention = WorkspaceArchive.isItemArchivedInMap(session.archived, session.group, records.groups)
+					? 0 : WorkspaceCatalogProtocol.sessionAttention(session, waiting == null ? 0 : waiting);
+				var item = WorkspaceCatalogProtocol.session(session, attention);
 				item.name = shrink(item.name, shrunk);
 				page.sessions.push(item);
 		}

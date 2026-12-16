@@ -1494,6 +1494,12 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			host.getNotifications().publish(message, feedback.NotificationKind.Error, "workbench");
 			requestFrame();
 		};
+		workbenchPanel.onNotice = function(message) {
+			host.getNotifications().publish(message, feedback.NotificationKind.Information, "workbench");
+			requestFrame();
+		};
+		workbenchPanel.onTerminalArchived = terminalTabs.disposeCatalogTerminalViews;
+		workbenchPanel.onGroupArchived = workbenchActions.closeTabsForArchivedGroup;
 		workbenchPanel.closeTerminal = terminalTabs.closeCatalogTerminal;
 		// A switch made from a tree row leaves the keyboard on the row, whatever the context's saved focus was.
 		workbenchPanel.focusRoot = function() { host.keepFocusOnSwitch = true; application.activeContext.useWorkspace(); host.keepFocusOnSwitch = false; requestFrame(); };
@@ -2063,6 +2069,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				requestFrame();
 			}
 			contexts.leaveMissingGroup();
+			terminalTabs.closeArchivedTerminals();
+			agentTabs.closeArchivedAgents();
 		}
 	}
 

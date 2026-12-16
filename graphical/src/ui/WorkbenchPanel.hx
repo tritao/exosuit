@@ -27,8 +27,15 @@ import ui.WorkbenchOrder;
 import ui.WorkbenchRows.WorkbenchRowSource;
 import workspace.client.WorkspaceWorkbenchClient;
 import workspace.service.WorkspaceAgentProtocol;
+import workspace.service.WorkspaceArchive;
 import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceTerminalProtocol;
+
+private enum BatchOp {
+	Remove;
+	Move(target:String);
+	Archive(archived:Bool);
+}
 
 /**
 	Groups and sessions own the sidebar; secondary actions live in contextual surfaces.
@@ -63,6 +70,14 @@ class WorkbenchPanel implements View {
 	public final model = new WorkbenchTreeModel();
 	public final tree:TreeView;
 	public var onError:Null<String->Void>;
+	/** Informational notice (e.g. clicking an archived row); falls back to `onError` when unset. */
+	public var onNotice:Null<String->Void>;
+	/** Disposes open views of a terminal when archived from Workbench; set by the app. */
+	public var onTerminalArchived:Null<TerminalRecord->Void>;
+	/** Disposes open terminal and agent views of a group and its descendants when archived; set by the app. */
+	public var onGroupArchived:Null<(WorkspaceWorkbenchClient, String)->Void>;
+	/** Per-window toggle controlling whether archived groups, terminals and sessions are shown. Defaults to hidden. */
+	public var showArchived(default, null):Bool = false;
 	/** Makes the group the window's context (a click or Enter on its row); set by the app, which owns the context. */
 	public var focusGroup:Null<String->Void>;
 	/** Makes the open workspace's root the window's context (a click or Enter on its row). */
@@ -83,7 +98,7 @@ class WorkbenchPanel implements View {
 	// Selection actions run one step at a time, in one workspace: the service drops a mutation while another is in flight.
 	var batchWorkspace = "";
 	var batchKeys:Array<String> = [];
-	var batchTarget:Null<String>;
+	var batchOp:BatchOp = BatchOp.Remove;
 	var batchPlan:Array<PlaceStep> = [];
 	// A drag in progress, seen from the panel's capture handlers: where the pointer is, and whether it left the press.
 	var dragSource:Null<String>;
@@ -236,6 +251,34 @@ class WorkbenchPanel implements View {
 		else if (id == model.openWorkspace) action();
 	}
 
+	/** Toggles visibility of archived groups, terminals and sessions in this window. */
+	public function toggleShowArchived():Void {
+		setShowArchived(!showArchived);
+	}
+
+	/** Sets visibility of archived rows in this window and rebuilds immediately. */
+	public function setShowArchived(value:Bool):Void {
+		if (showArchived == value) return;
+		showArchived = value;
+		refreshModel = true;
+		requestFrame();
+	}
+
+	function reportNotice(message:String):Void {
+		var handler = onNotice;
+		if (handler != null) handler(message);
+		else reportError(message);
+	}
+
+	function archivedRowName(key:String, row:WorkbenchRowKey, rows:WorkbenchRows):String {
+		if (row.kind == WorkbenchRowKind.Group) {
+			var g = rows.groups.get(row.id);
+			return g != null ? g.name : row.id;
+		}
+		var lbl = rows.label(key);
+		return lbl != null ? lbl.name : row.id;
+	}
+
 	/** Opens the row (a click, Enter or a double click); false for a row that opens nothing. */
 	function openRow(key:String):Bool {
 		clearPendingSelection();
@@ -259,6 +302,13 @@ class WorkbenchPanel implements View {
 		}
 		var row = WorkbenchRowKey.parse(key);
 		if (row == null) return false;
+		var shownRows = model.rows(row.workspace);
+		if (shownRows != null && shownRows.isArchived(key)) {
+			WorkbenchTreeSafe.select(tree, key);
+			reportNotice(archivedRowName(key, row, shownRows) + " is archived — unarchive it to run");
+			requestFrame();
+			return true;
+		}
 		// A group is entered, and a session or terminal opened, in its workspace: the window goes there. It can get there
 		// at once, before the tree's model follows, so the action opens the row without asking where the window is again.
 		if (row.workspace != model.openWorkspace) goThere(row.workspace, function() openInWorkspace(key, row), row.kind == WorkbenchRowKind.Agent);
@@ -478,25 +528,51 @@ class WorkbenchPanel implements View {
 		var act = actions, entry = model.workspaces.get(row.workspace);
 		if (act == null || entry == null) return;
 		var agents = row.kind == WorkbenchRowKind.Agent, id = row.workspace;
+		var rows = model.rows(id);
+		var archived = rows != null && rows.isArchived(key);
 		var deferred = function(item:String, label:String, separator:Bool = false)
 			return new MenuItem(item, label, function() inWorkspace(id, function(_) runItem(key, item, label), agents), true, null, separator);
 		var items:Array<MenuItem> = switch row.kind {
 			case WorkbenchRowKind.Group:
-				var made = createItems(id, row.id, event);
-				made.push(deferred("rename-group", "Rename Group", true));
-				made.push(deferred("group-directory", "Change Working Directory…"));
-				made.push(deferred("group-parent", "Move to Group…", true));
-				made.push(deferred("group-order", "Change Sort Order…"));
-				var group = row.id;
-				if (act.manages()) made.push(new MenuItem("group-new-window", "Open in New Window", function() act.openInNewWindow(entry, group), true, null, true));
+				var inherited = rows != null && rows.isGroupInheritedArchived(row.id);
+				var made = archived ? [] : createItems(id, row.id, event);
+				made.push(deferred("rename-group", "Rename Group", !archived));
+				if (!archived) {
+					made.push(deferred("group-directory", "Change Working Directory…"));
+					made.push(deferred("group-parent", "Move to Group…", true));
+					made.push(deferred("group-order", "Change Sort Order…"));
+					var group = row.id;
+					if (act.manages()) made.push(new MenuItem("group-new-window", "Open in New Window", function() act.openInNewWindow(entry, group), true, null, true));
+				}
+				if (inherited) made.push(new MenuItem("group-archived-inherited", "Archived with group", null, false, null, true));
+				else if (archived) made.push(deferred("group-unarchive", "Unarchive Group", true));
+				else made.push(deferred("group-archive", "Archive Group", true));
 				made.push(deferred("group-remove", "Remove Group", true));
 				made;
 			case WorkbenchRowKind.Agent:
-				[new MenuItem("open-codex", "Open agent session", function() openRow(key)), deferred("rename-agent", "Rename session…"),
-					deferred("move-agent", "Move to Group…"), deferred("delete-codex-leaf", "Remove from Workbench")];
+				var parentGroup = rows == null ? null : rows.itemGroup(WorkbenchRowKind.Agent, row.id);
+				var inherited = rows != null && rows.isItemInheritedArchived(parentGroup);
+				var list:Array<MenuItem> = [];
+				if (!archived) list.push(new MenuItem("open-codex", "Open agent session", function() openRow(key)));
+				list.push(deferred("rename-agent", "Rename session…"));
+				if (!archived) list.push(deferred("move-agent", "Move to Group…"));
+				if (inherited) list.push(new MenuItem("agent-archived-inherited", "Archived with group", null, false, null, true));
+				else if (archived) list.push(deferred("unarchive-agent", "Unarchive Session", true));
+				else list.push(deferred("archive-agent", "Archive Session", true));
+				list.push(deferred("delete-codex-leaf", "Remove from Workbench", true));
+				list;
 			case WorkbenchRowKind.Terminal:
-				[deferred("terminal-open", "Open Terminal"), deferred("terminal-rename", "Rename Terminal…"),
-					deferred("terminal-group", "Move to Group…"), deferred("terminal-close", "Close Terminal", true)];
+				var parentGroup = rows == null ? null : rows.itemGroup(WorkbenchRowKind.Terminal, row.id);
+				var inherited = rows != null && rows.isItemInheritedArchived(parentGroup);
+				var list:Array<MenuItem> = [];
+				if (!archived) list.push(deferred("terminal-open", "Open Terminal"));
+				list.push(deferred("terminal-rename", "Rename Terminal…"));
+				if (!archived) list.push(deferred("terminal-group", "Move to Group…"));
+				if (inherited) list.push(new MenuItem("terminal-archived-inherited", "Archived with group", null, false, null, true));
+				else if (archived) list.push(deferred("terminal-unarchive", "Unarchive Terminal", true));
+				else list.push(deferred("terminal-archive", "Archive Terminal", true));
+				list.push(deferred("terminal-close", "Close Terminal", true));
+				list;
 		};
 		showMenu(items, event, function() return model.workspaces.exists(id));
 	}
@@ -520,7 +596,7 @@ class WorkbenchPanel implements View {
 		var row = WorkbenchRowKey.parse(key);
 		if (row == null || draft != null || agentDraft != null || pending) return false;
 		var rows = liveRows(row.workspace), known = clientOf(row.workspace);
-		if (rows == null || known == null || known.terminalCatalogBusy()) return false;
+		if (rows == null || known == null || known.terminalCatalogBusy() || rows.isArchived(key)) return false;
 		return switch row.kind {
 			case WorkbenchRowKind.Group: known.canEditGroups() && rows.groups.exists(row.id);
 			case WorkbenchRowKind.Terminal: known.canControlTerminals() && rows.terminals.exists(row.id);
@@ -552,7 +628,7 @@ class WorkbenchPanel implements View {
 		var keys = tree.isSelected(source) ? outermost(tree.selectedKeys()).filter(function(key) return key != target) : [source];
 		var movable = keys.filter(function(key) return canDropNode(key, target));
 		reportSkipped(keys.length - movable.length);
-		if (movable.length > 1) startBatch(movable, target);
+		if (movable.length > 1) startBatch(movable, BatchOp.Move(target));
 		else if (movable.length == 1) moveNode(movable[0], target);
 		tree.setExpanded(target, true);
 		requestFrame();
@@ -737,18 +813,76 @@ class WorkbenchPanel implements View {
 		for (terminal in catalog.terminals) if (terminal.id == row.id) { close(known, terminal); return; }
 	}
 
+	/** Selected groups, terminals and agent sessions eligible to archive (`archive=true`) or unarchive (`archive=false`). */
+	function archivableKeys(keys:Array<String>, archive:Bool):Array<String> {
+		var workspace:Null<String> = null;
+		var eligible = keys.filter(function(key) {
+			var row = WorkbenchRowKey.parse(key);
+			if (row == null || (workspace != null && row.workspace != workspace)) return false;
+			var known = clientOf(row.workspace), rows = liveRows(row.workspace);
+			if (known == null || rows == null || !known.canArchive()) return false;
+			var ok = switch row.kind {
+				case WorkbenchRowKind.Group:
+					var g = rows.groups.get(row.id);
+					g != null && known.canEditGroups() && (archive ? !rows.isArchived(key) : g.archived == true && !rows.isGroupInheritedArchived(row.id));
+				case WorkbenchRowKind.Terminal:
+					var t = rows.terminals.get(row.id);
+					t != null && known.canControlTerminals() && (archive ? !rows.isArchived(key) : t.archived == true && !rows.isItemInheritedArchived(t.group));
+				case WorkbenchRowKind.Agent:
+					var a = rows.agents.get(row.id);
+					a != null && known.agentService().canControlAgents() && (archive ? !rows.isArchived(key) : a.archived == true && !rows.isItemInheritedArchived(a.group));
+			};
+			if (ok) workspace = row.workspace;
+			return ok;
+		});
+		return archive ? outermost(eligible) : eligible;
+	}
+
+	function archiveNode(key:String, archived:Bool):Void {
+		var row = WorkbenchRowKey.parse(key);
+		if (row == null) return;
+		var known = clientOf(row.workspace), catalog = known == null ? null : known.terminalCatalog();
+		if (known == null || catalog == null || !known.canArchive()) return;
+		switch row.kind {
+			case WorkbenchRowKind.Group:
+				if (!known.canEditGroups()) return;
+				for (group in catalog.groups) if (group.id == row.id) {
+					known.changeGroup(catalog.instance, group, group.name, group.parent, group.cwd, WorkspaceProtocol.order(group.order), false, null, archived);
+					if (archived && onGroupArchived != null) onGroupArchived(known, group.id);
+					return;
+				}
+			case WorkbenchRowKind.Terminal:
+				if (!known.canControlTerminals()) return;
+				for (terminal in catalog.terminals) if (terminal.id == row.id) {
+					known.renameTerminal(terminal, terminal.name, terminal.group, null, archived);
+					if (archived && onTerminalArchived != null) onTerminalArchived(terminal);
+					return;
+				}
+			case WorkbenchRowKind.Agent:
+				var service = known.agentService(), agents = service.agents();
+				if (agents == null || !service.canControlAgents()) return;
+				for (agent in agents.records) if (agent.id == row.id) {
+					service.agentAction(row.id, archived ? "archive" : "unarchive", "", null, null, null, function() {
+						if (archived) closeAgentTab(row.id, agent.workspaceRoot);
+						requestFrame();
+					});
+					return;
+				}
+		}
+	}
+
 	/** Whether no selection action runs and the batch's workspace (the open one when none ran) is not busy. */
 	function batchIdle():Bool {
 		var known = clientOf(batchKeys.length > 0 || batchPlan.length > 0 ? batchWorkspace : model.openWorkspace);
 		return batchKeys.length == 0 && batchPlan.length == 0 && (known == null || !known.terminalCatalogBusy() && !known.agentService().agentBusy());
 	}
 
-	/** Removes (null target) or moves rows of one workspace in order, each against the catalog current at its turn. */
-	function startBatch(keys:Array<String>, target:Null<String>):Void {
+	/** Runs a batch of remove, move or archive/unarchive steps in one workspace, each against the catalog current at its turn. */
+	function startBatch(keys:Array<String>, op:BatchOp):Void {
 		var workspace = keys.length == 0 ? null : model.workspaceOfRow(keys[0]);
 		var known = clientOf(workspace), catalog = known == null ? null : known.terminalCatalog();
 		if (workspace == null || known == null || catalog == null || batchKeys.length > 0) return;
-		batchWorkspace = workspace; batchKeys = keys.copy(); batchTarget = target; batchOwner = catalog.instance;
+		batchWorkspace = workspace; batchKeys = keys.copy(); batchOp = op; batchOwner = catalog.instance;
 		batchTerminalError = known.terminalCatalogError(); batchAgentError = known.agentService().agentError();
 		runBatch();
 	}
@@ -770,8 +904,12 @@ class WorkbenchPanel implements View {
 			requestFrame();
 			return;
 		}
-		var key = batchKeys.shift() ?? throw "No selected row", target = batchTarget;
-		if (target == null) removeNode(key); else moveNode(key, target);
+		var key = batchKeys.shift() ?? throw "No selected row";
+		switch batchOp {
+			case Remove: removeNode(key);
+			case Move(target): moveNode(key, target);
+			case Archive(archived): archiveNode(key, archived);
+		}
 		requestFrame();
 	}
 
@@ -787,13 +925,20 @@ class WorkbenchPanel implements View {
 	}
 
 	function selectionMenu(keys:Array<String>, event:UiEvent):Void {
+		var toArchive = archivableKeys(keys, true);
+		var toUnarchive = archivableKeys(keys, false);
 		var removable = removableKeys(keys);
-		var known = clientOf(removable.length == 0 ? null : model.workspaceOfRow(removable[0]));
+		var sampleKey = toArchive.length > 0 ? toArchive[0] : toUnarchive.length > 0 ? toUnarchive[0] : removable.length > 0 ? removable[0] : null;
+		var known = clientOf(sampleKey == null ? null : model.workspaceOfRow(sampleKey));
 		var catalog = known == null ? null : known.terminalCatalog();
 		var owner = catalog == null ? "" : catalog.instance;
 		var items = [new MenuItem("selection-count", keys.length + " items selected", null, false)];
+		if (toArchive.length > 0)
+			items.push(new MenuItem("archive-selection", "Archive " + plural(toArchive.length, "Item"), function() startBatch(toArchive, BatchOp.Archive(true)), batchIdle(), null, true));
+		if (toUnarchive.length > 0)
+			items.push(new MenuItem("unarchive-selection", "Unarchive " + plural(toUnarchive.length, "Item"), function() startBatch(toUnarchive, BatchOp.Archive(false)), batchIdle(), null, toArchive.length == 0));
 		if (removable.length > 0)
-			items.push(new MenuItem("close-selection", closeSelectionLabel(keys, removable), function() startBatch(removable, null), batchIdle()));
+			items.push(new MenuItem("close-selection", closeSelectionLabel(keys, removable), function() startBatch(removable, BatchOp.Remove), batchIdle(), null, true));
 		showMenu(items, event, function() {
 			var current = known == null ? null : known.terminalCatalog();
 			return known == null || current != null && current.instance == owner;
@@ -884,7 +1029,9 @@ class WorkbenchPanel implements View {
 			var agent = rows.agents.get(agentId), row = key;
 			if (agent == null) return [];
 			var service = known.agentService();
-			items.push(new MenuItem("open-codex", "Open agent session", function() openRow(row)));
+			var archived = rows.isArchived(row);
+			var inherited = rows.isItemInheritedArchived(agent.group);
+			if (!archived) items.push(new MenuItem("open-codex", "Open agent session", function() openRow(row)));
 			var nativeName = canRenameNative(known, agent.id);
 			var canRename = service.canControlAgents() && !service.agentBusy() && !pending && !agentPending;
 			items.push(new MenuItem("rename-agent", nativeName ? "Rename session…" : "Rename in Workbench…",
@@ -892,36 +1039,51 @@ class WorkbenchPanel implements View {
 			if (nativeName) items.push(new MenuItem("rename-agent-label", "Rename in Workbench…",
 				function() beginAgentRename(row, false), canRename));
 			var move = moveAgent;
-			if (move != null && service.canControlAgents())
+			if (!archived && move != null && service.canControlAgents())
 				items.push(new MenuItem("move-agent", "Move to Group…", function() { move(known, agent); }, !service.agentBusy()));
+			if (service.canControlAgents() && known.canArchive()) {
+				if (inherited) items.push(new MenuItem("agent-archived-inherited", "Archived with group", null, false, null, true));
+				else if (archived) items.push(new MenuItem("unarchive-agent", "Unarchive Session", function() archiveNode(row, false), !service.agentBusy(), null, true));
+				else items.push(new MenuItem("archive-agent", "Archive Session", function() archiveNode(row, true), !service.agentBusy(), null, true));
+			}
 			if (service.canControlAgents() && agentCanBeRemoved(agent))
-				items.push(new MenuItem("delete-codex-leaf", "Remove from Workbench", function() removeAgent(row), !service.agentBusy()));
+				items.push(new MenuItem("delete-codex-leaf", "Remove from Workbench", function() removeAgent(row), !service.agentBusy(), null, true));
 			return items;
 		}
-		// Without a group (no row selected), they create at the workspace root.
-		for (item in createItems(id, group == null ? WorkspaceProtocol.ROOT_GROUP : group.id, event)) items.push(item);
+		var groupArchived = group != null && rows.isGroupArchived(group.id);
+		var groupInherited = group != null && rows.isGroupInheritedArchived(group.id);
+		// Without a group (no row selected), they create at the workspace root. Archived groups cannot create items.
+		if (!groupArchived)
+			for (item in createItems(id, group == null ? WorkspaceProtocol.ROOT_GROUP : group.id, event)) items.push(item);
 		if (known.canEditGroups()) {
 			if (group != null) {
-				items.push(new MenuItem("rename-group", "Rename Group", function() beginGroup(id, group, false), editable && !pending, null, true));
-				items.push(new MenuItem("group-directory", "Change Working Directory…", function() edit(known, group, "directory"), editable));
-				if (GroupContextActions.canInherit(group))
-					items.push(new MenuItem("group-inherit", "Use Inherited Working Directory", function() edit(known, group, "inherit"), editable));
-				var moveSeparator = true;
-				if (catalog != null && GroupContextActions.canMove(group, catalog.groups)) {
-					items.push(new MenuItem("group-parent", "Move to Group…", function() edit(known, group, "parent"), editable, null, true));
-					moveSeparator = false;
+				items.push(new MenuItem("rename-group", "Rename Group", function() beginGroup(id, group, false), editable && !pending, null, !groupArchived));
+				if (!groupArchived) {
+					items.push(new MenuItem("group-directory", "Change Working Directory…", function() edit(known, group, "directory"), editable));
+					if (GroupContextActions.canInherit(group))
+						items.push(new MenuItem("group-inherit", "Use Inherited Working Directory", function() edit(known, group, "inherit"), editable));
+					var moveSeparator = true;
+					if (catalog != null && GroupContextActions.canMove(group, catalog.groups)) {
+						items.push(new MenuItem("group-parent", "Move to Group…", function() edit(known, group, "parent"), editable, null, true));
+						moveSeparator = false;
+					}
+					items.push(new MenuItem("group-order", "Change Sort Order…", function() edit(known, group, "order"), editable, null, moveSeparator));
 				}
-				items.push(new MenuItem("group-order", "Change Sort Order…", function() edit(known, group, "order"), editable, null, moveSeparator));
 			}
 		}
-		if (cwd != null && group != null)
+		if (!groupArchived && cwd != null && group != null)
 			items.push(new MenuItem("open-folder", "Open folder", function() openRow(WorkbenchRowKey.group(id, group.id)), true, null, true));
 		var owner = model.workspaces.get(id), act = actions;
-		if (group != null && owner != null && act != null)
+		if (!groupArchived && group != null && owner != null && act != null)
 			items.push(new MenuItem("group-new-window", "Open in New Window", function() act.openInNewWindow(owner, group.id), true));
-		if (group != null && cwd != null && known.agentService().canControlAgents()) {
+		if (!groupArchived && group != null && cwd != null && known.agentService().canControlAgents()) {
 			var folder = cwd;
 			items.push(new MenuItem("attach-codex", "Attach existing Codex thread…", function() attach(known, group, folder)));
+		}
+		if (group != null && known.canEditGroups() && known.canArchive()) {
+			if (groupInherited) items.push(new MenuItem("group-archived-inherited", "Archived with group", null, false, null, true));
+			else if (groupArchived) items.push(new MenuItem("group-unarchive", "Unarchive Group", function() edit(known, group, "unarchive"), editable, null, true));
+			else items.push(new MenuItem("group-archive", "Archive Group", function() edit(known, group, "archive"), editable, null, true));
 		}
 		// Shown whenever the service can remove groups; disabled, with the reason, while this one still has contents.
 		var removal = group == null ? GroupRemoval.NotPermitted : GroupContextActions.removal(group, known);
@@ -1131,10 +1293,10 @@ class WorkbenchPanel implements View {
 		requestFrame();
 	}
 
-	function toolbarButton(label:String, icon:IconName, action:Null<Void->Void>, key:String, enabled:Bool, ?onClickEvent:UiEvent->Void):Button {
+	function toolbarButton(label:String, icon:IconName, action:Null<Void->Void>, key:String, enabled:Bool, ?onClickEvent:UiEvent->Void, selected:Bool = false):Button {
 		var style = new LayoutStyle(); style.width = LayoutAxis.fixed(24); style.height = LayoutAxis.fixed(24);
 		style.padding = new Insets(4, 4, 4, 4);
-		return new Button("", style, action, key, enabled, ButtonVariant.Navigation, false, ["chrome-action"], icon,
+		return new Button("", style, action, key, enabled, ButtonVariant.Navigation, selected, ["chrome-action"], icon,
 			null, null, null, null, null, null, label, onClickEvent);
 	}
 
@@ -1185,6 +1347,7 @@ class WorkbenchPanel implements View {
 		// The open workspace's rows follow at once; the other workspaces' changes alone can wait a moment.
 		var open = view.openWorkspace == null ? null : sources.get(view.openWorkspace);
 		var nextStructure = view.revision + "\n" + view.openWorkspace + "\n" + expandRevision + "\n" + model.openFailure
+			+ "\n" + (showArchived ? "1" : "0")
 			+ "\n" + (open == null ? "" : open.revision + ":" + (open.terminals != null) + ":" + (open.snapshot == null ? -1 : open.snapshot.revision));
 		var nextMachineKey = nextStructure + "\n" + view.watchRevision;
 		var now = Sys.time();
@@ -1193,7 +1356,7 @@ class WorkbenchPanel implements View {
 		if (refreshModel || due) {
 			refreshModel = false; throttle.took(nextStructure, nextMachineKey, now);
 			model.expandedRows = expandedWorkspaces;
-			model.update(view, sources, creating ? draft : null, draftWorkspace);
+			model.update(view, sources, creating ? draft : null, draftWorkspace, showArchived);
 			followOpenWorkspace();
 		}
 		applyPendingReveal();
@@ -1222,27 +1385,34 @@ class WorkbenchPanel implements View {
 		if (workspace == null) workspace = model.openWorkspace;
 		var id = workspace, here = workspace == model.openWorkspace, known = clientOf(workspace);
 		var selected = groupFor(selectedKey), into = createTarget(selectedKey);
+		var shownRows = model.rows(workspace);
+		var targetArchived = (selectedKey != null && shownRows != null && shownRows.isArchived(selectedKey))
+			|| (shownRows != null && shownRows.isGroupArchived(into));
 		var terminal = toolbarButton("New terminal", IconName.Terminal, function() make(id, into, true), "workbench-new-terminal",
-			known == null ? !here && id != null : known.canCreateGroupedTerminals() && !known.terminalCatalogBusy());
+			!targetArchived && (known == null ? !here && id != null : known.canCreateGroupedTerminals() && !known.terminalCatalogBusy()));
 		var provider = defaultProvider(), agentLabel = "New " + WorkbenchActions.providerLabel(provider) + " session";
 		var agent = toolbarButton(agentLabel, IconName.Plus, function() make(id, into, false, provider), "workbench-new-agent",
-			here ? canCreateAgent() : id != null);
+			!targetArchived && (here ? canCreateAgent() : id != null));
 		var selectedAgentId = WorkbenchRowKey.idOf(selectedKey, WorkbenchRowKind.Agent), rows = liveRows(workspace);
 		var selectedAgent = selectedAgentId == null || rows == null ? null : rows.agents.get(selectedAgentId);
 		var selection = tree.selectedKeys();
 		var multiple = selection.length > 1;
 		var removable = multiple ? removableKeys(selection) : [];
 		var removeSelected = function() {
-			if (multiple) startBatch(removable, null);
+			if (multiple) startBatch(removable, BatchOp.Remove);
 			else if (selectedAgent != null && selectedKey != null) removeAgent(selectedKey);
 		};
 		var deleteAgent = toolbarButton("Remove selected leaf from Workbench", IconName.Trash, removeSelected, "workbench-delete-codex",
 			multiple ? removable.length > 0 && batchIdle()
 			: known != null && agentCanBeRemoved(selectedAgent) && known.agentService().canControlAgents() && !known.agentService().agentBusy());
+		var archivedLabel = showArchived ? "Hide archived" : "Show archived";
+		var archivedToggle = toolbarButton(archivedLabel, IconName.Cube, toggleShowArchived, "workbench-toggle-archived", true, null, showArchived);
 		var overflow:Array<MenuItem> = [];
 		if (availableWidth < 260 && (selectedAgent != null || multiple))
 			overflow.push(new MenuItem("delete-selected-agent", multiple ? closeSelectionLabel(selection, removable) : "Remove from Workbench",
 				removeSelected, deleteAgent.enabled));
+		if (availableWidth < 195)
+			overflow.push(new MenuItem("toggle-show-archived", showArchived ? "Hide Archived" : "Show Archived", toggleShowArchived, true, null, true));
 		var more = toolbarButton("Workbench actions", IconName.ChevronDown, null, "workbench-actions", true, function(event) {
 			if (liveRows(id) != null) menu(id, selected, event, null, overflow);
 		});
@@ -1259,11 +1429,14 @@ class WorkbenchPanel implements View {
 			function() return new Rect(0, 0, context.viewportWidth, context.viewportHeight), delay, Below, hover, visibleTooltip.value == key);
 		var actions:Array<KeyedView> = [];
 		if (availableWidth >= 170) actions.push(new KeyedView("terminal", tip("new-terminal-tip", terminal, known == null ? "New terminal"
+				: targetArchived ? "Unarchive group or item before creating a terminal"
 				: !known.canReadTerminals() ? "Connect to a workspace with terminal read permission"
 				: !known.canControlTerminals() ? "Terminal creation requires terminal control permission"
 				: !known.canCreateGroupedTerminals() ? "This workspace does not support grouped terminals" : "New terminal")));
-		if (availableWidth >= 210) actions.push(new KeyedView("agent", tip("new-agent-tip", agent, agentLabel)));
+		if (availableWidth >= 210) actions.push(new KeyedView("agent", tip("new-agent-tip", agent,
+			targetArchived ? "Unarchive group or item before creating an agent session" : agentLabel)));
 		if (availableWidth >= 260) actions.push(new KeyedView("delete-agent", tip("delete-agent-tip", deleteAgent, "Remove from Workbench")));
+		if (availableWidth >= 195) actions.push(new KeyedView("archived", tip("toggle-archived-tip", archivedToggle, archivedLabel)));
 		actions.push(new KeyedView("more", tip("workbench-actions-tip", more, "Actions")));
 		return new Row("workbench-header-actions", actions, toolbarStyle).build(context);
 	}

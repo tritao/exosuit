@@ -44,6 +44,7 @@ class TerminalRpcTestMain {
     WorkspaceLinksTests.run(runtime);
     TerminalCloseServiceTests.run(root);
     WorkspaceGroupTests.run(root);
+    WorkspaceArchiveTests.run(root);
     WorkspaceFileTests.run(root);
   }
   static function main():Void {

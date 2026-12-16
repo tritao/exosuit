@@ -118,6 +118,7 @@ class WorkbenchTreeTestMain {
 		ordering();
 		everyWorkspace();
 		cyclicGroups();
+		archiveProjection();
 		projection();
 		catalogThrottle();
 		emptyAndLoading();
@@ -447,6 +448,77 @@ class WorkbenchTreeTestMain {
 	}
 
 	/** Through a real TreeView: the open workspace is expanded with its groups; the others are collapsed but expandable. */
+	static function archiveProjection():Void {
+		var root = "C:/work/resume";
+		var termCatalog:TerminalCatalog = {
+			instance: "i", next: null, workspaceRoot: root,
+			groups: [
+				{id: "active", name: "Active", cwd: root, revision: 1, parent: null, order: 0},
+				{id: "old", name: "11-16-26", cwd: root, revision: 1, parent: null, order: 1024, archived: true},
+				{id: "old-child", name: "Sub", cwd: null, revision: 1, parent: "old", order: 0}
+			],
+			terminals: [
+				{id: "t-act", name: "Shell", group: "active", cwd: root, instance: "i", state: "running", exitCode: 0, available: true, revision: Int64.ofInt(1), order: 0},
+				{id: "t-arch", name: "Old Shell", group: "active", cwd: root, instance: "i", state: "exited", exitCode: 0, available: true, revision: Int64.ofInt(1), order: 2048, archived: true},
+				{id: "t-sub", name: "Sub Shell", group: "old-child", cwd: root, instance: "i", state: "exited", exitCode: 0, available: true, revision: Int64.ofInt(1), order: 0}
+			]
+		};
+		var agentCatalog:AgentCatalog = {
+			instance: "i", root: root, status: "ready", next: null,
+			records: [
+				{id: "a-sub", name: "Old Agent", group: "old-child", cwd: root, thread: "", state: "disconnected", turn: null, workspaceRoot: root}
+			]
+		};
+		var source = lists(termCatalog, agentCatalog);
+		var model = new WorkbenchTreeModel();
+		model.update(view(machineWorkspaces, "resume"), ["resume" => source], null, null, false);
+		var topKeys = children(model, "w:resume");
+		// Archived parent "old", its child group "old-child", and its descendants must NOT orphan onto top.
+		require(topKeys.join(",") == "g:resume|active", "Hidden archived children orphaned onto top: " + topKeys);
+		var activeKids = children(model, "g:resume|active");
+		require(activeKids.join(",") == "t:resume|t-act", "Directly archived terminal was not hidden: " + activeKids);
+		// nextOrder must stay aware of hidden archived siblings so new items never collide.
+		var openRows = model.open();
+		require(openRows != null && openRows.nextOrder(null) >= 2048, "nextOrder at root collided with hidden archived group: " + (openRows == null ? -1 : openRows.nextOrder(null)));
+		require(openRows.nextOrder("active") >= 3072, "nextOrder in group collided with hidden archived terminal: " + openRows.nextOrder("active"));
+
+		// Show archived: archived groups and items appear with archived markers, and AgentScope excludes archived groups.
+		model.update(view(machineWorkspaces, "resume"), ["resume" => source], null, null, true);
+		require(children(model, "w:resume").join(",") == "g:resume|active,g:resume|old", "Show archived did not reveal archived group: " + children(model, "w:resume"));
+		require(children(model, "g:resume|old").join(",") == "g:resume|old-child", "Show archived did not reveal child of archived group");
+		require(children(model, "g:resume|old-child").join(",") == "t:resume|t-sub,a:resume|a-sub", "Show archived did not reveal items inside archived group");
+		var rowsShown = model.open();
+		require(rowsShown != null && rowsShown.isArchived("g:resume|old") && rowsShown.isArchived("g:resume|old-child")
+			&& rowsShown.isArchived("t:resume|t-sub") && rowsShown.isArchived("a:resume|a-sub")
+			&& rowsShown.isArchived("t:resume|t-arch") && !rowsShown.isArchived("g:resume|active"),
+			"Effective archive flags on WorkbenchRows mismatch");
+		var scope = AgentScope.resolve(model, "g:resume|old", null);
+		require(scope != null && scope.groupId == "active", "AgentScope selected archived group instead of falling back to active: " + (scope == null ? "null" : scope.groupId));
+
+		// All items archived while hidden shows NOTE_ALL_ARCHIVED ("All items archived"), distinct from NOTE_EMPTY.
+		var allArchived:TerminalCatalog = {
+			instance: "i", next: null, workspaceRoot: root,
+			groups: [{id: "only", name: "Only", cwd: root, revision: 1, parent: null, order: 0, archived: true}],
+			terminals: []
+		};
+		model.update(view(machineWorkspaces, "resume"), ["resume" => lists(allArchived)], null, null, false);
+		require(children(model, "w:resume").join(",") == WorkbenchRowKey.note(WorkbenchRowKey.NOTE_ALL_ARCHIVED, "resume"),
+			"All-archived workspace did not emit NOTE_ALL_ARCHIVED: " + children(model, "w:resume"));
+		var fonts = haxeon.ui.FontCollection.create();
+		fonts.add(testing.TestFonts.sans());
+		var ctx = new UiContext(null, fonts);
+		var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.grow();
+		var tree = new TreeView("arch-tree", model, style, hasChildrenHint: model.expandable);
+		var r:RenderNode = null;
+		for (_ in 0...2) r = ctx.submit(tree, new haxeon.ui.LayoutFrame(320, 400));
+		var foundNote = false;
+		r.walk(function(node) {
+			if (node.semantics != null && node.semantics.label != null && node.semantics.label.indexOf("All items archived") >= 0) foundNote = true;
+		});
+		require(foundNote, "All items archived note text missing from rendered tree");
+		ctx.dispose(); fonts.dispose();
+	}
+
 	static function rendered():Void {
 		var model = new WorkbenchTreeModel();
 		var resume = lists(catalog("C:/work/resume"), agents("C:/work/resume"));

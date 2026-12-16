@@ -108,7 +108,7 @@ class EditorControl {
 			var result:Null<Dynamic> = null;
 			try result = item.ready() catch (error:Dynamic) {
 				waiting.splice(index, 1);
-				item.answer(null, ControlError.internal(Std.string(error)));
+				item.answer(null, Std.isOfType(error, ControlError) ? cast error : ControlError.internal(Std.string(error)));
 				continue;
 			}
 			if (result != null) {
@@ -290,10 +290,16 @@ class EditorControl {
 				var open = [for (tab in app.host.allTerminalTabs()) if (!tab.disposed) tab.resourceId];
 				var terminals:Array<Dynamic> = state.terminals;
 				answer({terminals: [for (terminal in terminals) {id: terminal.id, name: terminal.name, group: terminal.group, order: terminal.order,
-					state: terminal.state, agentProvider: terminal.agentProvider, open: open.indexOf(terminal.id) >= 0}]}, null);
+					state: terminal.state, agentProvider: terminal.agentProvider, archived: terminal.archived == true, open: open.indexOf(terminal.id) >= 0}]}, null);
 			case "exosuit.agents.list":
 				var state:Dynamic = app.diagnostics.automationState();
 				answer({agents: state.agents}, null);
+			case "exosuit.group.archive":
+				archiveGroup(params, answer);
+			case "exosuit.terminal.archive":
+				archiveTerminal(params, answer);
+			case "exosuit.agent.archive":
+				archiveAgent(params, answer);
 			case "exosuit.terminal.create" | "exosuit.agent.create":
 				create(method == "exosuit.terminal.create", params, answer);
 			case "exosuit.terminal.open":
@@ -449,6 +455,130 @@ class EditorControl {
 					default:
 				}
 		return result;
+	}
+
+	function withWorkspaceClient(params:Dynamic, agents:Bool, answer:Answer, run:workspace.client.WorkspaceWorkbenchClient->Void):Void {
+		var workspaceId = text(params, "workspace", null);
+		if (workspaceId == null || workspaceId == app.workbenchActions.currentWorkspace()) {
+			var client = app.workbenchClient;
+			if (client == null) { answer(null, new ControlError("unavailable", "no workspace is connected")); return; }
+			run(client);
+			return;
+		}
+		var entry = app.workbenchActions.workspaceById(workspaceId);
+		if (entry == null) { answer(null, new ControlError("not_found", "exohost lists no workspace " + workspaceId)); return; }
+		var linked = app.workbenchActions.linked(workspaceId);
+		if (linked != null && ui.WorkbenchActions.rowsRead(linked, agents)) { run(linked); return; }
+		var done = false;
+		app.workbenchActions.inWorkspace(entry, function(client) { if (!done) { done = true; run(client); } }, agents);
+		app.requestFrame();
+	}
+
+	function requireBool(params:Dynamic, field:String, answer:Answer):Null<Bool> {
+		var value:Dynamic = params == null ? null : Reflect.field(params, field);
+		if (Std.isOfType(value, Bool)) return (value : Bool);
+		answer(null, new ControlError("invalid_argument", field + " must be a boolean"));
+		return null;
+	}
+
+	function archiveGroup(params:Dynamic, answer:Answer):Void {
+		var groupId = text(params, "group", null);
+		if (groupId == null || groupId.length == 0) {
+			answer(null, new ControlError("invalid_argument", "group is needed"));
+			return;
+		}
+		var wantArchived = requireBool(params, "archived", answer);
+		if (wantArchived == null) return;
+		var archived:Bool = wantArchived;
+		withWorkspaceClient(params, false, answer, function(client) {
+			var catalog = client.terminalCatalog();
+			if (catalog == null) { answer(null, new ControlError("unavailable", "workspace catalog is not loaded")); return; }
+			if (!client.canEditGroups() || !client.canArchive()) { answer(null, new ControlError("permission_denied", "archiving groups is unavailable")); return; }
+			var group = Lambda.find(catalog.groups, function(candidate) return candidate.id == groupId);
+			if (group == null) { answer(null, new ControlError("not_found", "no group " + groupId)); return; }
+			if (client.terminalCatalogBusy()) { answer(null, new ControlError("busy", "another workspace operation is in progress")); return; }
+			var answered = false;
+			client.changeGroup(catalog.instance, group, group.name, group.parent, group.cwd,
+				workspace.service.WorkspaceProtocol.order(group.order), false, function(updated, error) {
+				if (answered) return;
+				answered = true;
+				if (error != null || updated == null) {
+					answer(null, ControlError.internal(error == null ? "group archive failed" : error));
+					return;
+				}
+				if (archived) app.workbenchActions.closeTabsForArchivedGroup(client, updated.id);
+				app.requestFrame();
+				answer({group: updated.id, name: updated.name, archived: updated.archived == true}, null);
+			}, archived);
+			app.requestFrame();
+		});
+	}
+
+	function archiveTerminal(params:Dynamic, answer:Answer):Void {
+		var id = text(params, "id", null);
+		if (id == null || id.length == 0) {
+			answer(null, new ControlError("invalid_argument", "terminal id is needed"));
+			return;
+		}
+		var wantArchived = requireBool(params, "archived", answer);
+		if (wantArchived == null) return;
+		var archived:Bool = wantArchived;
+		withWorkspaceClient(params, false, answer, function(client) {
+			var catalog = client.terminalCatalog();
+			if (catalog == null) { answer(null, new ControlError("unavailable", "workspace catalog is not loaded")); return; }
+			if (!client.canControlTerminals() || !client.canArchive()) { answer(null, new ControlError("permission_denied", "archiving terminals is unavailable")); return; }
+			var record = Lambda.find(catalog.terminals, function(candidate) return candidate.id == id);
+			if (record == null) { answer(null, new ControlError("not_found", "no terminal " + id)); return; }
+			if (client.terminalCatalogBusy()) { answer(null, new ControlError("busy", "another workspace operation is in progress")); return; }
+			var priorError = client.terminalCatalogError();
+			client.renameTerminal(record, record.name, record.group, null, archived);
+			if (archived) app.terminalTabs.disposeCatalogTerminalViews(record);
+			app.requestFrame();
+			wait("terminal " + id + " archive", answer, function() {
+				if (client.terminalCatalogBusy()) return null;
+				var err = client.terminalCatalogError();
+				if (err != null && err != priorError) throw ControlError.internal(err);
+				var latest = client.terminalCatalog();
+				var updated = latest == null ? null : Lambda.find(latest.terminals, function(candidate) return candidate.id == id);
+				if (updated != null && (updated.archived == true) == archived)
+					return {id: updated.id, name: updated.name, archived: updated.archived == true, state: updated.state};
+				return null;
+			});
+		});
+	}
+
+	function archiveAgent(params:Dynamic, answer:Answer):Void {
+		var id = text(params, "id", null);
+		if (id == null || id.length == 0) {
+			answer(null, new ControlError("invalid_argument", "agent id is needed"));
+			return;
+		}
+		var wantArchived = requireBool(params, "archived", answer);
+		if (wantArchived == null) return;
+		var archived:Bool = wantArchived;
+		withWorkspaceClient(params, true, answer, function(client) {
+			var service = client.agentService(), catalog = service.agents();
+			if (catalog == null) { answer(null, new ControlError("unavailable", "agent catalog is not loaded")); return; }
+			if (!service.canControlAgents() || !client.canArchive()) { answer(null, new ControlError("permission_denied", "archiving agents is unavailable")); return; }
+			var record = Lambda.find(catalog.records, function(candidate) return candidate.id == id);
+			if (record == null) { answer(null, new ControlError("not_found", "no agent " + id)); return; }
+			if (service.agentBusy()) { answer(null, new ControlError("busy", "another agent operation is in progress")); return; }
+			var done = false, priorError = service.agentError();
+			service.agentAction(id, archived ? "archive" : "unarchive", "", null, null, null, function() {
+				done = true;
+				if (archived) app.host.closeAgentTabs(id, record.workspaceRoot);
+				app.requestFrame();
+			});
+			app.requestFrame();
+			wait("agent " + id + " archive", answer, function() {
+				if (done) return {id: id, archived: archived};
+				if (!service.agentBusy()) {
+					var err = service.agentError();
+					if (err != null && err != priorError) throw ControlError.internal(err);
+				}
+				return null;
+			});
+		});
 	}
 
 	/** Runs `action` on the open terminal `id`; a terminal of the workspace's catalog that is not open is opened first. */

@@ -1,6 +1,7 @@
 package ui;
 
 import workspace.service.WorkspaceAgentProtocol.AgentCatalog;
+import workspace.service.WorkspaceArchive;
 import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceTerminalProtocol.TerminalCatalog;
 
@@ -51,7 +52,8 @@ class WorkbenchOrder {
 	public static function plan(rows:WorkbenchRows, catalog:TerminalCatalog, agents:Null<AgentCatalog>, keys:Array<String>, anchor:String,
 			after:Bool, writable:String->Bool):Null<Placement> {
 		var destination = rows.groupOfRow(anchor);
-		if (destination == null || !WorkspaceProtocol.knownGroup(destination, catalog.groups)) return null;
+		if (destination == null || !WorkspaceProtocol.knownGroup(destination, catalog.groups)
+			|| WorkspaceArchive.isGroupArchived(destination, catalog.groups) || rows.isArchived(anchor)) return null;
 		var parent = WorkspaceProtocol.parentFor(destination), moving:Array<String> = [];
 		for (key in keys) {
 			if (key == anchor || moving.indexOf(key) >= 0) continue;
@@ -127,7 +129,8 @@ class WorkbenchOrder {
 	static function canPlace(rows:WorkbenchRows, catalog:TerminalCatalog, agents:Null<AgentCatalog>, key:String, destination:String,
 			parent:Null<String>):Bool {
 		var row = WorkbenchRowKey.parse(key);
-		if (row == null || rows.groupOfRow(key) == null) return false;
+		if (row == null || rows.groupOfRow(key) == null || rows.isArchived(key)
+			|| WorkspaceArchive.isGroupArchived(destination, catalog.groups)) return false;
 		return switch row.kind {
 			case WorkbenchRowKind.Group:
 				var group = rows.groups.get(row.id);

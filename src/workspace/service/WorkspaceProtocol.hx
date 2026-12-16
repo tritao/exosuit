@@ -12,6 +12,7 @@ import std.wire.WireError;
 	@:id(4) var revision:Int;
 	@:optional @:id(5) var parent:Null<String>;
 	@:optional @:id(6) var order:Int;
+	@:optional @:id(7) var archived:Null<Bool>;
 }
 
 @:wire typedef WorkspaceQuery = {@:id(1) var workspace:String;}
@@ -53,6 +54,7 @@ import std.wire.WireError;
 	@:optional @:id(8) var parent:Null<String>;
 	@:optional @:id(9) var cwd:Null<String>;
 	@:optional @:id(10) var order:Int;
+	@:optional @:id(11) var archived:Null<Bool>;
 }
 
 @:wire typedef RenameResult = {
@@ -81,6 +83,11 @@ class WorkspaceProtocol {
 		client re-orders only where it is negotiated, since an older service ignores the fields and the order would revert.
 	**/
 	public static inline final ORDER = "workspace.order";
+	/**
+		Offered by services that support archiving groups, terminals and agent sessions (the `archived` fields and
+		agent `archive`/`unarchive` actions). Not a permission: clients archive only where negotiated.
+	**/
+	public static inline final ARCHIVE = "workspace.archive";
 	/**
 		The group of a session or terminal that sits directly under the workspace, in no named group. No group can have
 		this id, since group ids are never empty, so the root needs no record and existing groups and items are unchanged.
@@ -118,6 +125,10 @@ class WorkspaceProtocol {
 
 	public static function order(value:Null<Int>):Int return value == null ? 0 : value;
 
+	public static inline function isArchived(value:Null<Bool>):Bool return value == true;
+
+	public static inline function archivedFlag(value:Null<Bool>):Null<Bool> return value == true ? true : null;
+
 	/** The largest position a group, session or terminal can hold. */
 	public static inline final MAX_ORDER = 1000000000;
 
@@ -132,13 +143,14 @@ class WorkspaceProtocol {
 			cwd: value.cwd,
 			revision: value.revision,
 			parent: value.parent,
-			order: order(value.order)
+			order: order(value.order),
+			archived: archivedFlag(value.archived)
 		};
 
 	public static function copyMutation(value:RenameGroup):RenameGroup return {
 		workspace: value.workspace, epoch: value.epoch, operation: value.operation, group: value.group,
 		expectedRevision: value.expectedRevision, name: value.name, action: value.action,
-		parent: value.parent, cwd: value.cwd, order: value.order
+		parent: value.parent, cwd: value.cwd, order: value.order, archived: value.archived
 	};
 
 	public static function copyOutcome(value:RenameResult):RenameResult

@@ -15,6 +15,8 @@ class WorkspaceService {
 	public final epoch:String;
 	/** Host-owned check includes every terminal and agent, not a paginated client projection. */
 	public var canRemoveGroup:Null<String->Bool>;
+	/** Host-owned hook invoked after a group is created or updated, before replying to the caller. */
+	public var onGroupChanged:Null<Array<WorkspaceGroup>->Void>;
 	final removedGroups:Map<String, Bool> = [];
 
 	final persistence:Null<WorkspacePersistence>;
@@ -86,8 +88,8 @@ class WorkspaceService {
 				|| outcome.group.name != request.name
 				|| outcome.group.revision != request.expectedRevision + 1
 				|| operations.exists(request.operation)
-				|| (request.action == null && previous != null && (outcome.group.cwd != previous.cwd || outcome.group.parent != previous.parent || WorkspaceProtocol.order(outcome.group.order) != WorkspaceProtocol.order(previous.order)))
-				|| (request.action != null && (!persistedDirectory(request.cwd, outcome.group.cwd, previous) || outcome.group.parent != request.parent || WorkspaceProtocol.order(outcome.group.order) != WorkspaceProtocol.order(request.order)))
+				|| (request.action == null && previous != null && (outcome.group.cwd != previous.cwd || outcome.group.parent != previous.parent || WorkspaceProtocol.order(outcome.group.order) != WorkspaceProtocol.order(previous.order) || WorkspaceProtocol.isArchived(outcome.group.archived) != WorkspaceProtocol.isArchived(previous.archived)))
+				|| (request.action != null && (!persistedDirectory(request.cwd, outcome.group.cwd, previous) || outcome.group.parent != request.parent || WorkspaceProtocol.order(outcome.group.order) != WorkspaceProtocol.order(request.order) || !persistedArchived(request.archived, outcome.group.archived, previous, request.action)))
 				|| previous != null
 				&& request.expectedRevision != previous.revision)
 				throw "Invalid persisted operation";
@@ -116,8 +118,17 @@ class WorkspaceService {
 		return requested != null && requested.length > 0 && !kept && stored != null && stored.length > 0;
 	}
 
+	/** A tree mutation's stored archived state: omitting `archived` preserves the group's prior flag. */
+	static function persistedArchived(requested:Null<Bool>, stored:Null<Bool>, previous:Null<WorkspaceGroup>, action:Null<String>):Bool {
+		if (requested != null) return WorkspaceProtocol.isArchived(stored) == WorkspaceProtocol.isArchived(requested);
+		if (previous != null) return WorkspaceProtocol.isArchived(stored) == WorkspaceProtocol.isArchived(previous.archived);
+		if (action == "create") return !WorkspaceProtocol.isArchived(stored);
+		return true;
+	}
+
 	static function sameGroup(a:WorkspaceGroup, b:WorkspaceGroup):Bool return a.id == b.id && a.name == b.name
-		&& a.cwd == b.cwd && a.parent == b.parent && WorkspaceProtocol.order(a.order) == WorkspaceProtocol.order(b.order) && a.revision == b.revision;
+		&& a.cwd == b.cwd && a.parent == b.parent && WorkspaceProtocol.order(a.order) == WorkspaceProtocol.order(b.order)
+		&& WorkspaceProtocol.isArchived(a.archived) == WorkspaceProtocol.isArchived(b.archived) && a.revision == b.revision;
 	function validHierarchy(id:String, parent:Null<String>):Bool {
 		var seen:Map<String, Bool> = [id => true];
 		while (parent != null) {
@@ -223,7 +234,8 @@ class WorkspaceService {
 				}
 				var deletedGroup:WorkspaceGroup = cast group;
 				if (request.name != deletedGroup.name || request.parent != deletedGroup.parent || request.cwd != deletedGroup.cwd ||
-					WorkspaceProtocol.order(request.order) != WorkspaceProtocol.order(deletedGroup.order)) {
+					WorkspaceProtocol.order(request.order) != WorkspaceProtocol.order(deletedGroup.order) ||
+					(request.archived != null && WorkspaceProtocol.isArchived(request.archived) != WorkspaceProtocol.isArchived(deletedGroup.archived))) {
 					context.fail(Remote("stale_revision", "Group changed", false)); return;
 				}
 			}
@@ -250,7 +262,10 @@ class WorkspaceService {
 				cwd: cwd,
 				parent: request.parent,
 				order: WorkspaceProtocol.order(request.order),
-				revision: (group == null ? 0 : group.revision) + 1
+				revision: (group == null ? 0 : group.revision) + 1,
+				archived: request.archived != null
+					? WorkspaceProtocol.archivedFlag(request.archived)
+					: (group != null ? WorkspaceProtocol.archivedFlag(group.archived) : null)
 			};
 			if (!validHierarchy(updated.id, updated.parent) || WorkspaceProtocol.order(updated.order) < 0 || WorkspaceProtocol.order(updated.order) > WorkspaceProtocol.MAX_ORDER
 				|| updated.cwd != null && (updated.cwd.length == 0 || updated.cwd.length > 1024)) {
@@ -281,6 +296,8 @@ class WorkspaceService {
 				request: WorkspaceProtocol.copyMutation(request),
 				outcome: outcome
 			});
+			var changed = onGroupChanged;
+			if (outcome.deleted != true && changed != null) try changed(snapshot().groups) catch (_:Dynamic) {}
 			context.respond(WorkspaceProtocol.copyOutcome(outcome));
 			prune();
 		}

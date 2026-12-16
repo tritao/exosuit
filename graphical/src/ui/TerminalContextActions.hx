@@ -14,21 +14,30 @@ class TerminalContextActions {
 	}
 
 	public static function build(record:TerminalRecord, canRead:Bool, canControl:Bool, busy:Bool,
-		run:String->Void):Array<MenuItem> {
-		var readable = canRead && record.available && !busy;
+		run:String->Void, archived:Bool = false, inheritedArchived:Bool = false, canArchive:Bool = false):Array<MenuItem> {
+		var readable = canRead && record.available && !busy && !archived;
 		var editable = canControl && !busy;
 		var live = record.state == "running" || record.state == "starting";
 		var items:Array<MenuItem> = [];
 		var add = function(id:String, label:String, enabled:Bool, separator:Bool = false) {
 			items.push(new MenuItem("terminal-" + id, label, function() { if (enabled) run(id); }, enabled, null, separator));
 		};
-		if (canRead && record.available) add("open", "Open Terminal", readable);
-		if (canControl) add("rename", "Rename Terminal…", editable);
-		if (canControl) add("group", "Move to Group…", editable);
-		if (canRead && record.available) add("editor", "Move Terminal to Editor", readable);
-		if (canRead && record.available) add("panel", "Move Terminal to Panel", readable);
-		if (canRead && canControl && !live) add("restart", "Restart Terminal", editable, true);
-		if (canControl && live && record.available) add("stop", "Stop Terminal", editable, true);
+		if (!archived) {
+			if (canRead && record.available) add("open", "Open Terminal", readable);
+			if (canControl) add("rename", "Rename Terminal…", editable);
+			if (canControl) add("group", "Move to Group…", editable);
+			if (canRead && record.available) add("editor", "Move Terminal to Editor", readable);
+			if (canRead && record.available) add("panel", "Move Terminal to Panel", readable);
+			if (canRead && canControl && !live) add("restart", "Restart Terminal", editable, true);
+			if (canControl && live && record.available) add("stop", "Stop Terminal", editable, true);
+		} else {
+			if (canControl) add("rename", "Rename Terminal…", editable);
+		}
+		if (canControl && canArchive) {
+			if (inheritedArchived) add("archived-inherited", "Archived with group", false, true);
+			else if (archived) add("unarchive", "Unarchive Terminal", editable, true);
+			else add("archive", "Archive Terminal", editable, true);
+		}
 		if (canControl) add("close", "Close Terminal", editable, true);
 		return items;
 	}

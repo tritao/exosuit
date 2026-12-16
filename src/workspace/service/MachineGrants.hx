@@ -16,6 +16,7 @@ class MachineGrants {
 		return [
 			WorkspaceProtocol.IDENTITY_CAPABILITY,
 			WorkspaceProtocol.ORDER,
+			WorkspaceProtocol.ARCHIVE,
 			WorkspaceProtocol.READ,
 			WorkspaceProtocol.WRITE,
 			WorkspaceProtocol.TREE,
@@ -36,6 +37,7 @@ class MachineGrants {
 		return [
 			WorkspaceProtocol.IDENTITY_CAPABILITY,
 			WorkspaceProtocol.ORDER,
+			WorkspaceProtocol.ARCHIVE,
 			WorkspaceProtocol.READ,
 			WorkspaceProtocol.TREE,
 			WorkspaceFileProtocol.READ,

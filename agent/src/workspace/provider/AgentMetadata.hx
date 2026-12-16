@@ -30,4 +30,12 @@ class AgentMetadata {
   try save() catch (error:Dynamic) {record.group = previous; record.order = previousOrder; throw error;}
   return null;
  }
+ /** Sets or clears the explicit archived flag on a session record. */
+ public static function setArchived(record:AgentRecord, archived:Bool, save:Void->Void):Void {
+  var next:Null<Bool> = archived ? true : null;
+  if (record.archived == next) return;
+  var previous = record.archived;
+  record.archived = next;
+  try save() catch (error:Dynamic) {record.archived = previous; throw error;}
+ }
 }

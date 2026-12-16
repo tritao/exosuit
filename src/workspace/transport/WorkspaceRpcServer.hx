@@ -113,7 +113,7 @@ class WorkspaceRpcServer {
 		if (identity != null && (identity.workspace != service.id || identity.root.length == 0 || identity.instance.length == 0))
 			throw "Invalid daemon identity";
 		var defaults = [WorkspaceProtocol.READ, WorkspaceProtocol.WRITE, WorkspaceProtocol.TREE, WorkspaceProtocol.REMOVE,
-			WorkspaceProtocol.ORDER];
+			WorkspaceProtocol.ORDER, WorkspaceProtocol.ARCHIVE];
 		if (scm != null) {
 			defaults.push(workspace.service.WorkspaceScmProtocol.READ);
 			defaults.push(workspace.service.WorkspaceScmProtocol.WRITE);

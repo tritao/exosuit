@@ -2,6 +2,7 @@ package ui;
 
 import workspace.service.WorkspaceTerminalProtocol.TerminalCatalog;
 import workspace.service.WorkspaceAgentProtocol.AgentCatalog;
+import workspace.service.WorkspaceArchive;
 import workspace.service.WorkspaceProtocol;
 
 /** Pure policy evaluated against the current workspace snapshot, including at release. */
@@ -26,17 +27,22 @@ class WorkbenchDropRules {
 	/** Whether `source` may move into `target`, a group or the root row of the same workspace, by that workspace's lists. */
 	public static function canDrop(source:String, target:String, catalog:TerminalCatalog, agents:Null<AgentCatalog>, rootRow:Null<String>):Bool {
 		var into = destination(target, rootRow), row = WorkbenchRowKey.parse(source), onto = WorkbenchRowKey.parse(target);
-		if (into == null || row == null || (onto != null && onto.workspace != row.workspace) || !WorkspaceProtocol.knownGroup(into, catalog.groups)) return false;
+		if (into == null || row == null || (onto != null && onto.workspace != row.workspace)
+			|| !WorkspaceProtocol.knownGroup(into, catalog.groups)
+			|| WorkspaceArchive.isGroupArchived(into, catalog.groups)) return false;
 		var id = row.id, parent = WorkspaceProtocol.parentFor(into);
 		switch row.kind {
 			case WorkbenchRowKind.Group:
+				if (WorkspaceArchive.isGroupArchived(id, catalog.groups)) return false;
 				for (group in catalog.groups) if (group.id == id)
 					return group.parent != parent && (parent == null || GroupContextActions.canParent(id, parent, catalog.groups));
 			case WorkbenchRowKind.Terminal:
-				for (terminal in catalog.terminals) if (terminal.id == id) return terminal.group != into;
+				for (terminal in catalog.terminals) if (terminal.id == id)
+					return !WorkspaceArchive.isItemArchived(terminal.archived, terminal.group, catalog.groups) && terminal.group != into;
 			case WorkbenchRowKind.Agent:
 				if (agents != null && agents.instance == catalog.instance && agents.root == catalog.workspaceRoot)
-					for (agent in agents.records) if (agent.id == id) return agent.group != into;
+					for (agent in agents.records) if (agent.id == id)
+						return !WorkspaceArchive.isItemArchived(agent.archived, agent.group, catalog.groups) && agent.group != into;
 		}
 		return false;
 	}

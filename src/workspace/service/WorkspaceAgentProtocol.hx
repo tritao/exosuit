@@ -47,6 +47,7 @@ import std.wire.WireError;
 	@:optional @:id(21) var nameMetadata:Null<AgentNameMetadata>;
 	/** Position among the siblings in its group (groups, sessions and terminals share one order); absent means not yet placed. */
 	@:optional @:id(22) var order:Null<Int>;
+	@:optional @:id(23) var archived:Null<Bool>;
 }
 
 @:wire typedef AgentQuery = {
@@ -128,7 +129,7 @@ import std.wire.WireError;
 	@:id(1) var workspace:String;
 	@:id(2) var instance:String;
 	@:id(3) var id:String;
-	/** Move uses text as destination group and request as expected source group. Rename uses text as new name and request as expected old name. Neither changes native cwd. */
+	/** Move uses text as destination group and request as expected source group. Rename uses text as new name and request as expected old name. Neither changes native cwd. Archive/unarchive toggle archived and release live processes. */
 	@:id(4) var action:String;
 	@:id(5) var text:String;
 	@:id(6) var request:Null<String>;

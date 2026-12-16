@@ -376,7 +376,7 @@ class WorkspaceAgentService implements WorkspaceAgents {
     workspaceRoot:r.workspaceRoot,sandboxPolicy:r.sandboxPolicy,approvalPolicy:r.approvalPolicy,
     permissionProfile:r.permissionProfile,preferredModel:r.preferredModel,preferredEffort:r.preferredEffort,
     provider:r.provider,permissionMode:r.permissionMode,nativeSessionRequired:r.nativeSessionRequired,
-    inputSerial:r.inputSerial,queuePaused:r.queuePaused,order:r.order,nameMetadata:r.nameMetadata,
+    inputSerial:r.inputSerial,queuePaused:r.queuePaused,order:r.order,archived:r.archived,nameMetadata:r.nameMetadata,
     inputMessages:null,replay:null};
    encoded=WorkspaceAgentProtocol.ACTION.encodeResponse(view);
   }
@@ -445,6 +445,10 @@ class WorkspaceAgentService implements WorkspaceAgents {
  public function groupIsEmpty(group:String):Bool {
   for(r in records()) if(r.group == group) return false;
   return true;
+ }
+ /** Releases live provider processes for any session effectively archived under `groups`. */
+ public function enforceArchived(groups:Array<workspace.service.WorkspaceProtocol.WorkspaceGroup>):Void {
+  for(p in providers) p.enforceArchived(groups);
  }
  public function activeCount():Int {
   var count=0;for(p in providers) count+=p.activeCount();return count;

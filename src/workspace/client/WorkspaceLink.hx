@@ -301,18 +301,19 @@ class WorkspaceLink implements WorkspaceAttachment implements WorkspaceRpcEndpoi
 	public function canCreateTerminals():Bool return workbench.canCreateTerminals();
 	public function canCreateGroupedTerminals():Bool return workbench.canCreateGroupedTerminals();
 	public function canReorder():Bool return workbench.canReorder();
+	public function canArchive():Bool return workbench.canArchive();
 	public function terminalCatalog():Null<TerminalCatalog> return workbench.terminalCatalog();
 	public function terminalCatalogError():Null<String> return workbench.terminalCatalogError();
 	public function terminalCatalogRevision():Int return workbench.terminalCatalogRevision();
 	public function terminalCatalogBusy():Bool return workbench.terminalCatalogBusy();
 	public function refreshTerminals(force:Bool):Void workbench.refreshTerminals(force);
-	public function renameTerminal(record:TerminalRecord, name:String, group:String, ?order:Int):Void
-		workbench.renameTerminal(record, name, group, order);
+	public function renameTerminal(record:TerminalRecord, name:String, group:String, ?order:Int, ?archived:Null<Bool>):Void
+		workbench.renameTerminal(record, name, group, order, archived);
 	public function canRemoveGroups():Bool return workbench.canRemoveGroups();
 	public function removeGroup(owner:String, group:WorkspaceGroup):Void workbench.removeGroup(owner, group);
 	public function changeGroup(owner:String, group:WorkspaceGroup, name:String, parent:Null<String>,
-			cwd:Null<String>, order:Int, create:Bool, ?done:(Null<WorkspaceGroup>, Null<String>)->Void):Void
-		workbench.changeGroup(owner, group, name, parent, cwd, order, create, done);
+			cwd:Null<String>, order:Int, create:Bool, ?done:(Null<WorkspaceGroup>, Null<String>)->Void, ?archived:Null<Bool>):Void
+		workbench.changeGroup(owner, group, name, parent, cwd, order, create, done, archived);
 	public function stopTerminal(record:TerminalRecord):Void workbench.stopTerminal(record);
 	public function restartTerminal(record:TerminalRecord):Void workbench.restartTerminal(record);
 	public function forgetTerminal(record:TerminalRecord):Void workbench.forgetTerminal(record);
@@ -409,6 +410,7 @@ class WorkspaceLink implements WorkspaceAttachment implements WorkspaceRpcEndpoi
 		caps.push(WorkspaceProtocol.TREE);
 		caps.push(WorkspaceProtocol.REMOVE);
 		caps.push(WorkspaceProtocol.ORDER);
+		caps.push(WorkspaceProtocol.ARCHIVE);
 		caps.push(WorkspaceTerminalProtocol.CATALOG);
 		caps.push(WorkspaceAgentProtocol.READ);
 		caps.push(WorkspaceAgentProtocol.CONTROL);

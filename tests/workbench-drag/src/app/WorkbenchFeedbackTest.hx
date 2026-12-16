@@ -146,11 +146,12 @@ class WorkbenchFeedbackTest {
     if(node.styleKey=="workbench-actions") more=node;
     actions++;
    });
-   require(more!=null && actions==(width>=260 ? 4 : width>=210 ? 3 : width>=170 ? 2 : 1),"header actions did not adapt to width");
+   require(more!=null && actions==(width>=260 ? 5 : width>=210 ? 4 : width>=195 ? 3 : width>=170 ? 2 : 1),"header actions did not adapt to width");
    var box=more.globalBounds();context.pointerDown(box.x+12,box.y+12,0);context.pointerUp(box.x+12,box.y+12,0);
    function hasAction(label:String):Bool {for(item in menuItems) if(item.label==label) return true;return false;}
    require(hasAction("New Terminal") && hasAction("New Agent Session"),"overflow lost terminal or session creation");
    if(width<260) require(hasAction("Remove from Workbench"),"overflow lost selected-session removal");
+   if(width<195) require(hasAction("Show Archived"),"overflow lost show archived toggle");
   }
   nativeSupported=true;now+=2000;client.refreshAgents();pump();submit();
   var nativeBounds=row("a:|agent");

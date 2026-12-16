@@ -131,6 +131,10 @@ class TerminalTabs {
 			if (root == null) { app.application.reportError("terminal", "Workspace is not connected"); return null; }
 			var inContext = here && app.application.activeContext.kind == workspace.ContextKind.Group;
 			if (group == null && inContext) group = app.application.activeContext.id;
+			if (group != null && catalog != null && workspace.service.WorkspaceArchive.isGroupArchived(group, catalog.groups)) {
+				app.application.reportError("terminal", "Group is archived — unarchive it to start a terminal");
+				return null;
+			}
 			// The service puts a terminal with no group at the workspace root,
 			// and resolves the group's inherited directory against the workspace root.
 			if (!client.canCreateGroupedTerminals()) group = null;
@@ -305,6 +309,8 @@ class TerminalTabs {
 	/** Opens catalog terminal `record` of the workspace `client` is the link of in a tab here, or shows its tab. */
 	public function openCatalogTerminal(client:workspace.client.WorkspaceWorkbenchClient, record:workspace.service.WorkspaceTerminalProtocol.TerminalRecord):Bool {
 		if (!client.canReadTerminals() || !record.available) return false;
+		var catalog = client.terminalCatalog();
+		if (catalog != null && workspace.service.WorkspaceArchive.isItemArchived(record.archived, record.group, catalog.groups)) return false;
 		for (tab in app.host.allTerminalTabs()) if (tab.resourceId == record.id && tab.workspaceRoot == record.workspaceRoot && tab.remote && !tab.disposed) {
 			tab.updateWorkspaceName(record.name);
 			var pane = app.host.terminalPaneFor(tab);
@@ -416,24 +422,52 @@ class TerminalTabs {
 		var link = target == null ? null : app.linkOf(target.workspace);
 		return link != null ? link : app.workbenchClient;
 	}
+	/** Disposes every open, panel or hidden terminal view belonging to `record`. */
+	public function disposeCatalogTerminalViews(record:workspace.service.WorkspaceTerminalProtocol.TerminalRecord):Void {
+		var closedAny = false;
+		for (tab in app.host.allTerminalTabs()) if (matchesCatalogTerminal(tab, record)) {
+			tab.retainOnClose = false;
+			for (pane in app.host.panes.copy()) for (item in pane.items.copy())
+				if (UiEditorTabs.terminal(item) == tab) app.host.closeTab(item, pane.id, true);
+			var index = app.host.panelTerminals.indexOf(tab);
+			if (index >= 0) {
+				app.host.panelTerminals.splice(index, 1);
+				if (index < app.host.activePanelTerminalIndex) app.host.activePanelTerminalIndex--;
+				else if (index == app.host.activePanelTerminalIndex) app.host.activePanelTerminalIndex = Std.int(Math.min(index, app.host.panelTerminals.length - 1));
+			}
+			app.host.hiddenTerminals.remove(tab);
+			app.host.detachTerminalFromContextLayouts(tab);
+			tab.dispose();
+			closedAny = true;
+		}
+		if (closedAny) {
+			if (app.host.panelTerminals.length == 0) app.dock.close("terminal");
+			app.requestFrame();
+		}
+	}
+	/** Closes any open, panel or hidden terminal views whose catalog record is now effectively archived (e.g. archived from another window). */
+	function closeArchivedTerminals():Void {
+		var tabs = app.host.allTerminalTabs();
+		if (tabs.length == 0) return;
+		for (tab in tabs) {
+			if (!tab.remote || tab.disposed) continue;
+			var client = terminalClient(tab);
+			var catalog = client == null ? null : client.terminalCatalog();
+			if (catalog == null || catalog.next != null) continue;
+			for (record in catalog.terminals) {
+				if (matchesCatalogTerminal(tab, record)) {
+					if (workspace.service.WorkspaceArchive.isItemArchived(record.archived, record.group, catalog.groups))
+						disposeCatalogTerminalViews(record);
+					break;
+				}
+			}
+		}
+	}
 	function closeCatalogTerminal(client:workspace.client.WorkspaceWorkbenchClient, record:workspace.service.WorkspaceTerminalProtocol.TerminalRecord):Void {
 		if(!client.canControlTerminals()) return;
 		client.closeTerminal(record,function() {
 			// Dispose views only after the owning service confirms permanent removal.
-			for(tab in app.host.allTerminalTabs()) if(matchesCatalogTerminal(tab,record)) {
-				tab.retainOnClose=false;
-				for(pane in app.host.panes.copy()) for(item in pane.items.copy())
-					if(UiEditorTabs.terminal(item)==tab) app.host.closeTab(item,pane.id,true);
-				var index=app.host.panelTerminals.indexOf(tab);
-				if(index>=0) {
-					app.host.panelTerminals.splice(index,1);
-					if(index<app.host.activePanelTerminalIndex) app.host.activePanelTerminalIndex--;
-					else if(index==app.host.activePanelTerminalIndex) app.host.activePanelTerminalIndex=Std.int(Math.min(index,app.host.panelTerminals.length-1));
-				}
-				app.host.hiddenTerminals.remove(tab);tab.dispose();
-			}
-			if(app.host.panelTerminals.length==0) app.dock.close("terminal");
-			app.requestFrame();
+			disposeCatalogTerminalViews(record);
 		});
 		app.requestFrame();
 	}

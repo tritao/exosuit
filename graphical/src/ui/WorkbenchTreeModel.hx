@@ -39,6 +39,8 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 	@:unobservable final built:Map<String, WorkbenchRows> = [];
 	/** Rows built so far: tests and measurements count them. */
 	public var projectionBuilds(default, null):Int = 0;
+	/** Whether archived rows are shown in the current projection. */
+	public var showArchived(default, null):Bool = false;
 	/**
 		The workspace rows (`w:` keys) the tree shows expanded; only those (and the open one) are projected. Null projects
 		every workspace. Set before `update`: the tree is not asked from inside it.
@@ -79,7 +81,8 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 		Lays out `view`'s workspaces with each workspace's rows from `sources`, by workspace id. `draft` is a group being
 		named in workspace `draftWorkspace`.
 	**/
-	public function update(view:WorkbenchMachineView, sources:Map<String, WorkbenchRowSource>, ?draft:WorkspaceGroup, ?draftWorkspace:String):Void {
+	public function update(view:WorkbenchMachineView, sources:Map<String, WorkbenchRowSource>, ?draft:WorkspaceGroup, ?draftWorkspace:String,
+			showArchived:Bool = false):Void {
 		children.clear();
 		roots.truncate(0);
 		nodes.clear();
@@ -87,17 +90,19 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 		workspaces.clear();
 		layout++;
 		version++;
+		this.showArchived = showArchived;
 		machine = view;
 		openWorkspace = view.openWorkspace;
 		openRow = openWorkspace == null ? null : WorkbenchRowKey.machineWorkspace(openWorkspace);
-		projectMachine(view, sources, draft, draftWorkspace);
+		projectMachine(view, sources, draft, draftWorkspace, showArchived);
 		for (id in [for (key in built.keys()) key])
 			if (!shown.exists(id))
 				built.remove(id);
 	}
 
 	/** The machine's workspaces and status lines, and under each shown workspace its rows or a note. */
-	function projectMachine(view:WorkbenchMachineView, sources:Map<String, WorkbenchRowSource>, draft:Null<WorkspaceGroup>, draftWorkspace:Null<String>):Void {
+	function projectMachine(view:WorkbenchMachineView, sources:Map<String, WorkbenchRowSource>, draft:Null<WorkspaceGroup>, draftWorkspace:Null<String>,
+			showArchived:Bool):Void {
 		var state = view.machine;
 		if (state != null)
 			for (entry in state.workspaces) {
@@ -119,35 +124,37 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 		for (entry in state.workspaces) {
 			var key = WorkbenchRowKey.machineWorkspace(entry.id);
 			if (key != openRow && expanded != null && !expanded.exists(key)) continue;
-			var rows = project(entry.id, sources, draft, draftWorkspace);
+			var rows = project(entry.id, sources, draft, draftWorkspace, showArchived);
 			if (rows != null && rows.top.length > 0) {
 				children.set(key, rows.top);
 				continue;
 			}
 			var watched = view.watched, status = watched == null ? null : watched.get(entry.id);
-			children.get(key).push(WorkbenchRowKey.note(noteKind(key, rows != null, status), entry.id));
+			children.get(key).push(WorkbenchRowKey.note(noteKind(key, rows, status), entry.id));
 		}
 	}
 
 	/**
-		Why an expanded workspace row has no rows under it: nothing in it yet, still loading, its service not running, or
-		the reason this window could not connect to it. Its menu is the workspace's, so a session can be made from it.
+		Why an expanded workspace row has no rows under it: nothing in it yet, all items archived while hidden, still
+		loading, its service not running, or the reason this window could not connect to it. Its menu is the workspace's,
+		so a session can be made from it.
 	**/
-	function noteKind(key:String, hasRows:Bool, status:Null<WorkbenchWorkspaceState>):String {
-		if (hasRows) return WorkbenchRowKey.NOTE_EMPTY;
+	function noteKind(key:String, rows:Null<WorkbenchRows>, status:Null<WorkbenchWorkspaceState>):String {
+		if (rows != null) return rows.hasArchivedItems && !rows.showArchived ? WorkbenchRowKey.NOTE_ALL_ARCHIVED : WorkbenchRowKey.NOTE_EMPTY;
 		if (key == openRow && openFailure != null) return WorkbenchRowKey.NOTE_FAILED;
 		if (status != null && !status.running && !status.starting) return WorkbenchRowKey.NOTE_IDLE;
 		return WorkbenchRowKey.NOTE_LOADING;
 	}
 
 	/** Workspace `id`'s rows from its source, rebuilt only when that changed; null without a source. */
-	function project(id:String, sources:Map<String, WorkbenchRowSource>, draft:Null<WorkspaceGroup>, draftWorkspace:Null<String>):Null<WorkbenchRows> {
+	function project(id:String, sources:Map<String, WorkbenchRowSource>, draft:Null<WorkspaceGroup>, draftWorkspace:Null<String>,
+			showArchived:Bool):Null<WorkbenchRows> {
 		var source = sources.get(id);
 		if (source == null) return null;
 		var named = draftWorkspace == id ? draft : null;
 		var rows = built.get(id);
-		if (rows == null || !rows.sameSource(source, named)) {
-			rows = WorkbenchRows.build(id, source, named);
+		if (rows == null || !rows.sameSource(source, named, showArchived)) {
+			rows = WorkbenchRows.build(id, source, named, showArchived);
 			if (rows == null) return null;
 			built.set(id, rows);
 			projectionBuilds++;
@@ -352,10 +359,10 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 			if (group == null) return new Text("");
 			var first = firstFolder(row.workspace), owner = workspaces.get(row.workspace);
 			var folder = rows.directory(group, first);
-			return new WorkbenchGroupLabel(group.name, folder, first, owner == null ? null : owner.name, anotherWindow(row.workspace, group.id));
+			return new WorkbenchGroupLabel(group.name, folder, first, owner == null ? null : owner.name, anotherWindow(row.workspace, group.id), rows.isArchived(key));
 		}
 		var shown = rows.label(key);
-		return shown == null ? new Text("") : new WorkbenchSessionLabel(shown.name, shown.state, shown.text);
+		return shown == null ? new Text("") : new WorkbenchSessionLabel(shown.name, shown.state, shown.text, shown.archived);
 	}
 
 	/**
@@ -388,6 +395,7 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 		}
 		var error = view.error, kind = WorkbenchRowKey.statusKind(key);
 		if (kind == WorkbenchRowKey.NOTE_EMPTY) return WorkbenchMachineLabel.status("No sessions yet");
+		if (kind == WorkbenchRowKey.NOTE_ALL_ARCHIVED) return WorkbenchMachineLabel.status("All items archived");
 		if (kind == WorkbenchRowKey.NOTE_LOADING) return WorkbenchMachineLabel.status("Loading…");
 		if (kind == WorkbenchRowKey.NOTE_IDLE) return WorkbenchMachineLabel.status("Not running · click to open");
 		if (kind == WorkbenchRowKey.NOTE_FAILED) return WorkbenchMachineLabel.status("Could not connect: " + openFailure, true);

@@ -283,6 +283,7 @@ private class FixtureProvider implements LocalAgentProvider {
  }
  public function modelCatalog(q:AgentModelsQuery,ctx:RpcContext<AgentModelsPage>):Void throw "Unexpected fixture models";
  public function discover(q:AgentDiscoveryQuery,ctx:RpcContext<AgentDiscovery>):Void throw "Unexpected fixture discovery";
+ public function enforceArchived(groups:Array<workspace.service.WorkspaceProtocol.WorkspaceGroup>):Void {}
  public function poll():Void {}
  public function activeCount():Int return 0;
  public function updateActivityCount():Int return 0;

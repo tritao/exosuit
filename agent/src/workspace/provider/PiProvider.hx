@@ -193,6 +193,25 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
   try save(s) catch(_:Dynamic) {}
   AgentViewChanges.mark(s.record.id);
  }
+ function isArchived(s:PiSession, ?groupList:Array<workspace.service.WorkspaceProtocol.WorkspaceGroup>):Bool
+  return workspace.service.WorkspaceArchive.isItemArchived(s.record.archived, s.record.group, groupList == null ? groups() : groupList);
+ function releaseForArchive(s:PiSession):Void {
+  var t=s.transport, proc=s.process;
+  var hadRuntime=t != null || proc != null || s.busy || s.ready || s.resumePrompt != null || s.dialogs.keys().hasNext() || s.record.state != "disconnected";
+  s.transport=null; s.process=null; s.ready=false; s.busy=false; s.settling=false; s.inputs.pause();
+  s.nativePending=[]; s.nativeKnown=false; s.pendingPrompts=0; s.revision++; s.probe++;
+  s.dialogs.clear(); s.resumePrompt=null; s.commands=null; s.commandsLoading=false; s.commandsError=null; s.error=null;
+  s.record.state="disconnected"; s.record.turn=null;
+  if(t != null) t.close("Session archived");
+  if(proc != null) processes.release(proc);
+  if(hadRuntime) {
+   try save(s) catch(_:Dynamic) {}
+   AgentViewChanges.mark(s.record.id);
+  }
+ }
+ public function enforceArchived(groupList:Array<workspace.service.WorkspaceProtocol.WorkspaceGroup>):Void {
+  for(s in sessions) if(isArchived(s, groupList)) releaseForArchive(s);
+ }
  function request(s:PiSession,method:String,params:Dynamic,done:Dynamic->Void):Void {
   var t=s.transport;if(t == null) return;
   t.request(method,params,clock(),function(r) {
@@ -561,6 +580,9 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
     ctx.fail(Remote("conflict", "Agent identity is reserved", false));
    else ctx.respond(copy(previous.record));return;
   }
+  if(workspace.service.WorkspaceArchive.isGroupArchived(q.group, groups())) {
+   ctx.fail(Remote(workspace.service.WorkspaceErrorCodes.GROUP_ARCHIVED, "Group is archived; unarchive it first", false));return;
+  }
   var cwd=directories.forAgent(groups(),q.group,q.directory,error->ctx.fail(error));
   if(cwd == null) return;
   var s=session({id:q.id,name:q.name,group:q.group,cwd:cwd,thread:"",state:"disconnected",turn:null,workspaceRoot:directories.root,
@@ -580,6 +602,15 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
    ctx.respond(view(s,before));return;
   }
   if(storageFailed) {error("storage_unavailable","Agent storage requires recovery");return;}
+  if (q.action == "archive" || q.action == "unarchive") {
+   var wantArchived = q.action == "archive";
+   try AgentMetadata.setArchived(s.record, wantArchived, function() save(s)) catch (_:Dynamic) {
+    storageFailed = true; error("storage_unavailable", "Session archive state could not be saved"); return;
+   }
+   if (wantArchived || isArchived(s)) releaseForArchive(s);
+   AgentViewChanges.mark(s.record.id);
+   ctx.respond(view(s)); return;
+  }
   if (q.action == "move" || q.action == "rename") {
    try {
     var error = q.action == "move"
@@ -590,8 +621,16 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
     storageFailed = true;
     ctx.fail(Remote("storage_unavailable", "Session metadata could not be saved", false));return;
    }
+   if (q.action == "move" && isArchived(s)) releaseForArchive(s);
    ctx.respond(view(s));return;
   }
+  if(q.action == "delete") {
+   if(s.busy || s.dialogs.keys().hasNext() || s.inputs.pending().length>0) {error(WorkspaceErrorCodes.AGENT_BUSY, "Stop Pi and remove its pending inputs before removing this session");return;}
+   var result=view(s);
+   try {if(persistence != null) persistence.removeAgent(q.id);} catch(_:Dynamic) {storageFailed=true;error("storage_unavailable","Pi removal failed");return;}
+   if(s.process != null) processes.release(s.process);sessions.remove(q.id);AgentViewChanges.forget(q.id);ctx.respond(result);return;
+  }
+  if(isArchived(s)) {error(workspace.service.WorkspaceErrorCodes.AGENT_ARCHIVED,"Agent session is archived; unarchive it first");return;}
   if(q.action=="queue" || q.action=="steer" || q.action=="clear-native-queue") {submitInput(s,q,ctx);return;}
   if(q.action=="remove-input") {
    var input=s.inputs.find(q.request);
@@ -609,12 +648,6 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
    ctx.respond(view(s));return;
   }
   if(q.action == "connect") {if(s.transport == null) launch(s);ctx.respond(view(s));return;}
-  if(q.action == "delete") {
-   if(s.busy || s.dialogs.keys().hasNext() || s.inputs.pending().length>0) {error(WorkspaceErrorCodes.AGENT_BUSY, "Stop Pi and remove its pending inputs before removing this session");return;}
-   var result=view(s);
-   try {if(persistence != null) persistence.removeAgent(q.id);} catch(_:Dynamic) {storageFailed=true;error("storage_unavailable","Pi removal failed");return;}
-   if(s.process != null) processes.release(s.process);sessions.remove(q.id);AgentViewChanges.forget(q.id);ctx.respond(result);return;
-  }
   if(q.action == "prompt" && promptResumes(s)) {
    if(q.text==null || q.text.length>8192 || StringTools.trim(q.text)=="") {error(WorkspaceErrorCodes.INVALID_INPUT, "A message of at most 8192 bytes is required");return;}
    if(q.imageIds!=null && q.imageIds.length>0) {error(WorkspaceErrorCodes.AGENT_DISCONNECTED, "Resume this Pi session before sending images");return;}
