@@ -16,7 +16,7 @@ SERVICE=launcher_path(ROOT)
 RUNNER=build_test('workspace-terminals')
 # The service idles out IDLE seconds after its last client leaves; a client program takes a moment to start and connect
 # (more on a loaded Windows machine), and a service that idles out in that gap is started again by the client itself.
-IDLE='12' if os.name=='nt' else '3'
+IDLE='4' if os.name=='nt' else '3'
 # The longest an idle shutdown may take once nothing keeps the service.
 IDLE_EXIT=int(IDLE)+12
 def host_pids(fixture):
@@ -42,12 +42,12 @@ with tempfile.TemporaryDirectory(prefix='extty-',ignore_cleanup_errors=True) as 
     def client(mode,timeout=40): run_tree([*RUNNER,mode,str(root),str(SERVICE)],environment,timeout=timeout)
     try:
         run_tree([*RUNNER,'contracts',str(root),str(SERVICE)],dict(environment,FAKE_AGENT_CLI=str(ROOT/'tests/workspace-terminals/fake-agent-cli.py')))
-        # Flow control and history to views (TerminalFlowTests): a 10 s coloured flood among them.
+        # Flow control and history to views (TerminalFlowTests): 10 s sustained flood + re-send check.
         client('flow',timeout=150)
         deadline=time.monotonic()+10
         while [pid for pid in host_pids(fixture) if process_runs(pid)]:
             assert time.monotonic()<deadline,'the in-process tests left terminal hosts running: %r'%[(path,json.loads(path.read_text())['pid']) for path in fixture.glob('**/terminal-hosts/*/host.json') if process_runs(json.loads(path.read_text())['pid'])]
-            time.sleep(.2)
+            time.sleep(.05)
         try:
             service=start_service(environment,state,root,timeout=90)
             for mode in ['catalog','create','attach']:

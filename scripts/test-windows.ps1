@@ -28,6 +28,13 @@ run (see -List for what is left out and why).
 .PARAMETER Only
 Names of the suites to run (see -List). Default: all.
 
+.PARAMETER Filter
+Substring match on suite names (e.g. -Filter terminal).
+
+.PARAMETER Fast
+Runs only the fast headless unit/UI tier, skipping the slow multi-process integration drivers (marked [slow] in -List).
+Default (omitted) runs every suite, preserving CI full-run coverage.
+
 .PARAMETER List
 Prints the suites, their timeouts and what is left out, and runs nothing.
 
@@ -39,9 +46,14 @@ Keeps the run folder (state and fixtures) for looking at a failure.
 
 .EXAMPLE
 pwsh -NoProfile -File scripts/test-windows.ps1 -Only workspace-attachment,workspace-terminals
+
+.EXAMPLE
+pwsh -NoProfile -File scripts/test-windows.ps1 -Fast
 #>
 param(
     [string[]]$Only = @(),
+    [string]$Filter = '',
+    [switch]$Fast,
     [switch]$List,
     [string]$LogDir = '',
     [switch]$KeepState
@@ -91,6 +103,13 @@ $Fixtures = @{
         @((Join-Path $fixture 'plugin.conf'), (Join-Path $fixture 'Main.hx'))
     }
 }
+# Slow-tier suites: multi-process integration drivers (workspace services, terminal hosts, fake CLIs, relay, exohost).
+# -Fast skips these for quick local/agent feedback loops; default/CI runs everything.
+$SlowSuites = @(
+    'workspace-scm', 'workspace-attachment', 'agent-idle', 'workspace-terminals', 'terminal-hosts',
+    'toolchain-repair', 'workspace-agents', 'claude-agents', 'native-session-names', 'pi-agents',
+    'pi-inputs', 'machine-remote', 'exohost', 'exosuit-dispatch'
+)
 $Suites = [System.Collections.Generic.List[object]]::new()
 $LeftOut = [ordered]@{}
 foreach ($line in Get-Content (Join-Path $Root 'tests\suites.txt')) {
@@ -106,6 +125,7 @@ foreach ($line in Get-Content (Join-Path $Root 'tests\suites.txt')) {
     if ($fixtureName -ne '-' -and -not $Fixtures.Contains($fixtureName)) { throw "tests\suites.txt: $name has a fixture this runner does not know: $fixtureName" }
     $Suites.Add([pscustomobject]@{
         Name = $name; Kind = $kind; Target = ($target -replace '/', '\'); Timeout = [int]$timeout; Arguments = [string]$arguments
+        Slow = $name -in $SlowSuites
         Setup = if ($fixtureName -ne '-') { $Fixtures[$fixtureName] } else { $null }
         # The test starts its fake language server as `python3`, which Windows has only as the Microsoft Store alias (see
         # the python3 shim below).
@@ -115,14 +135,22 @@ foreach ($line in Get-Content (Join-Path $Root 'tests\suites.txt')) {
 $LeftOut = @($LeftOut.Keys | ForEach-Object { '{0}: {1}' -f ($LeftOut[$_] -join ', '), $_ }) +
     'docs/benchmarks/perf-harness/gui_scenarios: real input; run them through measure.ps1 or the capture queue, one at a time'
 
+$unknown = @($Only | Where-Object { $_ -notin $Suites.Name })
+if ($unknown) { Write-Host "Unknown suite(s): $($unknown -join ', '). See -List."; exit 2 }
+$chosen = @($Suites | Where-Object {
+    ($Only.Count -eq 0 -or $_.Name -in $Only) -and
+    (-not $Fast -or -not $_.Slow) -and
+    ($Filter -eq '' -or $_.Name -like "*$Filter*")
+})
+if ($chosen.Count -eq 0) { Write-Host 'No suites matched the selection. See -List.'; exit 2 }
 if ($List) {
-    $Suites | ForEach-Object { '{0,-28} {1,-7} {2,4} s  {3}' -f $_.Name, $_.Kind, $_.Timeout, $_.Target }
+    $chosen | ForEach-Object {
+        $tier = if ($_.Slow) { '  [slow]' } else { '' }
+        '{0,-28} {1,-7} {2,4} s  {3}{4}' -f $_.Name, $_.Kind, $_.Timeout, $_.Target, $tier
+    }
     ''; 'Left out:'; $LeftOut | ForEach-Object { "  $_" }
     exit 0
 }
-$unknown = @($Only | Where-Object { $_ -notin $Suites.Name })
-if ($unknown) { Write-Host "Unknown suite(s): $($unknown -join ', '). See -List."; exit 2 }
-$chosen = @($Suites | Where-Object { $Only.Count -eq 0 -or $_.Name -in $Only })
 if (-not (Test-Path (Join-Path $Root 'agent\build\host\main.hl'))) { Write-Host 'The agent is not built: run scripts\build-windows.ps1 first.'; exit 2 }
 # The VM's directory comes from Haxeon's table through scripts/haxeon_paths.py, the rule every script uses.
 $Vm = & python (Join-Path $Root 'scripts\haxeon_paths.py') $Haxeon
@@ -228,7 +256,10 @@ foreach ($suite in $chosen) {
             if ($passed.Count) { $arguments += @('--') + $passed }
         } else {
             $arguments = @($suite.Target)
-            if ($suite.Arguments) { $arguments += $suite.Arguments }
+            if ($suite.Arguments) {
+                if ($suite.Target -eq '-c') { $arguments += $suite.Arguments }
+                else { $arguments += @($suite.Arguments -split '\s+' | Where-Object { $_ }) }
+            }
         }
         $line = ($arguments | ForEach-Object { Quote ([string]$_) }) -join ' '
         $start = [Diagnostics.ProcessStartInfo]::new((Get-Process -Id $PID).Path)

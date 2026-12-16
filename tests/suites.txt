@@ -58,12 +58,10 @@ editor-view-test          all      haxeon   300      -                  tests/ed
 tab-tooltip               all      haxeon   300      -                  tests/tab-tooltip/haxeon.json
 quick-picker              all      haxeon   300      -                  tests/quick-picker/haxeon.json
 narrow-tabs               all      haxeon   300      -                  tests/narrow-tabs/haxeon.json
-status-bar                all      haxeon   300      -                  tests/status-bar/haxeon.json
 port-probes               all      haxeon   120      -                  tests/port-probes/haxeon.json
 terminal-context-menu     all      haxeon   300      portable           tests/terminal-context-menu/haxeon.json
 phone-last-view           all      haxeon   300      portable           tests/phone-last-view/haxeon.json
 phone-client              all      haxeon   300      -                  tests/phone-client/haxeon.json
-sidebar-layout            all      haxeon   300      -                  tests/sidebar-layout/haxeon.json
 terminal-keys             all      haxeon   300      -                  tests/terminal-keys/haxeon.json
 workbench-drag            all      haxeon   300      -                  tests/workbench-drag/haxeon.json
 workbench-tree            all      haxeon   300      -                  tests/workbench-tree/haxeon.json
@@ -85,6 +83,7 @@ layout-controls           all      haxeon   300      -                  tests/la
 layout-modes              all      haxeon   300      -                  tests/layout-modes/haxeon.json
 agent-scope               all      haxeon   300      -                  tests/agent-scope/haxeon.json
 session-links             all      haxeon   300      -                  tests/session-links/haxeon.json
+# session-chat-ui also runs ButtonThemeTestMain, SidebarLayoutTestMain, StatusBarTestMain, CodexMarkdownLayoutMain and SessionProjectionTestMain.
 session-chat-ui           all      haxeon   300      -                  tests/session-chat-ui/haxeon.json
 session-diff-regression   all      haxeon   300      -                  tests/session-diff-regression/haxeon.json
 agent-content-store       all      haxeon   300      content-store      tests/agent-content-store/haxeon.json
@@ -101,6 +100,7 @@ exohost-unit              all      haxeon   300      -                  exohost/
 # Machine-level remote access end-to-end against local wrangler dev + isolated exohost + workspace services.
 machine-remote            all      python   600      -                  scripts/test-machine-remote.py
 # exohost itself, with its own isolated home and a real workspace service; not the editor window (--editor).
-exohost                   windows  python   600      -                  scripts/test-exohost.py                         --real-service
+# --skip-unit avoids re-running exohost-unit (already listed above).
+exohost                   windows  python   600      -                  scripts/test-exohost.py                         --real-service --skip-unit
 # exosuit-dispatch: direct exohost orchestration RPCs, identity env, mode inheritance, cascade stop, and MCP stdio server.
 exosuit-dispatch          all      python   300      -                  scripts/test-exosuit-dispatch.py

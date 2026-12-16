@@ -13,7 +13,8 @@ import ctypes
 ROOT=Path(__file__).resolve().parent.parent
 sys.path.insert(0,str(ROOT/'scripts'))
 from test_driver import (HAXEON_ROOT, build_test, isolated_environment, launcher_path, process_runs as pid_runs, run_tree,
-                         service_log as log_of, start_service, workspace_id)
+                         service_log as log_of, start_service, win32_private_memory, win32_processes, win32_terminate_pid,
+                         workspace_id)
 
 # The agent bytecode: the services' program, and what a client program (testing.DirectService) starts one with.
 SERVICE=launcher_path(ROOT)
@@ -21,27 +22,32 @@ if os.name!='nt':
     print('SKIP: terminal hosts have only been run on Windows'); sys.exit(0)
 RUNNER=build_test('workspace-terminals')
 
+DEFAULT_IDLE=3
 kernel=ctypes.WinDLL('kernel32'); kernel.OpenProcess.restype=ctypes.c_void_p
 def hosts_of(fixture):
     """Pids of the terminal hosts started for this fixture: they are detached, so no process tree holds them."""
-    script="Get-CimInstance Win32_Process -Filter \"Name='hl.exe'\" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('--terminal-host') -and $_.CommandLine.Contains('%s') } | ForEach-Object { $_.ProcessId }" % fixture.name
-    found=subprocess.run(['powershell','-NoProfile','-Command',script],capture_output=True,text=True,timeout=60).stdout.split()
-    return [int(pid) for pid in found if pid.isdigit()]
-def environment_of(state,**extra):
+    needle=fixture.name
+    return [
+        entry['pid'] for entry in win32_processes('hl.exe',with_command_line=True)
+        if entry['command_line'] and '--terminal-host' in entry['command_line'] and needle in entry['command_line']
+    ]
+def environment_of(state,idle=DEFAULT_IDLE,**extra):
     """A service's and a client's environment, all state under `state` (test_driver.isolated_environment). A service a
     client starts (testing.DirectService, when the one `begin` started idled out meanwhile) idles out as `begin`'s do."""
-    return dict(isolated_environment(state,SERVICE,'workspace-terminals'),EXOSUIT_SERVICE_IDLE_SECONDS='8',**extra)
-def begin(environment,state,root,idle=8):
+    return dict(isolated_environment(state,SERVICE,'workspace-terminals'),EXOSUIT_SERVICE_IDLE_SECONDS=str(idle),**extra)
+def begin(environment,state,root,idle=DEFAULT_IDLE):
     """Starts the service of `root`'s test workspace with idle limit `idle` and returns it once ready."""
     return start_service(environment,state,root,idle_seconds=idle)
-def stop(service,idle=8):
+def stop(service,idle=DEFAULT_IDLE):
     """Stops a service the clean way there is without exohost: its clients are gone, so it idles out."""
     assert service.wait(idle+20)==0,'the service did not idle out'
 def kill(service):
-    subprocess.run(['taskkill','/F','/PID',str(service.pid)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+    win32_terminate_pid(service.pid)
     service.wait(20)
 def service_logs(state,limit=6000):
     return ''.join('\n== '+str(path)+'\n'+path.read_text(errors='replace')[-limit:] for path in state.glob('exosuit/workspaces/*/service.log'))
+def ps_quote(value):
+    return "'%s'"%str(value).replace("'","''")
 
 with tempfile.TemporaryDirectory(prefix='exhost-',ignore_cleanup_errors=True) as temporary:
     fixture=Path(temporary); root=fixture/'project'; root.mkdir(); state=fixture/'state'
@@ -66,14 +72,14 @@ with tempfile.TemporaryDirectory(prefix='exhost-',ignore_cleanup_errors=True) as
             # The service stops cleanly (it idles out, as when exohost stops it); the terminal's shell must outlive it.
             stop(service)
             shell=int((root/'shell-pid').read_text().strip())
-            time.sleep(2)
+            time.sleep(0.5)
             assert host_runs(),'the terminal host ended with its service'
             assert hosts_of(fixture)==hosts,'the terminal host is not listed any more'
             second=service=begin(environment,state,root)
             assert second.generation!=first.generation
             # A service that is killed (no stop, nothing cleaned up) leaves the terminal running as well.
             kill(service)
-            time.sleep(2)
+            time.sleep(0.5)
             assert host_runs() and hosts_of(fixture)==hosts,'the terminal host ended when its service was killed'
             service=begin(environment,state,root)
             assert service.generation not in (first.generation,second.generation)
@@ -83,7 +89,7 @@ with tempfile.TemporaryDirectory(prefix='exhost-',ignore_cleanup_errors=True) as
             deadline=time.monotonic()+15
             while hosts_of(fixture):
                 assert time.monotonic()<deadline,'the terminal host did not end after its shell exited'
-                time.sleep(.5)
+                time.sleep(.1)
             print('PASS: a hosted terminal (shell pid %d) kept its process and screen across a stopped service and a killed one'%shell,flush=True)
         except Exception:
             print(logs(),file=sys.stderr)
@@ -110,10 +116,9 @@ with tempfile.TemporaryDirectory(prefix='exhost-',ignore_cleanup_errors=True) as
         assert result.returncode==0,'exohost %s failed (%d): %s%s'%(' '.join(arguments),result.returncode,result.stderr,result.stdout)
         return result.stdout
     def planned(*arguments): return {int(line.split()[0]) for line in exohost(*arguments,'--dry-run').splitlines() if line.endswith('would stop')}
-    def start(idle=8):
-        service=begin(environment,state,root,idle)
-        time.sleep(1)
-        return service
+    def start(idle=DEFAULT_IDLE):
+        # hosts.sweep() completes inside WorkspaceTerminalManager.new before "service ready on" is logged.
+        return begin(environment,state,root,idle)
     def logs():
         text=service_logs(state)
         for path in state.glob('exosuit/workspaces/*/terminal-hosts/*/host.log'): text+='\n== '+str(path)+'\n'+path.read_text(errors='replace')[-4000:]
@@ -173,7 +178,7 @@ with tempfile.TemporaryDirectory(prefix='exhost-',ignore_cleanup_errors=True) as
             assert (folder/'host.json').is_file() and unrecorded.is_dir(),'a service with an empty terminal catalog disturbed the host folders'
             assert 'has no terminal record in this workspace: left running' in logs(),'the service did not log the host it has no record of'
             stop(manager)
-            time.sleep(1.5)
+            time.sleep(0.5)
             assert pid_runs(host) and pid_runs(shell),'a service with an empty terminal catalog ended the terminal'
             for path in workspace.glob('catalog.sqlite*'): path.unlink()
             for path in moved: (aside/path.name).rename(workspace/path.name)
@@ -183,11 +188,11 @@ with tempfile.TemporaryDirectory(prefix='exhost-',ignore_cleanup_errors=True) as
             identity.write_text(json.dumps(dict(json.loads(written),workspace='workspace-lifecycle-test'))+'\n')
             catalog=fixture/'exohost-home'/'machine.json'; kept=catalog.read_text() if catalog.exists() else None
             catalog.write_text(json.dumps({'version':2,'id':'machine-test','name':'test','workspaces':[]})+'\n')
-            time.sleep(4)
+            time.sleep(3.5)
             assert pid_runs(host) and pid_runs(shell),'an empty machine.json ended an unattached host'
             catalog.write_text(json.dumps({'version':2,'id':'machine-test','name':'test','workspaces':[
                 {'id':'workspace-other','name':'other','folders':[],'scratch':None,'revision':1}]})+'\n')
-            time.sleep(4)
+            time.sleep(3.5)
             assert pid_runs(host) and pid_runs(shell),'a machine.json that lacks the workspace ended an unattached host at once'
             if kept is None: catalog.unlink()
             else: catalog.write_text(kept)
@@ -202,7 +207,7 @@ with tempfile.TemporaryDirectory(prefix='exhost-',ignore_cleanup_errors=True) as
             deadline=time.monotonic()+60
             while 'test-terminal is lost' not in logs():
                 assert time.monotonic()<deadline,'the service did not give up waiting for the host that does not answer'
-                time.sleep(.5)
+                time.sleep(.1)
             assert pid_runs(host) and pid_runs(shell),'the service ended a host that did not answer'
             assert ntdll.NtResumeProcess(ctypes.c_void_p(suspended))==0,'the host could not be resumed'
             kernel.CloseHandle(ctypes.c_void_p(suspended))
@@ -216,7 +221,7 @@ with tempfile.TemporaryDirectory(prefix='exhost-',ignore_cleanup_errors=True) as
             deadline=time.monotonic()+15
             while pid_runs(host) or pid_runs(shell):
                 assert time.monotonic()<deadline,'`exohost terminals end --all` left the host or its shell running: %s'%ended
-                time.sleep(.2)
+                time.sleep(.05)
             assert json.loads(exohost('list','--json'))['terminals']==0 and 'No terminal is kept running' in exohost('terminals')
             # 5. A host that fails to start (its runtime copy's bytecode is broken here) leaves no spec.bin: it holds the
             # program's environment and the pipe's token.
@@ -229,7 +234,7 @@ with tempfile.TemporaryDirectory(prefix='exhost-',ignore_cleanup_errors=True) as
             deadline=time.monotonic()+30
             while 'term-broken is failed' not in logs():
                 assert time.monotonic()<deadline,'the terminal whose host cannot start did not fail'
-                time.sleep(.5)
+                time.sleep(.1)
             assert broken_folder.is_dir() and not (broken_folder/'spec.bin').exists(),'spec.bin was left behind by a host that failed to start'
             assert 'exited before it was ready' in logs(),'the host did not fail the way this check expects'
             stop(manager)
@@ -248,14 +253,15 @@ with tempfile.TemporaryDirectory(prefix='exhosts-',ignore_cleanup_errors=True) a
     fixture=Path(temporary); state=fixture/'state'
     roots={'a':fixture/'project-a','b':fixture/'project-b'}
     for path in roots.values(): path.mkdir()
-    environment=environment_of(state)
+    MULTI_IDLE=6
+    environment=environment_of(state,idle=MULTI_IDLE)
     managers={}
     def start(key):
-        managers[key]=begin(environment,state,roots[key])
+        managers[key]=begin(environment,state,roots[key],idle=MULTI_IDLE)
         return managers[key].generation
     def stop_key(key):
         """Stops workspace `key`'s service (it idles out) and returns its state folder."""
-        stop(managers[key])
+        stop(managers[key],idle=MULTI_IDLE)
         return log_of(state,workspace_id(roots[key])).parent
     def client(mode,key,*arguments,timeout=90):
         run_tree([*RUNNER,mode,str(roots[key]),str(SERVICE),*[str(value) for value in arguments]],environment,timeout)
@@ -270,21 +276,35 @@ with tempfile.TemporaryDirectory(prefix='exhosts-',ignore_cleanup_errors=True) a
         text=service_logs(state,8000)
         for path in state.glob('exosuit/workspaces/*/terminal-hosts/*/host.log'): text+='\n== '+str(path)+'\n'+path.read_text(errors='replace')[-3000:]
         return text
-    def numbered(prefix,count,gate):
-        """A command that prints `count` numbered lines, and 40 more once the file `gate` exists."""
-        return ("1..%d | %% { '%s_LINE_{0:0000}' -f $_ }; '%s_'+'READY'; while (!(Test-Path '%s')) { Start-Sleep -Milliseconds 200 }; "
-            "1..40 | %% { '%s_LATE_{0:00}' -f $_ }; '%s_'+'DONE'")%(count,prefix,prefix,gate,prefix,prefix)
+    emit_script=fixture/'emit.py'
+    emit_script.write_text(
+        "import os, sys, time\n"
+        "prefix, count, gate, done = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4]\n"
+        "sys.stdout.write(''.join(f'{prefix}_LINE_{i:04d}\\n' for i in range(1, count + 1)) + f'{prefix}_READY\\n')\n"
+        "sys.stdout.flush()\n"
+        "while not os.path.exists(gate):\n"
+        "    time.sleep(0.05)\n"
+        "sys.stdout.write(''.join(f'{prefix}_LATE_{i:02d}\\n' for i in range(1, 41)) + f'{prefix}_DONE\\n')\n"
+        "sys.stdout.flush()\n"
+        "open(done, 'w').write('ok')\n",
+        encoding='utf-8',
+    )
+    def numbered(prefix,count,gate,done):
+        """A fast Python emitter that prints `count` numbered lines, and 40 more once `gate` exists."""
+        return "& %s %s %s %d %s %s"%(ps_quote(sys.executable),ps_quote(emit_script),prefix,count,ps_quote(gate),ps_quote(done))
     if True:
         try:
-            generations={key:start(key) for key in roots}
             gate=fixture/'gate'; last=fixture/'last'
-            client('host-type','a','term-a1','create',numbered('A1',11000,gate),'A1_READY')
-            client('host-type','a','term-a2','create',numbered('A2',30,gate),'A2_READY')
-            client('host-type','a','term-tui','create',"& '%s' '%s'"%(sys.executable,ROOT/'tests/workspace-terminals/fullscreen-tui.py'),'TUI_FRAME_')
-            client('host-type','b','term-b1','create',numbered('B1',30,gate),'B1_READY')
+            late_done=[fixture/('late-%s'%name) for name in ('a1','a2','b1')]
+            generations={'a':start('a')}
+            client('host-type','a','term-a1','create',numbered('A1',11000,gate,late_done[0]),'A1_READY')
+            client('host-type','a','term-a2','create',numbered('A2',30,gate,late_done[1]),'A2_READY')
+            client('host-type','a','term-tui','create',"& %s %s"%(ps_quote(sys.executable),ps_quote(ROOT/'tests/workspace-terminals/fullscreen-tui.py')),'TUI_FRAME_')
+            before=view('a','term-tui','TUI_FRAME_')
+            generations['b']=start('b')
+            client('host-type','b','term-b1','create',numbered('B1',30,gate,late_done[2]),'B1_READY')
             hosts=hosts_of(fixture)
             assert len(hosts)==4,'expected four terminal hosts, found %r'%hosts
-            before=view('a','term-tui','TUI_FRAME_')
             # The Windows pseudoconsole keeps mouse reporting and cursor-key mode to itself; the alternate screen and bracketed
             # paste reach the terminal. Whatever arrived must be the same after the restart.
             assert before['alternate'] and 'paste=1' in before['modes'],'the full-screen program did not set its modes before the restart: %r'%{k:v for k,v in before.items() if k!='lines'}
@@ -292,7 +312,11 @@ with tempfile.TemporaryDirectory(prefix='exhosts-',ignore_cleanup_errors=True) a
             workspaces={key:stop_key(key) for key in roots}
             # Output while no service runs.
             gate.write_text('go')
-            time.sleep(3)
+            deadline=time.monotonic()+15
+            while not all(path.exists() for path in late_done):
+                assert time.monotonic()<deadline,'the detached shells did not finish printing while no service ran'
+                time.sleep(.05)
+            time.sleep(0.2)
             assert sorted(hosts_of(fixture))==sorted(hosts),'terminal hosts ended with their services'
             restarted={key:start(key) for key in roots}
             assert all(restarted[key]!=generations[key] for key in roots)
@@ -324,14 +348,16 @@ with tempfile.TemporaryDirectory(prefix='exhosts-',ignore_cleanup_errors=True) a
             assert managers['a'].runs() and managers['a'].generation==restarted['a'],'the service was replaced instead of connecting again'
             assert 'connected again' in (workspaces['a']/'service.log').read_text(errors='replace'),'the service did not log the reconnect'
             # A program that ends while no service is attached.
-            client('host-type','b','term-b1','attach',"while (!(Test-Path '%s')) { Start-Sleep -Milliseconds 200 }; 'B1_LAST_'+'SCREEN'; exit 9"%last)
+            if not managers['b'].runs():
+                start('b')
+            client('host-type','b','term-b1','attach',"while (!(Test-Path '%s')) { Start-Sleep -Milliseconds 50 }; 'B1_LAST_'+'SCREEN'; exit 9"%last)
             stop_key('b')
             last.write_text('go')
             final=host_folder(workspaces['b'],'term-b1')/'screen.bin'
             deadline=time.monotonic()+20
             while not final.exists() or len(hosts_of(fixture))!=3:
                 assert time.monotonic()<deadline,'the host of the ended program did not leave screen.bin and end'
-                time.sleep(.25)
+                time.sleep(.05)
             start('b')
             ended=view('b','term-b1','B1_LAST_SCREEN')
             assert ended['found'] and ended['state']=='exited' and ended['exitCode']==9,'the ended program came back as %r, exit code %r'%(ended['state'],ended['exitCode'])
@@ -350,23 +376,40 @@ with tempfile.TemporaryDirectory(prefix='exhosts-',ignore_cleanup_errors=True) a
 # (TerminalHostProtocol.CREDIT).
 with tempfile.TemporaryDirectory(prefix='exhostflood-',ignore_cleanup_errors=True) as temporary:
     fixture=Path(temporary); state=fixture/'state'; root=fixture/'project'; root.mkdir()
-    environment=environment_of(state,EXOSUIT_TEST_TERMINAL_COLUMNS='200')
+    environment=environment_of(state,idle=120,EXOSUIT_TEST_TERMINAL_COLUMNS='200')
     def flood_client(mode,*arguments,timeout=120):
         run_tree([*RUNNER,mode,str(root),str(SERVICE),*[str(value) for value in arguments]],environment,timeout)
     def service_log():
         return ''.join(path.read_text(errors='replace') for path in state.glob('exosuit/workspaces/*/service.log'))
     if True:
-        manager=begin(environment,state,root)
+        manager=begin(environment,state,root,idle=120)
         try:
             done=fixture/'flood-done'
-            flood=("$e=[char]27; $l=-join (0..194 | %% { $e+'[38;5;'+($_ %% 200 + 16)+'m'+[char](65+$_ %% 26) }); "
-                "1..6000 | %% { ('{0:00000}' -f $_)+$l }; $e+'[0m'; 'FLOOD_'+'DONE'; 'x' > '%s'")%done
+            flood_script=fixture/'flood.py'
+            flood_script.write_text(
+                "import sys\n"
+                "done, count, marker = sys.argv[1], int(sys.argv[2]), sys.argv[3]\n"
+                "line = ''.join(f'\\x1b[38;5;{i % 200 + 16}m{chr(65 + i % 26)}' for i in range(195))\n"
+                "buf = []\n"
+                "for n in range(1, count + 1):\n"
+                "    buf.append(f'{n:05d}{line}\\n')\n"
+                "    if len(buf) >= 200:\n"
+                "        sys.stdout.write(''.join(buf))\n"
+                "        buf.clear()\n"
+                "if buf:\n"
+                "    sys.stdout.write(''.join(buf))\n"
+                "sys.stdout.write(f'\\x1b[0m\\n{marker}\\n')\n"
+                "sys.stdout.flush()\n"
+                "open(done, 'w').write('x')\n",
+                encoding='utf-8',
+            )
+            flood="& %s %s %s 6000 ('FLOOD_'+'DONE')"%(ps_quote(sys.executable),ps_quote(flood_script),ps_quote(done))
             flood_client('host-type','flood','create',flood)
             deadline=time.monotonic()+300
             while not done.exists():
                 assert time.monotonic()<deadline,'the terminal did not finish printing'
                 assert 'connection to the host closed' not in service_log(),'the service lost the host while it printed'
-                time.sleep(.5)
+                time.sleep(.1)
             target=fixture/'view-flood.json'
             flood_client('host-dump','flood',target,'FLOOD_DONE')
             dump=json.loads(target.read_text(encoding='utf-8'))
@@ -390,13 +433,14 @@ with tempfile.TemporaryDirectory(prefix='exhostflood-',ignore_cleanup_errors=Tru
 # whole scrollback (from disk), and a full live one attaches with all of it.
 def private_memory(fixture):
     """{pid: (kind, private bytes)} of this fixture's hl.exe processes: the hosts and the workspace service."""
-    script=("Get-CimInstance Win32_Process -Filter \"Name='hl.exe'\" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('%s') } | "
-        "ForEach-Object { $p=Get-Process -Id $_.ProcessId -ErrorAction SilentlyContinue; if ($p) { '{0} {1} {2}' -f $_.ProcessId,$p.PrivateMemorySize64,"
-        "$(if ($_.CommandLine.Contains('--terminal-host')) {'host'} else {'service'}) } }")%fixture.name
+    needle=fixture.name
     found={}
-    for line in subprocess.run(['powershell','-NoProfile','-Command',script],capture_output=True,text=True,timeout=60).stdout.splitlines():
-        parts=line.split()
-        if len(parts)==3 and parts[0].isdigit(): found[int(parts[0])]=(parts[2],int(parts[1]))
+    for entry in win32_processes('hl.exe',with_command_line=True):
+        cmd=entry['command_line'] or ''
+        if needle not in cmd: continue
+        mem=win32_private_memory(entry['pid'])
+        if mem is not None:
+            found[entry['pid']]=('host' if '--terminal-host' in cmd else 'service',mem)
     return found
 def report(label,found):
     mib=lambda value: value/1048576
@@ -410,7 +454,7 @@ if os.environ.get('EXOSUIT_TERMINAL_MEMORY')!='1':
 else:
     with tempfile.TemporaryDirectory(prefix='exhostmem-',ignore_cleanup_errors=True) as temporary:
         fixture=Path(temporary); state=fixture/'state'; root=fixture/'project'; root.mkdir()
-        environment=environment_of(state,EXOSUIT_TEST_TERMINAL_COLUMNS='200')
+        environment=environment_of(state,idle=120,EXOSUIT_TEST_TERMINAL_COLUMNS='200')
         def client(mode,*arguments,timeout=120):
             run_tree([*RUNNER,mode,str(root),str(SERVICE),*[str(value) for value in arguments]],environment,timeout)
         def view(terminal,expected=None):
@@ -418,7 +462,7 @@ else:
             client('host-dump',terminal,target,*([expected] if expected else []))
             return json.loads(target.read_text(encoding='utf-8'))
         if True:
-            manager=begin(environment,state,root)
+            manager=begin(environment,state,root,idle=120)
             try:
                 base=report('empty service',private_memory(fixture))
                 terminals=['mem-%d'%number for number in range(1,5)]

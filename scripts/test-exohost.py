@@ -25,18 +25,22 @@ their links, each keeping its unsaved text for the next start.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import os
+import traceback
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
 from exohost import library_path, library_variable  # noqa: E402  (one library-path rule, shared with exohost.py)
-from test_driver import HAXEON_ROOT as HAXEON, HL, agent_homes, kill_tree, process_runs, wait_until  # noqa: E402
+from test_driver import (HAXEON_ROOT as HAXEON, HL, agent_homes, kill_tree, launcher_path, process_runs, wait_until,
+                         win32_child_processes, win32_terminate_pid)  # noqa: E402
 
 EXOHOST = ROOT / "exohost" / "build" / "host" / "main.hl"
 SLEEPER = [sys.executable, "-c", "import time; time.sleep(300)"]
@@ -46,19 +50,20 @@ _START = ("[subprocess.Popen(c['command'] if isinstance(c, dict) else c, stdin=s
           "stderr=subprocess.DEVNULL, env=dict(os.environ, **(c.get('env', {}) if isinstance(c, dict) else {}))).pid "
           "for c in json.loads(sys.argv[1])]")
 SPAWNER = [sys.executable, "-c", f"import json, os, subprocess, sys, time; {_START}; time.sleep(300)"]
-# Like SPAWNER, but starts them after 1.5 s, inside exohost's 3 s grace period for a workspace service, and writes
-# their pids (comma separated) to argv[2].
-LATE_PARENT = [sys.executable, "-c",
-               f"import json, os, subprocess, sys, time; time.sleep(1.5); pids = {_START}; "
-               "open(sys.argv[2], 'w').write(','.join(map(str, pids))); time.sleep(300)"]
-# Like LATE_PARENT, but first reports itself as workspace argv[4]'s service to the daemon at argv[3] (`service-attach`)
-# and ignores exohost's {op: "stop"}, so exohost waits out the grace period before it kills it.
+# Like SPAWNER, writing the started child pids (comma separated) to argv[2] immediately.
+MARKER_SPAWNER = [sys.executable, "-c",
+                  f"import json, os, subprocess, sys, time; pids = {_START}; "
+                  "open(sys.argv[2], 'w').write(','.join(map(str, pids))); time.sleep(300)"]
+# Reports itself as workspace argv[4]'s service to the daemon at argv[3] (`service-attach`), writes argv[5] once linked,
+# ignores exohost's {op: "stop"} so exohost waits out the 3 s grace period, and starts argv[1] after 1.2 s (safely
+# inside the grace period even under parallel load), writing their pids to argv[2].
 LATE_SERVICE = [sys.executable, "-c", "\n".join([
     "import json, os, subprocess, sys, time",
     "pipe = open(sys.argv[3], 'r+b', buffering=0)",
     "data = json.dumps({'op': 'service-attach', 'workspace': sys.argv[4], 'endpoint': r'\\\\.\\pipe\\exosuit-test-late', 'pid': os.getpid()}).encode()",
     "pipe.write(b'HMPK\\x01\\x00' + len(data).to_bytes(4, 'big') + data)",
-    "time.sleep(1.5)",
+    "open(sys.argv[5], 'w').write('linked')",
+    "time.sleep(1.2)",
     f"pids = {_START}",
     "open(sys.argv[2], 'w').write(','.join(map(str, pids)))",
     "time.sleep(300)",
@@ -137,11 +142,76 @@ class Fixture:
         process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                                    env=environment)
         self.children.append(process)
-        time.sleep(0.2)
+        # Brief yield past Windows' 15.6 ms system clock tick so register()'s timestamp is never before process creation.
+        time.sleep(0.02)
         return process
 
+    def daemon_info(self) -> dict | None:
+        try:
+            return json.loads((self.home / "daemon.json").read_text())
+        except (OSError, ValueError):
+            return None
+
+    def pipe_request(self, request: dict) -> dict | None:
+        """One fast control exchange over the daemon's Windows named pipe (~2 ms vs spawning hl.exe); None if unreachable."""
+        if os.name != "nt":
+            return None
+        info = self.daemon_info()
+        if not info or not info.get("endpoint"):
+            return None
+        try:
+            return _pipe_exchange(info["endpoint"], request)
+        except (OSError, EOFError, ValueError):
+            return None
+
+    def status_json(self) -> dict:
+        if os.name == "nt":
+            reply = self.pipe_request({"op": "status"})
+            if reply is not None:
+                return reply
+            if self.daemon_info() is None:
+                return {"ok": False, "running": False, "home": str(self.home)}
+        return json.loads(self.exohost("status", "--json"))
+
     def running(self) -> bool:
-        return json.loads(self.exohost("status", "--json")).get("ok") is True
+        return self.status_json().get("ok") is True
+
+    def refresh_daemon(self) -> None:
+        if self.pipe_request({"op": "refresh"}) is None:
+            self.exohost("status")
+
+    def wait_stopped(self, timeout: float = 30, message: str = "daemon did not exit") -> None:
+        if os.name != "nt":
+            wait_until(lambda: "not running" in self.exohost("status"), timeout, message)
+            return
+        seen_pid: list[int | None] = [None]
+        info = self.daemon_info()
+        if info and info.get("pid"):
+            seen_pid[0] = int(info["pid"])
+
+        def stopped() -> bool:
+            current = self.daemon_info()
+            if current and current.get("pid"):
+                seen_pid[0] = int(current["pid"])
+                # Pinging status triggers refresh() -> checkQuitState() -> quitDone() without spawning hl.exe.
+                if self.pipe_request({"op": "status"}) is not None:
+                    return False
+                return not process_runs(int(current["pid"]))
+            return seen_pid[0] is None or not process_runs(seen_pid[0])
+
+        wait_until(stopped, timeout, message, interval=0.05)
+
+    def stop_if_running(self, timeout: float = 15) -> None:
+        if os.name == "nt":
+            info = self.daemon_info()
+            if info is None:
+                return
+            if self.pipe_request({"op": "stop"}) is None:
+                subprocess.run([str(HL), str(EXOHOST), "stop"], env=self.environment, capture_output=True, timeout=30)
+            self.wait_stopped(timeout, "the daemon did not stop")
+            return
+        subprocess.run([str(HL), str(EXOHOST), "stop"], env=self.environment, capture_output=True, timeout=30)
+        wait_until(lambda: "not running" in self.exohost("status"), timeout, "the daemon did not stop")
 
     def endpoint(self) -> str:
         return json.loads((self.home / "daemon.json").read_text())["endpoint"]
@@ -289,7 +359,7 @@ def test_quit_spares_shell_programs(fixture: Fixture) -> None:
         assert "started" in run_exohost(scanning, "start")
         assert "Quitting Exosuit" in run_exohost(scanning, "quit")
         wait_until(lambda: not alive(host) and not process_runs(worker), 15, "quit left the daemon or its worker running")
-        time.sleep(1)
+        time.sleep(0.5)
         for pid in survivors:
             assert process_runs(pid), f"quit killed {pid}, which runs in or is a terminal host"
     finally:
@@ -354,11 +424,16 @@ def test_cli_ends_own_terminal_last(fixture: Fixture, directory: Path) -> None:
     other = fake_terminal_host(fixture, directory / "hosts" / "other")
     fixture.register(other.pid, "terminal-host", root=str(directory / "alpha"), workspace="ws-alpha")
     output = directory / "cli-output.txt"
+    gate = directory / "own-registered.gate"
     # The terminal's program: waits for the host to be registered, then runs `exohost kill --all` into a file.
-    command = [sys.executable, "-c", "import subprocess, sys, time; time.sleep(2); o = open(sys.argv[1], 'w'); "
-               "subprocess.run(sys.argv[2:], stdout=o, stderr=o); o.close()", str(output), str(HL), str(EXOHOST), "kill", "--all"]
+    command = [sys.executable, "-c",
+               "import os, subprocess, sys, time\n"
+               "while not os.path.exists(sys.argv[1]): time.sleep(0.05)\n"
+               "o = open(sys.argv[2], 'w'); subprocess.run(sys.argv[3:], stdout=o, stderr=o); o.close()",
+               str(gate), str(output), str(HL), str(EXOHOST), "kill", "--all"]
     own = fake_terminal_host(fixture, directory / "hosts" / "own", [command], fixture.environment)
     fixture.register(own.pid, "terminal-host", root=str(directory / "alpha"), workspace="ws-alpha")
+    gate.write_text("go")
     wait_until(lambda: not alive(own), 30, "`exohost kill --all` did not end the terminal it runs in")
     wait_until(lambda: output.exists() and "ending it now" in output.read_text(), 15, f"no closing line in the output")
     assert not alive(service) and not alive(other), "`exohost kill --all` left a process running"
@@ -425,7 +500,7 @@ def test_full_quit_ends_terminals(fixture: Fixture, directory: Path) -> None:
     said = fixture.exohost("quit")
     assert "Quitting Exosuit: ending 3 process(es) (2 terminal(s) among them)" in said, said
     wait_until(lambda: not alive(service) and not alive(first) and not alive(second), 20, "the full quit left a process running")
-    wait_until(lambda: "not running" in fixture.exohost("status"), 30, "daemon did not exit after the full quit")
+    fixture.wait_stopped(30, "daemon did not exit after the full quit")
     assert fixture.listing()["processes"] == []
 
 
@@ -440,11 +515,13 @@ def test_full_quit_waits_for_editor_in_terminal(fixture: Fixture, directory: Pat
         wait_until(log.exists, 15, "the editor in the terminal did not link")
         fixture.register(host.pid, "terminal-host", root=str(directory / "run"), workspace="ws-run")
         fixture.exohost("quit")
-        time.sleep(4)
+        time.sleep(1.0)
+        fixture.refresh_daemon()
+        time.sleep(0.5)
         assert alive(host), "the full quit ended the terminal an editor runs in before the editor closed"
         kill_pid(editor)  # the editor closes (its stand-in left the quit unanswered, as a window kept open would)
         wait_until(lambda: not alive(host), 30, "the full quit did not end the terminal host once its editor had exited")
-        wait_until(lambda: "not running" in fixture.exohost("status"), 30, "daemon did not exit after the full quit")
+        fixture.wait_stopped(30, "daemon did not exit after the full quit")
     finally:
         if process_runs(editor):
             kill_pid(editor)
@@ -457,13 +534,14 @@ def test_polite_quit_keeps_terminals(fixture: Fixture, directory: Path) -> None:
     said = fixture.exohost("quit", "--keep-terminals")
     assert "2 terminals keep running" in said and "exohost terminals end --all" in said, said
     wait_until(lambda: not alive(service), 15, "the polite quit left a background process")
-    time.sleep(4)
+    wait_until(lambda: fixture.status_json().get("terminating") == 0, 15, "the polite quit did not finish its jobs")
+    time.sleep(0.5)
     assert alive(first) and alive(second), "the polite quit ended a terminal host"
-    status = json.loads(fixture.exohost("status", "--json"))
+    status = fixture.status_json()
     assert status.get("ok") is True and status["terminals"] == 2, f"the daemon must stay up listing the kept terminals: {status}"
     assert str(first.pid) in fixture.exohost("terminals", "end", "--all")
     wait_until(lambda: not alive(first) and not alive(second), 15, "`terminals end --all` left a host running")
-    wait_until(lambda: "not running" in fixture.exohost("status"), 30, "daemon did not exit after the last kept terminal ended")
+    fixture.wait_stopped(30, "daemon did not exit after the last kept terminal ended")
 
 
 def test_polite_quit_keeps_remote_access(fixture: Fixture, directory: Path) -> None:
@@ -481,10 +559,13 @@ def test_polite_quit_keeps_remote_access(fixture: Fixture, directory: Path) -> N
     assert enabled.get("enabled") is True, f"remote access was not set up: {enabled}"
     fixture.exohost("quit", "--keep-terminals")
     wait_until(lambda: not alive(service), 15, "the polite quit left a background process")
+    wait_until(lambda: fixture.status_json().get("terminating") == 0, 15, "the polite quit did not finish its jobs")
     fixture.exohost("terminals", "end", "--all")
     wait_until(lambda: not alive(first) and not alive(second), 15, "`terminals end --all` left a host running")
-    time.sleep(12)  # longer than the daemon's 10 s rescan, which would find nothing owned left
-    status = json.loads(fixture.exohost("status", "--json"))
+    # Trigger the same refresh() -> checkQuitState() -> quitDone() path as the 10 s periodic rescan, then wait past stopAt (0.3 s).
+    request_through_pipe(fixture, {"op": "refresh"})
+    time.sleep(1.0)
+    status = fixture.status_json()
     assert status.get("ok") is True, f"the daemon exited after the polite quit although remote access is on: {status}"
     assert request_through_pipe(fixture, {"op": "remote-status"}).get("enabled") is True
 
@@ -496,22 +577,48 @@ def test_polite_quit_does_not_hunt_new_arrivals(fixture: Fixture, directory: Pat
     assert "started" in fixture.exohost("start")
     fixture.exohost("quit", "--keep-terminals")
     wait_until(lambda: not alive(service), 15, "the polite quit left a background process")
-    time.sleep(3)  # the quit's rounds are over
+    wait_until(lambda: fixture.status_json().get("terminating") == 0, 15, "the polite quit did not finish its jobs")
+    time.sleep(0.2)  # afterQuitJobs has cleared quitPending
     service = fixture.spawn()
     fixture.register(service.pid, "workspace-host", root=str(directory / "again"))
-    time.sleep(12)  # longer than the daemon's 10 s rescan, which is when a lingering quit would find it
+    # Trigger the same refresh() scan as the 10 s periodic timer and confirm no lingering quit hunts the new arrival.
+    fixture.refresh_daemon()
+    time.sleep(1.0)
     assert alive(service), "the daemon ended a workspace service started after the polite quit"
     assert alive(first) and alive(second), "the polite quit ended a terminal host"
+
+
+def _read_exact(pipe, count: int) -> bytes:
+    data = b""
+    while len(data) < count:
+        part = pipe.read(count - len(data))
+        if not part:
+            raise EOFError("pipe closed")
+        data += part
+    return data
+
+
+def _pipe_exchange(endpoint: str, request: dict, timeout: float = 2.0) -> dict:
+    message = json.dumps(request).encode()
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            with open(endpoint, "r+b", buffering=0) as pipe:
+                pipe.write(b"HMPK\x01\x00" + len(message).to_bytes(4, "big") + message)
+                header = _read_exact(pipe, 10)
+                return json.loads(_read_exact(pipe, int.from_bytes(header[6:10], "big")))
+        except OSError as exc:
+            # Retry transient ERROR_PIPE_BUSY (231) briefly while the daemon cycles pipe instances.
+            if getattr(exc, "winerror", None) == 231 and time.monotonic() < deadline:
+                time.sleep(0.02)
+                continue
+            raise
 
 
 def request_through_pipe(fixture: Fixture, request: dict) -> dict:
     """One control request over the daemon's pipe (Windows); the reply."""
     endpoint = json.loads((fixture.home / "daemon.json").read_text())["endpoint"]
-    message = json.dumps(request).encode()
-    with open(endpoint, "r+b", buffering=0) as pipe:
-        pipe.write(b"HMPK\x01\x00" + len(message).to_bytes(4, "big") + message)
-        header = pipe.read(10)
-        return json.loads(pipe.read(int.from_bytes(header[6:10], "big")))
+    return _pipe_exchange(endpoint, request)
 
 
 def test_full_quit_ends_remote_access(fixture: Fixture, directory: Path) -> None:
@@ -528,7 +635,7 @@ def test_full_quit_ends_remote_access(fixture: Fixture, directory: Path) -> None
     enabled = request_through_pipe(fixture, {"op": "remote-enable", "origin": "http://127.0.0.1:9"})
     assert enabled.get("ok") is True and enabled.get("enabled") is True, f"remote access was not set up: {enabled}"
     fixture.exohost("quit")
-    time.sleep(3)
+    time.sleep(0.5)
     assert alive(editor), "the full quit ended an editor that was not asked to close"
     status = request_through_pipe(fixture, {"op": "remote-status"})
     assert status.get("enabled") is False, f"the full quit left remote access on: {status}"
@@ -569,7 +676,7 @@ def test_full_quit_ends_every_kind(fixture: Fixture, directory: Path) -> None:
     started = start_every_kind(fixture, directory)
     fixture.exohost("quit")
     wait_until(lambda: all(not alive(p) for p in started.values()), 20, "the full quit left a process running")
-    wait_until(lambda: "not running" in fixture.exohost("status"), 30, "daemon did not exit after the full quit")
+    fixture.wait_stopped(30, "daemon did not exit after the full quit")
     assert fixture.listing()["processes"] == []
 
 
@@ -581,13 +688,14 @@ def test_polite_quit_leaves_only_terminals(fixture: Fixture, directory: Path) ->
     host = started["terminal-host"]
     wait_until(lambda: all(not alive(p) for kind, p in started.items() if kind != "terminal-host"), 20,
                "the polite quit left a process running")
-    time.sleep(3)
+    wait_until(lambda: fixture.status_json().get("terminating") == 0, 15, "the polite quit did not finish its jobs")
+    time.sleep(0.5)
     assert alive(host), "the polite quit ended the terminal host"
     assert {entry["pid"] for entry in fixture.listing()["processes"]} == {host.pid}
-    assert "not running" not in fixture.exohost("status"), "the daemon must stay up while a terminal host runs"
+    assert fixture.running(), "the daemon must stay up while a terminal host runs"
     fixture.exohost("terminals", "end", "--all")
     wait_until(lambda: not alive(host), 15, "`terminals end --all` left the host running")
-    wait_until(lambda: "not running" in fixture.exohost("status"), 30, "daemon did not exit after the last terminal ended")
+    fixture.wait_stopped(30, "daemon did not exit after the last terminal ended")
 
 
 def run_exohost(environment: dict, *arguments: str) -> str:
@@ -660,11 +768,12 @@ def test_workspace_ids_with_several_editors(fixture: Fixture, directory: Path) -
     wait_until(lambda: not any(alive(s) for s in services.values()), 15, "quit left a workspace service running")
     assert alive(third) and alive(fourth), "quit killed an editor that stayed open"
     # The daemon exits only when nothing is left: it keeps listing the editors that stayed open.
-    time.sleep(3)
-    assert "not running" not in fixture.exohost("status"), "the daemon exited while editors were still open"
+    fixture.refresh_daemon()
+    time.sleep(0.5)
+    assert fixture.running(), "the daemon exited while editors were still open"
     for editor in (third, fourth):
         editor.kill(); editor.wait()
-    wait_until(lambda: "not running" in fixture.exohost("status"), 30, "daemon did not exit after the last editor closed")
+    fixture.wait_stopped(30, "daemon did not exit after the last editor closed")
 
 
 def test_late_child(fixture: Fixture, directory: Path) -> None:
@@ -673,11 +782,15 @@ def test_late_child(fixture: Fixture, directory: Path) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     state = directory / "late-state"; state.mkdir()
     marker = directory / "late-children.pid"
+    linked = directory / "late-linked"
     # A fake workspace service, linked to the daemon, that ignores exohost's stop, so exohost waits out the grace period.
     assert "started" in fixture.exohost("start")
-    service = fixture.spawn(LATE_SERVICE + [json.dumps([WORKER, SLEEPER]), str(marker), fixture.endpoint(), "late"], fixture.environment)
+    service = fixture.spawn(LATE_SERVICE + [json.dumps([WORKER, SLEEPER]), str(marker), fixture.endpoint(), "late", str(linked)],
+                            fixture.environment)
     fixture.register(service.pid, "workspace-host", root=str(directory / "late-root"), stateDir=str(state), generation="g1", workspace="late")
-    time.sleep(0.3)  # linked by now, and its children start only after 1.5 s: inside the grace period
+    wait_until(linked.exists, 15, "the fake workspace service did not link")
+    # Ensure the daemon's accept loop has processed service-attach before kill starts the grace period.
+    fixture.refresh_daemon()
     output = fixture.exohost("kill", str(service.pid))
     assert f"{service.pid} workspace-host: killed" in output, output
     late_worker, late_program = (int(pid) for pid in marker.read_text().split(","))
@@ -698,7 +811,7 @@ def test_helper_markers(fixture: Fixture, directory: Path) -> None:
     state = directory / "helper-state"; state.mkdir()
     marker = directory / "helper-children.pid"
     helpers = [SLEEPER + ["root", "--exosuit-helper=claude-name-bridge"], SLEEPER + ["--exosuit-helper=profiler-bridge"], SLEEPER]
-    service = fixture.spawn(LATE_PARENT + [json.dumps(helpers), str(marker)], fixture.environment)
+    service = fixture.spawn(MARKER_SPAWNER + [json.dumps(helpers), str(marker)], fixture.environment)
     fixture.register(service.pid, "workspace-host", root=str(directory / "helper-root"), stateDir=str(state), generation="g1")
     wait_until(lambda: marker.exists() and marker.read_text().count(",") == 2, 20, "the fake service did not start its helpers")
     name_bridge, profiler_bridge, stranger = (int(pid) for pid in marker.read_text().split(","))
@@ -819,7 +932,7 @@ def test_terminal_build_shares_worker(fixture: Fixture, directory: Path) -> None
             assert worker.pid not in planned_kills(scanning, selection), f"kill {selection} would stop a worker a terminal build uses"
         run_exohost(scanning, "quit", "--keep-terminals")
         wait_until(lambda: not process_runs(session_pid) and not alive(launcher), 20, "the polite quit left the run.py chain running")
-        time.sleep(1)
+        time.sleep(0.5)
         assert alive(worker) and process_runs(build), "the polite quit ended a worker a terminal build uses, or the build"
         # The build ends; the session that tied the worker to exosuit is gone, so no adoption lingers to orphan it.
         kill_pid(build)
@@ -879,9 +992,11 @@ def test_ownership(fixture: Fixture, directory: Path) -> None:
     workers = [pid for pid, name in children.items() if name.lower().startswith("hl")]
     started = [stranger.pid, in_terminal, *workers]
     try:
-        wait_until(lambda: all(find(scanned_listing(scanning), pid) is not None for pid in started), 30,
-                   "exohost did not find the fake compiler workers")
-        current = scanned_listing(scanning)
+        def listed_all() -> dict | None:
+            candidate = scanned_listing(scanning)
+            return candidate if all(find(candidate, pid) is not None for pid in started) else None
+
+        current = wait_until(listed_all, 30, "exohost did not find the fake compiler workers")
         adopted = [pid for pid in workers if find(current, pid)["source"] == "adopted"]
         assert len(adopted) == 1, [find(current, pid) for pid in workers]
         owned = adopted[0]
@@ -927,7 +1042,7 @@ def test_ownership(fixture: Fixture, directory: Path) -> None:
 def kill_pid(pid: int) -> None:
     """Kills one process this test started and whose Popen it does not hold."""
     if os.name == "nt":
-        subprocess.run(["taskkill", "/F", "/PID", str(pid)], capture_output=True, timeout=30)
+        win32_terminate_pid(pid)
     else:
         try:
             os.kill(pid, 9)
@@ -938,12 +1053,7 @@ def kill_pid(pid: int) -> None:
 def child_processes(pid: int) -> dict[int, str]:
     """The running children of `pid`, by pid, with their executable names."""
     if os.name == "nt":
-        output = subprocess.run(["powershell", "-NoProfile", "-Command",
-                                 f"Get-CimInstance Win32_Process -Filter 'ParentProcessId={pid}' | "
-                                 "ForEach-Object { \"$($_.ProcessId) $($_.Name)\" }"],
-                                capture_output=True, text=True, timeout=60).stdout
-        pairs = [line.split(" ", 1) for line in output.splitlines() if line.strip()]
-        return {int(child): name.strip() for child, name in pairs}
+        return win32_child_processes(pid)
     output = subprocess.run(["pgrep", "-P", str(pid)], capture_output=True, text=True, timeout=30).stdout
     children = {}
     for value in output.split():
@@ -974,13 +1084,16 @@ def test_daemon(fixture: Fixture) -> None:
     wait_until(lambda: not alive(service), 15, "quit left a background process")
     # The editor stand-in stays open (it leaves the quit unanswered), so exohost leaves it running instead of killing it.
     assert alive(editor), "quit killed an editor that stayed open"
-    time.sleep(3)
-    assert "not running" not in fixture.exohost("status"), "the daemon exited while an editor was still open"
+    fixture.refresh_daemon()
+    time.sleep(0.5)
+    assert fixture.running(), "the daemon exited while an editor was still open"
     editor.kill(); editor.wait()
-    wait_until(lambda: "not running" in fixture.exohost("status"), 30, "daemon did not exit after quit")
+    fixture.wait_stopped(30, "daemon did not exit after quit")
+    assert "not running" in fixture.exohost("status")
     assert "started" in fixture.exohost("start")
     assert "stopped" in fixture.exohost("stop")
-    wait_until(lambda: "not running" in fixture.exohost("status"), 30, "daemon did not stop")
+    fixture.wait_stopped(30, "daemon did not stop")
+    assert "not running" in fixture.exohost("status")
 
 
 def test_machine(fixture: Fixture, directory: Path) -> None:
@@ -1026,7 +1139,7 @@ def test_machine(fixture: Fixture, directory: Path) -> None:
     assert emptied["folders"] == [], emptied
     fixture.exohost("machine", "rename", "cube-test")
     assert "stopped" in fixture.exohost("stop")
-    wait_until(lambda: "not running" in fixture.exohost("status"), 30, "daemon did not stop")
+    fixture.wait_stopped(30, "daemon did not stop")
     assert "started" in fixture.exohost("start")
     machine = json.loads(fixture.exohost("machine", "--json"))
     assert machine["name"] == "cube-test" and [w["name"] for w in machine["workspaces"]] == ["Second", "Notes?"], machine
@@ -1039,14 +1152,12 @@ def test_machine(fixture: Fixture, directory: Path) -> None:
     assert json.loads(fixture.exohost("machine", "--json"))["workspaces"] == []
     assert Path(scratch).is_dir(), "deleting a workspace leaves its scratch folder alone"
     assert "stopped" in fixture.exohost("stop")
-    wait_until(lambda: "not running" in fixture.exohost("status"), 30, "daemon did not stop")
+    fixture.wait_stopped(30, "daemon did not stop")
 
 
 def test_real_service(fixture: Fixture, directory: Path) -> None:
     """A real workspace service: exohost starts it on `workspace.open`, lists it as the workspace's one process, answers a
     second open with the same pipe, and `exohost kill` stops it cooperatively over its service link."""
-    sys.path.insert(0, str(ROOT / "scripts"))
-    from test_driver import launcher_path
     folder = directory / "real-workspace"; folder.mkdir(parents=True)
     state = directory / "agent-state"
     fixture.environment.update(EXOSUIT_AGENT_STATE_HOME=str(state), EXOSUIT_AGENT_LAUNCHER=str(launcher_path(ROOT)))
@@ -1106,7 +1217,8 @@ def test_links(fixture: Fixture, directory: Path) -> None:
                "the editor was not pushed the new workspace")
 
     def service() -> dict | None:
-        machine = json.loads(fixture.exohost("machine", "--json"))
+        reply = fixture.pipe_request({"op": "machine"})
+        machine = reply["machine"] if reply and reply.get("ok") else json.loads(fixture.exohost("machine", "--json"))
         return next(w for w in machine["workspaces"] if w["id"] == created["id"]).get("service")
 
     reporter = fixture.spawn([*FAKE_SERVICE, fixture.endpoint(), created["id"]])
@@ -1184,66 +1296,102 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--real-service", action="store_true", help="also run a real workspace service (needs agent build)")
     parser.add_argument("--editor", action="store_true", help="also run a real editor window (needs graphical build)")
-    parser.add_argument("--only", help="run only the tests whose name contains this text")
+    parser.add_argument("--only", "--filter", dest="only", help="run only the tests whose name contains this text")
+    parser.add_argument("--skip-unit", action="store_true", help="skip exohost/tests unit suite (already run as exohost-unit)")
+    parser.add_argument("--serial", action="store_true", help="run isolated tests serially instead of in parallel")
     options = parser.parse_args()
     assert EXOHOST.is_file(), f"build exohost first: {EXOHOST}"
-    if not options.only or options.only in "unit tests":
+    if not options.skip_unit and (not options.only or options.only in "unit tests"):
         run_unit_tests()
     with tempfile.TemporaryDirectory(prefix="exohost-test-") as temporary:
         directory = Path(temporary)
-        tests = [("registry and termination", lambda f: test_registry_and_termination(f, directory / "a")),
-                 ("shared workspace", lambda f: test_shared_workspace(f, directory / "s")),
-                 ("quit spares a shell's programs", test_quit_spares_shell_programs),
-                 ("provider tree", lambda f: test_provider_tree(f, directory / "pt")),
-                 ("terminal hosts", lambda f: test_terminal_hosts(f, directory / "t")),
-                 ("full quit ends terminals", lambda f: test_full_quit_ends_terminals(f, directory / "tq")),
-                 ("full quit waits for an editor in a terminal", lambda f: test_full_quit_waits_for_editor_in_terminal(f, directory / "tw")),
-                 ("polite quit keeps terminals", lambda f: test_polite_quit_keeps_terminals(f, directory / "tp")),
-                 ("the CLI ends its own terminal last", lambda f: test_cli_ends_own_terminal_last(f, directory / "co")),
-                 ("polite quit keeps remote access", lambda f: test_polite_quit_keeps_remote_access(f, directory / "pr")),
-                 ("polite quit leaves new arrivals", lambda f: test_polite_quit_does_not_hunt_new_arrivals(f, directory / "pn")),
-                 ("full quit ends remote access", lambda f: test_full_quit_ends_remote_access(f, directory / "fr")),
-                 ("full quit ends every kind", lambda f: test_full_quit_ends_every_kind(f, directory / "ea")),
-                 ("polite quit leaves only terminals", lambda f: test_polite_quit_leaves_only_terminals(f, directory / "ep")),
-                 ("workspace ids with several editors", lambda f: test_workspace_ids_with_several_editors(f, directory / "i")),
-                 ("late child", lambda f: test_late_child(f, directory / "l")),
-                 ("helper markers", lambda f: test_helper_markers(f, directory / "h")),
-                 ("full quit ends the run.py chain", lambda f: test_run_py_chain(f, directory / "rq", False)),
-                 ("polite quit ends the run.py chain", lambda f: test_run_py_chain(f, directory / "rp", True)),
-                 ("full quit ends a live host's worker", lambda f: test_live_host_worker_ends_with_quit(f, directory / "lq", False)),
-                 ("polite quit ends a live host's worker", lambda f: test_live_host_worker_ends_with_quit(f, directory / "lp", True)),
-                 ("a terminal build shares the worker", lambda f: test_terminal_build_shares_worker(f, directory / "rb")),
-                 ("a terminal's program is not adopted", lambda f: test_terminal_program_not_adopted(f, directory / "rt")),
-                 ("ownership", lambda f: test_ownership(f, directory / "o")), ("daemon", test_daemon),
-                 ("links", lambda f: test_links(f, directory / "k")),
-                 ("machine", lambda f: test_machine(f, directory / "m"))]
+        # Isolated tests (EXOSUIT_EXOHOST_SCAN=0 only): each has its own EXOSUIT_EXOHOST_HOME, pipe and state folder, so
+        # they can run concurrently without seeing each other's processes.
+        isolated_tests = [
+            ("registry and termination", lambda f: test_registry_and_termination(f, directory / "a")),
+            ("shared workspace", lambda f: test_shared_workspace(f, directory / "s")),
+            ("provider tree", lambda f: test_provider_tree(f, directory / "pt")),
+            ("terminal hosts", lambda f: test_terminal_hosts(f, directory / "t")),
+            ("full quit ends terminals", lambda f: test_full_quit_ends_terminals(f, directory / "tq")),
+            ("full quit waits for an editor in a terminal", lambda f: test_full_quit_waits_for_editor_in_terminal(f, directory / "tw")),
+            ("polite quit keeps terminals", lambda f: test_polite_quit_keeps_terminals(f, directory / "tp")),
+            ("the CLI ends its own terminal last", lambda f: test_cli_ends_own_terminal_last(f, directory / "co")),
+            ("polite quit keeps remote access", lambda f: test_polite_quit_keeps_remote_access(f, directory / "pr")),
+            ("polite quit leaves new arrivals", lambda f: test_polite_quit_does_not_hunt_new_arrivals(f, directory / "pn")),
+            ("full quit ends remote access", lambda f: test_full_quit_ends_remote_access(f, directory / "fr")),
+            ("full quit ends every kind", lambda f: test_full_quit_ends_every_kind(f, directory / "ea")),
+            ("polite quit leaves only terminals", lambda f: test_polite_quit_leaves_only_terminals(f, directory / "ep")),
+            ("workspace ids with several editors", lambda f: test_workspace_ids_with_several_editors(f, directory / "i")),
+            ("late child", lambda f: test_late_child(f, directory / "l")),
+            ("daemon", test_daemon),
+            ("links", lambda f: test_links(f, directory / "k")),
+            ("machine", lambda f: test_machine(f, directory / "m")),
+        ]
         if options.real_service:
-            tests.append(("real service", lambda f: test_real_service(f, directory / "r")))
+            isolated_tests.append(("real service", lambda f: test_real_service(f, directory / "r")))
+        # Scanning tests (EXOSUIT_EXOHOST_SCAN=1) and real GUI editor windows run serially so they never observe another
+        # test's stand-in checkout processes.
+        serial_tests = [
+            ("quit spares a shell's programs", test_quit_spares_shell_programs),
+            ("helper markers", lambda f: test_helper_markers(f, directory / "h")),
+            ("full quit ends the run.py chain", lambda f: test_run_py_chain(f, directory / "rq", False)),
+            ("polite quit ends the run.py chain", lambda f: test_run_py_chain(f, directory / "rp", True)),
+            ("full quit ends a live host's worker", lambda f: test_live_host_worker_ends_with_quit(f, directory / "lq", False)),
+            ("polite quit ends a live host's worker", lambda f: test_live_host_worker_ends_with_quit(f, directory / "lp", True)),
+            ("a terminal build shares the worker", lambda f: test_terminal_build_shares_worker(f, directory / "rb")),
+            ("a terminal's program is not adopted", lambda f: test_terminal_program_not_adopted(f, directory / "rt")),
+            ("ownership", lambda f: test_ownership(f, directory / "o")),
+        ]
         if options.editor:
-            tests.append(("two-editor-windows-quit", lambda f: test_editor(f, directory / "e")))
-        for name, test in tests:
-            if options.only and options.only not in name:
-                continue
-            (directory / "a").mkdir(exist_ok=True); (directory / "r").mkdir(exist_ok=True)
+            serial_tests.append(("two-editor-windows-quit", lambda f: test_editor(f, directory / "e")))
+
+        if options.only:
+            isolated_tests = [(n, t) for n, t in isolated_tests if options.only in n]
+            serial_tests = [(n, t) for n, t in serial_tests if options.only in n]
+
+        (directory / "a").mkdir(exist_ok=True); (directory / "r").mkdir(exist_ok=True)
+        print_lock = threading.Lock()
+
+        def run_one(name: str, test) -> None:
             fixture_directory = Path(tempfile.mkdtemp(dir=temporary))
             fixture = Fixture(fixture_directory)
             passed = False
             try:
                 test(fixture)
                 passed = True
-                print(f"PASS {name}")
+                with print_lock:
+                    print(f"PASS {name}", flush=True)
             finally:
                 try:
                     # A failed test may leave what exohost started (a real service, an editor's): exohost ends what it lists. The
                     # fixture's exohost does not scan, so it lists only what this test started.
                     if not passed:
                         subprocess.run([str(HL), str(EXOHOST), "kill", "--all"], env=fixture.environment, capture_output=True, timeout=30)
-                    subprocess.run([str(HL), str(EXOHOST), "stop"], env=fixture.environment, capture_output=True, timeout=30)
-                    # The daemon holds exohost.lock until it has exited; the folder goes after.
-                    wait_until(lambda: "not running" in fixture.exohost("status"), 15, "the daemon did not stop")
+                    fixture.stop_if_running(15)
                 except (subprocess.TimeoutExpired, AssertionError):
                     pass
                 fixture.cleanup()
+
+        if options.serial or len(isolated_tests) <= 1:
+            for name, test in isolated_tests:
+                run_one(name, test)
+        else:
+            failures: list[tuple[str, BaseException]] = []
+            with ThreadPoolExecutor(max_workers=min(4, len(isolated_tests))) as pool:
+                futures = {pool.submit(run_one, name, test): name for name, test in isolated_tests}
+                for future in as_completed(futures):
+                    exc = future.exception()
+                    if exc is not None:
+                        name = futures[future]
+                        failures.append((name, exc))
+                        with print_lock:
+                            details = "".join(traceback.format_exception(exc)).rstrip()
+                            print(f"FAIL {name}:\n{details}", file=sys.stderr, flush=True)
+            if failures:
+                raise failures[0][1]
+
+        for name, test in serial_tests:
+            run_one(name, test)
     return 0
 
 

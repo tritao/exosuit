@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Builds and runs the headless test suites listed in tests/suites.txt (the rows for all and posix), in that order.
-# `--list` prints them and runs nothing.
+# Flags:
+#   --list             print matching suites and run nothing
+#   --only a,b         run only the named suites (comma-separated)
+#   --filter substr    run only suites whose name contains substr
+#   --fast             skip slow multi-process integration suites
 #
 # Haxeon test projects are built and launched with `haxeon run`. Fixture setup for suites that need files on disk lives
 # here (`fixture` below, named by the list's fixture column), matching what each test entry expects on Sys.args().
@@ -8,6 +12,87 @@
 # On Windows run scripts/test-windows.ps1 instead: the suites and drivers that run there, each behind the dialog guard
 # with state of its own (-List says what it leaves out and why).
 set -euo pipefail
+list_only=0
+fast_only=0
+only_csv=""
+filter_sub=""
+while (($# > 0)); do
+	case "$1" in
+	--list) list_only=1 ;;
+	--fast) fast_only=1 ;;
+	--only) (($# >= 2)) || { echo "test.sh: --only requires an argument" >&2; exit 2; }; shift; only_csv=$1 ;;
+	--only=*) only_csv=${1#--only=} ;;
+	--filter) (($# >= 2)) || { echo "test.sh: --filter requires an argument" >&2; exit 2; }; shift; filter_sub=$1 ;;
+	--filter=*) filter_sub=${1#--filter=} ;;
+	*) echo "test.sh: unknown option $1" >&2; exit 2 ;;
+	esac
+	shift
+done
+
+root_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+suites="$root_dir/tests/suites.txt"
+
+is_slow_suite() {
+	case "$1" in
+	workspace-transport|workspace-scm|relay|workspace-persistence|workspace-attachment|agent-idle|workspace-terminals|workspace-agents|claude-agents|native-session-names|pi-agents|pi-inputs|machine-remote|exosuit-dispatch)
+		return 0 ;;
+	*) return 1 ;;
+	esac
+}
+
+# The rows of tests/suites.txt this runner runs, one per line: name on kind timeout fixture target arguments.
+all_rows() {
+	local line
+	while IFS= read -r line; do
+		line=${line%% # *}
+		[[ -z ${line// /} || $line == \#* ]] && continue
+		local name on
+		read -r name on _ <<<"$line"
+		[[ $on == all || $on == posix ]] || continue
+		printf '%s\n' "$line"
+	done <"$suites"
+}
+
+rows() {
+	local line
+	while IFS= read -r line; do
+		local name
+		read -r name _ <<<"$line"
+		if ((fast_only)) && is_slow_suite "$name"; then continue; fi
+		if [[ -n $only_csv && ",$only_csv," != *",$name,"* ]]; then continue; fi
+		if [[ -n $filter_sub && $name != *"$filter_sub"* ]]; then continue; fi
+		printf '%s\n' "$line"
+	done < <(all_rows)
+}
+
+if [[ -n $only_csv ]]; then
+	known_names=","
+	while read -r name _; do known_names+="$name,"; done < <(all_rows)
+	IFS=',' read -ra requested_only <<<"$only_csv"
+	for req in "${requested_only[@]}"; do
+		[[ -z $req ]] && continue
+		if [[ $known_names != *",$req,"* ]]; then
+			echo "test.sh: unknown suite '$req' (use --list to see valid suites)" >&2
+			exit 2
+		fi
+	done
+fi
+
+selected_count=$(rows | wc -l | tr -d ' ')
+if ((selected_count == 0)); then
+	echo "test.sh: no suites matched the requested filters" >&2
+	exit 2
+fi
+
+if ((list_only)); then
+	rows | while read -r name _ kind _ _ target arguments; do
+		tier=""
+		if is_slow_suite "$name"; then tier="  [slow]"; fi
+		printf '%-26s %-7s %s%s\n' "$name" "$kind" "$target${arguments:+ $arguments}" "$tier"
+	done
+	exit 0
+fi
+
 # Everything the tests start keeps its state in a home of the run's own, removed at the end: never the user's exohost
 # (which is not started either, see exohost/README.md), editor or agent state, ~/.claude or ~/.codex. Variables inherited
 # from the user's session are replaced, not reused. EXOSUIT_TEST_HOME names a folder to use instead (kept).
@@ -26,7 +111,6 @@ mkdir -p "$EXOSUIT_EXOHOST_HOME" "$PRAGTICAL_PORTABLE" "$EXOSUIT_AGENT_STATE_HOM
 # submitted node was edited in place without BuildContext.willEditRetained (UiContext.verifyRetentionEvery). 0 turns it off.
 export HAXEON_UI_VERIFY_RETENTION=${HAXEON_UI_VERIFY_RETENTION:-1}
 
-root_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 haxeon_root=${HAXEON_ROOT:-"$root_dir/haxeon"}
 haxeon=${HAXEON_BIN:-"$haxeon_root/scripts/haxeon"}
 cc=${CC:-cc}
@@ -52,24 +136,6 @@ check() {
 		failures+=("$name")
 	fi
 }
-
-suites="$root_dir/tests/suites.txt"
-# The rows of tests/suites.txt this runner runs, one per line: name on kind timeout fixture target arguments.
-rows() {
-	local line
-	while IFS= read -r line; do
-		line=${line%% # *}
-		[[ -z ${line// /} || $line == \#* ]] && continue
-		local on
-		read -r _ on _ <<<"$line"
-		[[ $on == all || $on == posix ]] && printf '%s\n' "$line"
-	done <"$suites"
-}
-
-if [[ ${1:-} == --list ]]; then
-	rows | while read -r name _ kind _ _ target arguments; do printf '%-26s %-7s %s\n' "$name" "$kind" "$target${arguments:+ $arguments}"; done
-	exit 0
-fi
 
 mkdir -p "$root_dir/build"
 fixtures=$(mktemp -d)

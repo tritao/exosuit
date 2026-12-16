@@ -365,3 +365,168 @@ def process_runs(pid: int) -> bool:
         return False
     except PermissionError:
         return True
+
+
+def _win32_api():
+    """Cached Win32 process/memory DLLs with explicit 64-bit-safe signatures."""
+    import ctypes
+    import ctypes.wintypes as w
+    from types import SimpleNamespace
+
+    cached = getattr(_win32_api, "_cached", None)
+    if cached is not None:
+        return cached
+
+    class PROCESSENTRY32W(ctypes.Structure):
+        _fields_ = [
+            ("dwSize", w.DWORD), ("cntUsage", w.DWORD), ("th32ProcessID", w.DWORD),
+            ("th32DefaultHeapID", ctypes.c_void_p), ("th32ModuleID", w.DWORD),
+            ("cntThreads", w.DWORD), ("th32ParentProcessID", w.DWORD),
+            ("pcPriClassBase", w.LONG), ("dwFlags", w.DWORD), ("szExeFile", w.WCHAR * 260),
+        ]
+
+    class UNICODE_STRING(ctypes.Structure):
+        # Counted UTF-16 buffer (not guaranteed NUL-terminated), so keep Buffer as raw void* and slice by Length.
+        _fields_ = [("Length", w.USHORT), ("MaximumLength", w.USHORT), ("Buffer", ctypes.c_void_p)]
+
+    class PROCESS_MEMORY_COUNTERS_EX(ctypes.Structure):
+        _fields_ = [
+            ("cb", w.DWORD), ("PageFaultCount", w.DWORD),
+            ("PeakWorkingSetSize", ctypes.c_size_t), ("WorkingSetSize", ctypes.c_size_t),
+            ("QuotaPeakPagedPoolUsage", ctypes.c_size_t), ("QuotaPagedPoolUsage", ctypes.c_size_t),
+            ("QuotaPeakNonPagedPoolUsage", ctypes.c_size_t), ("QuotaNonPagedPoolUsage", ctypes.c_size_t),
+            ("PagefileUsage", ctypes.c_size_t), ("PeakPagefileUsage", ctypes.c_size_t),
+            ("PrivateUsage", ctypes.c_size_t),
+        ]
+
+    k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    k32.CreateToolhelp32Snapshot.argtypes = [w.DWORD, w.DWORD]
+    k32.CreateToolhelp32Snapshot.restype = w.HANDLE
+    k32.Process32FirstW.argtypes = [w.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+    k32.Process32FirstW.restype = w.BOOL
+    k32.Process32NextW.argtypes = [w.HANDLE, ctypes.POINTER(PROCESSENTRY32W)]
+    k32.Process32NextW.restype = w.BOOL
+    k32.OpenProcess.argtypes = [w.DWORD, w.BOOL, w.DWORD]
+    k32.OpenProcess.restype = w.HANDLE
+    k32.CloseHandle.argtypes = [w.HANDLE]
+    k32.CloseHandle.restype = w.BOOL
+    k32.TerminateProcess.argtypes = [w.HANDLE, w.UINT]
+    k32.TerminateProcess.restype = w.BOOL
+    k32.WaitForSingleObject.argtypes = [w.HANDLE, w.DWORD]
+    k32.WaitForSingleObject.restype = w.DWORD
+    k32.K32GetProcessMemoryInfo.argtypes = [w.HANDLE, ctypes.POINTER(PROCESS_MEMORY_COUNTERS_EX), w.DWORD]
+    k32.K32GetProcessMemoryInfo.restype = w.BOOL
+
+    ntdll = ctypes.WinDLL("ntdll")
+    ntdll.NtQueryInformationProcess.argtypes = [w.HANDLE, ctypes.c_ulong, ctypes.c_void_p, w.ULONG, ctypes.POINTER(w.ULONG)]
+    ntdll.NtQueryInformationProcess.restype = ctypes.c_ulong
+
+    cached = SimpleNamespace(
+        ctypes=ctypes,
+        w=w,
+        k32=k32,
+        ntdll=ntdll,
+        PROCESSENTRY32W=PROCESSENTRY32W,
+        UNICODE_STRING=UNICODE_STRING,
+        PROCESS_MEMORY_COUNTERS_EX=PROCESS_MEMORY_COUNTERS_EX,
+    )
+    _win32_api._cached = cached
+    return cached
+
+
+_NTSTATUS_INFO_LENGTH_MISMATCH = 0xC0000004
+_NTSTATUS_BUFFER_TOO_SMALL = 0xC0000023
+_NTSTATUS_BUFFER_OVERFLOW = 0x80000005
+
+
+def _win32_command_line(pid: int) -> str | None:
+    """Reads another process's command line via ProcessCommandLineInformation (Win 8.1+), needing only query-limited access."""
+    api = _win32_api()
+    handle = api.k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        size = 4096
+        for _ in range(2):
+            buf = api.ctypes.create_string_buffer(size)
+            needed = api.w.ULONG(0)
+            status = api.ntdll.NtQueryInformationProcess(handle, 60, buf, size, api.ctypes.byref(needed))
+            if status == 0:
+                us = api.UNICODE_STRING.from_buffer(buf)
+                return api.ctypes.wstring_at(us.Buffer, us.Length // 2) if us.Buffer and us.Length > 0 else ""
+            if status in (_NTSTATUS_INFO_LENGTH_MISMATCH, _NTSTATUS_BUFFER_TOO_SMALL, _NTSTATUS_BUFFER_OVERFLOW) and needed.value > size:
+                size = needed.value + 64
+                continue
+            return None
+        return None
+    finally:
+        api.k32.CloseHandle(handle)
+
+
+def win32_processes(name_filter: str | None = None, with_command_line: bool = False) -> list[dict]:
+    """Fast Win32 process snapshot via CreateToolhelp32Snapshot (< 1 ms, replacing PowerShell Get-CimInstance)."""
+    if not WINDOWS:
+        return []
+    api = _win32_api()
+    invalid = api.ctypes.c_void_p(-1).value
+    snap = api.k32.CreateToolhelp32Snapshot(0x2, 0)  # TH32CS_SNAPPROCESS
+    if not snap or snap == invalid:
+        return []
+    wanted = name_filter.lower() if name_filter else None
+    found: list[dict] = []
+    try:
+        entry = api.PROCESSENTRY32W()
+        entry.dwSize = api.ctypes.sizeof(api.PROCESSENTRY32W)
+        ok = api.k32.Process32FirstW(snap, api.ctypes.byref(entry))
+        while ok:
+            name = entry.szExeFile
+            if wanted is None or name.lower() == wanted:
+                pid = int(entry.th32ProcessID)
+                found.append({
+                    "pid": pid,
+                    "parent": int(entry.th32ParentProcessID),
+                    "name": name,
+                    "command_line": _win32_command_line(pid) if with_command_line else None,
+                })
+            ok = api.k32.Process32NextW(snap, api.ctypes.byref(entry))
+    finally:
+        api.k32.CloseHandle(snap)
+    return found
+
+
+def win32_child_processes(pid: int) -> dict[int, str]:
+    """Running direct children of `pid` on Windows as `{child_pid: exe_name}`."""
+    return {entry["pid"]: entry["name"] for entry in win32_processes() if entry["parent"] == pid}
+
+
+def win32_terminate_pid(pid: int) -> None:
+    """Terminates a single Windows process and waits for exit without spawning taskkill.exe."""
+    if not WINDOWS:
+        return
+    api = _win32_api()
+    handle = api.k32.OpenProcess(0x00100001, False, pid)  # PROCESS_TERMINATE | SYNCHRONIZE
+    if not handle:
+        return
+    try:
+        if api.k32.TerminateProcess(handle, 1):
+            api.k32.WaitForSingleObject(handle, 5000)
+    finally:
+        api.k32.CloseHandle(handle)
+
+
+def win32_private_memory(pid: int) -> int | None:
+    """Private bytes (`PrivateUsage`, matching PowerShell's `PrivateMemorySize64`) of `pid` on Windows."""
+    if not WINDOWS:
+        return None
+    api = _win32_api()
+    handle = api.k32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        pmc = api.PROCESS_MEMORY_COUNTERS_EX()
+        pmc.cb = api.ctypes.sizeof(pmc)
+        if not api.k32.K32GetProcessMemoryInfo(handle, api.ctypes.byref(pmc), pmc.cb):
+            return None
+        return int(pmc.PrivateUsage)
+    finally:
+        api.k32.CloseHandle(handle)

@@ -38,3 +38,23 @@ Rules:
 - After a live edit (`scripts/run.py --live`), run `python scripts/live-status.py` instead of guessing from
   `live.hl.live.patch.json`: that file changes only on success, while the status names a failed build's errors or a
   patch the app refused (exit 1). It reads `live.hl.watch-events.jsonl`, which the watcher writes.
+
+## Testing (keep loops fast)
+
+Never run the full `scripts/test-windows.ps1` / `scripts/test.sh` integration suite mid-loop unless the user explicitly
+asks for a full run: the 14 slow multi-process integration drivers (`exohost`, `terminal-hosts`, `workspace-terminals`,
+`machine-remote`, fake agent CLIs, etc.) dominate wall time.
+
+- **Build only what changed (wrap with `run-guarded.ps1` on Windows):** `python scripts/build.py --only agent`, `--only exohost`, `--only graphical`, or a
+  comma-separated subset (`--only agent,exohost`).
+- **Run specific suites:**
+  - Windows: `pwsh -NoProfile -File scripts/test-windows.ps1 -Only suite1,suite2` or `-Filter <substring>` (use `-List`
+    to see suite names and `[slow]` tags).
+  - POSIX: `./scripts/test.sh --only suite1,suite2` or `--filter <substring>` (`--list` to inspect).
+- **Run the fast unit/UI tier only:**
+  - Windows: `pwsh -NoProfile -File scripts/test-windows.ps1 -Fast`
+  - POSIX: `./scripts/test.sh --fast`
+- **Scope inside slow drivers (wrap with `run-guarded.ps1` on Windows when invoking directly):**
+  - `pwsh -NoProfile -File docs/benchmarks/perf-harness/run-guarded.ps1 -TimeoutSeconds 120 -Exe python "-ArgLine:scripts/test-exohost.py --skip-unit --filter <substring>"` runs matching subtests without re-running `exohost-unit`.
+- **Keep `session-chat-ui` in mind:** it already runs `StatusBarTestMain`, `SidebarLayoutTestMain`,
+  `ButtonThemeTestMain`, `CodexMarkdownLayoutMain`, and `SessionProjectionTestMain` together.
