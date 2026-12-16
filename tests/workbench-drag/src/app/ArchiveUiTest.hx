@@ -282,6 +282,41 @@ class ArchiveUiTest {
 		require(movedAgents.indexOf("a1->g2") >= 0 && movedAgents.indexOf("a3-child->g2") >= 0,
 			"moveRowToGroup did not sync parent and child group: " + movedAgents);
 
+		// Workbench right-click menu: Copy Session Guid on Agent Chat rows & agent-harness Terminal rows (omitted on plain shells).
+		var copiedGuids:Array<String> = [];
+		panel.copySessionGuid = function(guid) copiedGuids.push(guid);
+		terminals.push({id: "t3-agent-guid", name: "Claude · Terminal", group: "g1", cwd: "/w", instance: "owner", state: "running", exitCode: 0,
+			available: true, revision: Int64.ofInt(1), workspaceRoot: "/w", agentProvider: "claude", agentSession: "11111111-2222-3333-4444-555555555555", order: 2048});
+		terminals.push({id: "t4-agent-pending", name: "Codex · Terminal", group: "g1", cwd: "/w", instance: "owner", state: "running", exitCode: 0,
+			available: true, revision: Int64.ofInt(1), workspaceRoot: "/w", agentProvider: "codex", agentSession: null, order: 3072});
+		now += 5000.0;
+		client.refreshTerminals(true);
+		client.agentService().refreshAgents();
+		for (_ in 0...6) { pump(); submit(); }
+		var guidRows = panel.model.rows("ws");
+		if (guidRows == null) throw "Missing guid rows";
+		var agentGuidMenu = @:privateAccess panel.rowItems("ws", guidRows.groups.get("g2"), "a:ws|a1", null);
+		var agentGuidItem = Lambda.find(agentGuidMenu, function(m) return m.key == "copy-session-guid");
+		require(agentGuidItem != null && agentGuidItem.label == "Copy Session Guid" && agentGuidItem.enabled,
+			"Workbench agent row with GUID lacked enabled Copy Session Guid");
+		agentGuidItem.onSelect();
+		require(copiedGuids.join(",") == "th1", "Workbench agent Copy Session Guid did not pass thread GUID: " + copiedGuids);
+		var agentMissingMenu = @:privateAccess panel.rowItems("ws", guidRows.groups.get("g2"), "a:ws|a3-child", null);
+		var agentMissingItem = Lambda.find(agentMissingMenu, function(m) return m.key == "copy-session-guid");
+		require(agentMissingItem != null && agentMissingItem.label == "Copy Session Guid" && !agentMissingItem.enabled,
+			"Workbench agent row without GUID must show disabled Copy Session Guid");
+		var shellMenu = @:privateAccess panel.rowItems("ws", guidRows.groups.get("g1"), "t:ws|t1", null);
+		require(Lambda.find(shellMenu, function(m) return m.key == "terminal-copy-guid") == null,
+			"Workbench plain shell terminal row must omit Copy Session Guid");
+		var agentTermMenu = @:privateAccess panel.rowItems("ws", guidRows.groups.get("g1"), "t:ws|t3-agent-guid", null);
+		var agentTermItem = Lambda.find(agentTermMenu, function(m) return m.key == "terminal-copy-guid");
+		require(agentTermItem != null && agentTermItem.label == "Copy Session Guid" && agentTermItem.enabled,
+			"Workbench agent terminal row with GUID lacked enabled Copy Session Guid");
+		var pendingTermMenu = @:privateAccess panel.rowItems("ws", guidRows.groups.get("g1"), "t:ws|t4-agent-pending", null);
+		var pendingTermItem = Lambda.find(pendingTermMenu, function(m) return m.key == "terminal-copy-guid");
+		require(pendingTermItem != null && pendingTermItem.label == "Copy Session Guid" && !pendingTermItem.enabled,
+			"Workbench agent terminal row without GUID must show disabled Copy Session Guid");
+
 		ctx.dispose(); fonts.dispose();
 		client.dispose(); connection.close(); server.close();
 		trace("PASS: workbench archive UI, toggle button, drag/drop guards, click notices, inherited menus, and multi-select batch archive/unarchive");

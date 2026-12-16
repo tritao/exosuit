@@ -63,6 +63,8 @@ class WorkbenchRows {
 	final rollups:Map<String, RowRollup> = [];
 	/** Each session's and terminal's name and state, by row key. */
 	final labels:Map<String, RowLabel> = [];
+	/** Terminal row keys backed by an agent harness (`agentProvider != null`), across live and cached rows. */
+	final agentTerminalRows:Map<String, Bool> = [];
 	final source:WorkbenchRowSource;
 	final snapshotRevision:Int;
 	final draft:Null<WorkspaceGroup>;
@@ -139,6 +141,7 @@ class WorkbenchRows {
 			if (eff) built.hasArchivedItems = true;
 			if (!eff || showArchived) {
 				if (record != null) built.terminals.set(id, record);
+				if (workspace.client.SessionGuid.isAgentProvider(agentProvider)) built.agentTerminalRows.set(key, true);
 				built.labels.set(key, {
 					name: name, state: state,
 					text: eff ? "archived" : TerminalStateLabels.display(state, agentProvider, activity),
@@ -206,6 +209,10 @@ class WorkbenchRows {
 	/** Whether `key` is effectively archived (directly, via an archived group/ancestor, or via an archived parent session/terminal). */
 	public function isArchived(key:String):Bool
 		return archivedRows.get(key) == true;
+
+	/** Whether terminal row `key` is an agent-harness terminal rather than a plain shell terminal. */
+	public function isAgentTerminal(key:String):Bool
+		return agentTerminalRows.get(key) == true;
 
 	/** Whether group `id` is effectively archived (directly or via an ancestor). */
 	public function isGroupArchived(id:Null<String>):Bool

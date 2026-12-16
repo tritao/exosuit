@@ -232,6 +232,35 @@ class AgentTabs {
   var view = client.agentView(resource);
   return view == null ? null : view.record;
  }
+ function agentRecord(resource:String, root:String, ?explicitClient:workspace.client.WorkspaceWorkbenchClient):Null<workspace.service.WorkspaceAgentProtocol.AgentRecord> {
+  var direct = sessionRecord(resource, root, explicitClient);
+  if (direct != null) return direct;
+  var workbench = resolveClient(root, explicitClient);
+  var service = workbench == null ? null : workbench.agentService();
+  var catalog = service == null ? null : service.agents();
+  if (catalog != null && catalog.root == root)
+   for (record in catalog.records) if (record.id == resource) return record;
+  var target = app.terminalServiceTarget(root, null);
+  var link = target == null ? null : app.linkOf(target.workspace);
+  if (link != null) {
+   var linkCatalog = link.agentService().agents();
+   if (linkCatalog != null && linkCatalog.root == root)
+    for (record in linkCatalog.records) if (record.id == resource) return record;
+  }
+  return null;
+ }
+ /** Right-click context menu for an open Agent Chat tab. */
+ public function showAgentContextMenu(agent:UiAgentTab, item:UiEditorTab, paneId:String, event:haxeon.ui.core.UiEvent):Void {
+  var record = agentRecord(agent.resource, agent.workspaceRoot);
+  var guid = workspace.client.SessionGuid.fromAgent(record);
+  var items:Array<haxeon.ui.widgets.overlays.Menu.MenuItem> = [
+   new haxeon.ui.widgets.overlays.Menu.MenuItem("agent-copy-guid", "Copy Session Guid",
+    function() { if (guid != null) app.workbenchActions.copySessionGuid(guid); }, guid != null),
+   new haxeon.ui.widgets.overlays.Menu.MenuItem("agent-close", "Close Tab",
+    function() { agent.panel.cancelPendingPaste(); app.host.closeTab(item, paneId, true); app.requestFrame(); }, true, null, true)
+  ];
+  app.workbenchActions.showWorkbenchMenu(items, event, function() return app.host.allAgentTabs().indexOf(agent) >= 0);
+ }
  function sessionWorkspaceLabel(resource:String, root:String, ?explicitClient:workspace.client.WorkspaceWorkbenchClient):String {
   var record = sessionRecord(resource, root, explicitClient);
   if (record == null) return "Workspace disconnected";

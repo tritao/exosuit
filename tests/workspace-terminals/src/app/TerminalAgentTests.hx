@@ -228,6 +228,12 @@ class TerminalAgentTests {
    var reportedPattern=~/REPORTED:([0-9a-f-]{36})/;
    require(reportedPattern.match(buf.toString()),"No conversation UUID reported by antigravity fake CLI");
    var convId=reportedPattern.matched(1);
+   // Verify live agentSession sync populates TerminalRecord.agentSession BEFORE exit/restart.
+   var endLive=Sys.time()+5;
+   while (manager.snapshot().terminals[0].agentSession!=convId) {
+    require(Sys.time()<endLive,"Live Antigravity terminal did not sync reported conversationId to agentSession: "+Std.string(manager.snapshot().terminals[0].agentSession));
+    step();Sys.sleep(0.02);
+   }
    sendLine("exit");
    var endExit=Sys.time()+15;
    while (manager.activeCount()>0) { require(Sys.time()<endExit,"Antigravity fake CLI did not exit");step();Sys.sleep(0.01); }

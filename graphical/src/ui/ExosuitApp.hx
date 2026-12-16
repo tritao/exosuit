@@ -857,8 +857,16 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		ui.commands.register(new Command("view.mode-auto", "Use Automatic Layout", layoutModes.automatic, null, function() return !phoneLayoutActive));
 		ui.commands.register(new Command("view.layout-bottom", "Toggle Bottom Panel", function() { layoutControls.toggleBottom(); requestFrame(); },
 			new Shortcut(UiKey.J, UiModifier.Control | UiModifier.Alt), function() return !phoneLayoutActive));
-		if (capabilities.supports(HostCapability.Filesystem)) ui.commands.register(new Command("view.layout-right", "Toggle Right Panel",
-			function() { layoutControls.toggleRight(); requestFrame(); }, new Shortcut(UiKey.B, UiModifier.Control | UiModifier.Alt), function() return !phoneLayoutActive));
+		if (capabilities.supports(HostCapability.Filesystem)) {
+			ui.commands.register(new Command("view.layout-right", "Toggle Right Panel",
+				function() { layoutControls.toggleRight(); requestFrame(); }, new Shortcut(UiKey.B, UiModifier.Control | UiModifier.Alt), function() return !phoneLayoutActive));
+			ui.commands.register(new Command("view.layout-right-minimize", "Minimize Right Panel",
+				function() {
+					if (layoutControls.rightMinimized) layoutControls.restoreRight();
+					else layoutControls.minimizeRight();
+					requestFrame();
+				}, null, function() return !phoneLayoutActive));
+		}
 		ui.commands.register(new Command("view.layout-menu", "Layout", showLayoutMenu,
 			new Shortcut(UiKey.L, UiModifier.Control | UiModifier.Alt), function() return !phoneLayoutActive));
 		ui.commands.register(new Command("view.toggle-palette", "Toggle Command Palette",
@@ -1003,7 +1011,19 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	}
 
 	function workbenchAvailableWidth():Float
-		return Math.max(0, viewportWidth - ActivityBar.WIDTH - (phoneLayoutActive ? 0 : WorkbenchSurface.INSET * 2));
+		return Math.max(0, viewportWidth - ActivityBar.WIDTH - rightPanelRailWidth() - (phoneLayoutActive ? 0 : WorkbenchSurface.INSET * 2));
+
+	function rightPanelMinimizedVisible():Bool
+		return !phoneLayoutActive && capabilities.supports(HostCapability.Filesystem)
+			&& dock.get("context-panel") != null && !dock.isOpen("context-panel") && layoutControls.rightMinimized;
+
+	function rightPanelRailWidth():Float
+		return rightPanelMinimizedVisible() ? RightPanelRail.WIDTH : 0.0;
+
+	function rightPanelRail():View
+		return new RightPanelRail(contextTab, remoteAgentsLayout(), application.settings.current.tabTooltipDelay,
+			function() { layoutControls.restoreRight(); requestFrame(); },
+			expandContextTab);
 
 	function hasSafeArea():Bool
 		return hostContext != null && (hostContext.safeLeft > 0 || hostContext.safeTop > 0 || hostContext.safeRight > 0 || hostContext.safeBottom > 0);
@@ -1514,6 +1534,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			host.keepFocusOnSwitch = false;
 		};
 		workbenchPanel.moveAgent = workbenchActions.moveAgentGroup;
+		workbenchPanel.copySessionGuid = function(guid) workbenchActions.copySessionGuid(guid);
 		workbenchPanel.actions = workbenchActions;
 		workbenchPanel.connectionFailure = function() return workspaceError;
 		host.onActiveTabChanged = agentTabs.syncWorkbenchSessionSelection;
@@ -1915,7 +1936,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		if (shell != null) shell.poll();
 		var now = Sys.time();
 		// The window size, the right panel and the workspace decide what the rail hides.
-		layoutModes.syncRail((phoneLayoutActive ? 1 : 0) | (responsiveRightHidden ? 2 : 0) | (remoteAgentsLayout() ? 4 : 0));
+		layoutModes.syncRail((phoneLayoutActive ? 1 : 0) | (responsiveRightHidden ? 2 : 0) | (remoteAgentsLayout() ? 4 : 0) | (layoutControls.rightMinimized ? 8 : 0));
 		var meter = frameRateMeter();
 		if (meter.sample(now)) {
 			// The toolbar reads the label: only a changed reading rebuilds it and renders the frame that shows it. An idle
@@ -2280,9 +2301,9 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var searchContent:View = scope != null ? scopedSearch : sidebar.visible && sidebar.activeId == "search"
 			? new Text("Search is open in the sidebar.", null, theme.tokens.textSecondary, TextStyleOverride.text(12)) : searchPanel;
 		// Icons go first and labels last as the panel narrows: Files, Search and Changes with their icons need about
-		// 252 px; the labels alone fit from about 200 px (the default 1280 px window gives the panel 248 px).
-		var contextWidth = dock.isOpen("context-panel") ? contextPanelWidth() : 1000.0;
-		var compact = contextWidth < 200, withIcons = contextWidth >= 258;
+		// 252 px; the labels alone fit from about 200 px (plus ~36 px for the trailing minimize button).
+		var tabsWidth = (dock.isOpen("context-panel") ? contextPanelWidth() : 1000.0) - 36.0;
+		var compact = tabsWidth < 200, withIcons = tabsWidth >= 258;
 		var tab = function(key:ContextPanelTab, label:String, icon:IconName, content:View):TabItem
 			return new TabItem(key, label, content, true, compact || withIcons ? icon : null, compact ? "" : null);
 		var tabs = new Tabs("context-panel-tabs", [tab(ContextPanelTab.Files, "Files", IconName.FolderOpen, contextFiles),
@@ -2292,18 +2313,39 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				var selected = ContextPanelTabs.fromKey(next);
 				if (selected != null) contextTab = selected;
 				requestFrame();
-			}, fillStyle(), null, null, null, null, TabsSelectionMode.Controlled);
+			}, fillStyle(), null, null, null, null, TabsSelectionMode.Controlled, null, null, rightPanelHeaderActions());
 		return new Column("context-panel-content", [
 			new KeyedView("scope", contextCaption(caption)),
 			new KeyedView("tabs", tabs)
 		], style);
 	}
 
-	function contextCaption(caption:String):View {
+	function rightPanelHeaderActions():View {
+		var style = new LayoutStyle();
+		style.childAlignY = LayoutAlignmentY.Center;
+		style.padding = new Insets(0, 0, 4, 0);
+		return new Row("right-panel-actions", [
+			new KeyedView("minimize", bottomPanelButton("right-panel-minimize", "Minimize Right Panel",
+				IconName.ArrowRight, function() { layoutControls.minimizeRight(); requestFrame(); }))
+		], style);
+	}
+
+	function contextCaption(caption:String, includeMinimize:Bool = false):View {
+		var text = new haxeon.ui.widgets.text.MiddleEllipsisText("context-panel-scope-text", caption, true,
+			new TextStyleOverride(null, 12, null, haxeon.ui.TextStyle.TextWrap.None, null, null, null, theme.tokens.textSecondary));
+		if (includeMinimize) {
+			var rowStyle = new LayoutStyle();
+			rowStyle.padding = new Insets(10, 4, 4, 0);
+			rowStyle.width = LayoutAxis.grow();
+			rowStyle.childAlignY = LayoutAlignmentY.Center;
+			rowStyle.childGap = 4;
+			return new Row("context-panel-scope", [
+				new KeyedView("caption", text),
+				new KeyedView("actions", rightPanelHeaderActions())
+			], rowStyle);
+		}
 		var captionStyle = new LayoutStyle(); captionStyle.padding = new Insets(10, 6, 10, 0); captionStyle.width = LayoutAxis.grow();
-		return new Column("context-panel-scope", [new KeyedView("caption",
-			new haxeon.ui.widgets.text.MiddleEllipsisText("context-panel-scope-text", caption, true,
-				new TextStyleOverride(null, 12, null, haxeon.ui.TextStyle.TextWrap.None, null, null, null, theme.tokens.textSecondary)))], captionStyle);
+		return new Column("context-panel-scope", [new KeyedView("caption", text)], captionStyle);
 	}
 
 	/**
@@ -2316,7 +2358,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var bodyStyle = new LayoutStyle(); bodyStyle.padding = new Insets(10, 0, 10, 0); bodyStyle.width = LayoutAxis.grow();
 		var text = new TextStyleOverride(null, 13.0, null, haxeon.ui.TextStyle.TextWrap.WordCharacter);
 		return new Column("context-panel-content", [
-			new KeyedView("scope", contextCaption("Not scoped for remote workspaces")),
+			new KeyedView("scope", contextCaption("Not scoped for remote workspaces", true)),
 			new KeyedView("body", new Column("context-panel-remote", [
 				new KeyedView("reason", new Text("Files, Search and Changes follow the selected group only in local workspaces.", null, null, text)),
 				new KeyedView("hint", new Text("Use Files, Search and Source Control on the Activity Bar for the whole remote workspace.",
@@ -2432,15 +2474,19 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 
 	/** In the Agents layout the rail's Files, Search and Source Control open the right panel's tab instead. */
 	function showContextTab(destination:String):Bool {
-		contextTab = ContextPanelTabs.forDestination(destination);
-		if (!layoutControls.rightOpen()) layoutControls.toggleRight();
+		expandContextTab(ContextPanelTabs.forDestination(destination));
+		return true;
+	}
+
+	function expandContextTab(tab:ContextPanelTab):Void {
+		contextTab = tab;
+		layoutControls.restoreRight();
 		if (contextTab == ContextPanelTab.Search) {
 			if (contextScope() == null) searchPanel.focusQuery = true;
 			else if (scopedSearch != null) scopedSearch.focusQuery = true;
 		}
 		dock.activate("context-panel");
 		requestFrame();
-		return true;
 	}
 
 	function openScopedSearchResult(match:search.SearchMatch):Void {
@@ -2926,6 +2972,13 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 					if (terminal == null || key != UiEditorTabs.key(item)) continue;
 					host.activateEditorTab(key, paneId);
 					terminalTabs.showTerminalContextMenu(terminal, event);
+					return;
+				}
+				for (item in editorPane.items) {
+					var agent = UiEditorTabs.agent(item);
+					if (agent == null || key != UiEditorTabs.key(item)) continue;
+					host.activateEditorTab(key, paneId);
+					agentTabs.showAgentContextMenu(agent, item, paneId, event);
 					return;
 				}
 				for (view in tabs) {

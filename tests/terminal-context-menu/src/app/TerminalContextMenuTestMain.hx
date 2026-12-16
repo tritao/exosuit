@@ -153,6 +153,7 @@ class TerminalContextMenuTestMain {
 		require(firstPanel.closes == 1 && firstPanel.stops == 2 && secondPanel.closes == 0 && app.host.panelTerminals.indexOf(first) < 0 && app.host.activePanelTerminal() == second,
 			"closing a view affected a different terminal");
 		TerminalCloseTests.run(app);
+		CopySessionGuidTests.run(app);
 		app.dispose();
 		fonts.dispose();
 		Sys.println("PASS: terminal action permissions, lifecycle states, clicked targets, rename, placement, stop and close");

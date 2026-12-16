@@ -87,6 +87,8 @@ class WorkbenchPanel implements View {
 	public var closeTerminal:Null<(WorkspaceWorkbenchClient, TerminalRecord)->Void>;
 	/** Asks which group (or the workspace root) a session moves to: its Move to Group…. */
 	public var moveAgent:Null<(WorkspaceWorkbenchClient, WorkspaceAgentProtocol.AgentRecord)->Void>;
+	/** Copies a session GUID to the clipboard; falls back to `actions.copySessionGuid` when unset. */
+	public var copySessionGuid:Null<String->Void>;
 	/** What the rows do to workspaces; its machine's workspaces are the tree's top level. */
 	public var actions:Null<WorkbenchActions>;
 	/** The provider New Agent Session starts at once (the "Default agent provider" setting). */
@@ -568,6 +570,7 @@ class WorkbenchPanel implements View {
 				if (!archived) list.push(new MenuItem("open-codex", "Open agent session", function() openRow(key)));
 				list.push(deferred("rename-agent", "Rename session…"));
 				if (!archived && !hasParent) list.push(deferred("move-agent", "Move to Group…"));
+				list.push(deferred("copy-session-guid", "Copy Session Guid", list.length > 0));
 				if (inherited) list.push(new MenuItem("agent-archived-inherited", groupInherited ? "Archived with group" : "Archived with parent", null, false, null, true));
 				else if (archived) list.push(deferred("unarchive-agent", "Unarchive Session", true));
 				else list.push(deferred("archive-agent", "Archive Session", true));
@@ -582,6 +585,7 @@ class WorkbenchPanel implements View {
 				if (!archived) list.push(deferred("terminal-open", "Open Terminal"));
 				list.push(deferred("terminal-rename", "Rename Terminal…"));
 				if (!archived && !hasParent) list.push(deferred("terminal-group", "Move to Group…"));
+				if (rows != null && rows.isAgentTerminal(key)) list.push(deferred("terminal-copy-guid", "Copy Session Guid", list.length > 0));
 				if (inherited) list.push(new MenuItem("terminal-archived-inherited", groupInherited ? "Archived with group" : "Archived with parent", null, false, null, true));
 				else if (archived) list.push(deferred("terminal-unarchive", "Unarchive Terminal", true));
 				else list.push(deferred("terminal-archive", "Archive Terminal", true));
@@ -1015,6 +1019,14 @@ class WorkbenchPanel implements View {
 		if (handler != null) handler(message);
 	}
 
+	function copyGuid(guid:Null<String>):Void {
+		if (guid == null) return;
+		var handler = copySessionGuid;
+		if (handler != null) { handler(guid); return; }
+		var act = actions;
+		if (act != null) act.copySessionGuid(guid);
+	}
+
 	/** The selected row's group, when it belongs to the workspace the window shows. */
 	public function selectedGroupId():Null<String> {
 		var key = tree.selectedKey, group = groupFor(key);
@@ -1108,6 +1120,8 @@ class WorkbenchPanel implements View {
 			var move = moveAgent;
 			if (!archived && !hasParent && move != null && service.canControlAgents())
 				items.push(new MenuItem("move-agent", "Move to Group…", function() { move(known, agent); }, !service.agentBusy()));
+			var guid = workspace.client.SessionGuid.fromAgent(agent);
+			items.push(new MenuItem("copy-session-guid", "Copy Session Guid", function() copyGuid(guid), guid != null, null, items.length > 0));
 			if (service.canControlAgents() && known.canArchive()) {
 				if (inherited) items.push(new MenuItem("agent-archived-inherited", groupInherited ? "Archived with group" : "Archived with parent", null, false, null, true));
 				else if (archived) items.push(new MenuItem("unarchive-agent", "Unarchive Session", function() archiveNode(row, false), !service.agentBusy(), null, true));

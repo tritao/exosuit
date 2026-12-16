@@ -1,6 +1,7 @@
 package ui;
 
 import haxeon.ui.widgets.overlays.Menu.MenuItem;
+import workspace.client.SessionGuid;
 import workspace.service.WorkspaceTerminalProtocol.TerminalRecord;
 import workspace.service.WorkspaceTerminalProtocol.TerminalCatalog;
 
@@ -29,10 +30,12 @@ class TerminalContextActions {
 			if (canControl && canMove) add("group", "Move to Group…", editable);
 			if (canRead && record.available) add("editor", "Move Terminal to Editor", readable);
 			if (canRead && record.available) add("panel", "Move Terminal to Panel", readable);
+			if (SessionGuid.isAgentTerminal(record)) add("copy-guid", "Copy Session Guid", SessionGuid.fromTerminal(record) != null, items.length > 0);
 			if (canRead && canControl && !live) add("restart", "Restart Terminal", editable, true);
 			if (canControl && live && record.available) add("stop", "Stop Terminal", editable, true);
 		} else {
 			if (canControl) add("rename", "Rename Terminal…", editable);
+			if (SessionGuid.isAgentTerminal(record)) add("copy-guid", "Copy Session Guid", SessionGuid.fromTerminal(record) != null, items.length > 0);
 		}
 		if (canControl && canArchive) {
 			if (inheritedArchived) add("archived-inherited", inheritedLabel, false, true);

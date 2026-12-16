@@ -36,6 +36,29 @@ class WorkbenchActions {
 	public function resumeSessionById(group:String):Void
 		app.agentTabs.promptResumeSessionById(group);
 
+	/** Optional clipboard writer override for tests; defaults to `app.ui.clipboard.writeText`. */
+	public var writeClipboard:Null<String->Void> = null;
+
+	/** Copies a resolved harness conversation GUID to the clipboard and shows brief feedback. */
+	public function copySessionGuid(guid:Null<String>):Bool {
+		if (guid == null || !workspace.client.SessionIdDetector.validId(guid)) return false;
+		try {
+			var writer = writeClipboard;
+			if (writer != null) writer(guid);
+			else app.ui.clipboard.writeText(guid);
+		} catch (failure:Dynamic) {
+			app.application.reportError("workbench", "Could not copy session GUID: " + Std.string(failure));
+			app.requestFrame();
+			return false;
+		}
+		var message = "Copied session GUID: " + guid;
+		app.statusMessage = message;
+		if (app.isPhoneShell()) app.currentShell().notice(message);
+		else app.host.getNotifications().publish(message, feedback.NotificationKind.Information, "workbench");
+		app.requestFrame();
+		return true;
+	}
+
 	/** How long an action waits for its workspace's rows before it is given up, with a message. */
 	static inline final WAIT_SECONDS = 60.0;
 
@@ -651,6 +674,7 @@ class WorkbenchActions {
 					case "open": app.terminalTabs.openCatalogTerminal(client, record);
 					case "rename": renameCatalogTerminal(client, record);
 					case "group": moveCatalogTerminalGroup(client, record);
+					case "copy-guid": copySessionGuid(workspace.client.SessionGuid.fromTerminal(record));
 					case "stop": client.stopTerminal(record);
 					case "restart": client.restartTerminal(record);
 					case "archive":

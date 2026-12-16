@@ -151,13 +151,21 @@ class AgentTerminalIdentity {
 
  /** The last conversation id the terminal's provider reported; null when it reported none. */
  public static function reported(folder:Null<String>):Null<String> {
+  var result = readReported(folder, -1);
+  return result == null ? null : result.session;
+ }
+
+ /**
+  * Reads the latest hook-reported conversation id from `sessions.log` in `folder` when its file size differs
+  * from `lastSize` (pass `-1` to always read). Returns null when unchanged, missing, or unreadable.
+  */
+ public static function readReported(folder:Null<String>, lastSize:Int):Null<{session:Null<String>, size:Int}> {
   if (folder == null) return null;
   try {
    var log = Path.join([folder, "sessions.log"]);
-   if (!FileSystem.exists(log)) return null;
    // A report is a few hundred bytes per conversation start or turn; a log far larger than that is not one.
    var metadata = core.LocalFiles.metadata(log);
-   if (metadata == null || metadata.size > MAX_LOG_BYTES) return null;
+   if (metadata == null || metadata.size <= 0 || metadata.size == lastSize || metadata.size > MAX_LOG_BYTES) return null;
    var bytes = sys.io.File.getBytes(log);
    var from = bytes.length > READ_BYTES ? bytes.length - READ_BYTES : 0;
    var text = bytes.getString(from, bytes.length - from);
@@ -171,7 +179,7 @@ class AgentTerminalIdentity {
     var m = pattern.matchedPos();
     pos = m.pos + m.len;
    }
-   return last;
+   return {session: last, size: bytes.length};
   } catch (_:Dynamic) {}
   return null;
  }

@@ -42,6 +42,7 @@ private class RuntimeTerminal {
   public final activityScanner:TerminalActivityScanner = new TerminalActivityScanner();
   public var hookState:Null<String> = null;
   public var hookLogSize:Int = 0;
+  public var sessionLogSize:Int = 0;
   public var nextHookCheckAt:Float = 0.0;
   /** The output and sizes since the host's last screen, for views reading on (REPLAY); one further behind takes a snapshot. */
   public final replay:TerminalReplayLog;
@@ -340,8 +341,26 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     t.lastOutputAt = 0.0;
     t.hookState = null;
     t.hookLogSize = 0;
+    t.sessionLogSize = 0;
     t.nextHookCheckAt = 0.0;
     t.activityScanner.reset();
+  }
+
+  /** Syncs `record.agentSession` from the terminal's `sessions.log` whenever the provider reports a new conversation id. */
+  function syncReportedAgentSession(t:RuntimeTerminal, force:Bool = false):Void {
+    if (storageFailed || hosts.stateDirectory == null) return;
+    var rec = catalog.get(t.id);
+    if (rec == null || rec.agentProvider == null) return;
+    var reported = AgentTerminalIdentity.readReported(AgentTerminalIdentity.folder(hosts.stateDirectory, t.id), force ? -1 : t.sessionLogSize);
+    if (reported == null) return;
+    t.sessionLogSize = reported.size;
+    var session = reported.session;
+    if (session != null && session != rec.agentSession && AgentTerminalResume.valid(session)) {
+      var updated = copy(rec);
+      updated.agentSession = session;
+      updated.revision += 1;
+      try save(updated) catch (_:Dynamic) {}
+    }
   }
 
   function liveActivity(id:String, state:String):Null<String> {
@@ -1323,6 +1342,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         nextAdoptCheck = clock() + ADOPT_RETRY_SECONDS;
       }
       if (t.state != "running") {
+        syncReportedAgentSession(t, true);
         ServiceLog.note('terminal ended: ${t.id} is ${t.state}, exit code ${t.exitCode}');
         resetActivity(t, null);
         backend.close();
@@ -1345,6 +1365,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
               t.activity = "idle";
             }
           }
+          syncReportedAgentSession(t);
         }
         if (t.activity == "busy" && t.hookState != "working" && now - t.lastOutputAt >= activityIdleSeconds) {
           t.activity = "idle";
