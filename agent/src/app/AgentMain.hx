@@ -278,8 +278,15 @@ class AgentMain {
 		// Each terminal's PTY lives in a host process of its own that outlives this daemon; a later generation adopts it.
 		var terminalHosts = new workspace.runtime.TerminalHosts(runtime.events, stateDirectory, Path.join([AgentState.base(), "terminal-host"]),
 			Sys.programPath(), directories.root, workspaceId);
+		var bundle:Null<workspace.runtime.HarnessBundle> = Sys.getEnv("EXOSUIT_DISPATCH_BUNDLE") == "0" ? null
+			: try new workspace.runtime.HarnessBundle(AgentState.base(), stateDirectory) catch (error:Dynamic) {
+				ServiceLog.note("harness bundle preparation failed: " + Std.string(error));
+				null;
+			};
 		var terminals = new WorkspaceTerminalManager("workspace", instance, directories.root, terminalHosts,
 			WorkspaceTerminalManager.REPLAY_BYTES, store, function() return service.snapshot().groups);
+		terminals.workspaceId = workspaceId;
+		terminals.harnessBundle = bundle;
 		// Chat providers are built when first needed (WorkspaceAgentService). Their programs are found on PATH then,
 		// unless a spare found them before it was adopted.
 		var found = programs;
@@ -289,19 +296,95 @@ class AgentMain {
 		}
 		var groups = function() return service.snapshot().groups;
 		var agents = new workspace.provider.WorkspaceAgentService("workspace", instance, directories.root, [
-			new workspace.provider.AgentProviderFactory("codex", function() return new workspace.provider.CodexProvider(instance, directories,
-				groups, processes, clock, store, program().codex, program().codexProxy, program().codexScript)),
-			new workspace.provider.AgentProviderFactory("claude", function() return new workspace.provider.ClaudeProvider(directories, groups,
-				processes, clock, store, program().claude, program().claudeScript)),
-			new workspace.provider.AgentProviderFactory("pi", function() return new workspace.provider.PiProvider(directories, groups, processes,
-				clock, stateDirectory, store, program().pi, program().piScript)),
-			new workspace.provider.AgentProviderFactory("antigravity", function() return new workspace.provider.AcpProvider(
-				workspace.provider.AcpProviderSpec.antigravity(), directories, groups, processes, clock, store,
-				program().antigravity, program().antigravityScript)),
-			new workspace.provider.AgentProviderFactory("opencode", function() return new workspace.provider.AcpProvider(
-				workspace.provider.AcpProviderSpec.opencode(), directories, groups, processes, clock, store,
-				program().opencode, program().opencodeScript))
+			new workspace.provider.AgentProviderFactory("codex", function() {
+				var p = new workspace.provider.CodexProvider(instance, directories,
+					groups, processes, clock, store, program().codex, program().codexProxy, program().codexScript);
+				p.workspaceId = workspaceId;
+				p.harnessBundle = bundle;
+				return p;
+			}),
+			new workspace.provider.AgentProviderFactory("claude", function() {
+				var p = new workspace.provider.ClaudeProvider(directories, groups,
+					processes, clock, store, program().claude, program().claudeScript);
+				p.workspaceId = workspaceId;
+				p.harnessBundle = bundle;
+				return p;
+			}),
+			new workspace.provider.AgentProviderFactory("pi", function() {
+				var p = new workspace.provider.PiProvider(directories, groups, processes,
+					clock, stateDirectory, store, program().pi, program().piScript);
+				p.workspaceId = workspaceId;
+				p.harnessBundle = bundle;
+				return p;
+			}),
+			new workspace.provider.AgentProviderFactory("antigravity", function() {
+				var p = new workspace.provider.AcpProvider(
+					workspace.provider.AcpProviderSpec.antigravity(), directories, groups, processes, clock, store,
+					program().antigravity, program().antigravityScript);
+				p.workspaceId = workspaceId;
+				p.harnessBundle = bundle;
+				return p;
+			}),
+			new workspace.provider.AgentProviderFactory("opencode", function() {
+				var p = new workspace.provider.AcpProvider(
+					workspace.provider.AcpProviderSpec.opencode(), directories, groups, processes, clock, store,
+					program().opencode, program().opencodeScript);
+				p.workspaceId = workspaceId;
+				p.harnessBundle = bundle;
+				return p;
+			})
 		], store, core.LocalFiles.fullPath(database), clock);
+		function isRefEffectivelyArchived(ref:Null<String>):Bool {
+			if (ref == null) return false;
+			var groupMap = workspace.service.GroupFolders.byId(groups());
+			var direct:Map<String, Bool> = [];
+			var parentOf:Map<String, String> = [];
+			for (a in agents.records()) {
+				var r = workspace.service.SessionLineage.agentRef(a.id);
+				if (workspace.service.WorkspaceArchive.isItemArchivedInMap(a.archived, a.group, groupMap)) direct.set(r, true);
+				if (a.parentRef != null) parentOf.set(r, a.parentRef);
+			}
+			for (t in terminals.snapshot().terminals) {
+				var r = workspace.service.SessionLineage.terminalRef(t.id);
+				if (workspace.service.WorkspaceArchive.isItemArchivedInMap(t.archived, t.group, groupMap)) direct.set(r, true);
+				if (t.parentRef != null) parentOf.set(r, t.parentRef);
+			}
+			return workspace.service.WorkspaceArchive.isRefOrAncestorArchived(ref,
+				function(k) return direct.get(k) == true,
+				function(k) return parentOf.get(k));
+		}
+		function cascadeDescendants(rootRef:String, archive:Bool):Void {
+			var childrenMap:Map<String, Array<String>> = [];
+			function addChild(parentRef:Null<String>, childRef:String):Void {
+				if (parentRef == null) return;
+				var list = childrenMap.get(parentRef);
+				if (list == null) { list = []; childrenMap.set(parentRef, list); }
+				list.push(childRef);
+			}
+			for (a in agents.records()) addChild(a.parentRef, workspace.service.SessionLineage.agentRef(a.id));
+			for (t in terminals.snapshot().terminals) addChild(t.parentRef, workspace.service.SessionLineage.terminalRef(t.id));
+			for (childRef in workspace.service.SessionLineage.descendantsBottomUp(rootRef, function(ref) return childrenMap.exists(ref) ? childrenMap.get(ref) : [])) {
+				var parsed = workspace.service.SessionLineage.parseRef(childRef);
+				if (parsed == null) continue;
+				if (archive) {
+					if (parsed.kind == "terminal") terminals.archiveTerminal(parsed.id);
+					else agents.archiveSession(parsed.id);
+				} else {
+					if (parsed.kind == "terminal") terminals.stopTerminal(parsed.id);
+					else agents.stopSession(parsed.id);
+				}
+			}
+		}
+		agents.isParentArchived = isRefEffectivelyArchived;
+		agents.isRefArchived = isRefEffectivelyArchived;
+		terminals.isParentArchived = isRefEffectivelyArchived;
+		agents.onSessionRemoved = function(id) cascadeDescendants(workspace.service.SessionLineage.agentRef(id), false);
+		agents.onSessionArchived = function(id) cascadeDescendants(workspace.service.SessionLineage.agentRef(id), true);
+		terminals.onTerminalClosed = function(id) cascadeDescendants(workspace.service.SessionLineage.terminalRef(id), false);
+		terminals.onTerminalArchived = function(id) cascadeDescendants(workspace.service.SessionLineage.terminalRef(id), true);
+		terminals.onTerminalNotifyParent = function(parentRef, childRef, childName, state, exitCode) {
+			agents.enqueueParentNotice(parentRef, childRef, childName, state, state == "exited" ? "exit code " + exitCode : null);
+		};
 		service.canRemoveGroup = function(group) {
 			for (terminal in terminals.snapshot().terminals) if (terminal.group == group) return false;
 			return agents.groupIsEmpty(group);

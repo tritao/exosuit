@@ -140,4 +140,21 @@ class ExohostRecords {
 		var result:Dynamic = Reflect.field(value, field);
 		return Std.isOfType(result, Float) || Std.isOfType(result, Int) ? (result : Float) : null;
 	}
+
+	/** Extracts an array of strings from a JSON object field without unchecked casts; returns null if absent or invalid. */
+	public static function stringArrayField(value:Dynamic, field:String):Null<Array<String>> {
+		if (value == null || !Reflect.isObject(value))
+			return null;
+		var raw:Dynamic = Reflect.field(value, field);
+		if (!Std.isOfType(raw, Array))
+			return null;
+		var items:Array<Dynamic> = raw;
+		var out:Array<String> = [];
+		for (entry in items) {
+			if (!Std.isOfType(entry, String))
+				return null;
+			out.push(cast(entry, String));
+		}
+		return out;
+	}
 }

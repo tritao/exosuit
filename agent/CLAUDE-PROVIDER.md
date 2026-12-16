@@ -18,9 +18,11 @@ the turn interrupted.
 
 The model chooser uses the catalog returned by `initialize`. Model changes send
 `set_model`. Permission choices send `set_permission_mode`: `default`,
-`acceptEdits`, and `plan`. These are Claude permission modes, **not OS sandbox
-profiles**. Existing CLI settings/rules can permit a tool without requesting
-Exosuit approval. Exosuit does not enable bypass mode or change global settings.
+`acceptEdits`, `plan`, and `bypassPermissions` (used when inheriting full-access
+permissions in `exosuit-dispatch`, subject to the parent's permission ceiling).
+These are Claude permission modes, **not OS sandbox profiles**. Existing CLI
+settings/rules can permit a tool without requesting Exosuit approval. Exosuit
+never modifies global Claude settings.
 Effort overrides are currently unsupported and rejected rather than ignored.
 
 The UI checks the catalog's advertised providers before creating a non-Codex

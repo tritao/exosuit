@@ -54,14 +54,22 @@ class WorkbenchOrder {
 		var destination = rows.groupOfRow(anchor);
 		if (destination == null || !WorkspaceProtocol.knownGroup(destination, catalog.groups)
 			|| WorkspaceArchive.isGroupArchived(destination, catalog.groups) || rows.isArchived(anchor)) return null;
+		var anchorParent = rows.parentOfRow(anchor);
+		var anchorParentParsed = WorkbenchRowKey.parse(anchorParent);
+		var insideItemParent = anchorParentParsed != null && anchorParentParsed.kind != WorkbenchRowKind.Group;
 		var parent = WorkspaceProtocol.parentFor(destination), moving:Array<String> = [];
 		for (key in keys) {
 			if (key == anchor || moving.indexOf(key) >= 0) continue;
+			var keyParent = rows.parentOfRow(key);
+			var keyParentParsed = WorkbenchRowKey.parse(keyParent);
+			var keyInsideItemParent = keyParentParsed != null && keyParentParsed.kind != WorkbenchRowKind.Group;
+			// Child rows nested under a session/terminal reorder only among their own parent's children.
+			if (insideItemParent != keyInsideItemParent || (insideItemParent && keyParent != anchorParent)) continue;
 			if (writable(key) && canPlace(rows, catalog, agents, key, destination, parent)) moving.push(key);
 		}
 		var skipped = Lambda.count(keys, function(key) return key != anchor) - moving.length;
 		if (moving.length == 0) return null;
-		var current = rows.siblings(destination);
+		var current = rows.siblingsOf(anchor);
 		var shown = sequence(current, moving, anchor, after);
 		var first = shown.indexOf(moving[0]);
 		var left = first > 0 ? shown[first - 1] : null, right = first + moving.length < shown.length ? shown[first + moving.length] : null;

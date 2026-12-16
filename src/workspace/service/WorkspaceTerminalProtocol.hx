@@ -30,6 +30,16 @@ import std.wire.WireError;
 /** With `watch`: the view promises to pull (REPLAY or SNAPSHOT) after every CHANGED. The service then keeps at most
     one CHANGED unanswered per terminal and view. Without it, every change is notified as before. */
 @:optional @:id(13) var paced:Null<Bool>;
+/** Optional parent session/terminal reference (`"a:<id>"` or `"t:<id>"`) for hierarchical dispatch lineage. */
+@:optional @:id(15) var parentRef:Null<String>;
+/** Optional explicit display name on create (defaults to auto-generated name). */
+@:optional @:id(20) var name:Null<String>;
+/** Optional permission level applied when launching an agent provider terminal. */
+@:optional @:id(21) var permissionMode:Null<String>;
+/** Opt-in: push exit/attention notifications to a Chat parent session. */
+@:optional @:id(22) var notifyParent:Null<Bool>;
+/** When true, open/watch without claiming the terminal's SET_CONTROL lease (for headless dispatch clients). */
+@:optional @:id(23) var noControl:Null<Bool>;
 }
 @:wire typedef TerminalInfo = {@: id(1) var id: String;
 @:id(2) var cwd:String;
@@ -50,6 +60,8 @@ import std.wire.WireError;
 /** The service honours `paced` for this view. Older services send nothing and notify every change. */
 @:optional @:id(17) var paced:Null<Bool>;
 @:optional @:id(18) var archived:Null<Bool>;
+/** Parent session/terminal reference (`"a:<id>"` or `"t:<id>"`), when spawned as a dispatched child. */
+@:optional @:id(19) var parentRef:Null<String>;
 /** Ephemeral terminal activity ("busy", "idle", "attention") for running terminals; absent for ended terminals or older services. */
 @:optional @:id(20) var activity:Null<String>;
 }
@@ -103,6 +115,8 @@ import std.wire.WireError;
 @:id(3) var id:String;
 @:id(4) var sequence:Int;
 @:id(5) var data:Bytes;
+/** Programmatic dispatch input: writes without taking or breaking a human viewer's SET_CONTROL lease. */
+@:optional @:id(20) var dispatch:Null<Bool>;
 }
 @:wire typedef TerminalResize = {@: id(1) var workspace: String;
 @:id(2) var instance:String;
@@ -114,6 +128,12 @@ import std.wire.WireError;
 @:wire typedef TerminalTarget = {@: id(1) var workspace: String;
 @:id(2) var instance:String;
 @:id(3) var id:String;
+}
+@:wire typedef TerminalTerminate = {@: id(1) var workspace: String;
+@:id(2) var instance:String;
+@:id(3) var id:String;
+/** Programmatic dispatch terminate: stops the terminal even when another viewer holds SET_CONTROL. */
+@:optional @:id(20) var dispatch:Null<Bool>;
 }
 @:wire typedef TerminalRestart = {
 @:id(1) var workspace:String;
@@ -149,8 +169,14 @@ import std.wire.WireError;
 /** A provider terminal's conversation id (Claude Code's and Pi's session id, Codex's thread id), so a restart resumes it. */
 @:optional @:id(13) var agentSession:Null<String>;
 @:optional @:id(14) var archived:Null<Bool>;
+/** Parent session/terminal reference (`"a:<id>"` or `"t:<id>"`) when spawned as a dispatched child. */
+@:optional @:id(15) var parentRef:Null<String>;
 /** Ephemeral terminal activity ("busy", "idle", "attention") for running terminals; absent for ended terminals or older services. */
 @:optional @:id(16) var activity:Null<String>;
+/** Opt-in: push exit/attention notifications to a Chat parent session. */
+@:optional @:id(22) var notifyParent:Null<Bool>;
+/** Persisted permission level for interactive provider terminals, preserved across restarts and inherited by children. */
+@:optional @:id(23) var permissionMode:Null<String>;
 }
 @:wire typedef TerminalCatalog = {@: id(1) var instance: String;
 @:id(2) var groups:Array<workspace.service.WorkspaceProtocol.WorkspaceGroup>;
@@ -170,6 +196,8 @@ import std.wire.WireError;
 @:optional @:id(7) var order:Null<Int>;
 /** Absent leaves the archive state unchanged; true archives and stops the terminal, false unarchives it. */
 @:optional @:id(8) var archived:Null<Bool>;
+/** Optional parent reference update (`"a:<id>"`, `"t:<id>"`, or `""` to detach). Absent leaves it unchanged. */
+@:optional @:id(9) var parentRef:Null<String>;
 }
 @:wire typedef TerminalForget = {@: id(1) var workspace: String;
 @:id(2) var instance:String;
@@ -237,10 +265,10 @@ class WorkspaceTerminalProtocol {
     function(v:TerminalInfo) return MessagePack.encode(v),
     function(b:Bytes):Result<TerminalInfo, WireError> return MessagePack.decode(b)
   );
-  public static final TERMINATE = new RpcMethod<TerminalTarget, TerminalInfo>(
+  public static final TERMINATE = new RpcMethod<TerminalTerminate, TerminalInfo>(
     114,
-    function(v:TerminalTarget) return MessagePack.encode(v),
-    function(b:Bytes):Result<TerminalTarget, WireError> return MessagePack.decode(b),
+    function(v:TerminalTerminate) return MessagePack.encode(v),
+    function(b:Bytes):Result<TerminalTerminate, WireError> return MessagePack.decode(b),
     function(v:TerminalInfo) return MessagePack.encode(v),
     function(b:Bytes):Result<TerminalInfo, WireError> return MessagePack.decode(b)
   );

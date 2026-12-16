@@ -498,7 +498,9 @@ class WorkbenchActions {
 					if (!valid()) return;
 					var parent = entry.value == "" ? null : entry.value;
 					var current = client.terminalCatalog();
-					if (current != null && parent != group.parent && GroupContextActions.canParent(group.id,parent,current.groups))
+					if (current != null && parent != group.parent
+						&& (parent == null || !workspace.service.WorkspaceArchive.isGroupArchived(parent, current.groups))
+						&& GroupContextActions.canParent(group.id,parent,current.groups))
 						save(parent,group.cwd,workspace.service.WorkspaceProtocol.order(group.order));
 				}));
 			case "directory":
@@ -516,40 +518,129 @@ class WorkbenchActions {
 		}
 		app.requestFrame();
 	}
-	/** Proactively closes open terminal and agent views belonging to `groupId` or its descendants in `client`. */
+	/** Whether `ref` (`"a:<id>"` or `"t:<id>"`) is archived directly, via its group, or via its `parentRef` chain in `client`. */
+	public static function isItemArchivedWithLineage(client:workspace.client.WorkspaceWorkbenchClient, ref:String,
+			?overrideGroups:Array<workspace.service.WorkspaceProtocol.WorkspaceGroup>):Bool {
+		var catalog = client.terminalCatalog();
+		if (catalog == null) return false;
+		var groupMap = workspace.service.GroupFolders.byId(overrideGroups != null ? overrideGroups : catalog.groups);
+		var agentCat = client.agentService().agents();
+		var direct:Map<String, Bool> = [];
+		var parentOf:Map<String, String> = [];
+		for (t in catalog.terminals) {
+			var r = workspace.service.SessionLineage.terminalRef(t.id);
+			if (workspace.service.WorkspaceArchive.isItemArchivedInMap(t.archived, t.group, groupMap)) direct.set(r, true);
+			if (t.parentRef != null) parentOf.set(r, t.parentRef);
+		}
+		if (agentCat != null) for (a in agentCat.records) {
+			var r = workspace.service.SessionLineage.agentRef(a.id);
+			if (workspace.service.WorkspaceArchive.isItemArchivedInMap(a.archived, a.group, groupMap)) direct.set(r, true);
+			if (a.parentRef != null) parentOf.set(r, a.parentRef);
+		}
+		return workspace.service.WorkspaceArchive.isRefOrAncestorArchived(ref,
+			function(k) return direct.get(k) == true,
+			function(k) return parentOf.get(k));
+	}
+	/** Whether `ref` is archived due to its group/ancestor group OR a strict `parentRef` ancestor. */
+	public static function isItemInheritedArchivedWithLineage(client:workspace.client.WorkspaceWorkbenchClient, ref:String, groupId:String):Bool {
+		var catalog = client.terminalCatalog();
+		if (catalog == null) return false;
+		if (workspace.service.WorkspaceArchive.isGroupArchived(groupId, catalog.groups)) return true;
+		var groupMap = workspace.service.GroupFolders.byId(catalog.groups);
+		var agentCat = client.agentService().agents();
+		var direct:Map<String, Bool> = [];
+		var parentOf:Map<String, String> = [];
+		for (t in catalog.terminals) {
+			var r = workspace.service.SessionLineage.terminalRef(t.id);
+			if (workspace.service.WorkspaceArchive.isItemArchivedInMap(t.archived, t.group, groupMap)) direct.set(r, true);
+			if (t.parentRef != null) parentOf.set(r, t.parentRef);
+		}
+		if (agentCat != null) for (a in agentCat.records) {
+			var r = workspace.service.SessionLineage.agentRef(a.id);
+			if (workspace.service.WorkspaceArchive.isItemArchivedInMap(a.archived, a.group, groupMap)) direct.set(r, true);
+			if (a.parentRef != null) parentOf.set(r, a.parentRef);
+		}
+		return workspace.service.WorkspaceArchive.hasArchivedParentRef(ref,
+			function(k) return direct.get(k) == true,
+			function(k) return parentOf.get(k));
+	}
+	/** Whether `parentRef` points to an existing live session or terminal in `client`. */
+	public static function hasLiveParent(client:workspace.client.WorkspaceWorkbenchClient, parentRef:Null<String>):Bool {
+		var parsed = workspace.service.SessionLineage.parseRef(parentRef);
+		if (parsed == null) return false;
+		var catalog = client.terminalCatalog();
+		if (parsed.kind == "terminal") {
+			if (catalog != null) for (t in catalog.terminals) if (t.id == parsed.id) return true;
+			return false;
+		}
+		var agentCat = client.agentService().agents();
+		if (agentCat != null) for (a in agentCat.records) if (a.id == parsed.id) return true;
+		return false;
+	}
+	/** Proactively closes open terminal and agent views belonging to `groupId`, its subgroup descendants, and their dispatched children. */
 	public function closeTabsForArchivedGroup(client:workspace.client.WorkspaceWorkbenchClient, groupId:String):Void {
 		var catalog = client.terminalCatalog();
 		if (catalog == null) return;
 		var simulated = [for (g in catalog.groups) g.id == groupId
 			? {id: g.id, name: g.name, cwd: g.cwd, revision: g.revision, parent: g.parent, order: g.order, archived: true} : g];
 		for (terminal in catalog.terminals)
-			if (workspace.service.WorkspaceArchive.isItemArchived(terminal.archived, terminal.group, simulated))
+			if (isItemArchivedWithLineage(client, workspace.service.SessionLineage.terminalRef(terminal.id), simulated))
 				app.terminalTabs.disposeCatalogTerminalViews(terminal);
 		var agentCat = client.agentService().agents();
 		if (agentCat != null)
 			for (record in agentCat.records)
-				if (workspace.service.WorkspaceArchive.isItemArchived(record.archived, record.group, simulated))
+				if (isItemArchivedWithLineage(client, workspace.service.SessionLineage.agentRef(record.id), simulated))
 					app.host.closeAgentTabs(record.id, record.workspaceRoot);
+	}
+	/** Proactively closes open terminal and agent views belonging to `rootRef` (`"a:<id>"` or `"t:<id>"`) and all its dispatched descendants. */
+	public function closeTabsForArchivedItem(client:workspace.client.WorkspaceWorkbenchClient, rootRef:String):Void {
+		var catalog = client.terminalCatalog();
+		var agentCat = client.agentService().agents();
+		var childrenMap:Map<String, Array<String>> = [];
+		function addChild(parentRef:Null<String>, childRef:String):Void {
+			if (parentRef == null) return;
+			var list = childrenMap.get(parentRef);
+			if (list == null) { list = []; childrenMap.set(parentRef, list); }
+			list.push(childRef);
+		}
+		if (catalog != null) for (t in catalog.terminals) addChild(t.parentRef, workspace.service.SessionLineage.terminalRef(t.id));
+		if (agentCat != null) for (a in agentCat.records) addChild(a.parentRef, workspace.service.SessionLineage.agentRef(a.id));
+		var targets = [rootRef].concat(workspace.service.SessionLineage.descendants(rootRef, function(r) return childrenMap.exists(r) ? childrenMap.get(r) : []));
+		for (ref in targets) {
+			var parsed = workspace.service.SessionLineage.parseRef(ref);
+			if (parsed == null) continue;
+			if (parsed.kind == "terminal" && catalog != null) {
+				for (t in catalog.terminals) if (t.id == parsed.id) { app.terminalTabs.disposeCatalogTerminalViews(t); break; }
+			} else if (parsed.kind == "agent" && agentCat != null) {
+				for (a in agentCat.records) if (a.id == parsed.id) { app.host.closeAgentTabs(a.id, a.workspaceRoot); break; }
+			}
+		}
 	}
 	/** A catalog terminal's menu, acting through `client`, the link of the terminal's workspace. */
 	function catalogTerminalActions(client:workspace.client.WorkspaceWorkbenchClient, record:workspace.service.WorkspaceTerminalProtocol.TerminalRecord):Array<MenuItem> {
 		var catalog = client.terminalCatalog();
 		var owner = catalog == null ? null : catalog.instance;
 		var groups = catalog == null ? [] : catalog.groups;
-		var inherited = workspace.service.WorkspaceArchive.isGroupArchived(record.group, groups);
-		var archived = workspace.service.WorkspaceArchive.isItemArchived(record.archived, record.group, groups);
+		var ref = workspace.service.SessionLineage.terminalRef(record.id);
+		var groupInherited = workspace.service.WorkspaceArchive.isGroupArchived(record.group, groups);
+		var inherited = isItemInheritedArchivedWithLineage(client, ref, record.group);
+		var archived = isItemArchivedWithLineage(client, ref);
+		var canMove = !hasLiveParent(client, record.parentRef);
 		var canArchive = client.canArchive();
 		return TerminalContextActions.build(record, client.canReadTerminals(),
 			client.canControlTerminals(), client.terminalCatalogBusy(), function(action) {
 				if (!app.terminalTabs.currentCatalogTerminal(client, record, owner)) return;
 				var latest = client.terminalCatalog();
 				var latestGroups = latest == null ? [] : latest.groups;
-				var latestInherited = workspace.service.WorkspaceArchive.isGroupArchived(record.group, latestGroups);
-				var latestArchived = workspace.service.WorkspaceArchive.isItemArchived(record.archived, record.group, latestGroups);
+				var latestGroupInherited = workspace.service.WorkspaceArchive.isGroupArchived(record.group, latestGroups);
+				var latestInherited = isItemInheritedArchivedWithLineage(client, ref, record.group);
+				var latestArchived = isItemArchivedWithLineage(client, ref);
+				var latestCanMove = !hasLiveParent(client, record.parentRef);
 				// Menus and command pickers can outlive a permission or state change.
 				var allowed = false;
 				for (item in TerminalContextActions.build(record, client.canReadTerminals(), client.canControlTerminals(),
-					client.terminalCatalogBusy(), function(_) {}, latestArchived, latestInherited, client.canArchive()))
+					client.terminalCatalogBusy(), function(_) {}, latestArchived, latestInherited, client.canArchive(), latestCanMove,
+					latestGroupInherited ? "Archived with group" : "Archived with parent"))
 					if (item.key == "terminal-" + action) allowed = item.enabled;
 				if (!allowed) return;
 				switch action {
@@ -560,7 +651,7 @@ class WorkbenchActions {
 					case "restart": client.restartTerminal(record);
 					case "archive":
 						client.renameTerminal(record, record.name, record.group, null, true);
-						app.terminalTabs.disposeCatalogTerminalViews(record);
+						closeTabsForArchivedItem(client, ref);
 					case "unarchive":
 						client.renameTerminal(record, record.name, record.group, null, false);
 					case "close": app.terminalTabs.closeCatalogTerminal(client, record);
@@ -569,7 +660,7 @@ class WorkbenchActions {
 							if (TerminalTabs.matchesCatalogTerminal(tab, record)) { app.terminalTabs.placeTerminal(tab, action == "editor"); break; }
 				}
 				app.requestFrame();
-			}, archived, inherited, canArchive);
+			}, archived, inherited, canArchive, canMove, groupInherited ? "Archived with group" : "Archived with parent");
 	}
 	function renameCatalogTerminal(client:workspace.client.WorkspaceWorkbenchClient, record:workspace.service.WorkspaceTerminalProtocol.TerminalRecord):Void {
 		var catalog = client.terminalCatalog();
@@ -580,17 +671,27 @@ class WorkbenchActions {
 				client.renameTerminal(record, name, record.group);
 		});
 	}
+	function workspaceIdOfClient(client:workspace.client.WorkspaceWorkbenchClient):Null<String> {
+		if (Std.isOfType(client, workspace.client.WorkspaceLink))
+			return (cast(client, workspace.client.WorkspaceLink)).servedWorkspace();
+		return currentWorkspace();
+	}
 	function moveCatalogTerminalGroup(client:workspace.client.WorkspaceWorkbenchClient, record:workspace.service.WorkspaceTerminalProtocol.TerminalRecord):Void {
 		var catalog = client.terminalCatalog();
-		if (catalog == null) return;
+		if (catalog == null || hasLiveParent(client, record.parentRef)) return;
 		var entries = groupChoices(record.group, record.name, catalog.groups);
 		app.host.openCommandView(new commandview.CommandViewProvider("Move Terminal to Group: ", entries, function(_) {}, function(entry, _, _) {
 			if (entry == null) return;
 			app.host.closeCommandView();
 			if (!app.terminalTabs.currentCatalogTerminal(client, record, catalog.instance) || !client.canControlTerminals() || client.terminalCatalogBusy()) return;
+			if (hasLiveParent(client, record.parentRef)) return;
 			var current = client.terminalCatalog();
-			if (current != null && entry.value != record.group && workspace.service.WorkspaceProtocol.knownGroup(entry.value, current.groups))
-				client.renameTerminal(record, record.name, entry.value);
+			if (current != null && entry.value != record.group && workspace.service.WorkspaceProtocol.knownGroup(entry.value, current.groups)) {
+				var wsId = workspaceIdOfClient(client);
+				var movedViaPanel = wsId != null && app.workbenchPanel != null
+					&& app.workbenchPanel.moveRowToGroup(WorkbenchRowKey.terminal(wsId, record.id), entry.value);
+				if (!movedViaPanel) client.renameTerminal(record, record.name, entry.value);
+			}
 			app.requestFrame();
 		}));
 		app.requestFrame();
@@ -598,15 +699,20 @@ class WorkbenchActions {
 	/** A session's Move to Group…: the same choices as a terminal's, sent as the agent move. */
 	function moveAgentGroup(client:workspace.client.WorkspaceWorkbenchClient, record:workspace.service.WorkspaceAgentProtocol.AgentRecord):Void {
 		var catalog = client.terminalCatalog();
-		if (catalog == null) return;
+		if (catalog == null || hasLiveParent(client, record.parentRef)) return;
 		var entries = groupChoices(record.group, record.name, catalog.groups);
 		app.host.openCommandView(new commandview.CommandViewProvider("Move Session to Group: ", entries, function(_) {}, function(entry, _, _) {
 			if (entry == null) return;
 			app.host.closeCommandView();
 			var current = client.terminalCatalog(), service = client.agentService();
 			if (current == null || current.instance != catalog.instance || service.agentBusy()) return;
-			if (entry.value != record.group && workspace.service.WorkspaceProtocol.knownGroup(entry.value, current.groups))
-				service.agentAction(record.id, "move", entry.value, record.group);
+			if (hasLiveParent(client, record.parentRef)) return;
+			if (entry.value != record.group && workspace.service.WorkspaceProtocol.knownGroup(entry.value, current.groups)) {
+				var wsId = workspaceIdOfClient(client);
+				var movedViaPanel = wsId != null && app.workbenchPanel != null
+					&& app.workbenchPanel.moveRowToGroup(WorkbenchRowKey.agent(wsId, record.id), entry.value);
+				if (!movedViaPanel) service.agentAction(record.id, "move", entry.value, record.group);
+			}
 			app.requestFrame();
 		}));
 		app.requestFrame();

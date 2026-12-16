@@ -1,8 +1,11 @@
 package workspace.provider;
 
+import haxeon.rpc.MemoryTransport;
 import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcError;
 import haxeon.rpc.RpcMethod;
+import std.time.MonotonicTime;
+import workspace.service.SessionLineage;
 import workspace.service.WorkspaceAgents;
 import workspace.service.WorkspaceAgentPersistence;
 import workspace.service.WorkspaceAgentProtocol;
@@ -44,6 +47,18 @@ class WorkspaceAgentService implements WorkspaceAgents {
  final watchers:Array<AgentWatcher> = [];
  final imageStorageIdentity:Null<String>;
  var staging:Null<AgentImageStaging>;
+ /** Optional callback fired when a session is removed so callers can cascade-stop descendant sessions/terminals. */
+ public var onSessionRemoved:Null<String -> Void> = null;
+ /** Optional callback fired when a session is archived so callers can cascade-archive descendant sessions/terminals. */
+ public var onSessionArchived:Null<String -> Void> = null;
+ /** Optional predicate checking whether a session's `parentRef` ancestor chain is archived. */
+ public var isParentArchived:Null<String -> Bool> = null;
+ /** Optional predicate checking whether a session ref (`"a:<id>"`) is effectively archived (direct, group, or parent chain). */
+ public var isRefArchived:Null<String -> Bool> = null;
+ final lastNotifiedState:Map<String, String> = [];
+ final pendingParentNotices:Map<String, Array<String>> = [];
+ var internalClient:Null<RpcConnection> = null;
+ var internalServer:Null<RpcConnection> = null;
  public var status(get,never):String;
  function get_status():String return [for(provider in providers) provider.summary()].join("; ");
 
@@ -60,7 +75,10 @@ class WorkspaceAgentService implements WorkspaceAgents {
   if(persistence != null) for(record in persistence.loadAgents()) {
    var kind=record.provider == null ? "codex" : record.provider;
    if(!kinds.exists(kind)) Sys.stderr().writeString("Agent " + record.id + " skipped: no provider \"" + kind + "\" in this build\n");
-   else saved.set(record.id,kind);
+   else {
+    saved.set(record.id,kind);
+    if(record.notifyParent == true && record.parentRef != null) lastNotifiedState.set(record.id, record.state);
+   }
   }
   for(factory in factories) if(factory.existing != null) provider(factory.kind);
  }
@@ -184,12 +202,19 @@ class WorkspaceAgentService implements WorkspaceAgents {
    if(q.id == null || q.id.length == 0 || q.id.length>128 || q.name == null || q.name.length == 0 || q.name.length>256) {
     ctx.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid agent identity", false));return;
    }
+   if(!SessionLineage.validRef(q.parentRef)) {
+    ctx.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid parent session reference", false));return;
+   }
+   if(q.parentRef != null && isParentArchived != null && isParentArchived(q.parentRef)) {
+    ctx.fail(Remote(WorkspaceErrorCodes.PARENT_ARCHIVED, "Parent session is archived; unarchive it first", false));return;
+   }
    var kind=q.provider == null ? "codex" : q.provider;
    var provider=provider(kind);
    if(provider == null) {ctx.fail(Remote("invalid_provider", "Unsupported agent provider", false));return;}
    var existing=owner(q.id);
    if(existing != null && existing != provider) {ctx.fail(Remote("conflict", "Agent id belongs to another provider", false));return;}
    if(existing == null && records().length>=32) {ctx.fail(Remote("limit", "Agent catalog is full", false));return;}
+   if(existing == null && q.notifyParent == true && q.parentRef != null) lastNotifiedState.set(q.id, "creating");
    provider.create(q,ctx);
   });
   var activeReadId:Null<String> = null;
@@ -198,6 +223,11 @@ class WorkspaceAgentService implements WorkspaceAgents {
    if(!allowed(q.workspace,q.instance,q.action != "read")) {ctx.fail(Remote("unauthorized", "Agent operation denied", false));return;}
    var provider=owner(q.id);
    if(provider == null) {ctx.fail(Remote("unknown_agent", "Unknown agent", false));return;}
+   var allowsWhileArchived = q.action == "read" || q.action == "delete" || q.action == "archive" || q.action == "unarchive"
+    || q.action == "rename" || q.action == "move";
+   if(!allowsWhileArchived && isRefArchived != null && isRefArchived(SessionLineage.agentRef(q.id))) {
+    ctx.fail(Remote(WorkspaceErrorCodes.AGENT_ARCHIVED, "Agent session is archived; unarchive it first", false));return;
+   }
    if (q.imageIds != null && q.imageIds.length > 0) {
     if(Std.isOfType(provider,AgentImageConsumer)) {
      var consumer:AgentImageConsumer=cast provider;
@@ -231,6 +261,35 @@ class WorkspaceAgentService implements WorkspaceAgents {
        state.dirty = false;
       }
      }
+    }
+   } else if(q.action == "delete") {
+    var existed = provider.owns(q.id);
+    provider.action(q,ctx);
+    if(existed && !provider.owns(q.id)) {
+     lastNotifiedState.remove(q.id);
+     pendingParentNotices.remove(q.id);
+     if(onSessionRemoved != null) try onSessionRemoved(q.id) catch(e:Dynamic) Sys.stderr().writeString("onSessionRemoved failed for " + q.id + ": " + Std.string(e) + "\n");
+    }
+   } else if(q.action == "unarchive") {
+    var rec = sessionRecord(provider, q.id);
+    if(rec != null && rec.parentRef != null && isParentArchived != null && isParentArchived(rec.parentRef)) {
+     ctx.fail(Remote(WorkspaceErrorCodes.PARENT_ARCHIVED, "Parent session is archived; unarchive it first", false));
+     return;
+    }
+    provider.action(q,ctx);
+   } else if(q.action == "archive") {
+    var wasDirect = isSessionArchived(provider, q.id);
+    provider.action(q,ctx);
+    if(!wasDirect && isSessionArchived(provider, q.id)) {
+     pendingParentNotices.remove(q.id);
+     if(onSessionArchived != null) try onSessionArchived(q.id) catch(e:Dynamic) Sys.stderr().writeString("onSessionArchived failed for " + q.id + ": " + Std.string(e) + "\n");
+    }
+   } else if(q.action == "move") {
+    var wasArchived = isSessionEffectivelyArchived(provider, q.id);
+    provider.action(q,ctx);
+    if(!wasArchived && isSessionEffectivelyArchived(provider, q.id)) {
+     pendingParentNotices.remove(q.id);
+     if(onSessionRemoved != null) try onSessionRemoved(q.id) catch(e:Dynamic) Sys.stderr().writeString("onSessionRemoved cascade failed for " + q.id + ": " + Std.string(e) + "\n");
     }
    } else {
     provider.action(q,ctx);
@@ -377,6 +436,7 @@ class WorkspaceAgentService implements WorkspaceAgents {
     permissionProfile:r.permissionProfile,preferredModel:r.preferredModel,preferredEffort:r.preferredEffort,
     provider:r.provider,permissionMode:r.permissionMode,nativeSessionRequired:r.nativeSessionRequired,
     inputSerial:r.inputSerial,queuePaused:r.queuePaused,order:r.order,archived:r.archived,nameMetadata:r.nameMetadata,
+    parentRef:r.parentRef,notifyParent:r.notifyParent,
     inputMessages:null,replay:null};
    encoded=WorkspaceAgentProtocol.ACTION.encodeResponse(view);
   }
@@ -395,6 +455,122 @@ class WorkspaceAgentService implements WorkspaceAgents {
    return true;
   });
   if(watchers.length > 0) pollWatchers();
+  if(internalClient != null) internalClient.poll();
+  if(internalServer != null) internalServer.poll();
+  pollParentNotifications();
+ }
+ function dispatchInternalAction(q:AgentAction):Bool {
+  if(owner(q.id) == null) return false;
+  if(internalClient == null || internalServer == null || !internalClient.isOpen() || !internalServer.isOpen()) {
+   var pair = MemoryTransport.pair();
+   internalClient = new RpcConnection(pair.client, MonotonicTime.shared);
+   internalServer = new RpcConnection(pair.server, MonotonicTime.shared);
+   internalServer.register(WorkspaceAgentProtocol.ACTION, function(req, ctx) {
+    var p = owner(req.id);
+    if(p == null) { ctx.fail(Remote("unknown_agent", "Unknown agent", false)); return; }
+    p.action(req, ctx);
+   });
+  }
+  internalClient.call(WorkspaceAgentProtocol.ACTION, q, 30000);
+  internalClient.poll();
+  internalServer.poll();
+  return true;
+ }
+ function sessionRecord(provider:LocalAgentProvider, id:String):Null<AgentRecord> {
+  for(r in provider.records()) if(r.id == id) return r;
+  return null;
+ }
+ function isSessionArchived(provider:LocalAgentProvider, id:String):Bool {
+  var r = sessionRecord(provider, id);
+  return r != null && r.archived == true;
+ }
+ function isSessionEffectivelyArchived(provider:LocalAgentProvider, id:String):Bool {
+  if(isRefArchived != null) return isRefArchived(SessionLineage.agentRef(id));
+  return isSessionArchived(provider, id);
+ }
+ /** Archives and stops session `id` if it is not already archived; used for parent→child cascade archives (retains parentRef). */
+ public function archiveSession(id:String):Bool {
+  var p = owner(id);
+  if(p == null || isSessionArchived(p, id)) return false;
+  pendingParentNotices.remove(id);
+  try {
+   return dispatchInternalAction({workspace:workspace, instance:instance, id:id, action:"archive", text:"", request:null});
+  } catch(e:Dynamic) {
+   Sys.stderr().writeString("archiveSession failed for " + id + ": " + Std.string(e) + "\n");
+   return false;
+  }
+ }
+ /** Stops an active turn on session `id` if it is running or awaiting approval; used for cascade stops. */
+ public function stopSession(id:String):Bool {
+  var p = owner(id);
+  if(p == null) return false;
+  var record:Null<AgentRecord> = null;
+  for(r in p.records()) if(r.id == id) { record = r; break; }
+  if(record == null) return false;
+  if(record.state != "working" && record.state != "needs-attention" && record.state != "creating" && record.state != "reconnecting")
+   return false;
+  try {
+   return dispatchInternalAction({workspace:workspace, instance:instance, id:id, action:"stop", text:"", request:null});
+  } catch(e:Dynamic) {
+   Sys.stderr().writeString("stopSession failed for " + id + ": " + Std.string(e) + "\n");
+   return false;
+  }
+ }
+ /** Queues an opt-in structured event notification for a Chat parent session (`"a:<parentId>"`). */
+ public function enqueueParentNotice(parentRef:Null<String>, childRef:String, childName:String, state:String, ?detail:String):Void {
+  var parsed = SessionLineage.parseRef(parentRef);
+  if(parsed == null || parsed.kind != "agent") return;
+  var parentId = parsed.id;
+  var pOwner = owner(parentId);
+  if(pOwner == null || isSessionArchived(pOwner, parentId)) return;
+  if(isRefArchived != null && (isRefArchived(parentRef) || isRefArchived(childRef))) return;
+  var message = "[exosuit-dispatch] Child " + childRef + " (" + childName + ") transitioned to " + state
+   + (detail != null && detail != "" ? ": " + detail : "")
+   + ". Use dispatch_read(target=\"" + childRef + "\") to inspect its output.";
+  var queue = pendingParentNotices.get(parentId);
+  if(queue == null) {
+   queue = [];
+   pendingParentNotices.set(parentId, queue);
+  }
+  if(queue.length < 16) queue.push(message);
+ }
+ function pollParentNotifications():Void {
+  for(p in providers) {
+   for(r in p.records()) {
+    var ref = SessionLineage.agentRef(r.id);
+    if(r.archived == true || (isRefArchived != null && isRefArchived(ref)) || r.notifyParent != true || r.parentRef == null) continue;
+    var previous = lastNotifiedState.get(r.id);
+    if(previous == r.state) continue;
+    lastNotifiedState.set(r.id, r.state);
+    if(previous == null) {
+     if(r.state == "needs-attention" || r.state == "failed")
+      enqueueParentNotice(r.parentRef, SessionLineage.agentRef(r.id), r.name, r.state);
+     continue;
+    }
+    var wasActive = previous == "working" || previous == "creating" || previous == "reconnecting";
+    var notifyNow = r.state == "needs-attention" || r.state == "failed"
+     || (wasActive && (r.state == "completed" || r.state == "idle" || r.state == "interrupted"));
+    if(notifyNow) enqueueParentNotice(r.parentRef, SessionLineage.agentRef(r.id), r.name, r.state);
+   }
+  }
+  if(!pendingParentNotices.keys().hasNext()) return;
+  for(parentId in [for(k in pendingParentNotices.keys()) k]) {
+   var queue = pendingParentNotices.get(parentId);
+   if(queue == null || queue.length == 0) { pendingParentNotices.remove(parentId); continue; }
+   var p = owner(parentId);
+   if(p == null) { pendingParentNotices.remove(parentId); continue; }
+   var parentRecord:Null<AgentRecord> = null;
+   for(r in p.records()) if(r.id == parentId) { parentRecord = r; break; }
+   if(parentRecord == null || parentRecord.archived == true || (isRefArchived != null && isRefArchived(SessionLineage.agentRef(parentId)))) { pendingParentNotices.remove(parentId); continue; }
+   if(parentRecord.state != "idle" && parentRecord.state != "completed" && parentRecord.state != "interrupted") continue;
+   var combined = queue.join("\n");
+   pendingParentNotices.remove(parentId);
+   try {
+    dispatchInternalAction({workspace:workspace, instance:instance, id:parentId, action:"prompt", text:combined, request:null});
+   } catch(e:Dynamic) {
+    Sys.stderr().writeString("parent notice delivery failed for " + parentId + ": " + Std.string(e) + "\n");
+   }
+  }
  }
  function findWatcher(connection:RpcConnection):Null<AgentWatcher> {
   for(w in watchers) if(w.connection == connection) return w;
@@ -446,9 +622,21 @@ class WorkspaceAgentService implements WorkspaceAgents {
   for(r in records()) if(r.group == group) return false;
   return true;
  }
- /** Releases live provider processes for any session effectively archived under `groups`. */
+ /** Releases live provider processes for any session effectively archived under `groups` (or via parentRef), preserving explicit child archive flags. */
  public function enforceArchived(groups:Array<workspace.service.WorkspaceProtocol.WorkspaceGroup>):Void {
-  for(p in providers) p.enforceArchived(groups);
+  var groupMap = workspace.service.GroupFolders.byId(groups);
+  var refCheck = isRefArchived;
+  for(p in providers) {
+   p.enforceArchived(groups);
+   for(r in p.records()) {
+    var eff = workspace.service.WorkspaceArchive.isItemArchivedInMap(r.archived, r.group, groupMap)
+     || (refCheck != null && refCheck(SessionLineage.agentRef(r.id)));
+    if(eff) {
+     pendingParentNotices.remove(r.id);
+     stopSession(r.id);
+    }
+   }
+  }
  }
  public function activeCount():Int {
   var count=0;for(p in providers) count+=p.activeCount();return count;
@@ -456,5 +644,11 @@ class WorkspaceAgentService implements WorkspaceAgents {
  public function updateActivityCount():Int {
   var count=0;for(p in providers) count+=p.updateActivityCount();return count;
  }
- public function dispose():Void {watchers.truncate(0);for(p in providers) p.dispose(); var made=staging; if(made != null) made.dispose();}
+ public function dispose():Void {
+  watchers.truncate(0);
+  if(internalClient != null) { internalClient.close(); internalClient = null; }
+  if(internalServer != null) { internalServer.close(); internalServer = null; }
+  for(p in providers) p.dispose();
+  var made=staging; if(made != null) made.dispose();
+ }
 }

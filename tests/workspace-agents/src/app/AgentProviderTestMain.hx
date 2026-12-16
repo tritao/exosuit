@@ -404,6 +404,7 @@ class AgentProviderTestMain {
 	}
 
 	static function main():Void {
+		HarnessBundleTest.run();
 		AgentImageStagingTest.run();
 		AgentServiceTest.run();
 		AcpProviderTest.run();

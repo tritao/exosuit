@@ -63,4 +63,34 @@ class WorkspaceArchive {
 	/** Map-based overload of `isItemArchived`. */
 	public static function isItemArchivedInMap(archived:Null<Bool>, groupId:Null<String>, groups:Map<String, WorkspaceGroup>):Bool
 		return archived == true || isGroupArchivedInMap(groupId, groups);
+
+	/**
+		Cycle-safe walk across `parentRef` lineage (`"a:<id>"` / `"t:<id>"`): whether `ref` itself or any ancestor
+		is archived according to `directArchived` (which should include direct flag + group archive).
+	**/
+	public static function isRefOrAncestorArchived(ref:Null<String>, directArchived:String -> Bool, parentOf:String -> Null<String>):Bool {
+		var cursor = ref;
+		var seen:Map<String, Bool> = [];
+		while (cursor != null && !seen.exists(cursor)) {
+			seen.set(cursor, true);
+			if (directArchived(cursor)) return true;
+			cursor = parentOf(cursor);
+		}
+		return false;
+	}
+
+	/** Cycle-safe walk across strict `parentRef` ancestors of `ref`: whether any ancestor is archived. */
+	public static function hasArchivedParentRef(ref:Null<String>, directArchived:String -> Bool, parentOf:String -> Null<String>):Bool {
+		if (ref == null) return false;
+		var parent = parentOf(ref);
+		if (parent == null || parent == ref) return false;
+		var seen:Map<String, Bool> = [ref => true];
+		var cursor:Null<String> = parent;
+		while (cursor != null && !seen.exists(cursor)) {
+			seen.set(cursor, true);
+			if (directArchived(cursor)) return true;
+			cursor = parentOf(cursor);
+		}
+		return false;
+	}
 }

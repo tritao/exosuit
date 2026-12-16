@@ -102,3 +102,5 @@ exohost-unit              all      haxeon   300      -                  exohost/
 machine-remote            all      python   600      -                  scripts/test-machine-remote.py
 # exohost itself, with its own isolated home and a real workspace service; not the editor window (--editor).
 exohost                   windows  python   600      -                  scripts/test-exohost.py                         --real-service
+# exosuit-dispatch: direct exohost orchestration RPCs, identity env, mode inheritance, cascade stop, and MCP stdio server.
+exosuit-dispatch          all      python   300      -                  scripts/test-exosuit-dispatch.py

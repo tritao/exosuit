@@ -3,6 +3,7 @@ package workspace.runtime;
 import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcError;
 import std.wire.MessagePack;
+import workspace.service.SessionLineage;
 import workspace.service.WorkspaceAgentProtocol;
 import workspace.service.WorkspaceAgentProtocol.AgentRecord;
 import workspace.service.WorkspaceArchive;
@@ -293,16 +294,19 @@ class WorkspaceCatalogService {
 			held.groups.set(group.id, group);
 			if (note(1, group.id, MessagePack.encode(group))) groupsChanged = true;
 		}
-		for (terminal in terminals()) {
-			held.terminals.set(terminal.id, terminal);
-			var attention = WorkspaceArchive.isItemArchivedInMap(terminal.archived, terminal.group, held.groups) ? 0 : terminalAttention(terminal);
+		var termList = terminals();
+		var sessionList = sessions();
+		for (terminal in termList) held.terminals.set(terminal.id, terminal);
+		for (session in sessionList) held.sessions.set(session.id, session);
+		var archivedRefs = effectiveArchivedRefs(held);
+		for (terminal in termList) {
+			var attention = archivedRefs.exists(SessionLineage.terminalRef(terminal.id)) ? 0 : terminalAttention(terminal);
 			held.terminalAttention += attention;
 			if (note(2, terminal.id, MessagePack.encode(WorkspaceCatalogProtocol.terminal(terminal, attention)))) terminalsChanged = true;
 		}
-		for (session in sessions()) {
-			held.sessions.set(session.id, session);
+		for (session in sessionList) {
 			var waiting = counts.get(session.id);
-			var attention = WorkspaceArchive.isItemArchivedInMap(session.archived, session.group, held.groups)
+			var attention = archivedRefs.exists(SessionLineage.agentRef(session.id))
 				? 0 : WorkspaceCatalogProtocol.sessionAttention(session, waiting == null ? 0 : waiting);
 			held.sessionAttention += attention;
 			if (note(3, session.id, MessagePack.encode(WorkspaceCatalogProtocol.session(session, attention)))) sessionsChanged = true;
@@ -481,7 +485,7 @@ class WorkspaceCatalogService {
 			case 2:
 				var terminal = records.terminals.get(id);
 				if (terminal == null) return false;
-				var attention = WorkspaceArchive.isItemArchivedInMap(terminal.archived, terminal.group, records.groups) ? 0 : terminalAttention(terminal);
+				var attention = isSnapshotRefArchived(records, SessionLineage.terminalRef(terminal.id)) ? 0 : terminalAttention(terminal);
 				var item = WorkspaceCatalogProtocol.terminal(terminal, attention);
 				item.name = shrink(item.name, shrunk);
 				page.terminals.push(item);
@@ -489,13 +493,48 @@ class WorkspaceCatalogService {
 				var session = records.sessions.get(id);
 				if (session == null) return false;
 				var waiting = records.requests.get(id);
-				var attention = WorkspaceArchive.isItemArchivedInMap(session.archived, session.group, records.groups)
+				var attention = isSnapshotRefArchived(records, SessionLineage.agentRef(session.id))
 					? 0 : WorkspaceCatalogProtocol.sessionAttention(session, waiting == null ? 0 : waiting);
 				var item = WorkspaceCatalogProtocol.session(session, attention);
 				item.name = shrink(item.name, shrunk);
 				page.sessions.push(item);
 		}
 		return true;
+	}
+
+	static function isSnapshotRefArchived(records:CatalogSnapshot, ref:String):Bool {
+		return WorkspaceArchive.isRefOrAncestorArchived(ref, function(r) {
+			var parsed = SessionLineage.parseRef(r);
+			if (parsed == null) return false;
+			if (parsed.kind == "terminal") {
+				var t = records.terminals.get(parsed.id);
+				return t != null && WorkspaceArchive.isItemArchivedInMap(t.archived, t.group, records.groups);
+			}
+			var s = records.sessions.get(parsed.id);
+			return s != null && WorkspaceArchive.isItemArchivedInMap(s.archived, s.group, records.groups);
+		}, function(r) {
+			var parsed = SessionLineage.parseRef(r);
+			if (parsed == null) return null;
+			if (parsed.kind == "terminal") {
+				var t = records.terminals.get(parsed.id);
+				return t == null ? null : t.parentRef;
+			}
+			var s = records.sessions.get(parsed.id);
+			return s == null ? null : s.parentRef;
+		});
+	}
+
+	static function effectiveArchivedRefs(records:CatalogSnapshot):Map<String, Bool> {
+		var result:Map<String, Bool> = [];
+		for (t in records.terminals) {
+			var ref = SessionLineage.terminalRef(t.id);
+			if (isSnapshotRefArchived(records, ref)) result.set(ref, true);
+		}
+		for (s in records.sessions) {
+			var ref = SessionLineage.agentRef(s.id);
+			if (isSnapshotRefArchived(records, ref)) result.set(ref, true);
+		}
+		return result;
 	}
 
 	static function removeLast(page:WorkspaceCatalog, entry:String):Void {

@@ -27,7 +27,6 @@ import ui.WorkbenchOrder;
 import ui.WorkbenchRows.WorkbenchRowSource;
 import workspace.client.WorkspaceWorkbenchClient;
 import workspace.service.WorkspaceAgentProtocol;
-import workspace.service.WorkspaceArchive;
 import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceTerminalProtocol;
 
@@ -76,6 +75,8 @@ class WorkbenchPanel implements View {
 	public var onTerminalArchived:Null<TerminalRecord->Void>;
 	/** Disposes open terminal and agent views of a group and its descendants when archived; set by the app. */
 	public var onGroupArchived:Null<(WorkspaceWorkbenchClient, String)->Void>;
+	/** Disposes open terminal and agent views of an archived session/terminal and its descendants; set by the app. */
+	public var onItemArchived:Null<(WorkspaceWorkbenchClient, String)->Void>;
 	/** Per-window toggle controlling whether archived groups, terminals and sessions are shown. Defaults to hidden. */
 	public var showArchived(default, null):Bool = false;
 	/** Makes the group the window's context (a click or Enter on its row); set by the app, which owns the context. */
@@ -551,24 +552,28 @@ class WorkbenchPanel implements View {
 				made;
 			case WorkbenchRowKind.Agent:
 				var parentGroup = rows == null ? null : rows.itemGroup(WorkbenchRowKind.Agent, row.id);
-				var inherited = rows != null && rows.isItemInheritedArchived(parentGroup);
+				var groupInherited = rows != null && rows.isItemInheritedArchived(parentGroup);
+				var inherited = rows != null && rows.isItemInheritedArchivedKey(key);
+				var hasParent = rows != null && rows.hasLiveItemParent(key);
 				var list:Array<MenuItem> = [];
 				if (!archived) list.push(new MenuItem("open-codex", "Open agent session", function() openRow(key)));
 				list.push(deferred("rename-agent", "Rename session…"));
-				if (!archived) list.push(deferred("move-agent", "Move to Group…"));
-				if (inherited) list.push(new MenuItem("agent-archived-inherited", "Archived with group", null, false, null, true));
+				if (!archived && !hasParent) list.push(deferred("move-agent", "Move to Group…"));
+				if (inherited) list.push(new MenuItem("agent-archived-inherited", groupInherited ? "Archived with group" : "Archived with parent", null, false, null, true));
 				else if (archived) list.push(deferred("unarchive-agent", "Unarchive Session", true));
 				else list.push(deferred("archive-agent", "Archive Session", true));
 				list.push(deferred("delete-codex-leaf", "Remove from Workbench", true));
 				list;
 			case WorkbenchRowKind.Terminal:
 				var parentGroup = rows == null ? null : rows.itemGroup(WorkbenchRowKind.Terminal, row.id);
-				var inherited = rows != null && rows.isItemInheritedArchived(parentGroup);
+				var groupInherited = rows != null && rows.isItemInheritedArchived(parentGroup);
+				var inherited = rows != null && rows.isItemInheritedArchivedKey(key);
+				var hasParent = rows != null && rows.hasLiveItemParent(key);
 				var list:Array<MenuItem> = [];
 				if (!archived) list.push(deferred("terminal-open", "Open Terminal"));
 				list.push(deferred("terminal-rename", "Rename Terminal…"));
-				if (!archived) list.push(deferred("terminal-group", "Move to Group…"));
-				if (inherited) list.push(new MenuItem("terminal-archived-inherited", "Archived with group", null, false, null, true));
+				if (!archived && !hasParent) list.push(deferred("terminal-group", "Move to Group…"));
+				if (inherited) list.push(new MenuItem("terminal-archived-inherited", groupInherited ? "Archived with group" : "Archived with parent", null, false, null, true));
 				else if (archived) list.push(deferred("terminal-unarchive", "Unarchive Terminal", true));
 				else list.push(deferred("terminal-archive", "Archive Terminal", true));
 				list.push(deferred("terminal-close", "Close Terminal", true));
@@ -628,10 +633,21 @@ class WorkbenchPanel implements View {
 		var keys = tree.isSelected(source) ? outermost(tree.selectedKeys()).filter(function(key) return key != target) : [source];
 		var movable = keys.filter(function(key) return canDropNode(key, target));
 		reportSkipped(keys.length - movable.length);
-		if (movable.length > 1) startBatch(movable, BatchOp.Move(target));
-		else if (movable.length == 1) moveNode(movable[0], target);
+		if (movable.length > 0) startBatch(movable, BatchOp.Move(target));
 		tree.setExpanded(target, true);
 		requestFrame();
+	}
+
+	/** Moves `rowKey` (and its non-archived dispatched descendants) into `destGroup` using the panel's batch queue. */
+	public function moveRowToGroup(rowKey:String, destGroup:String):Bool {
+		if (batchKeys.length > 0 || batchPlan.length > 0) return false;
+		var row = WorkbenchRowKey.parse(rowKey);
+		if (row == null) return false;
+		var target = WorkspaceProtocol.isRoot(destGroup) ? workspaceRow(row.workspace) : WorkbenchRowKey.group(row.workspace, destGroup);
+		if (!canMoveInto(rowKey, target)) return false;
+		startBatch([rowKey], BatchOp.Move(target));
+		requestFrame();
+		return true;
 	}
 
 	/** Rows of a multi-row drop that could not go there stay where they are, and the user is told. */
@@ -654,9 +670,9 @@ class WorkbenchPanel implements View {
 		if (zone == WorkbenchDropZone.Into) return null;
 		var anchor = hit.key, after = zone == WorkbenchDropZone.After;
 		if (after && row.kind == WorkbenchRowKind.Group && tree.isExpanded(hit.key)) {
-			// The lower edge of an open group is the upper edge of its first row.
+			// The lower edge of an open group is the upper edge of its first active row.
 			var inside = rows.siblings(row.id);
-			if (inside.length > 0) { anchor = inside[0]; after = false; }
+			for (child in inside) if (!rows.isArchived(child)) { anchor = child; after = false; break; }
 		}
 		return WorkbenchOrder.plan(rows, catalog, known.agentService().agents(), dragKeys(source), anchor, after, canWriteRow);
 	}
@@ -666,7 +682,7 @@ class WorkbenchPanel implements View {
 		var row = WorkbenchRowKey.parse(key);
 		if (row == null) return false;
 		var known = clientOf(row.workspace), rows = liveRows(row.workspace), catalog = known == null ? null : known.terminalCatalog();
-		if (known == null || rows == null || catalog == null) return false;
+		if (known == null || rows == null || catalog == null || rows.isArchived(key)) return false;
 		return switch row.kind {
 			case WorkbenchRowKind.Group: known.canEditGroups() && rows.groups.exists(row.id);
 			case WorkbenchRowKind.Terminal:
@@ -687,7 +703,7 @@ class WorkbenchPanel implements View {
 		if (known == null || rows == null || catalog == null || !known.canReorder() || !batchIdle()) return false;
 		var group = rows.groupOfRow(key);
 		if (group == null) return false;
-		var siblings = rows.siblings(group), at = siblings.indexOf(key), to = at + delta;
+		var siblings = rows.siblingsOf(key), at = siblings.indexOf(key), to = at + delta;
 		if (at < 0 || to < 0 || to >= siblings.length) return false;
 		var plan = WorkbenchOrder.plan(rows, catalog, known.agentService().agents(), [key], siblings[to], delta > 0, canWriteRow);
 		if (plan == null) return false;
@@ -699,9 +715,33 @@ class WorkbenchPanel implements View {
 	function startPlan(workspace:String, steps:Array<PlaceStep>):Void {
 		var known = clientOf(workspace), catalog = known == null ? null : known.terminalCatalog();
 		if (known == null || catalog == null || steps.length == 0 || batchKeys.length > 0 || batchPlan.length > 0) return;
-		batchWorkspace = workspace; batchPlan = steps.copy(); batchOwner = catalog.instance;
+		var expanded = steps.copy();
+		var rows = model.rows(workspace);
+		if (rows != null) {
+			var planned:Map<String, Bool> = [for (s in expanded) s.key => true];
+			for (step in steps) {
+				var row = WorkbenchRowKey.parse(step.key);
+				if (row == null || row.kind == WorkbenchRowKind.Group) continue;
+				if (rows.groupOfRow(step.key) == step.group) continue;
+				appendDescendantGroupSteps(rows, step.key, step.group, planned, expanded);
+			}
+		}
+		batchWorkspace = workspace; batchPlan = expanded; batchOwner = catalog.instance;
 		batchTerminalError = known.terminalCatalogError(); batchAgentError = known.agentService().agentError();
 		runBatch();
+	}
+
+	/** Keeps nested non-archived children's stored `group` aligned when their parent session/terminal moves to another group. */
+	static function appendDescendantGroupSteps(rows:WorkbenchRows, parentKey:String, destGroup:String, planned:Map<String, Bool>, out:Array<PlaceStep>):Void {
+		for (descKey in rows.descendantsOfRow(parentKey)) {
+			if (planned.exists(descKey) || rows.isArchived(descKey)) continue;
+			var descRow = WorkbenchRowKey.parse(descKey);
+			if (descRow == null || descRow.kind == WorkbenchRowKind.Group) continue;
+			if (rows.groupOfRow(descKey) == destGroup) continue;
+			planned.set(descKey, true);
+			var existingOrder = rows.orderOfRow(descKey);
+			out.push({key: descKey, group: destGroup, order: existingOrder != null ? existingOrder : 0});
+		}
 	}
 
 	/** Writes one step of a placement against the catalogs as they are now. */
@@ -759,28 +799,38 @@ class WorkbenchPanel implements View {
 				for (group in catalog.groups) if (group.id == id)
 					known.changeGroup(catalog.instance, group, group.name, parent, group.cwd, rows.nextOrder(parent), false);
 			case WorkbenchRowKind.Terminal:
-				for (terminal in catalog.terminals) if (terminal.id == id) known.renameTerminal(terminal, terminal.name, into, rows.nextOrder(parent));
+				for (terminal in catalog.terminals) if (terminal.id == id) {
+					known.renameTerminal(terminal, terminal.name, into, rows.nextOrder(parent));
+					if (terminal.group != into) {
+						var planned:Map<String, Bool> = [for (s in batchPlan) s.key => true];
+						appendDescendantGroupSteps(rows, source, into, planned, batchPlan);
+					}
+				}
 			case WorkbenchRowKind.Agent:
 				var agents = known.agentService().agents();
 				if (agents == null) return;
-				for (agent in agents.records) if (agent.id == id)
+				for (agent in agents.records) if (agent.id == id) {
 					known.agentService().agentAction(id, "move", into, agent.group, null, null, null, null, null, rows.nextOrder(parent));
+					if (agent.group != into) {
+						var planned:Map<String, Bool> = [for (s in batchPlan) s.key => true];
+						appendDescendantGroupSteps(rows, source, into, planned, batchPlan);
+					}
+				}
 		}
 	}
 
-	/** A moved group carries its contents, so selected rows inside a selected group stay where they are. */
+	/** A moved group or parent session/terminal carries its contents, so selected descendants stay where they are. */
 	function outermost(keys:Array<String>):Array<String> {
 		var selected = [for (key in keys) key => true];
 		return keys.filter(function(key) {
 			var row = WorkbenchRowKey.parse(key), rows = model.rowsOf(key);
 			if (row == null || rows == null) return true;
 			var visited:Map<String, Bool> = [];
-			var parent = WorkbenchRowKey.parentGroupId(model, key);
-			while (parent != null && !visited.exists(parent)) {
-				if (selected.exists(WorkbenchRowKey.group(row.workspace, parent))) return false;
-				visited.set(parent, true);
-				var group = rows.groups.get(parent);
-				parent = group == null ? null : group.parent;
+			var parentKey = rows.parentOfRow(key);
+			while (parentKey != null && !visited.exists(parentKey)) {
+				if (selected.exists(parentKey)) return false;
+				visited.set(parentKey, true);
+				parentKey = rows.parentOfRow(parentKey);
 			}
 			return true;
 		});
@@ -827,10 +877,10 @@ class WorkbenchPanel implements View {
 					g != null && known.canEditGroups() && (archive ? !rows.isArchived(key) : g.archived == true && !rows.isGroupInheritedArchived(row.id));
 				case WorkbenchRowKind.Terminal:
 					var t = rows.terminals.get(row.id);
-					t != null && known.canControlTerminals() && (archive ? !rows.isArchived(key) : t.archived == true && !rows.isItemInheritedArchived(t.group));
+					t != null && known.canControlTerminals() && (archive ? !rows.isArchived(key) : t.archived == true && !rows.isItemInheritedArchivedKey(key));
 				case WorkbenchRowKind.Agent:
 					var a = rows.agents.get(row.id);
-					a != null && known.agentService().canControlAgents() && (archive ? !rows.isArchived(key) : a.archived == true && !rows.isItemInheritedArchived(a.group));
+					a != null && known.agentService().canControlAgents() && (archive ? !rows.isArchived(key) : a.archived == true && !rows.isItemInheritedArchivedKey(key));
 			};
 			if (ok) workspace = row.workspace;
 			return ok;
@@ -855,7 +905,10 @@ class WorkbenchPanel implements View {
 				if (!known.canControlTerminals()) return;
 				for (terminal in catalog.terminals) if (terminal.id == row.id) {
 					known.renameTerminal(terminal, terminal.name, terminal.group, null, archived);
-					if (archived && onTerminalArchived != null) onTerminalArchived(terminal);
+					if (archived) {
+						if (onItemArchived != null) onItemArchived(known, workspace.service.SessionLineage.terminalRef(terminal.id));
+						else if (onTerminalArchived != null) onTerminalArchived(terminal);
+					}
 					return;
 				}
 			case WorkbenchRowKind.Agent:
@@ -863,7 +916,10 @@ class WorkbenchPanel implements View {
 				if (agents == null || !service.canControlAgents()) return;
 				for (agent in agents.records) if (agent.id == row.id) {
 					service.agentAction(row.id, archived ? "archive" : "unarchive", "", null, null, null, function() {
-						if (archived) closeAgentTab(row.id, agent.workspaceRoot);
+						if (archived) {
+							if (onItemArchived != null) onItemArchived(known, workspace.service.SessionLineage.agentRef(row.id));
+							else closeAgentTab(row.id, agent.workspaceRoot);
+						}
 						requestFrame();
 					});
 					return;
@@ -881,7 +937,7 @@ class WorkbenchPanel implements View {
 	function startBatch(keys:Array<String>, op:BatchOp):Void {
 		var workspace = keys.length == 0 ? null : model.workspaceOfRow(keys[0]);
 		var known = clientOf(workspace), catalog = known == null ? null : known.terminalCatalog();
-		if (workspace == null || known == null || catalog == null || batchKeys.length > 0) return;
+		if (workspace == null || known == null || catalog == null || batchKeys.length > 0 || batchPlan.length > 0) return;
 		batchWorkspace = workspace; batchKeys = keys.copy(); batchOp = op; batchOwner = catalog.instance;
 		batchTerminalError = known.terminalCatalogError(); batchAgentError = known.agentService().agentError();
 		runBatch();
@@ -1030,7 +1086,9 @@ class WorkbenchPanel implements View {
 			if (agent == null) return [];
 			var service = known.agentService();
 			var archived = rows.isArchived(row);
-			var inherited = rows.isItemInheritedArchived(agent.group);
+			var groupInherited = rows.isItemInheritedArchived(agent.group);
+			var inherited = rows.isItemInheritedArchivedKey(row);
+			var hasParent = rows.hasLiveItemParent(row);
 			if (!archived) items.push(new MenuItem("open-codex", "Open agent session", function() openRow(row)));
 			var nativeName = canRenameNative(known, agent.id);
 			var canRename = service.canControlAgents() && !service.agentBusy() && !pending && !agentPending;
@@ -1039,10 +1097,10 @@ class WorkbenchPanel implements View {
 			if (nativeName) items.push(new MenuItem("rename-agent-label", "Rename in Workbench…",
 				function() beginAgentRename(row, false), canRename));
 			var move = moveAgent;
-			if (!archived && move != null && service.canControlAgents())
+			if (!archived && !hasParent && move != null && service.canControlAgents())
 				items.push(new MenuItem("move-agent", "Move to Group…", function() { move(known, agent); }, !service.agentBusy()));
 			if (service.canControlAgents() && known.canArchive()) {
-				if (inherited) items.push(new MenuItem("agent-archived-inherited", "Archived with group", null, false, null, true));
+				if (inherited) items.push(new MenuItem("agent-archived-inherited", groupInherited ? "Archived with group" : "Archived with parent", null, false, null, true));
 				else if (archived) items.push(new MenuItem("unarchive-agent", "Unarchive Session", function() archiveNode(row, false), !service.agentBusy(), null, true));
 				else items.push(new MenuItem("archive-agent", "Archive Session", function() archiveNode(row, true), !service.agentBusy(), null, true));
 			}
@@ -1160,8 +1218,7 @@ class WorkbenchPanel implements View {
 	function applyPendingSessionSelection():Void {
 		var key = pendingSessionSelection, row = WorkbenchRowKey.parse(key), rows = model.rowsOf(key);
 		if (key == null || row == null || rows == null || rows.groupOfRow(key) == null) return;
-		var group = WorkbenchRowKey.groupOf(model, key);
-		if (!expandAncestors(row.workspace, group == null ? null : group.id)) return;
+		if (!expandAncestorsForRow(row.workspace, key)) return;
 		if (tree.selectedKey != key) {
 			// A key the tree does not show yet stays wanted: the next frame tries again.
 			if (!WorkbenchTreeSafe.select(tree, key)) { requestFrame(); return; }
@@ -1169,6 +1226,23 @@ class WorkbenchPanel implements View {
 			scrollPasses = 2;
 		}
 		pendingSessionSelection = null;
+	}
+
+	/** Expands workspace `id`'s row and every ancestor row (`a:`/`t:` lineage chain and `g:` group chain) above `key`. */
+	function expandAncestorsForRow(id:String, key:String):Bool {
+		var nesting = workspaceRow(id), rows = model.rows(id);
+		if (nesting != null) tree.setExpanded(nesting, true);
+		if (rows == null) return false;
+		var ancestors:Array<String> = [];
+		var visited:Map<String, Bool> = [];
+		var parentKey = rows.parentOfRow(key);
+		while (parentKey != null && !visited.exists(parentKey)) {
+			visited.set(parentKey, true);
+			ancestors.unshift(parentKey);
+			parentKey = rows.parentOfRow(parentKey);
+		}
+		for (ancestor in ancestors) tree.setExpanded(ancestor, true);
+		return true;
 	}
 
 	/** Expands workspace `id`'s row, then `groupId` and every group above it so a row inside shows; false when the chain is broken. */
@@ -1195,9 +1269,7 @@ class WorkbenchPanel implements View {
 		if (key == null || row == null) return;
 		if (Sys.time() > pendingRevealUntil) { pendingReveal = null; return; }
 		if (rows == null || rows.groupOfRow(key) == null) return;
-		var group = WorkbenchRowKey.groupOf(model, key);
-		var parent = row.kind == WorkbenchRowKind.Group ? (group == null ? null : group.parent) : (group == null ? null : group.id);
-		if (!expandAncestors(row.workspace, parent)) return;
+		if (!expandAncestorsForRow(row.workspace, key)) return;
 		if (!WorkbenchTreeSafe.select(tree, key)) { requestFrame(); return; }
 		scrollTarget = key;
 		scrollPasses = 2;

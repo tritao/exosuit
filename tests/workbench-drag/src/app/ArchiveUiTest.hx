@@ -6,14 +6,12 @@ import haxeon.rpc.RpcConnection;
 import haxeon.rpc.RpcError;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
-import haxeon.ui.core.UiEvent;
 import haxeon.ui.widgets.overlays.Menu.MenuItem;
 import testing.TestEndpoint;
 import ui.TerminalContextActions;
 import ui.WorkbenchDropRules;
 import ui.WorkbenchOrder;
 import ui.WorkbenchPanel;
-import ui.WorkbenchRowKey;
 import ui.WorkbenchRows;
 import workspace.client.RpcWorkspaceWorkbenchClient;
 import workspace.service.WorkspaceAgentProtocol;
@@ -86,12 +84,16 @@ class ArchiveUiTest {
 			}
 			ctx.fail(Remote("unknown_terminal", "unknown", false));
 		});
+		var movedAgents:Array<String> = [];
 		server.register(WorkspaceAgentProtocol.ACTION, function(q, ctx) {
 			for (a in agents) if (a.id == q.id) {
 				if (q.action == "archive" || q.action == "unarchive") {
 					a.archived = q.action == "archive" ? true : null;
 					if (a.archived == true) a.state = "disconnected";
 					archivedAgentWrites.push(a.id + ":" + (a.archived == true));
+				} else if (q.action == "move") {
+					a.group = q.text;
+					movedAgents.push(a.id + "->" + q.text);
 				}
 				ctx.respond({record: a, activity: "", requests: [], error: null});
 				return;
@@ -248,6 +250,37 @@ class ArchiveUiTest {
 		require(archivedGroupWrites.join(",") == "g2:true,g2:false", "Group unarchive batch failed: " + archivedGroupWrites);
 		require(archivedTermWrites.join(",") == "t1:true,t1:false", "Terminal unarchive batch failed: " + archivedTermWrites);
 		require(archivedAgentWrites.join(",") == "a1:true,a1:false", "Agent unarchive batch failed: " + archivedAgentWrites);
+
+		// Parent-inherited archive in WorkbenchRows & WorkbenchPanel: a child nested under an archived parent
+		// cannot be unarchived independently and shows disabled "Archived with parent", and canWriteRow rejects archived siblings.
+		agents[0].archived = true;
+		agents.push({id: "a3-child", name: "Child", group: "g1", cwd: "/w", thread: "", state: "disconnected", turn: null, workspaceRoot: "/w", provider: "codex", order: 1, archived: true, parentRef: "a:a1"});
+		now += 5000.0;
+		client.refreshTerminals(true);
+		client.agentService().refreshAgents();
+		for (_ in 0...6) { pump(); submit(); }
+		var lineageRows = panel.model.rows("ws");
+		if (lineageRows == null) throw "Missing lineage rows";
+		require(lineageRows.isItemInheritedArchivedKey("a:ws|a3-child"), "Child of archived parent must be inherited-archived");
+		require(!@:privateAccess panel.canWriteRow("a:ws|a1"), "canWriteRow must reject archived rows");
+		var childMenu = @:privateAccess panel.rowItems("ws", lineageRows.groups.get("g1"), "a:ws|a3-child", null);
+		var childInh = Lambda.find(childMenu, function(m) return m.key == "agent-archived-inherited");
+		require(childInh != null && childInh.label == "Archived with parent" && !childInh.enabled,
+			"Child under archived parent did not show disabled Archived with parent: " + (childInh == null ? "null" : childInh.label));
+		var unarchChild = @:privateAccess panel.archivableKeys(["a:ws|a3-child"], false);
+		require(unarchChild.length == 0, "archivableKeys(false) allowed unarchiving child under archived parent: " + unarchChild);
+
+		// Context-menu parent move (moveRowToGroup) must sync non-archived children even when pointerY is off the target row.
+		agents[0].archived = null;
+		agents[agents.length - 1].archived = null;
+		now += 5000.0;
+		client.agentService().refreshAgents();
+		for (_ in 0...6) { pump(); submit(); }
+		@:privateAccess panel.pointerY = 9999.0;
+		require(panel.moveRowToGroup("a:ws|a1", "g2"), "moveRowToGroup rejected valid parent move with off-target pointerY");
+		for (_ in 0...10) { pump(); submit(); }
+		require(movedAgents.indexOf("a1->g2") >= 0 && movedAgents.indexOf("a3-child->g2") >= 0,
+			"moveRowToGroup did not sync parent and child group: " + movedAgents);
 
 		ctx.dispose(); fonts.dispose();
 		client.dispose(); connection.close(); server.close();

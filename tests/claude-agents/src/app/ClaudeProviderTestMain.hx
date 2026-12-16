@@ -94,8 +94,9 @@ class ClaudeProviderTestMain {
   action("prompt","",null,null,[imageOnly]);require(code=="","Claude image-only prompt rejected");until("completed");
   action("prompt","invalid image",null,null,[StringTools.lpad("missing","0",32)]);require(code=="image_unavailable","Invalid Claude image accepted");
   action("model-settings","",null,"test-model");require(code=="","set_model failed");
+  action("permissions","bypassPermissions");require(code=="" && currentView().record.permissionMode=="bypassPermissions","bypassPermissions mode should be supported for full-access dispatch");
   action("permissions","plan");require(currentView().record.permissionMode=="plan","Permission choice was not saved");
-  action("permissions","bypassPermissions");require(code==WorkspaceErrorCodes.INVALID_INPUT,"Unsafe unsupported mode accepted");
+  action("permissions","unsupportedMode");require(code==WorkspaceErrorCodes.INVALID_INPUT,"Unsafe unsupported mode accepted");
   action("prompt","approval");until("needs-attention");var request=currentView().requests[0].id;
   action("approve","",request);require(code=="","Approval reply failed");until("completed");
   action("approve","",request);require(code=="resolved","Duplicate approval accepted");

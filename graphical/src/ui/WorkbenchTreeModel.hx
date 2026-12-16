@@ -184,6 +184,12 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 		return row == null ? null : row.workspace;
 	}
 
+	/** The immediate parent row key (`a:...`, `t:...`, or `g:...`) of `key`, or null for a root row. */
+	public function parentOfRow(key:String):Null<String> {
+		var rows = rowsOf(key);
+		return rows == null ? null : rows.parentOfRow(key);
+	}
+
 	/** The group a row sits in as the tree shows it (the workspace root for a top-level group or a root item); null for other rows. */
 	public function groupOfRow(key:String):Null<String> {
 		var rows = rowsOf(key);
@@ -362,7 +368,7 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 			return new WorkbenchGroupLabel(group.name, folder, first, owner == null ? null : owner.name, anotherWindow(row.workspace, group.id), rows.isArchived(key));
 		}
 		var shown = rows.label(key);
-		return shown == null ? new Text("") : new WorkbenchSessionLabel(shown.name, shown.state, shown.text, shown.archived, shown.activity, shown.isTerminal == true, key);
+		return shown == null ? new Text("") : new WorkbenchSessionLabel(shown.name, shown.state, shown.text, shown.archived, shown.activity, shown.isTerminal == true, key, rows.rollup(key));
 	}
 
 	/**

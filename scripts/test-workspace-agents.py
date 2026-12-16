@@ -6,7 +6,7 @@ import sys
 from haxeon_cli import run_cli
 import haxeon_paths
 ROOT=Path(__file__).resolve().parent.parent
-HAXEON=Path(os.environ.get('HAXEON_ROOT') or ROOT/'haxeon')
+HAXEON=Path(os.environ.get('HAXEON_ROOT') or (ROOT/'haxeon'))
 project=ROOT/'tests/workspace-agents/haxeon.json'
 mode=['--self-hosted'] if os.environ.get('HAXEON_SELF_HOSTED')=='1' else []
 if run_cli(ROOT,['build','--project',str(project),*mode])!=0: sys.exit('build failed')

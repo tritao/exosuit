@@ -44,6 +44,20 @@ class WorkbenchDragTestMain {
   function canDropRoot(a:String,b:String):Bool { return WorkbenchDropRules.canDrop(a,b,catalog,agents,"w:open"); }
   require(canDropRoot("t:|term","w:open") && canDropRoot("a:|agent","w:open") && canDropRoot("g:|child","w:open"),"workspace root drops rejected");
   require(!canDropRoot("g:|one","w:open") && !canDrop("t:|term","w:open") && !canDropRoot("t:|term","w:other"),"root drop accepted for a top-level group, without a root row or onto another workspace");
+  // Nested child rows stay under their live parent rather than dropping directly into another group, and reorder among their own siblings.
+  var childTerm:TerminalRecord = {id:"child-t1",name:"Child T1",group:"one",cwd:"/original",instance:"owner",state:"running",exitCode:0,
+   available:true,revision:Int64.ofInt(1),order:1024,parentRef:"a:agent"};
+  var childTerm2:TerminalRecord = {id:"child-t2",name:"Child T2",group:"one",cwd:"/original",instance:"owner",state:"running",exitCode:0,
+   available:true,revision:Int64.ofInt(1),order:2048,parentRef:"a:agent"};
+  var nestedCat:TerminalCatalog = {instance:"owner",workspaceRoot:"/workspace",next:null,groups:catalog.groups,
+   terminals:[catalog.terminals[0], childTerm, childTerm2]};
+  require(!WorkbenchDropRules.canDrop("t:|child-t1","g:|two",nestedCat,agents,null), "nested child with live parent allowed cross-group drop");
+  var nestedRows = ui.WorkbenchRows.build("", {terminals:nestedCat, agents:agents, snapshot:null, revision:1}, null);
+  require(nestedRows != null && nestedRows.siblingsOf("t:|child-t1").join(",") == "t:|child-t1,t:|child-t2", "siblingsOf did not scope to parent session");
+  var siblingPlan = ui.WorkbenchOrder.plan(nestedRows, nestedCat, agents, ["t:|child-t2"], "t:|child-t1", false, function(_) return true);
+  require(siblingPlan != null && siblingPlan.steps.length == 1 && siblingPlan.steps[0].key == "t:|child-t2", "reordering nested children under same parent failed");
+  var crossParentPlan = ui.WorkbenchOrder.plan(nestedRows, nestedCat, agents, ["t:|term"], "t:|child-t1", false, function(_) return true);
+  require(crossParentPlan == null, "group-level row was allowed to reorder into a session's child list");
   var saves=0;
   require(AgentMetadata.move(record,"one","two",catalog.groups,function() saves++) == null && saves==1,"agent move not persisted");
   require(record.cwd=="/original" && record.thread=="thread", "move changed native session identity");

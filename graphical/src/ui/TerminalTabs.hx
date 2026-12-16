@@ -312,7 +312,7 @@ class TerminalTabs {
 	public function openCatalogTerminal(client:workspace.client.WorkspaceWorkbenchClient, record:workspace.service.WorkspaceTerminalProtocol.TerminalRecord):Bool {
 		if (!client.canReadTerminals() || !record.available) return false;
 		var catalog = client.terminalCatalog();
-		if (catalog != null && workspace.service.WorkspaceArchive.isItemArchived(record.archived, record.group, catalog.groups)) return false;
+		if (catalog != null && WorkbenchActions.isItemArchivedWithLineage(client, workspace.service.SessionLineage.terminalRef(record.id))) return false;
 		for (tab in app.host.allTerminalTabs()) if (tab.resourceId == record.id && tab.workspaceRoot == record.workspaceRoot && tab.remote && !tab.disposed) {
 			tab.updateWorkspaceName(record.name);
 			var pane = app.host.terminalPaneFor(tab);
@@ -458,7 +458,7 @@ class TerminalTabs {
 			if (catalog == null || catalog.next != null) continue;
 			for (record in catalog.terminals) {
 				if (matchesCatalogTerminal(tab, record)) {
-					if (workspace.service.WorkspaceArchive.isItemArchived(record.archived, record.group, catalog.groups))
+					if (WorkbenchActions.isItemArchivedWithLineage(client, workspace.service.SessionLineage.terminalRef(record.id)))
 						disposeCatalogTerminalViews(record);
 					break;
 				}

@@ -108,7 +108,7 @@ class EditorControl {
 			var result:Null<Dynamic> = null;
 			try result = item.ready() catch (error:Dynamic) {
 				waiting.splice(index, 1);
-				item.answer(null, Std.isOfType(error, ControlError) ? cast error : ControlError.internal(Std.string(error)));
+				item.answer(null, Std.isOfType(error, ControlError) ? cast(error, ControlError) : ControlError.internal(Std.string(error)));
 				continue;
 			}
 			if (result != null) {
@@ -532,7 +532,7 @@ class EditorControl {
 			if (client.terminalCatalogBusy()) { answer(null, new ControlError("busy", "another workspace operation is in progress")); return; }
 			var priorError = client.terminalCatalogError();
 			client.renameTerminal(record, record.name, record.group, null, archived);
-			if (archived) app.terminalTabs.disposeCatalogTerminalViews(record);
+			if (archived) app.workbenchActions.closeTabsForArchivedItem(client, workspace.service.SessionLineage.terminalRef(record.id));
 			app.requestFrame();
 			wait("terminal " + id + " archive", answer, function() {
 				if (client.terminalCatalogBusy()) return null;
@@ -566,7 +566,7 @@ class EditorControl {
 			var done = false, priorError = service.agentError();
 			service.agentAction(id, archived ? "archive" : "unarchive", "", null, null, null, function() {
 				done = true;
-				if (archived) app.host.closeAgentTabs(id, record.workspaceRoot);
+				if (archived) app.workbenchActions.closeTabsForArchivedItem(client, workspace.service.SessionLineage.agentRef(id));
 				app.requestFrame();
 			});
 			app.requestFrame();

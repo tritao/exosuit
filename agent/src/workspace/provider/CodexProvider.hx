@@ -7,6 +7,7 @@ import process.OwnedProcess;
 import workspace.service.WorkspaceAgentProtocol;
 import workspace.service.WorkspaceAgentPersistence;
 import workspace.service.WorkspaceProtocol;
+import workspace.runtime.HarnessBundle;
 import workspace.runtime.WorkspaceDirectories;
 import workspace.client.CodexPermissions;
 import workspace.client.CodexPermissions.CodexPermissionProfile;
@@ -47,6 +48,8 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		return input;
 	}
 	final instance:String;
+	public var workspaceId:Null<String> = null;
+	public var harnessBundle:Null<HarnessBundle> = null;
 	final directories:WorkspaceDirectories;
 	final groups:Void->Array<WorkspaceGroup>;
 	final persistence:Null<WorkspaceAgentPersistence>;
@@ -121,6 +124,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		this.executable = executable;
 		this.commandPrefix = script == null || script.length == 0 ? [] : [script];
 		this.bridge = bridge;
+		var initialGroups = this.groups();
 		if (persistence != null)
 			for (r in persistence.loadAgents()) {
 				if (r.provider != null && r.provider != "codex") continue;
@@ -151,7 +155,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 					currentEffort: null,
 					reconnectAttempts: 0,
 					reconnectAt: 0,
-					reconnectBlocked: problem != null,
+					reconnectBlocked: problem != null || workspace.service.WorkspaceArchive.isItemArchived(r.archived, r.group, initialGroups),
 					eventRevision: 0
 				});
 				if (problem != null) sessions.get(r.id).error = problem;
@@ -204,7 +208,9 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 			preferredEffort: r.preferredEffort,
 			nameMetadata:r.nameMetadata,
 			order: r.order,
-			archived: workspace.service.WorkspaceProtocol.archivedFlag(r.archived)
+			archived: workspace.service.WorkspaceProtocol.archivedFlag(r.archived),
+			parentRef: r.parentRef,
+			notifyParent: r.notifyParent
 		};
 
 	function view(s:Session, ?before:Int):AgentView {
@@ -307,6 +313,10 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 	function releaseForArchive(s:Session, ?groupList:Array<WorkspaceGroup>):Void {
 		var wasRecovering = recoveringSession == s;
 		if (wasRecovering) recoveringSession = null;
+		var activeTurn = s.record.turn;
+		if (activeTurn != null && activeTurn != "" && s.attached && transport != null) {
+			try call("turn/interrupt", {threadId: s.record.thread, turnId: activeTurn}, function(_) {}) catch (_:Dynamic) {}
+		}
 		var changed = s.attached || s.busy || wasRecovering || s.requests.keys().hasNext() || s.record.turn != null
 			|| s.record.state != "disconnected";
 		s.attached = false;
@@ -314,7 +324,8 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		s.requests.clear();
 		s.reconnectAt = 0;
 		s.reconnectAttempts = 0;
-		s.reconnectBlocked = false;
+		// Keep reconnectBlocked=true so unarchiving while another session holds the shared proxy leaves this session stopped until explicit connect.
+		s.reconnectBlocked = true;
 		s.error = null;
 		s.record.turn = null;
 		if (s.record.state != "disconnected") s.record.state = "disconnected";
@@ -460,7 +471,13 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 					var versionParts = StringTools.trim(output).split(" ");
 					cliVersion = versionParts.length > 1 ? versionParts[1] : StringTools.trim(output);
 					try {
-						starter = processes.start(executable, commandPrefix.concat(["app-server", "daemon", "start"]), directories.root);
+						var daemonEnv:Null<Map<String, String>> = null;
+						var daemonBundle = harnessBundle;
+						if (daemonBundle != null) {
+							daemonEnv = new Map<String, String>();
+							daemonBundle.prependPathEnv(daemonEnv);
+						}
+						starter = processes.start(executable, commandPrefix.concat(["app-server", "daemon", "start"]), directories.root, daemonEnv);
 						phase = "daemon";
 						output = "";
 						deadline = clock() + 15000;
@@ -472,7 +489,20 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 					try {
 						if (bridge == null) throw "Codex WebSocket proxy bridge is not configured";
 						var python = Sys.systemName() == "Windows" ? "python" : "python3";
-						proxy = processes.start(python, [bridge, executable].concat(commandPrefix), directories.root);
+						var proxyEnv:Null<Map<String, String>> = null;
+						if (workspaceId != null && workspaceId != "") {
+							proxyEnv = new Map<String, String>();
+							proxyEnv.set("EXOSUIT_WORKSPACE_ID", workspaceId);
+							proxyEnv.set("EXOSUIT_SESSION_KIND", "agent");
+							var exohostHome = exohost.ExohostPaths.home();
+							if (exohostHome != null && exohostHome != "") proxyEnv.set("EXOSUIT_EXOHOST_HOME", exohostHome);
+						}
+						var proxyBundle = harnessBundle;
+						if (proxyBundle != null) {
+							if (proxyEnv == null) proxyEnv = new Map<String, String>();
+							proxyBundle.prependPathEnv(proxyEnv);
+						}
+						proxy = processes.start(python, [bridge, executable].concat(commandPrefix), directories.root, proxyEnv);
 						var connection = new AgentJsonTransport(proxy, "Codex", 6 * 1024 * 1024, 8 * 1024 * 1024);
 						transport = connection;
 						phase = "initializing";
@@ -1068,7 +1098,9 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				permissionProfile: permissionProfile == null ? null : permissionProfile.id,
 				preferredModel: defaultModel,
 				preferredEffort: defaultEffort,
-				nameMetadata:{source:"native",nativeName:null}
+				nameMetadata:{source:"native",nativeName:null},
+				parentRef: q.parentRef,
+				notifyParent: q.notifyParent
 			},
 			activity: "",
 			conversation: new CodexConversation(imageFor(q.id), q.id),
@@ -1143,11 +1175,18 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				ctx.fail(Remote("invalid_permissions", "Missing Codex permission preset", false));
 				return;
 			}
-			call("thread/start", {
+			var threadParams:Dynamic = {
 				cwd: cwd,
 				sandbox: startProfile.threadSandbox,
 				approvalPolicy: startProfile.approvalPolicy
-			}, complete);
+			};
+			var bundle = harnessBundle;
+			if (bundle != null) {
+				var launchOpts = bundle.forChat("codex", workspaceId, q.id);
+				if (launchOpts.developerInstructions != null)
+					Reflect.setField(threadParams, "developerInstructions", launchOpts.developerInstructions);
+			}
+			call("thread/start", threadParams, complete);
 		} else
 			loadThread(s, complete);
 	}
@@ -1197,6 +1236,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				return;
 			}
 			if (wantArchived || isArchived(s)) releaseForArchive(s);
+			else s.reconnectBlocked = true;
 			AgentViewChanges.mark(s.record.id);
 			ctx.respond(view(s));
 			return;
@@ -1204,7 +1244,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 		if (q.action == "move" || q.action == "rename") {
 			try {
 				var error = q.action == "move"
-					? AgentMetadata.move(s.record, q.request, q.text, groups(), function() save(s), q.order)
+					? AgentMetadata.move(s.record, q.request, q.text, groups(), function() save(s), q.order, q.parentRef)
 					: AgentMetadata.rename(s.record, q.request, q.text, function() save(s));
 				if (error != null) {
 					ctx.fail(Remote(error, "Session metadata changed or the new name or destination is invalid", false));
@@ -1331,9 +1371,11 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				return;
 			}
 			if (startupBlocked) for (other in sessions) {
-				other.reconnectBlocked = false;
-				other.reconnectAttempts = 0;
-				other.reconnectAt = 0;
+				if (other.record.state == "reconnect-failed" || other.error != null) {
+					other.reconnectBlocked = false;
+					other.reconnectAttempts = 0;
+					other.reconnectAt = 0;
+				}
 			}
 			s.reconnectBlocked = false;
 			s.reconnectAttempts = 0;
@@ -1443,6 +1485,14 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
                 if (s.record.sandboxPolicy != null) Reflect.setField(params, "sandboxPolicy", {type: s.record.sandboxPolicy});
                 call("turn/start", params, function(r) {
 				s.busy = false;
+				if (isArchived(s)) {
+					if (imagePaths.length > 0) {
+						if (unpinImages != null) unpinImages();
+						else AgentImageStaging.unpinPaths(s.record.id, imagePaths);
+					}
+					ctx.fail(Remote(WorkspaceErrorCodes.AGENT_ARCHIVED, "Agent session is archived; unarchive it first", false));
+					return;
+				}
 				if (r.error != null) {
 					// Transport/timeout error: turn/start may have been accepted server-side, so keep staged images pinned.
 					var message = r.error;
@@ -1467,6 +1517,10 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 				if (imagePaths.length > 0) {
 					if (unpinImages != null) unpinImages();
 					else AgentImageStaging.unpinPaths(s.record.id, imagePaths);
+				}
+				if (isArchived(s)) {
+					ctx.fail(Remote(WorkspaceErrorCodes.AGENT_ARCHIVED, "Agent session is archived; unarchive it first", false));
+					return;
 				}
 				var message = reason;
 				for (path in imagePaths) message = StringTools.replace(message, path, "[attached image]");

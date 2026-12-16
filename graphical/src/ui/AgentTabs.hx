@@ -689,7 +689,7 @@ class AgentTabs {
   if(client == null) return;
   var groups=client.terminalCatalog();
   if(groups != null && groups.workspaceRoot != record.workspaceRoot) return;
-  if(groups != null && workspace.service.WorkspaceArchive.isItemArchived(record.archived, record.group, groups.groups)) return;
+  if(groups != null && WorkbenchActions.isItemArchivedWithLineage(client, workspace.service.SessionLineage.agentRef(record.id))) return;
   if(groups != null) app.application.activeContext.openSessionGroup(record.group,groups.groups,record.workspaceRoot);
   var id=ResourceViewIdentity.view(record.workspaceRoot,record.id,"agent");
   app.host.attachAgent(makeAgentTab(id,record.id,record.workspaceRoot,record.name,client));
@@ -704,7 +704,7 @@ class AgentTabs {
   if(catalog == null) return;
   var groups = client.terminalCatalog();
   for(record in catalog.records) if(record.id == resource) {
-   if(groups != null && workspace.service.WorkspaceArchive.isItemArchived(record.archived, record.group, groups.groups)) return;
+   if(groups != null && WorkbenchActions.isItemArchivedWithLineage(client, workspace.service.SessionLineage.agentRef(record.id))) return;
    openCreatedAgent(record, client);return;
   }
  }
@@ -721,7 +721,7 @@ class AgentTabs {
    for(tab in tabs) {
     if(tab.workspaceRoot != agents.root) continue;
     for(record in agents.records) if(record.id == tab.resource) {
-     if(workspace.service.WorkspaceArchive.isItemArchived(record.archived, record.group, groups.groups)) {
+     if(WorkbenchActions.isItemArchivedWithLineage(client, workspace.service.SessionLineage.agentRef(record.id))) {
       app.host.closeAgentTabs(tab.resource, tab.workspaceRoot);
       closedAny = true;
      }

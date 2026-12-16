@@ -83,7 +83,7 @@ class ExohostMain {
 		switch command {
 			case "daemon":
 				return ExohostDaemon.run(rest.indexOf("--login") >= 0);
-			case "open" | "focus" | "documents" | "save" | "project" | "call":
+			case "open" | "focus" | "documents" | "save" | "project" | "call" | "dispatch" | "mcp":
 				return ExosuitCtl.run(args);
 			case "status":
 				var reply = ExohostControl.request({op: "status"});

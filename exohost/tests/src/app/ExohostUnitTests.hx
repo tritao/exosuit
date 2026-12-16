@@ -46,6 +46,7 @@ class ExohostUnitTests {
 		tooltipTruncation();
 		trayActionTable();
 		menuSkipsTerminateForForeign();
+		dispatchLineagePermissionsAndMcp();
 		failures += MachineRemoteUnitTests.run();
 		if (failures > 0) {
 			Sys.println('FAIL: $failures exohost unit check(s)');
@@ -583,6 +584,117 @@ class ExohostUnitTests {
 			'a scanned process must be a disabled label without a Terminate submenu, got $foreignLine');
 		check(ownedLine != null && StringTools.endsWith(ownedLine, ">"),
 			'a registered process keeps its submenu with Terminate, got $ownedLine');
+	}
+
+	/** Covers SessionLineage, DispatchPermissions, TerminalSnapshotDecoder, and ExosuitMcpServer event buffering. */
+	static function dispatchLineagePermissionsAndMcp():Void {
+		// 1. SessionLineage parsing, validation, cycle guard, and bottom-up descendants.
+		check(workspace.service.SessionLineage.validRef(null), "null parentRef must be valid");
+		check(workspace.service.SessionLineage.validRef("a:s1") && workspace.service.SessionLineage.validRef("t:t1"), "valid refs rejected");
+		check(!workspace.service.SessionLineage.validRef("x:1") && !workspace.service.SessionLineage.validRef("a:"), "invalid refs accepted");
+		var parents:Map<String, String> = ["a:c1" => "a:p1", "t:c2" => "a:p1", "a:g1" => "t:c2", "a:cyc1" => "a:cyc2", "a:cyc2" => "a:cyc1"];
+		check(workspace.service.SessionLineage.ancestors("a:g1", function(r) return parents.get(r)).join(",") == "t:c2,a:p1", "ancestors mismatch");
+		check(workspace.service.SessionLineage.inCycle("a:cyc1", "a:cyc2", function(r) return parents.get(r)), "cycle not detected");
+		check(!workspace.service.SessionLineage.inCycle("a:g1", "t:c2", function(r) return parents.get(r)), "false cycle detected");
+		var children:Map<String, Array<String>> = ["a:p1" => ["a:c1", "t:c2"], "t:c2" => ["a:g1"]];
+		var bottomUp = workspace.service.SessionLineage.descendantsBottomUp("a:p1", function(r) return children.exists(r) ? children.get(r) : []);
+		check(bottomUp.length == 3 && bottomUp[0] == "a:g1", "bottom-up descendants order wrong: " + bottomUp.join(","));
+
+		// 2. Cross-harness permission mapping.
+		check(workspace.service.DispatchPermissions.forChatProvider("claude", "full-access") == "bypassPermissions", "codex full-access -> claude");
+		check(workspace.service.DispatchPermissions.forChatProvider("codex", "bypassPermissions") == "full-access", "claude bypass -> codex");
+		check(workspace.service.DispatchPermissions.forChatProvider("pi", "auto") == "fullAccess", "antigravity auto -> pi");
+		check(workspace.service.DispatchPermissions.forChatProvider("antigravity", "acceptEdits") == "accept-edits", "claude acceptEdits -> antigravity");
+		check(workspace.service.DispatchPermissions.forChatProvider("codex", "default") == "read-only", "default -> codex read-only");
+		check(workspace.service.DispatchPermissions.forTerminalArgs("claude", "full-access").join(" ") == "--permission-mode bypassPermissions", "terminal claude perm args");
+		check(workspace.service.DispatchPermissions.forTerminalArgs("codex", "workspace-write").join(" ") == "-s workspace-write -a on-request", "terminal codex perm args");
+		// Fail closed on unknown strings and enforce parent permission ceiling.
+		check(workspace.service.DispatchPermissions.canonical("unknown-tier") == workspace.service.DispatchPermissions.READ_ONLY, "unknown permission must fail closed to read-only");
+		check(workspace.service.DispatchPermissions.exceeds("full-access", "read-only"), "full-access must exceed read-only");
+		check(workspace.service.DispatchPermissions.exceeds("workspace-write", "plan"), "workspace-write must exceed plan");
+		check(!workspace.service.DispatchPermissions.exceeds("read-only", "full-access"), "read-only must not exceed full-access");
+		// ExosuitCtl dispatch watch event filtering reads ControlRouter.publish `data` envelope.
+		var evLine = haxe.Json.stringify({event: "exosuit.dispatch.event", data: {workspace: "ws-1", ref: "a:c1", parentRef: "a:p1", state: "completed"}});
+		check(exohost.control.ExosuitCtl.matchesDispatchFilter(evLine, "ws-1", "a:p1"), "matching workspace+parent filter rejected");
+		check(!exohost.control.ExosuitCtl.matchesDispatchFilter(evLine, "ws-2", null), "mismatched workspace filter accepted");
+		check(!exohost.control.ExosuitCtl.matchesDispatchFilter(evLine, "ws-1", "a:other"), "mismatched parent filter accepted");
+		check(exohost.control.ExosuitCtl.matchesDispatchFilter(evLine, "ws-1", "a:c1"), "self ref filter rejected");
+
+		// 3. TerminalSnapshotDecoder: PTSMVTS v2 screen + ANSI-stripped history.
+		var out = new haxe.io.BytesOutput();
+		function u32(v:Int):Void { out.writeByte(v & 255); out.writeByte((v >>> 8) & 255); out.writeByte((v >>> 16) & 255); out.writeByte((v >>> 24) & 255); }
+		out.write(haxe.io.Bytes.ofString("PTSMVTS")); out.writeByte(0);
+		u32(2); u32(4); u32(2); u32(0); u32(0); // v2, 4x2
+		for (_ in 0...10) u32(0);
+		for (ch in ["O", "K", " ", " ", "G", "O", " ", " "]) { u32(1); u32(1); u32(0); u32(0); out.writeString(ch); }
+		var screenBytes = out.getBytes();
+		var histBytes = haxe.io.Bytes.ofString("\x1b[32mhist-line-1\x1b[0m\r\nhist-line-2\r\n");
+		var combined = haxe.io.Bytes.alloc(histBytes.length + screenBytes.length);
+		combined.blit(0, histBytes, 0, histBytes.length);
+		combined.blit(histBytes.length, screenBytes, 0, screenBytes.length);
+		var decoded = workspace.service.TerminalSnapshotDecoder.decodeSnapshotPayload(combined, histBytes.length);
+		check(decoded.scrollback.join("|") == "hist-line-1|hist-line-2", "scrollback decode wrong: " + decoded.scrollback.join("|"));
+		check(decoded.screen != null && decoded.screen.lines.join("|") == "OK|GO", "screen decode wrong");
+
+		// 4. ExosuitMcpServer JSON-RPC lifecycle, default env injection, and buffered event wakeup.
+		var lastCallMethod = "";
+		var lastCallParams:Dynamic = null;
+		var mcp = new exohost.control.ExosuitMcpServer("ws-unit", "a:parent-1", function(method, params, _) {
+			lastCallMethod = method;
+			lastCallParams = params;
+			return {ok: true, result: {ref: "a:child-1", eventSeq: 5}};
+		});
+		var initRes = mcp.handleJsonRpc({jsonrpc: "2.0", id: 1, method: "initialize", params: {}});
+		check(initRes != null && Reflect.field(Reflect.field(initRes, "result"), "protocolVersion") == exohost.control.ExosuitMcpServer.PROTOCOL_VERSION, "MCP initialize failed");
+		var listRes = mcp.handleJsonRpc({jsonrpc: "2.0", id: 2, method: "tools/list", params: {}});
+		var tools:Array<Dynamic> = Reflect.field(Reflect.field(listRes, "result"), "tools");
+		check(tools.length == 7, "MCP expected 7 dispatch tools, got " + tools.length);
+		var spawnRes = mcp.handleJsonRpc({jsonrpc: "2.0", id: 3, method: "tools/call", params: {name: "dispatch_spawn", arguments: {prompt: "hi"}}});
+		check(lastCallMethod == "exosuit.dispatch.spawn" && Reflect.field(lastCallParams, "workspace") == "ws-unit"
+			&& Reflect.field(lastCallParams, "parent") == "a:parent-1" && mcp.cursorSeq == 5,
+			"MCP dispatch_spawn did not inject default workspace/parent or advance cursorSeq");
+		// Push a dispatch event between tool calls and verify dispatch_wait returns it from buffer without calling exohost!
+		lastCallMethod = "";
+		mcp.ingestEvent({
+			version: 1,
+			kind: "event",
+			sequence: 1,
+			event: "exosuit.dispatch.event",
+			data: {seq: 6, workspace: "ws-unit", ref: "a:child-1", mode: "chat", state: "completed", name: "Child", parentRef: "a:parent-1", attention: 0}
+		});
+		var waitRes = mcp.handleJsonRpc({jsonrpc: "2.0", id: 4, method: "tools/call", params: {name: "dispatch_wait", arguments: {}}});
+		var waitContent:Array<Dynamic> = Reflect.field(Reflect.field(waitRes, "result"), "content");
+		var waitPayload:Dynamic = haxe.Json.parse(Reflect.field(waitContent[0], "text"));
+		var matchedRaw:Dynamic = Reflect.field(waitPayload, "matched");
+		var matchedList:Array<Dynamic> = Std.isOfType(matchedRaw, Array) ? matchedRaw : [];
+		check(lastCallMethod == "" && Reflect.field(waitPayload, "timedOut") == false
+			&& matchedList.length == 1 && mcp.cursorSeq == 6,
+			"MCP dispatch_wait did not serve buffered event emitted between tool calls");
+		// Regression (#6): when caller omits `since` and no newer buffered event matches, MCP MUST NOT
+		// inject `since: cursorSeq` — otherwise ExohostDispatch skips live state checks and hangs on already-idle children.
+		lastCallMethod = "";
+		lastCallParams = null;
+		var wait2 = mcp.handleJsonRpc({jsonrpc: "2.0", id: 5, method: "tools/call", params: {name: "dispatch_wait", arguments: {targets: ["a:child-1"]}}});
+		check(wait2 != null && lastCallMethod == "exosuit.dispatch.wait" && !Reflect.hasField(lastCallParams, "since"),
+			"MCP dispatch_wait must not inject `since` when caller omitted it");
+		// Regression (#6): closeLink wakes active waiters for the closed workspace immediately without disturbing other workspaces.
+		var repA = new exohost.remote.DeferredReply(30.0);
+		var repB = new exohost.remote.DeferredReply(30.0);
+		var activeWaiters:Array<exohost.control.ExohostDispatch.DispatchWaitOp> = [
+			{workspace: "ws-closed", parent: null, targets: ["t:1"], until: ["exited"], since: null, idleAfterSec: 1.5, deadline: 999.0, startedAt: 1.0, reply: repA, done: false},
+			{workspace: "ws-alive", parent: null, targets: ["t:2"], until: ["exited"], since: null, idleAfterSec: 1.5, deadline: 999.0, startedAt: 1.0, reply: repB, done: false}
+		];
+		var woken = exohost.control.ExohostDispatch.failWaitersForWorkspace(activeWaiters, "ws-closed", new exohost.control.ControlError("service_closed", "closed"));
+		check(woken == 1 && activeWaiters.length == 1 && activeWaiters[0].workspace == "ws-alive",
+			"closeLink failWaitersForWorkspace did not wake only ws-closed");
+		check(repA.reply != null && Reflect.field(repA.reply, "ok") == false && repB.reply == null,
+			"closeLink did not resolve ws-closed waiter with error while keeping ws-alive pending");
+
+		// Safe typed array parsing helper check (no unchecked casts).
+		var validArr = exohost.ExohostRecord.ExohostRecords.stringArrayField({a: ["x", "y"]}, "a");
+		check(validArr != null && validArr.length == 2 && validArr[0] == "x" && validArr[1] == "y", "stringArrayField valid failed");
+		check(exohost.ExohostRecord.ExohostRecords.stringArrayField({a: ["x", 42]}, "a") == null, "stringArrayField must reject non-string elements");
+		check(mcp.handleJsonRpc({jsonrpc: "2.0", method: "notifications/initialized"}) == null, "MCP notification produced a reply");
 	}
 
 	static function check(condition:Bool, message:String):Void {

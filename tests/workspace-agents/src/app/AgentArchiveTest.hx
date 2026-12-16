@@ -15,7 +15,6 @@ import workspace.service.WorkspaceService;
 import workspace.storage.WorkspaceSqliteStore;
 import workspace.transport.ClockTimeSource;
 import workspace.transport.RpcCalls;
-import workspace.transport.RpcFailures;
 
 /** Tests agent session archiving, unarchiving, group-level enforcement, and refusal of connect/prompt while archived. */
 class AgentArchiveTest {
@@ -122,26 +121,60 @@ class AgentArchiveTest {
 		require(readWhileArchived.code == "" && readWhileArchived.view != null && readWhileArchived.view.record.archived == true,
 			"read failed while archived");
 
-		// Unarchive a1: clears archived flag, stays disconnected, then connect succeeds.
+		// Unarchive a1: clears archived flag, stays disconnected (never auto-reconnects even while a2 keeps shared proxy ready), then explicit connect succeeds.
 		var unarchived = act("unarchive");
 		require(unarchived.code == "" && unarchived.view != null && unarchived.view.record.archived != true,
 			"Unarchive action failed");
 		var persistedAfter = store.loadAgents();
 		var savedA1After = Lambda.find(persistedAfter, function(r) return r.id == "a1");
 		require(savedA1After != null && savedA1After.archived != true, "Unarchived agent not persisted");
-		// Reconnect: if the live shared proxy already started reconciling a1 on unarchive, wait for it to finish first.
+		for (_ in 0...5) { provider.poll(); client.poll(); server.poll(); }
+		var afterPoll = act("read");
+		require(afterPoll.view != null && afterPoll.view.record.state == "disconnected",
+			"Unarchiving a1 auto-reconnected while shared proxy stayed ready: " + (afterPoll.view == null ? "null" : afterPoll.view.record.state));
 		var conn = act("connect");
-		if (conn.code == "agent_busy") {
-			wait(function() {
-				var r = act("read");
-				return r.view != null && r.view.record.state != "reconnecting";
-			});
-			conn = act("connect");
-		} else if (conn.code == "provider_starting") {
+		if (conn.code == "provider_starting") {
 			wait(function() return StringTools.startsWith(provider.status, "Codex connected"));
 			conn = act("connect");
 		}
 		require(conn.code == "", "connect failed after unarchive: " + conn.code);
+
+		// Parent-archived guard on WorkspaceAgentService: create child a1-child under a1, verify onSessionArchived,
+		// PARENT_ARCHIVED refusal on unarchive, AGENT_ARCHIVED refusal on prompt while parent is archived, and group archive preservation.
+		var childCreated = false;
+		RpcCalls.call(client, WorkspaceAgentProtocol.CREATE, {
+			workspace: "w", instance: "owner", id: "a1-child", group: "work", name: "Child", thread: null, provider: "codex", parentRef: "a:a1"
+		}, 10000, function(_) childCreated = true, function(e) throw Std.string(e));
+		wait(function() return childCreated);
+		function actId(id:String, name:String, text:String = ""): {code:String, view:Null<AgentView>} {
+			var done = false, code = "", view:Null<AgentView> = null;
+			RpcCalls.call(client, WorkspaceAgentProtocol.ACTION, {
+				workspace: "w", instance: "owner", id: id, action: name, text: text, request: null
+			}, 5000, function(v) { view = v; done = true; }, function(e) { code = e.code(); done = true; });
+			wait(function() return done);
+			return {code: code, view: view};
+		}
+		var archivedCallbacks:Array<String> = [];
+		provider.onSessionArchived = function(id) archivedCallbacks.push(id);
+		provider.isParentArchived = function(parentRef) {
+			if (parentRef != "a:a1") return false;
+			for (r in provider.records()) if (r.id == "a1") return r.archived == true;
+			return false;
+		};
+		provider.isRefArchived = function(ref) {
+			if (ref == "a:a1-child") {
+				for (r in provider.records()) if (r.id == "a1") return r.archived == true;
+			}
+			return false;
+		};
+		var reArch = act("archive");
+		require(reArch.code == "" && archivedCallbacks.indexOf("a1") >= 0, "onSessionArchived did not fire for a1");
+		require(actId("a1-child", "unarchive").code == "parent_archived", "unarchive on child while parent archived was not refused with parent_archived");
+		require(actId("a1-child", "prompt", "hello").code == "agent_archived", "prompt on child while parent archived was not refused with agent_archived");
+		// Unarchive a1 back so group-archive check below runs on active a1/a2/a1-child.
+		require(act("unarchive").code == "", "second unarchive of a1 failed");
+		provider.isParentArchived = null;
+		provider.isRefArchived = null;
 
 		// Group archive enforcement: archiving group "work" detaches idle a1 & a2, persists disconnected, and stops shared proxy.
 		groups[0].archived = true;
@@ -153,6 +186,9 @@ class AgentArchiveTest {
 		var savedA2AfterGroup = Lambda.find(persistedAfterGroup, function(r) return r.id == "a2");
 		require(savedA2AfterGroup != null && savedA2AfterGroup.state == "disconnected",
 			"enforceArchived did not persist idle->disconnected transition for a2");
+		var savedChildAfterGroup = Lambda.find(persistedAfterGroup, function(r) return r.id == "a1-child");
+		require(savedChildAfterGroup != null && savedChildAfterGroup.archived != true,
+			"enforceArchived stamped explicit archived=true on child session");
 		require(act("connect").code == "agent_archived", "connect allowed while parent group archived");
 		require(act("prompt", "hi").code == "agent_archived", "prompt allowed while parent group archived");
 

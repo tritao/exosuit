@@ -308,6 +308,45 @@ class WorkspaceArchiveTests {
 		var t1After = Lambda.find(terminals2.snapshot().terminals, function(t) return t.id == "t1");
 		require(t1After != null && t1After.state == "exited", "Unarchiving parent auto-started t1");
 
+		// Cascade archive: archiving a parent terminal fires onTerminalArchived and archiveTerminal stops child while retaining parentRef.
+		var childOpened:Null<TerminalInfo> = null;
+		RpcCalls.call(client2, WorkspaceTerminalProtocol.OPEN, {
+			workspace: "w", instance: "gen2", id: "t3-child", create: true, columns: 80, rows: 24,
+			group: WorkspaceProtocol.ROOT_GROUP, parentRef: "t:t3"
+		}, 5000, function(i) childOpened = i, function(e) throw RpcFailures.message(e));
+		pump2();
+		require(childOpened != null && childOpened.state == "running" && childOpened.parentRef == "t:t3", "Child terminal did not open with parentRef");
+		var cascadeIds:Array<String> = [];
+		terminals2.onTerminalArchived = function(id) {
+			cascadeIds.push(id);
+			if (id == "t3") terminals2.archiveTerminal("t3-child");
+		};
+		var t3Now = Lambda.find(terminals2.snapshot().terminals, function(t) return t.id == "t3");
+		if (t3Now == null) throw "t3 missing before cascade archive";
+		RpcCalls.call(client2, WorkspaceTerminalProtocol.RENAME, {
+			workspace: "w", instance: "gen2", id: "t3", name: t3Now.name, group: t3Now.group,
+			expectedRevision: t3Now.revision, archived: true
+		}, 2000, function(_) {}, function(e) throw RpcFailures.message(e));
+		pump2();
+		require(cascadeIds.indexOf("t3") >= 0, "onTerminalArchived did not fire for t3");
+		var childAfter = Lambda.find(terminals2.snapshot().terminals, function(t) return t.id == "t3-child");
+		if (childAfter == null) throw "Cascade-archived child missing";
+		require(childAfter.archived == true && childAfter.state == "exited" && childAfter.parentRef == "t:t3",
+			"Cascade-archived child did not stop cleanly or lost parentRef: " + childAfter);
+		// Refusal to unarchive child terminal while parent is archived.
+		terminals2.isParentArchived = function(parentRef) {
+			if (parentRef != "t:t3") return false;
+			var p = Lambda.find(terminals2.snapshot().terminals, function(t) return t.id == "t3");
+			return p != null && p.archived == true;
+		};
+		var unarchErr:Null<String> = null;
+		RpcCalls.call(client2, WorkspaceTerminalProtocol.RENAME, {
+			workspace: "w", instance: "gen2", id: "t3-child", name: childAfter.name, group: childAfter.group,
+			expectedRevision: childAfter.revision, archived: false
+		}, 2000, function(_) {}, function(e) unarchErr = e.code());
+		pump2();
+		require(unarchErr == "parent_archived", "Unarchiving child terminal while parent archived should fail with parent_archived, got: " + unarchErr);
+
 		client2.close(); server2.close(); terminals2.dispose(); store2.close();
 		Sys.println("PASS: archive helpers, SQLite persistence/replay, terminal lifecycle enforcement, catalog attention and SessionIndex filtering");
 	}

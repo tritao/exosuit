@@ -51,6 +51,8 @@ class ControlRouter {
 	final programs:Map<Int, String> = [];
 	/** Events of every window, as Pragtical's per-window pipes want them (PragticalPipes). */
 	public var onEvent:(LinkedEditor, String, Dynamic) -> Void = function(_, _, _) {};
+	/** Optional direct dispatch handler (`exosuit.dispatch.*`) that talks to workspace services without an editor window. */
+	public var dispatchHandler:Null<(String, Dynamic) -> Dynamic> = null;
 
 	/**
 		`machine` is exohost's `machine` json; `folders` the folders of a workspace by id (none for an unknown id), so a
@@ -108,6 +110,9 @@ class ControlRouter {
 				return {ok: true, result: machine()};
 			default:
 		}
+		var dispatch = dispatchHandler;
+		if (dispatch != null && ExohostDispatch.handles(method))
+			return dispatch(method, params);
 		var routed = route(method, params, target);
 		if (routed.error != null)
 			return failure(routed.error);
@@ -317,7 +322,7 @@ class ControlRouter {
 	}
 
 	function capabilities():Array<String>
-		return ["control", "editor.open", "editor.documents", "editor.save", "project.add", "project.change", "window.focus", "exosuit"];
+		return ["control", "editor.open", "editor.documents", "editor.save", "project.add", "project.change", "window.focus", "exosuit", "exosuit.dispatch"];
 
 	static function failure(error:ControlError):Dynamic
 		return {ok: false, error: error.json()};

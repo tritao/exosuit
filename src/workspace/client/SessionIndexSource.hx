@@ -1,6 +1,7 @@
 package workspace.client;
 
 import workspace.client.WorkspaceCatalogMirror;
+import workspace.service.SessionLineage;
 import workspace.service.WorkspaceArchive;
 import workspace.service.WorkspaceCatalogProtocol;
 import workspace.sessions.SessionIndex;
@@ -59,8 +60,22 @@ class SessionIndexSource {
 	public function entriesOf(machineId:String, workspaceId:String, workspaceName:String, mirror:WorkspaceCatalogMirror, sessions:Bool = true,
 			terminals:Bool = true):Array<SessionEntry> {
 		var result:Array<SessionEntry> = [];
+		var directArchived:Map<String, Bool> = [];
+		var parentOf:Map<String, String> = [];
+		for (session in mirror.sessionList()) {
+			var ref = SessionLineage.agentRef(session.id);
+			if (WorkspaceArchive.isItemArchivedInMap(session.archived, session.group, mirror.groups)) directArchived.set(ref, true);
+			if (session.parentRef != null) parentOf.set(ref, session.parentRef);
+		}
+		for (terminal in mirror.terminalList()) {
+			var ref = SessionLineage.terminalRef(terminal.id);
+			if (WorkspaceArchive.isItemArchivedInMap(terminal.archived, terminal.group, mirror.groups)) directArchived.set(ref, true);
+			if (terminal.parentRef != null) parentOf.set(ref, terminal.parentRef);
+		}
+		var isDirect = function(r:String) return directArchived.get(r) == true;
+		var getParent = function(r:String) return parentOf.get(r);
 		if (sessions) for (session in mirror.sessionList()) {
-			if (WorkspaceArchive.isItemArchivedInMap(session.archived, session.group, mirror.groups))
+			if (WorkspaceArchive.isRefOrAncestorArchived(SessionLineage.agentRef(session.id), isDirect, getParent))
 				continue;
 			var kind = switch session.provider {
 				case null, "codex": SessionKind.Codex;
@@ -73,7 +88,7 @@ class SessionIndexSource {
 				stateOf(session.state, session.attention)));
 		}
 		if (terminals) for (terminal in mirror.terminalList()) {
-			if (WorkspaceArchive.isItemArchivedInMap(terminal.archived, terminal.group, mirror.groups))
+			if (WorkspaceArchive.isRefOrAncestorArchived(SessionLineage.terminalRef(terminal.id), isDirect, getParent))
 				continue;
 			var kind = switch terminal.agentProvider {
 				case null, "": SessionKind.Terminal;

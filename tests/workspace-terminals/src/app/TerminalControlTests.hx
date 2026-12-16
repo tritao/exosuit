@@ -115,7 +115,61 @@ class TerminalControlTests {
       pump();
       Sys.sleep(0.005);
     }
+
+    // Dispatch regression (#4 & #8): OPEN with noControl:true must not lock out human viewers,
+    // INPUT(dispatch:true) and TERMINATE(dispatch:true) must work while a human viewer holds SET_CONTROL,
+    // and permissionMode must persist on TerminalRecord.
+    var dispatchConn = connect("local");
+    var dispInfo:Null<TerminalInfo> = null;
+    RpcCalls.call(dispatchConn, WorkspaceTerminalProtocol.OPEN, {
+      workspace: "w", instance: "instance", id: "dispatch-lease", create: true, columns: 80, rows: 24,
+      watch: true, noControl: true, permissionMode: "full-access"
+    }, 5000, function(r) dispInfo = r, function(e) throw e.code());
+    var dWait = clock() + 5000;
+    while (dispInfo == null) { require(clock() < dWait, "dispatch OPEN timed out"); pump(); Sys.sleep(0.005); }
+    require(dispInfo.controller == false && dispInfo.controlled == false,
+      "OPEN(noControl:true) must not claim SET_CONTROL and lock out human viewers");
+    var snap = manager.snapshot();
+    var dispRec = Lambda.find(snap.terminals, function(r) return r.id == "dispatch-lease");
+    require(dispRec != null && dispRec.permissionMode == "full-access", "permissionMode was not persisted on TerminalRecord");
+
+    var humanConn = connect("local");
+    var humanInfo:Null<TerminalInfo> = null;
+    RpcCalls.call(humanConn, WorkspaceTerminalProtocol.OPEN, {
+      workspace: "w", instance: "instance", id: "dispatch-lease", create: false, columns: 80, rows: 24, clientKey: "human-1"
+    }, 5000, function(r) humanInfo = r, function(e) throw e.code());
+    dWait = clock() + 5000;
+    while (humanInfo == null) { require(clock() < dWait, "human OPEN timed out"); pump(); Sys.sleep(0.005); }
+    require(humanInfo.controller == true, "Human viewer was locked out of a dispatch-spawned terminal");
+
+    // Programmatic dispatch INPUT succeeds without breaking human's SET_CONTROL lease.
+    var dispInputOk = false;
+    RpcCalls.call(dispatchConn, WorkspaceTerminalProtocol.INPUT, {
+      workspace: "w", instance: "instance", id: "dispatch-lease", sequence: 1, data: haxe.io.Bytes.ofString("\r"), dispatch: true
+    }, 5000, function(_) dispInputOk = true, function(e) throw e.code());
+    dWait = clock() + 5000;
+    while (!dispInputOk) { require(clock() < dWait, "dispatch INPUT timed out"); pump(); Sys.sleep(0.005); }
+
+    var humanInputOk = false;
+    RpcCalls.call(humanConn, WorkspaceTerminalProtocol.INPUT, {
+      workspace: "w", instance: "instance", id: "dispatch-lease", sequence: 1, data: haxe.io.Bytes.ofString("\r")
+    }, 5000, function(_) humanInputOk = true, function(e) throw e.code());
+    dWait = clock() + 5000;
+    while (!humanInputOk) { require(clock() < dWait, "human INPUT failed after dispatch INPUT"); pump(); Sys.sleep(0.005); }
+
+    // Programmatic dispatch TERMINATE succeeds while human still holds SET_CONTROL.
+    var dispTermOk = false;
+    RpcCalls.call(dispatchConn, WorkspaceTerminalProtocol.TERMINATE, {
+      workspace: "w", instance: "instance", id: "dispatch-lease", dispatch: true
+    }, 5000, function(_) dispTermOk = true, function(e) throw e.code());
+    dWait = clock() + 5000;
+    while (!dispTermOk || manager.activeCount() != 0) {
+      require(clock() < dWait, "dispatch TERMINATE did not end terminal held by human viewer");
+      pump();
+      Sys.sleep(0.005);
+    }
+
     manager.dispose();
-    Sys.println("PASS: control lease: same-client replacement, no silent takeover of other clients, explicit takeover, release on disconnect");
+    Sys.println("PASS: control lease: same-client replacement, no silent takeover of other clients, explicit takeover, release on disconnect, dispatch noControl/terminate");
   }
 }

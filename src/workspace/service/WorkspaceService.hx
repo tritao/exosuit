@@ -297,7 +297,7 @@ class WorkspaceService {
 				outcome: outcome
 			});
 			var changed = onGroupChanged;
-			if (outcome.deleted != true && changed != null) try changed(snapshot().groups) catch (_:Dynamic) {}
+			if (outcome.deleted != true && changed != null) try changed(snapshot().groups) catch (e:Dynamic) Sys.stderr().writeString("WorkspaceService.onGroupChanged failed: " + Std.string(e) + "\n");
 			context.respond(WorkspaceProtocol.copyOutcome(outcome));
 			prune();
 		}

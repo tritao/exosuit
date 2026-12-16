@@ -48,6 +48,10 @@ import std.wire.WireError;
 	/** Position among the siblings in its group (groups, sessions and terminals share one order); absent means not yet placed. */
 	@:optional @:id(22) var order:Null<Int>;
 	@:optional @:id(23) var archived:Null<Bool>;
+	/** Parent session/terminal reference (`"a:<id>"` or `"t:<id>"`) when spawned as a dispatched child. */
+	@:optional @:id(25) var parentRef:Null<String>;
+	/** Opt-in: push a structured notification turn to a Chat parent when this child finishes, errors, or needs attention. */
+	@:optional @:id(26) var notifyParent:Null<Bool>;
 }
 
 @:wire typedef AgentQuery = {
@@ -88,6 +92,10 @@ import std.wire.WireError;
 	@:optional @:id(10) var provider:Null<String>;
 	/** The session's working directory, an existing folder by its full path or relative to the workspace root; null resolves it from the group (ADR 0006). */
 	@:optional @:id(11) var directory:Null<String>;
+	/** Optional parent session/terminal reference (`"a:<id>"` or `"t:<id>"`) for hierarchical dispatch lineage. */
+	@:optional @:id(13) var parentRef:Null<String>;
+	/** Opt-in: push completion/attention notifications to the Chat parent session. */
+	@:optional @:id(26) var notifyParent:Null<Bool>;
 }
 
 @:wire typedef AgentModel = {
@@ -143,6 +151,8 @@ import std.wire.WireError;
 	@:optional @:id(11) var imageIds:Null<Array<String>>;
 	/** Move only: the position in the destination group, which may be the current one. Absent leaves it unchanged. */
 	@:optional @:id(12) var order:Null<Int>;
+	/** Optional parent reference update on move (`"a:<id>"`, `"t:<id>"`, or `""` to detach to group root). Absent leaves it unchanged. */
+	@:optional @:id(15) var parentRef:Null<String>;
 }
 
 @:wire typedef AgentImageUpload = {

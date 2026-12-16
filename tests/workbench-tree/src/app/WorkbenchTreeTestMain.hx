@@ -128,8 +128,10 @@ class WorkbenchTreeTestMain {
 		device();
 		workspaceRoot();
 		notes();
+		nestedDispatchChildren();
 		rendered();
 		activityIndicator();
+		archivedLineageAndActivity();
 		Sys.println("workbench-tree: ok");
 	}
 
@@ -451,6 +453,105 @@ class WorkbenchTreeTestMain {
 		context.dispose();
 	}
 
+	/** Parent→child session/terminal nesting: cross-mode children, multi-level trees, cycle guard, rollup badges, and mirror parity. */
+	static function nestedDispatchChildren():Void {
+		var rootPath = "C:/work/dispatch";
+		var termCatalog:TerminalCatalog = {
+			instance: "i",
+			next: null,
+			workspaceRoot: rootPath,
+			groups: [group("work", "Work", null, 0)],
+			terminals: [
+				{id: "t-child", name: "Build Watcher", group: "work", cwd: rootPath, instance: "i", state: "running", exitCode: 0,
+					available: true, revision: Int64.ofInt(1), order: 100, parentRef: "a:p1"},
+				{id: "t-err", name: "Failed Term", group: "work", cwd: rootPath, instance: "i", state: "exited", exitCode: 1,
+					available: true, revision: Int64.ofInt(1), order: 200, parentRef: "a:c1"},
+				{id: "t-orphan", name: "Orphan Term", group: "work", cwd: rootPath, instance: "i", state: "running", exitCode: 0,
+					available: true, revision: Int64.ofInt(1), order: 300, parentRef: "a:missing"}
+			]
+		};
+		var agentCatalog:AgentCatalog = {
+			instance: "i",
+			root: rootPath,
+			status: "ready",
+			next: null,
+			records: [
+				{id: "p1", name: "Lead Agent", group: "work", cwd: rootPath, thread: "", state: "idle", turn: null, workspaceRoot: rootPath, order: 10},
+				{id: "c1", name: "Sub Reviewer", group: "work", cwd: rootPath, thread: "", state: "working", turn: "t1", workspaceRoot: rootPath, order: 200, parentRef: "a:p1"},
+				{id: "g1", name: "Grandchild Chat", group: "work", cwd: rootPath, thread: "", state: "needs-attention", turn: "t2", workspaceRoot: rootPath, order: 100, parentRef: "t:t-child"},
+				{id: "cyc1", name: "Cycle A", group: "work", cwd: rootPath, thread: "", state: "idle", turn: null, workspaceRoot: rootPath, order: 400, parentRef: "a:cyc2"},
+				{id: "cyc2", name: "Cycle B", group: "work", cwd: rootPath, thread: "", state: "idle", turn: null, workspaceRoot: rootPath, order: 500, parentRef: "a:cyc1"}
+			]
+		};
+		var model = new WorkbenchTreeModel();
+		model.update(view([workspaceEntry("d", "dispatch", [rootPath])], "d"), ["d" => lists(termCatalog, agentCatalog)]);
+		var rows = model.rows("d");
+		require(rows != null, "dispatch rows missing");
+		require(children(model, "g:d|work").join(",") == "a:d|p1,t:d|t-orphan,a:d|cyc1,a:d|cyc2",
+			"group children wrong: " + children(model, "g:d|work").join(","));
+		require(model.expandable("a:d|p1"), "parent agent must be expandable");
+		require(children(model, "a:d|p1").join(",") == "t:d|t-child,a:d|c1",
+			"p1 children wrong: " + children(model, "a:d|p1").join(","));
+		require(model.expandable("t:d|t-child") && children(model, "t:d|t-child").join(",") == "a:d|g1",
+			"t-child grandchild wrong: " + children(model, "t:d|t-child").join(","));
+		require(model.expandable("a:d|c1") && children(model, "a:d|c1").join(",") == "t:d|t-err",
+			"c1 child wrong: " + children(model, "a:d|c1").join(","));
+		require(!model.expandable("a:d|g1") && !model.expandable("t:d|t-err"), "leaves must not be expandable");
+		require(rows.parentOfRow("a:d|g1") == "t:d|t-child" && rows.parentOfRow("t:d|t-child") == "a:d|p1"
+			&& rows.parentOfRow("a:d|p1") == "g:d|work", "parentOfRow chain broken");
+		require(rows.groupOfRow("a:d|g1") == "work", "groupOfRow lost group for nested grandchild");
+		var p1Rollup = rows.rollup("a:d|p1");
+		require(p1Rollup != null && p1Rollup.childCount == 4 && p1Rollup.runningChildren == 2 && p1Rollup.attentionChildren == 2,
+			"p1 rollup wrong: " + Std.string(p1Rollup));
+		var c1Rollup = rows.rollup("a:d|c1");
+		require(c1Rollup != null && c1Rollup.childCount == 1 && c1Rollup.runningChildren == 0 && c1Rollup.attentionChildren == 1,
+			"c1 rollup wrong: " + Std.string(c1Rollup));
+		require(rows.rollup("a:d|g1") == null, "leaf must have null rollup");
+		var mirror = new WorkspaceCatalogMirror();
+		mirror.apply({
+			ref: {machine: "m", workspace: "d"},
+			instance: "i",
+			token: "i.1",
+			reset: true,
+			more: false,
+			name: "dispatch",
+			folders: [rootPath],
+			scratch: null,
+			status: "running",
+			attention: 2,
+			groups: termCatalog.groups,
+			sessions: [for (a in agentCatalog.records) workspace.service.WorkspaceCatalogProtocol.session(a, a.state == "needs-attention" ? 1 : 0)],
+			terminals: [for (t in termCatalog.terminals) workspace.service.WorkspaceCatalogProtocol.terminal(t, t.state == "exited" && t.exitCode != 0 ? 1 : 0)],
+			removedGroups: [],
+			removedSessions: [],
+			removedTerminals: [],
+			watching: true
+		});
+		var mirrorModel = new WorkbenchTreeModel();
+		mirrorModel.update(view([workspaceEntry("d", "dispatch", [rootPath])], "d"), ["d" => copy(mirror)]);
+		require(children(mirrorModel, "a:d|p1").join(",") == "t:d|t-child,a:d|c1"
+			&& children(mirrorModel, "t:d|t-child").join(",") == "a:d|g1",
+			"mirror snapshot did not preserve nested parentRef tree");
+		var fonts = haxeon.ui.FontCollection.create();
+		fonts.add(testing.TestFonts.sans());
+		var context = new UiContext(null, fonts);
+		var frame = new haxeon.ui.LayoutFrame(320, 400);
+		var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.grow();
+		var tree = new TreeView("nested-tree", model, style);
+		tree.setExpanded("a:d|p1", true);
+		var treeRoot = context.submit(tree, frame);
+		var foundRollupLabel = false;
+		treeRoot.walk(function(node) {
+			if (node.semantics != null && node.semantics.label != null && node.semantics.label.indexOf("4 children") >= 0
+				&& node.semantics.label.indexOf("2 running") >= 0 && node.semantics.label.indexOf("2 attention") >= 0) {
+				foundRollupLabel = true;
+			}
+		});
+		require(foundRollupLabel, "rendered WorkbenchSessionLabel missing child rollup description");
+		context.dispose();
+		fonts.dispose();
+	}
+
 	/** Through a real TreeView: the open workspace is expanded with its groups; the others are collapsed but expandable. */
 	static function archiveProjection():Void {
 		var root = "C:/work/resume";
@@ -751,6 +852,59 @@ class WorkbenchTreeTestMain {
 		require(mirrorLabel != null && mirrorLabel.activity == "attention" && mirrorLabel.text == "waiting for input",
 			"mirror terminal activity not propagated: " + mirrorLabel);
 
+		context.dispose();
+		fonts.dispose();
+	}
+
+	/** Cross-feature regression: archiving a parent session hides its children when showArchived=false, keeps lineage indented when showArchived=true, and schedules 0 animations. */
+	static function archivedLineageAndActivity():Void {
+		var rootPath = "C:/work/arch-lineage";
+		var termCat:TerminalCatalog = {
+			instance: "i", next: null, workspaceRoot: rootPath,
+			groups: [group("work", "Work", null, 0)],
+			terminals: [
+				{id: "t-child", name: "ChildTerm", group: "work", cwd: rootPath, instance: "i", state: "running", exitCode: 0, available: true, revision: Int64.ofInt(1), parentRef: "a:p1", activity: "busy"}
+			]
+		};
+		var agentCat:AgentCatalog = {
+			instance: "i", root: rootPath, status: "ready", next: null,
+			records: [
+				{id: "p1", name: "ParentAgy", group: "work", cwd: rootPath, thread: "th-p", state: "working", turn: null, workspaceRoot: rootPath, archived: true},
+				{id: "c1", name: "ChildClaude", group: "work", cwd: rootPath, thread: "th-c", state: "needs-attention", turn: null, workspaceRoot: rootPath, parentRef: "a:p1", archived: true}
+			]
+		};
+		// When showArchived=false, both archived parent and its children (even one without its own archived flag) are hidden and never orphan onto group/top.
+		var hiddenRows = WorkbenchRows.build("ws", lists(termCat, agentCat), null, false);
+		require(hiddenRows != null && hiddenRows.hasArchivedItems, "expected hasArchivedItems=true");
+		var hiddenWork = hiddenRows.rowsUnder("g:ws|work");
+		require(hiddenWork != null && hiddenWork.length == 0, "children of archived parent leaked into group: " + hiddenWork);
+
+		// When showArchived=true, children stay indented under archived parent, marked archived, and rollups report 0 running/attention.
+		var shownRows = WorkbenchRows.build("ws", lists(termCat, agentCat), null, true);
+		require(shownRows != null, "expected shownRows");
+		var shownWork = shownRows.rowsUnder("g:ws|work");
+		require(shownWork != null && shownWork.join(",") == "a:ws|p1", "expected only parent under group: " + shownWork);
+		var kids = shownRows.rowsUnder("a:ws|p1");
+		require(kids != null && kids.indexOf("t:ws|t-child") >= 0 && kids.indexOf("a:ws|c1") >= 0, "children not nested under archived parent: " + kids);
+		require(shownRows.isArchived("a:ws|p1") && shownRows.isArchived("a:ws|c1") && shownRows.isArchived("t:ws|t-child"),
+			"archived parent and descendants must all be effectively archived");
+		var rollup = shownRows.rollup("a:ws|p1");
+		require(rollup != null && rollup.childCount == 2 && rollup.runningChildren == 0 && rollup.attentionChildren == 0,
+			"archived parent rollup should count 2 children with 0 running/attention: " + rollup);
+
+		// Rendering archived busy/working rows schedules ZERO animations (muted archived icon, not spinning ActivityIndicator).
+		var fonts = haxeon.ui.FontCollection.create();
+		fonts.add(testing.TestFonts.sans());
+		var context = new UiContext(null, fonts);
+		var model = new WorkbenchTreeModel();
+		model.update(view([workspaceEntry("ws", "ws", [rootPath])], "ws"), ["ws" => lists(termCat, agentCat)], null, null, true);
+		var treeStyle = new LayoutStyle(); treeStyle.width = LayoutAxis.grow(); treeStyle.height = LayoutAxis.grow();
+		var tree = new TreeView("arch-lineage-tree", model, treeStyle, hasChildrenHint: model.expandable);
+		tree.setExpanded("g:ws|work", true);
+		tree.setExpanded("a:ws|p1", true);
+		for (_ in 0...2) context.submit(tree, new haxeon.ui.LayoutFrame(320, 400));
+		require(!context.needsAnimationFrame && context.animationWaitSeconds() < 0.0 && context.buildContext.animations.activeCount == 0,
+			"archived rows must not schedule activity animations");
 		context.dispose();
 		fonts.dispose();
 	}

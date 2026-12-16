@@ -43,6 +43,8 @@ import workspace.service.WorkspaceTerminalProtocol.TerminalRecord;
 	/** Position among the siblings in its group; absent means not yet placed. */
 	@:optional @:id(8) var order:Null<Int>;
 	@:optional @:id(9) var archived:Null<Bool>;
+	/** Parent session/terminal reference (`"a:<id>"` or `"t:<id>"`), when nested under another row. */
+	@:optional @:id(10) var parentRef:Null<String>;
 }
 
 @:wire typedef CatalogTerminal = {
@@ -60,6 +62,8 @@ import workspace.service.WorkspaceTerminalProtocol.TerminalRecord;
 	/** Position among the siblings in its group; absent means not yet placed. */
 	@:optional @:id(11) var order:Null<Int>;
 	@:optional @:id(12) var archived:Null<Bool>;
+	/** Parent session/terminal reference (`"a:<id>"` or `"t:<id>"`), when nested under another row. */
+	@:optional @:id(13) var parentRef:Null<String>;
 	/** Ephemeral terminal activity ("busy", "idle", "attention") for running terminals; absent otherwise. */
 	@:optional @:id(14) var activity:Null<String>;
 }
@@ -192,7 +196,8 @@ class WorkspaceCatalogProtocol {
 			state: record.state,
 			attention: attention,
 			order: record.order,
-			archived: WorkspaceProtocol.archivedFlag(record.archived)
+			archived: WorkspaceProtocol.archivedFlag(record.archived),
+			parentRef: record.parentRef
 		};
 
 	/** A terminal's catalog entry; its directory is the record's resolved cwd. */
@@ -210,6 +215,7 @@ class WorkspaceCatalogProtocol {
 			attention: attention,
 			order: record.order,
 			archived: WorkspaceProtocol.archivedFlag(record.archived),
+			parentRef: record.parentRef,
 			activity: record.activity
 		};
 }

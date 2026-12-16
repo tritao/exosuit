@@ -11,6 +11,7 @@ import std.fs.FileLock;
 import sys.FileSystem;
 import exohost.ExohostInventory.ExohostProcess;
 import exohost.control.ControlRouter;
+import exohost.control.ExohostDispatch;
 import exohost.control.PragticalPipes;
 import exohost.remote.MachineRemote;
 import exohost.remote.DeferredReply;
@@ -95,6 +96,8 @@ class ExohostDaemon {
 	final remote:MachineRemote;
 	/** The `sessions` op: every running service's sessions and terminals (ExohostSessions). */
 	final sessions:ExohostSessions;
+	/** Direct workspace orchestration (`exosuit.dispatch.*`, ExohostDispatch). */
+	final dispatch:ExohostDispatch;
 	/** Clients waiting for a pairing step to finish: they send nothing until their reply arrives. */
 	final waiting:Array<{client:NativeRpcTransport, reply:DeferredReply, started:Float}> = [];
 	var catalog:Null<MachineCatalog> = null;
@@ -182,6 +185,15 @@ class ExohostDaemon {
 		});
 		remote = new MachineRemote(runtime.events, hub, machine, services);
 		sessions = new ExohostSessions(hub, services);
+		dispatch = new ExohostDispatch(hub, services, function() return machine().state, function() {
+			var editors = directory.editors();
+			if (editors.length == 0) return null;
+			var best = editors[0];
+			for (e in editors) if (e.focusedAt > best.focusedAt) best = e;
+			var parsed = best.context == null ? null : workspace.ContextKey.parse(best.context);
+			return parsed == null || parsed.workspace.length == 0 ? null : parsed.workspace;
+		}, router.publish);
+		router.dispatchHandler = dispatch.handle;
 		remote.askSessions = function(ids, terminals, agents) return sessions.ask(machine().state, ids, terminals, agents);
 		runtime.events.listen(onEvent);
 		inventory = new ExohostInventory(true, directory.editors());
@@ -245,7 +257,7 @@ class ExohostDaemon {
 		while (stopAt < 0 || Sys.time() < stopAt) {
 			// A service start turns the loop every 10 ms: its report is answered to the editor that waits on it at once.
 			// A transport left data unread (a control call over 32 KiB, such as a pasted 64 KiB part): no event brings the rest.
-			runtime.events.wait(NativeRpcTransport.takeMore() ? 0.0 : services.busy() ? 0.01 : jobs.length > 0 || clients.length > 0 || remote.busy() || sessions.busy() ? 0.1 : 1.0);
+			runtime.events.wait(NativeRpcTransport.takeMore() ? 0.0 : services.busy() ? 0.01 : jobs.length > 0 || clients.length > 0 || remote.busy() || sessions.busy() || dispatch.busy() ? 0.1 : 1.0);
 			for (_ in 0...128)
 				if (!runtime.events.poll())
 					break;
@@ -281,6 +293,7 @@ class ExohostDaemon {
 				}
 			try remote.poll() catch (error:Dynamic) logLoopError("remote.poll", error);
 			try sessions.poll() catch (error:Dynamic) logLoopError("sessions.poll", error);
+			try dispatch.poll() catch (error:Dynamic) logLoopError("dispatch.poll", error);
 			ExohostLogin.poll();
 			var index = jobs.length;
 			while (index-- > 0)
@@ -518,7 +531,7 @@ class ExohostDaemon {
 			var item = waiting[held];
 			if (!item.client.isOpen())
 				waiting.splice(held, 1);
-			else if (item.reply.reply != null || now - item.started >= WAITING_TIMEOUT_SECONDS) {
+			else if (item.reply.reply != null || now - item.started >= (item.reply.timeoutSeconds != null ? item.reply.timeoutSeconds : WAITING_TIMEOUT_SECONDS)) {
 				var payload:Dynamic = item.reply.reply != null ? item.reply.reply : {ok: false, error: "timeout"};
 				waiting.splice(held, 1);
 				try item.client.send(Bytes.ofString(Json.stringify(payload))) catch (error:Dynamic) {
@@ -766,6 +779,7 @@ class ExohostDaemon {
 		tray = null;
 		for (entry in clients)
 			entry.transport.close();
+		dispatch.dispose();
 		pragtical.dispose();
 		directory.dispose();
 		services.dispose();

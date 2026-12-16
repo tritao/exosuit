@@ -14,7 +14,8 @@ class TerminalContextActions {
 	}
 
 	public static function build(record:TerminalRecord, canRead:Bool, canControl:Bool, busy:Bool,
-		run:String->Void, archived:Bool = false, inheritedArchived:Bool = false, canArchive:Bool = false):Array<MenuItem> {
+		run:String->Void, archived:Bool = false, inheritedArchived:Bool = false, canArchive:Bool = false, canMove:Bool = true,
+		inheritedLabel:String = "Archived with group"):Array<MenuItem> {
 		var readable = canRead && record.available && !busy && !archived;
 		var editable = canControl && !busy;
 		var live = record.state == "running" || record.state == "starting";
@@ -25,7 +26,7 @@ class TerminalContextActions {
 		if (!archived) {
 			if (canRead && record.available) add("open", "Open Terminal", readable);
 			if (canControl) add("rename", "Rename Terminal…", editable);
-			if (canControl) add("group", "Move to Group…", editable);
+			if (canControl && canMove) add("group", "Move to Group…", editable);
 			if (canRead && record.available) add("editor", "Move Terminal to Editor", readable);
 			if (canRead && record.available) add("panel", "Move Terminal to Panel", readable);
 			if (canRead && canControl && !live) add("restart", "Restart Terminal", editable, true);
@@ -34,7 +35,7 @@ class TerminalContextActions {
 			if (canControl) add("rename", "Rename Terminal…", editable);
 		}
 		if (canControl && canArchive) {
-			if (inheritedArchived) add("archived-inherited", "Archived with group", false, true);
+			if (inheritedArchived) add("archived-inherited", inheritedLabel, false, true);
 			else if (archived) add("unarchive", "Unarchive Terminal", editable, true);
 			else add("archive", "Archive Terminal", editable, true);
 		}

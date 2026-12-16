@@ -26,4 +26,7 @@ class WorkspaceErrorCodes {
 
 	/** The terminal (directly or via its group) is archived; unarchive it first. */
 	public static inline final TERMINAL_ARCHIVED = "terminal_archived";
+
+	/** The parent session or terminal is archived; unarchive it first. */
+	public static inline final PARENT_ARCHIVED = "parent_archived";
 }

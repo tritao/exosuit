@@ -9,6 +9,7 @@ import haxeon.rpc.RpcContext;
 import haxeon.rpc.RpcError;
 import process.OwnedProcess;
 import process.ProcessManager;
+import workspace.runtime.HarnessBundle;
 import workspace.runtime.WorkspaceDirectories;
 import workspace.service.WorkspaceAgentPersistence;
 import workspace.service.WorkspaceAgentProtocol;
@@ -63,6 +64,8 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
  public var imageUploadAvailable:Bool=false;
  public var imagePrepare:Null<(String,Array<String>,Null<String>,Null<String>)->Null<Array<Dynamic>>>;
  public var imageHold:Null<(String,String,String,String,Array<String>)->Bool>;
+ public var workspaceId:Null<String>=null;
+ public var harnessBundle:Null<HarnessBundle>=null;
  public function supportsImageUpload():Bool return true;
  public function allowsImageAction(action:String):Bool return action == "prompt" || action == "queue" || action == "steer";
  public function hasHeldImages(id:String):Bool {
@@ -243,8 +246,17 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
    if(!FileSystem.exists(extension) || File.getContent(extension) != source) File.saveContent(extension,source);
    var args=prefix.concat(["--mode","rpc","--extension",extension]);
    if(s.record.thread != "") args=args.concat(["--session",s.record.thread]);
+   var env:Null<Map<String,String>> = null;
+   var bundle = harnessBundle;
+   if(bundle != null) {
+    var launchOpts = bundle.forChat("pi", workspaceId, s.record.id);
+    if(launchOpts.extraArgs.length > 0) args = args.concat(launchOpts.extraArgs);
+    env = launchOpts.env;
+   } else if(workspaceId != null && workspaceId != "") {
+    env = HarnessBundle.identityEnv(workspaceId, s.record.id, "agent");
+   }
    s.record.state="reconnecting";s.error=null;s.policyReady=false;AgentViewChanges.mark(s.record.id);
-   s.process=processes.start(executable,args,s.record.cwd);
+   s.process=processes.start(executable,args,s.record.cwd,env);
    var t=new PiTransport(s.process);s.transport=t;
    t.notification=function(type,v) event(s,type,v);
    request(s,"get_state",{},function(state) {
@@ -586,7 +598,7 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
   var cwd=directories.forAgent(groups(),q.group,q.directory,error->ctx.fail(error));
   if(cwd == null) return;
   var s=session({id:q.id,name:q.name,group:q.group,cwd:cwd,thread:"",state:"disconnected",turn:null,workspaceRoot:directories.root,
-   provider:"pi",permissionMode:selected,preferredModel:q.defaultModel,preferredEffort:q.defaultEffort});
+   provider:"pi",permissionMode:selected,preferredModel:q.defaultModel,preferredEffort:q.defaultEffort,parentRef:q.parentRef,notifyParent:q.notifyParent});
   try save(s) catch(_:Dynamic) {ctx.fail(Remote("storage_unavailable", "Pi reservation failed", false));return;}
   sessions.set(q.id,s);launch(s);ctx.respond(copy(s.record));
  }
@@ -614,7 +626,7 @@ class PiProvider implements AgentMessageSource implements AgentImageConsumer {
   if (q.action == "move" || q.action == "rename") {
    try {
     var error = q.action == "move"
-     ? AgentMetadata.move(s.record, q.request, q.text, groups(), function() save(s), q.order)
+     ? AgentMetadata.move(s.record, q.request, q.text, groups(), function() save(s), q.order, q.parentRef)
      : AgentMetadata.rename(s.record, q.request, q.text, function() save(s));
     if (error != null) {ctx.fail(Remote(error, "Session metadata changed or the new name or destination is invalid", false));return;}
    } catch (_:Dynamic) {

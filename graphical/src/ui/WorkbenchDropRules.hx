@@ -1,5 +1,6 @@
 package ui;
 
+import workspace.service.SessionLineage;
 import workspace.service.WorkspaceTerminalProtocol.TerminalCatalog;
 import workspace.service.WorkspaceAgentProtocol.AgentCatalog;
 import workspace.service.WorkspaceArchive;
@@ -38,11 +39,26 @@ class WorkbenchDropRules {
 					return group.parent != parent && (parent == null || GroupContextActions.canParent(id, parent, catalog.groups));
 			case WorkbenchRowKind.Terminal:
 				for (terminal in catalog.terminals) if (terminal.id == id)
-					return !WorkspaceArchive.isItemArchived(terminal.archived, terminal.group, catalog.groups) && terminal.group != into;
+					return !WorkspaceArchive.isItemArchived(terminal.archived, terminal.group, catalog.groups)
+						&& terminal.group != into && !hasLiveParent(terminal.parentRef, catalog, agents);
 			case WorkbenchRowKind.Agent:
 				if (agents != null && agents.instance == catalog.instance && agents.root == catalog.workspaceRoot)
 					for (agent in agents.records) if (agent.id == id)
-						return !WorkspaceArchive.isItemArchived(agent.archived, agent.group, catalog.groups) && agent.group != into;
+						return !WorkspaceArchive.isItemArchived(agent.archived, agent.group, catalog.groups)
+							&& agent.group != into && !hasLiveParent(agent.parentRef, catalog, agents);
+		}
+		return false;
+	}
+
+	static function hasLiveParent(parentRef:Null<String>, catalog:TerminalCatalog, agents:Null<AgentCatalog>):Bool {
+		var parsed = SessionLineage.parseRef(parentRef);
+		if (parsed == null) return false;
+		if (parsed.kind == "terminal") {
+			for (t in catalog.terminals) if (t.id == parsed.id) return true;
+			return false;
+		}
+		if (agents != null) {
+			for (a in agents.records) if (a.id == parsed.id) return true;
 		}
 		return false;
 	}

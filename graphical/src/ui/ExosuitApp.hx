@@ -1500,6 +1500,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		};
 		workbenchPanel.onTerminalArchived = terminalTabs.disposeCatalogTerminalViews;
 		workbenchPanel.onGroupArchived = workbenchActions.closeTabsForArchivedGroup;
+		workbenchPanel.onItemArchived = workbenchActions.closeTabsForArchivedItem;
 		workbenchPanel.closeTerminal = terminalTabs.closeCatalogTerminal;
 		// A switch made from a tree row leaves the keyboard on the row, whatever the context's saved focus was.
 		workbenchPanel.focusRoot = function() { host.keepFocusOnSwitch = true; application.activeContext.useWorkspace(); host.keepFocusOnSwitch = false; requestFrame(); };

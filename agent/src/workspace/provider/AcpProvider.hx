@@ -7,6 +7,7 @@ import haxeon.rpc.RpcError;
 import process.OwnedProcess;
 import process.ProcessManager;
 import workspace.provider.AcpTransport.AcpClientTransport;
+import workspace.runtime.HarnessBundle;
 import workspace.runtime.WorkspaceDirectories;
 import workspace.service.WorkspaceAgentPersistence;
 import workspace.service.WorkspaceAgentProtocol;
@@ -75,6 +76,8 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 	public var imageUploadAvailable:Bool = false;
 	public var imagePrepare:Null<(String, Array<String>, Null<String>, Null<String>) -> Null<Array<Dynamic>>>;
 	public var imageHold:Null<(String, String, String, String, Array<String>) -> Bool>;
+	public var workspaceId:Null<String> = null;
+	public var harnessBundle:Null<HarnessBundle> = null;
 	public function supportsImageUpload():Bool return spec.supportsImages;
 	public function allowsImageAction(action:String):Bool return spec.supportsImages && action == "prompt";
 
@@ -165,10 +168,15 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 		ctx.fail(Remote("unsupported_operation", "Load models from an attached session", false));
 	}
 
-	function spawnProcess(args:Array<String>, cwd:String):OwnedProcess {
+	function spawnProcess(args:Array<String>, cwd:String, ?extraEnv:Map<String, String>):OwnedProcess {
+		var env:Null<Map<String, String>> = spec.env == null ? null : spec.env.copy();
+		if (extraEnv != null) {
+			if (env == null) env = new Map<String, String>();
+			for (k => v in extraEnv) env.set(k, v);
+		}
 		return ProcessManager.isWindowsBatch(executable)
-			? processes.startBatch(executable, args, cwd, spec.env)
-			: processes.start(executable, args, cwd, spec.env);
+			? processes.startBatch(executable, args, cwd, env)
+			: processes.start(executable, args, cwd, env);
 	}
 
 	public function discover(q:AgentDiscoveryQuery, ctx:RpcContext<AgentDiscovery>):Void {
@@ -559,11 +567,20 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 		AgentViewChanges.mark(s.record.id);
 		try {
 			var args = prefix.concat(spec.args);
+			var extraEnv:Null<Map<String, String>> = null;
+			var bundle = harnessBundle;
+			if (bundle != null) {
+				var launchOpts = bundle.forChat(spec.kind, workspaceId, s.record.id);
+				if (launchOpts.extraArgs.length > 0) args = args.concat(launchOpts.extraArgs);
+				extraEnv = launchOpts.env;
+			} else if (workspaceId != null && workspaceId != "") {
+				extraEnv = HarnessBundle.identityEnv(workspaceId, s.record.id, "agent");
+			}
 			var t:AcpClientTransport;
 			if (transportFactory != null) {
 				t = transportFactory(executable, args, s.record.cwd);
 			} else {
-				s.process = spawnProcess(args, s.record.cwd);
+				s.process = spawnProcess(args, s.record.cwd, extraEnv);
 				t = new AcpTransport(s.process, spec.displayName, spec.requestTimeoutMs);
 			}
 			s.transport = t;
@@ -602,7 +619,13 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 	}
 
 	function openSession(s:AcpSession, t:AcpClientTransport, method:String, fallbackToLoad:Bool):Void {
-		var params:Dynamic = {cwd: s.record.cwd, mcpServers: []};
+		var mcpServers:Array<workspace.runtime.HarnessBundle.McpServerConfig> = [];
+		var bundle = harnessBundle;
+		if (bundle != null) {
+			var launchOpts = bundle.forChat(spec.kind, workspaceId, s.record.id);
+			if (launchOpts.mcpServers != null) mcpServers = launchOpts.mcpServers;
+		}
+		var params:Dynamic = {cwd: s.record.cwd, mcpServers: mcpServers};
 		if (method != "session/new") Reflect.setField(params, "sessionId", s.record.thread);
 		var isLoad = method == "session/load";
 		if (isLoad) {
@@ -1168,7 +1191,9 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 			nameMetadata: {source: "native", nativeName: null},
 			permissionMode: selectedMode,
 			preferredModel: q.defaultModel,
-			preferredEffort: q.defaultEffort
+			preferredEffort: q.defaultEffort,
+			parentRef: q.parentRef,
+			notifyParent: q.notifyParent
 		});
 		try save(s) catch (_:Dynamic) {
 			ctx.fail(Remote("storage_unavailable", spec.displayName + " reservation failed", false));
@@ -1215,7 +1240,7 @@ class AcpProvider implements AgentMessageSource implements AgentRequestCounts im
 		if (q.action == "move" || q.action == "rename") {
 			try {
 				var err = q.action == "move"
-					? AgentMetadata.move(s.record, q.request, q.text, groups(), function() save(s), q.order)
+					? AgentMetadata.move(s.record, q.request, q.text, groups(), function() save(s), q.order, q.parentRef)
 					: AgentMetadata.rename(s.record, q.request, q.text, function() save(s));
 				if (err != null) {
 					error(err, "Session metadata changed or the new name or destination is invalid");

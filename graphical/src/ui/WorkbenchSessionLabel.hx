@@ -16,8 +16,9 @@ import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.text.MiddleEllipsisText;
 import haxeon.ui.widgets.text.Text;
+import ui.WorkbenchRows.RowRollup;
 
-/** Fixed-height session row: the name gets remaining space; status keeps its own 24px ActivityIndicator slot. */
+/** Fixed-height session row: the name gets remaining space; status and optional child rollup keep compact slots. */
 class WorkbenchSessionLabel implements View {
 	public static inline final ROW_HEIGHT:Float = 30;
 	final name:String;
@@ -27,8 +28,9 @@ class WorkbenchSessionLabel implements View {
 	final activity:Null<String>;
 	final isTerminal:Bool;
 	final indicatorKey:Null<String>;
+	final rollup:Null<RowRollup>;
 
-	public function new(name:String, state:String, status:String, archived:Bool = false, ?activity:Null<String>, isTerminal:Bool = false, ?indicatorKey:String) {
+	public function new(name:String, state:String, status:String, archived:Bool = false, ?activity:Null<String>, isTerminal:Bool = false, ?indicatorKey:String, ?rollup:RowRollup) {
 		this.name = name;
 		this.state = state;
 		this.status = status;
@@ -36,6 +38,7 @@ class WorkbenchSessionLabel implements View {
 		this.activity = activity;
 		this.isTerminal = isTerminal;
 		this.indicatorKey = indicatorKey;
+		this.rollup = rollup;
 	}
 
 	public function body(context:BuildContext):ViewRoot {
@@ -53,6 +56,21 @@ class WorkbenchSessionLabel implements View {
 		var nameView:View = archived ? new MutedSessionText("session-name", name, false, ExosuitPalette.WORKBENCH_TEXT_SIZE)
 			: new MiddleEllipsisText("session-name", name, false, TextStyleOverride.text(ExosuitPalette.WORKBENCH_TEXT_SIZE));
 		var children:Array<KeyedView> = [new KeyedView("name", nameView)];
+		var description = name + " · " + (archived ? "archived" : status);
+		if (rollup != null && rollup.childCount > 0) {
+			var badgeText = !archived && rollup.runningChildren > 0
+				? rollup.runningChildren + "/" + rollup.childCount
+				: Std.string(rollup.childCount);
+			if (!archived && rollup.attentionChildren > 0) badgeText += "!";
+			var badgeColor = archived ? context.theme.tokens.textSecondary
+				: rollup.attentionChildren > 0 ? context.theme.tokens.warning
+				: rollup.runningChildren > 0 ? context.theme.tokens.accent
+				: context.theme.tokens.textSecondary;
+			children.push(new KeyedView("rollup", new RollupBadge(badgeText, badgeColor)));
+			description += " · " + rollup.childCount + (rollup.childCount == 1 ? " child" : " children");
+			if (!archived && rollup.runningChildren > 0) description += " (" + rollup.runningChildren + " running)";
+			if (!archived && rollup.attentionChildren > 0) description += " (" + rollup.attentionChildren + " attention)";
+		}
 		if (archived) {
 			children.push(new KeyedView("archived", new MutedSessionText("session-archived", "archived", true, 12)));
 			children.push(new KeyedView("status", new Row("session-status-slot", [
@@ -68,7 +86,6 @@ class WorkbenchSessionLabel implements View {
 			], statusStyle)));
 		}
 		var row = new Row("workbench-session-label", children, style);
-		var description = name + " · " + (archived ? "archived" : status);
 		var tooltip = new TabTooltip("session-details", row, new Text(description),
 			function() return new Rect(0, 0, context.viewportWidth, context.viewportHeight), fillAnchor: true,
 			requirePointerMovement: true);
@@ -89,6 +106,19 @@ private class MutedSessionText implements View {
 	public function body(context:BuildContext):ViewRoot {
 		var node = new MiddleEllipsisText(key, value, shrink, TextStyleOverride.text(size)).makeNode(context);
 		node.layout.textColor = context.theme.tokens.textSecondary;
+		return node;
+	}
+}
+
+private class RollupBadge implements View {
+	final value:String;
+	final color:haxeon.ui.Color;
+	public function new(value:String, color:haxeon.ui.Color) {
+		this.value = value; this.color = color;
+	}
+	public function body(context:BuildContext):ViewRoot {
+		var node = new Text(value, null, null, TextStyleOverride.text(ExosuitPalette.WORKBENCH_TEXT_SIZE - 1)).makeNode(context);
+		node.layout.textColor = color;
 		return node;
 	}
 }

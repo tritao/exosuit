@@ -19,15 +19,18 @@ class AgentMetadata {
  }
  /** Moves to `target`, and with `order` places it there; `order` alone re-orders within the current group. */
  public static function move(record:AgentRecord, expected:Null<String>, target:String,
-   groups:Array<WorkspaceGroup>, save:Void->Void, ?order:Int):Null<String> {
+   groups:Array<WorkspaceGroup>, save:Void->Void, ?order:Int, ?parentRef:String):Null<String> {
   if (expected != record.group) return "conflict";
   if (!workspace.service.WorkspaceProtocol.knownGroup(target, groups)) return "unknown_group";
   if (!workspace.service.WorkspaceProtocol.validOrder(order)) return "invalid_order";
-  if (record.group == target && (order == null || record.order == order)) return null;
-  var previous = record.group, previousOrder = record.order;
+  if (!workspace.service.SessionLineage.validPatch(parentRef)) return "invalid_parent";
+  var nextParent = workspace.service.SessionLineage.applyPatch(record.parentRef, parentRef);
+  if (record.group == target && (order == null || record.order == order) && nextParent == record.parentRef) return null;
+  var previous = record.group, previousOrder = record.order, previousParent = record.parentRef;
   record.group = target;
   if (order != null) record.order = order;
-  try save() catch (error:Dynamic) {record.group = previous; record.order = previousOrder; throw error;}
+  record.parentRef = nextParent;
+  try save() catch (error:Dynamic) {record.group = previous; record.order = previousOrder; record.parentRef = previousParent; throw error;}
   return null;
  }
  /** Sets or clears the explicit archived flag on a session record. */

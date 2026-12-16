@@ -33,6 +33,8 @@ class ExosuitCtl {
 		"  watch [EVENT...]             print events as JSON lines until interrupted (all of them when none is named)",
 		"  devices                      remote access: paired and pending devices, as JSON",
 		"  approve --code NNNNNN [DEVICE] [WORKSPACE...]  approve the one pending device that shows this code (spaces are ignored: --code 760823 or --code \"760 823\"), granting the workspaces",
+		"  dispatch spawn|send|read|list|wait|watch|approve|stop ...  orchestrate child agent sessions & terminals directly via exohost",
+		"  mcp                          run the exosuit-dispatch JSON-RPC 2.0 MCP stdio server",
 		"options: --instance ID, --new-window, --line N, --column N, --timeout N[s|ms] (default 5 s), --output text|json",
 		"exit codes: 0 ok, 2 usage, 3 no such window, 4 connection or timeout, 5 the window refused, 6 protocol, 7 internal"
 	].join("\n");
@@ -44,6 +46,11 @@ class ExosuitCtl {
 	static var instance:Null<String> = null;
 
 	public static function run(arguments:Array<String>):Int {
+		// Dispatch and MCP commands have their own option sets; route before global flag parsing.
+		if (arguments.length > 0 && arguments[0] == "mcp")
+			return ExosuitMcpServer.run();
+		if (arguments.length > 0 && arguments[0] == "dispatch")
+			return runDispatch(arguments.slice(1));
 		var words:Array<String> = [];
 		var line:Null<Int> = null, column:Null<Int> = null, newWindow = false, mode = "prompt", code:Null<String> = null;
 		var index = 0;
@@ -291,15 +298,15 @@ class ExosuitCtl {
 	}
 
 	/** `watch`: subscribes and prints every event as one JSON line until exohost closes the connection. */
-	static function watch(names:Array<String>):Int {
+	static function watch(names:Array<String>, ?filterWorkspace:String, ?filterParent:String):Int {
 		var runtime = Runtime.start();
 		var hub = new NativeRpcHub(runtime.events, 4, 4, ExohostLink.MAX_MESSAGE_BYTES);
-		var transport:Null<NativeRpcTransport> = null;
+		var transport:Null<haxeon.rpc.MessageTransport> = null;
 		var failed = false;
 		hub.connect(NativeRpcHub.local(ExohostPaths.endpoint()), function(result) {
 			switch result {
 				case Ok(opened):
-					transport = cast opened;
+					transport = opened;
 				default:
 					failed = true;
 			}
@@ -333,7 +340,11 @@ class ExosuitCtl {
 					subscribed = true;
 					continue;
 				}
-				Sys.stdout().writeString(received.toString() + "\n");
+				var line = received.toString();
+				if ((filterWorkspace != null && filterWorkspace != "") || (filterParent != null && filterParent != "")) {
+					if (!matchesDispatchFilter(line, filterWorkspace, filterParent)) continue;
+				}
+				Sys.stdout().writeString(line + "\n");
 				Sys.stdout().flush();
 			}
 		}
@@ -346,8 +357,216 @@ class ExosuitCtl {
 		return 0;
 	}
 
+	public static function matchesDispatchFilter(line:String, filterWorkspace:Null<String>, filterParent:Null<String>):Bool {
+		var hasFilter = (filterWorkspace != null && filterWorkspace != "") || (filterParent != null && filterParent != "");
+		try {
+			var parsed:Dynamic = Json.parse(line);
+			var payload:Dynamic = Reflect.field(parsed, "data");
+			if (payload == null || !Reflect.isObject(payload)) return !hasFilter;
+			if (filterWorkspace != null && filterWorkspace != "") {
+				var ws = exohost.ExohostRecord.ExohostRecords.stringField(payload, "workspace");
+				if (ws != filterWorkspace) return false;
+			}
+			if (filterParent != null && filterParent != "") {
+				var p = exohost.ExohostRecord.ExohostRecords.stringField(payload, "parentRef");
+				var ref = exohost.ExohostRecord.ExohostRecords.stringField(payload, "ref");
+				if (p != filterParent && ref != filterParent) return false;
+			}
+			return true;
+		} catch (_:Dynamic) {
+			return !hasFilter;
+		}
+	}
+
+	static function arrayItems(value:Dynamic):Array<Dynamic> {
+		var raw:Dynamic = value == null ? null : Reflect.field(value, "items");
+		if (raw != null && Std.isOfType(raw, Array)) {
+			var typed:Array<Dynamic> = raw;
+			return typed;
+		}
+		return [];
+	}
+
 	static function print(text:String):Void
 		Sys.stdout().writeString(text + "\n");
+
+	static final DISPATCH_USAGE:String = [
+		"usage: exosuitctl dispatch <subcommand> [options]",
+		"  spawn [--workspace ID] [--parent REF] [--mode chat|terminal] [--provider NAME] [--prompt TEXT] [--cwd PATH] [--model ID] [--effort LEVEL] [--permissions TIER] [--name NAME] [--notify-parent]",
+		"  send [--workspace ID] [--mode prompt|steer|queue|input] [--no-submit] <target> <text...>",
+		"  read [--workspace ID] [--limit N] [--after CURSOR] [--no-scrollback] <target>",
+		"  list [--workspace ID] [--parent REF] [--recursive]",
+		"  wait [--workspace ID] [--parent REF] [--target REF]... [--until STATE[,STATE...]] [--since SEQ] [--idle-after MS] [--timeout N[s|ms]]",
+		"  watch [--workspace ID] [--parent REF]",
+		"  approve [--workspace ID] [--request ID] [--decision approve|deny|answer] [--text TEXT] <target>",
+		"  stop [--workspace ID] [--no-cascade] [--delete] <target>",
+		"  common: --json, --timeout N[s|ms] (defaults --workspace/--parent from EXOSUIT_WORKSPACE_ID / EXOSUIT_SESSION_ID / EXOSUIT_TERMINAL_ID)"
+	].join("\n");
+
+	static function runDispatch(arguments:Array<String>):Int {
+		json = false;
+		timeout = 30.0;
+		instance = null;
+		try {
+			if (arguments.length == 0 || arguments[0] == "-h" || arguments[0] == "--help" || arguments[0] == "help") {
+				print(DISPATCH_USAGE);
+				return 0;
+			}
+			var sub = arguments[0];
+			var rest = arguments.slice(1);
+			var workspace:Null<String> = ExosuitMcpServer.envWorkspace();
+			var parent:Null<String> = ExosuitMcpServer.envParent();
+			var mode:Null<String> = null, provider:Null<String> = null, prompt:Null<String> = null;
+			var cwd:Null<String> = null, model:Null<String> = null, effort:Null<String> = null;
+			var permissions:Null<String> = null, name:Null<String> = null, after:Null<String> = null;
+			var requestId:Null<String> = null, decision = "approve", answerText:Null<String> = null;
+			var limit:Null<Int> = null, since:Null<Int> = null, idleAfterMs:Null<Int> = null;
+			var recursive = false, notifyParent = false, noSubmit = false, noScrollback = false, noCascade = false, deleteFlag = false;
+			var targets:Array<String> = [];
+			var until:Array<String> = [];
+			var positional:Array<String> = [];
+			var i = 0;
+			while (i < rest.length) {
+				var arg = rest[i++];
+				function nextVal():String {
+					if (i >= rest.length) throw new Usage(arg + " needs a value");
+					return rest[i++];
+				}
+				switch arg {
+					case "--workspace": workspace = nextVal();
+					case "--parent": parent = nextVal();
+					case "--mode": mode = nextVal();
+					case "--provider": provider = nextVal();
+					case "--prompt": prompt = nextVal();
+					case "--cwd": cwd = nextVal();
+					case "--model": model = nextVal();
+					case "--effort": effort = nextVal();
+					case "--permissions": permissions = nextVal();
+					case "--name": name = nextVal();
+					case "--after": after = nextVal();
+					case "--request": requestId = nextVal();
+					case "--decision": decision = nextVal();
+					case "--text": answerText = nextVal();
+					case "--limit": limit = number(nextVal());
+					case "--since": since = number(nextVal());
+					case "--idle-after": idleAfterMs = number(nextVal());
+					case "--target": targets.push(nextVal());
+					case "--until":
+						for (part in nextVal().split(",")) {
+							var trimmed = StringTools.trim(part);
+							if (trimmed != "") until.push(trimmed);
+						}
+					case "--timeout": timeout = seconds(nextVal());
+					case "--recursive": recursive = true;
+					case "--notify-parent": notifyParent = true;
+					case "--no-submit": noSubmit = true;
+					case "--no-scrollback": noScrollback = true;
+					case "--no-cascade": noCascade = true;
+					case "--delete": deleteFlag = true;
+					case "--json": json = true;
+					case "--output":
+						var output = nextVal();
+						if (output != "text" && output != "json") throw new Usage("--output is text or json");
+						json = output == "json";
+					case "-h" | "--help":
+						print(DISPATCH_USAGE);
+						return 0;
+					default:
+						positional.push(arg);
+				}
+			}
+
+			var params:Dynamic = {};
+			if (workspace != null && workspace != "") Reflect.setField(params, "workspace", workspace);
+
+			switch sub {
+				case "spawn":
+					if (parent != null && parent != "") Reflect.setField(params, "parent", parent);
+					if (mode != null) Reflect.setField(params, "mode", mode);
+					if (provider != null) Reflect.setField(params, "provider", provider);
+					if (prompt == null && positional.length > 0) prompt = positional.join(" ");
+					if (prompt != null) Reflect.setField(params, "prompt", prompt);
+					if (cwd != null) Reflect.setField(params, "cwd", FileSystem.absolutePath(cwd));
+					if (model != null) Reflect.setField(params, "model", model);
+					if (effort != null) Reflect.setField(params, "effort", effort);
+					if (permissions != null) Reflect.setField(params, "permissions", permissions);
+					if (name != null) Reflect.setField(params, "name", name);
+					if (notifyParent) Reflect.setField(params, "notifyParent", true);
+					report(call("exosuit.dispatch.spawn", params, null));
+				case "send":
+					if (positional.length < 2) throw new Usage("dispatch send <target> <text...>");
+					Reflect.setField(params, "target", positional[0]);
+					Reflect.setField(params, "text", positional.slice(1).join(" "));
+					if (mode != null) Reflect.setField(params, "mode", mode);
+					if (noSubmit) Reflect.setField(params, "submit", false);
+					report(call("exosuit.dispatch.send", params, null));
+				case "read":
+					if (positional.length != 1) throw new Usage("dispatch read <target>");
+					Reflect.setField(params, "target", positional[0]);
+					if (limit != null) Reflect.setField(params, "limit", limit);
+					if (after != null) Reflect.setField(params, "after", after);
+					if (noScrollback) Reflect.setField(params, "includeScrollback", false);
+					var result = call("exosuit.dispatch.read", params, null);
+					if (json) print(Json.stringify(result));
+					else if (Reflect.field(result, "mode") == "terminal") print(Std.string(Reflect.field(result, "text")));
+					else {
+						var items = arrayItems(result);
+						for (it in items) print("[" + Reflect.field(it, "kind") + "] " + Reflect.field(it, "text"));
+					}
+				case "list":
+					if (parent != null && parent != "")
+						Reflect.setField(params, "parent", parent);
+					if (recursive) Reflect.setField(params, "recursive", true);
+					var result = call("exosuit.dispatch.list", params, null);
+					if (json) print(Json.stringify(result));
+					else {
+						var items = arrayItems(result);
+						if (items.length == 0) print("no sessions");
+						else for (it in items)
+							print(Reflect.field(it, "ref") + "  " + Reflect.field(it, "mode") + "  " + Reflect.field(it, "provider") + "  "
+								+ Reflect.field(it, "state") + "  " + (Reflect.field(it, "parentRef") == null ? "-" : Reflect.field(it, "parentRef"))
+								+ "  " + Reflect.field(it, "name"));
+					}
+				case "wait":
+					if (parent != null && parent != "") Reflect.setField(params, "parent", parent);
+					for (p in positional) targets.push(p);
+					if (targets.length > 0) Reflect.setField(params, "targets", targets);
+					if (until.length > 0) Reflect.setField(params, "until", until);
+					if (since != null) Reflect.setField(params, "since", since);
+					if (idleAfterMs != null) Reflect.setField(params, "idleAfterMs", idleAfterMs);
+					Reflect.setField(params, "timeoutMs", Std.int(timeout * 1000));
+					timeout = timeout + 5.0;
+					report(call("exosuit.dispatch.wait", params, null));
+				case "watch":
+					return watch(["exosuit.dispatch.event"], workspace, parent);
+				case "approve":
+					if (positional.length != 1) throw new Usage("dispatch approve <target>");
+					Reflect.setField(params, "target", positional[0]);
+					if (requestId != null) Reflect.setField(params, "requestId", requestId);
+					Reflect.setField(params, "decision", decision);
+					if (answerText != null) Reflect.setField(params, "text", answerText);
+					report(call("exosuit.dispatch.approve", params, null));
+				case "stop":
+					if (positional.length != 1) throw new Usage("dispatch stop <target>");
+					Reflect.setField(params, "target", positional[0]);
+					if (noCascade) Reflect.setField(params, "cascade", false);
+					if (deleteFlag) Reflect.setField(params, "delete", true);
+					report(call("exosuit.dispatch.stop", params, null));
+				default:
+					throw new Usage("unknown dispatch subcommand " + sub);
+			}
+			return 0;
+		} catch (usage:Usage) {
+			Sys.stderr().writeString("exosuitctl dispatch: " + usage.message + "\n" + DISPATCH_USAGE + "\n");
+			return 2;
+		} catch (failure:Failed) {
+			if (json)
+				print(Json.stringify({error: failure.error.json()}));
+			else
+				Sys.stderr().writeString("exosuitctl dispatch: " + failure.error.code + ": " + failure.error.message + "\n");
+			return failure.exit;
+		}
+	}
 }
 
 private class Usage {

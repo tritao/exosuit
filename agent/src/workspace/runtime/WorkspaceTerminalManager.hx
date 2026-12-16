@@ -3,6 +3,7 @@ package workspace.runtime;
 import haxe.Int64;
 import haxe.io.Bytes;
 import haxeon.rpc.*;
+import workspace.service.SessionLineage;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.service.TerminalReplayLog;
 import workspace.service.TerminalSnapshotPages;
@@ -122,6 +123,17 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
   /** The first look at lost terminals waits a while: the constructor just adopted what runs. */
   var nextAdoptCheck:Float = Sys.time() + ADOPT_RETRY_SECONDS;
   var adoptChecksLeft:Int = ADOPT_RETRIES;
+  /** Optional callback fired when a terminal is terminated or forgotten (for cascade-stopping descendants). */
+  public var onTerminalClosed:Null<String -> Void> = null;
+  /** Optional callback fired when a terminal is archived (for cascade-archiving descendants while preserving lineage). */
+  public var onTerminalArchived:Null<String -> Void> = null;
+  /** Optional predicate checking whether a terminal's `parentRef` ancestor chain is archived. */
+  public var isParentArchived:Null<String -> Bool> = null;
+  /** Optional callback fired when a terminal with `notifyParent == true` exits or fails: `(parentRef, childRef, name, state, exitCode)`. */
+  public var onTerminalNotifyParent:Null<(String, String, String, String, Int) -> Void> = null;
+  /** Workspace id & per-launch harness bundle for `exosuit-dispatch` identity and skill injection. */
+  public var workspaceId:Null<String> = null;
+  public var harnessBundle:Null<HarnessBundle> = null;
 
   public function new(
     workspace:String,
@@ -213,7 +225,8 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
   }
 
   function isArchived(record:TerminalRecord, ?groupList:Array<WorkspaceGroup>):Bool
-    return WorkspaceArchive.isItemArchived(record.archived, record.group, groupList == null ? groups() : groupList);
+    return WorkspaceArchive.isItemArchived(record.archived, record.group, groupList == null ? groups() : groupList)
+      || (isParentArchived != null && record.parentRef != null && isParentArchived(record.parentRef));
 
   /** Stops any live host/backend for an archived terminal while preserving its metadata, screen.bin and agent identity. */
   function stopArchivedRuntime(id:String, reason:String):Void {
@@ -239,7 +252,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     if (!attached && hosts.hostRuns(id)) hosts.end(id, reason);
   }
 
-  /** Stops all running or lost terminals that are effectively archived under `groupList` (called when groups change). */
+  /** Stops all running or lost terminals that are effectively archived under `groupList` (including via parentRef), preserving explicit child archive flags. */
   public function enforceArchived(?groupList:Array<WorkspaceGroup>):Void {
     var currentGroups = groupList == null ? groups() : groupList;
     var changed = false;
@@ -267,9 +280,21 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     if (theme != null && t.state == "running" && t.backend != null) t.backend.theme(theme.foreground, theme.background);
   }
   static function validAgentProvider(provider:Null<String>):Bool return provider == null || ["codex", "claude", "pi", "antigravity", "opencode"].indexOf(provider) >= 0;
-  static function profile(record:TerminalRecord, launch:Null<AgentTerminalLaunch>):TerminalProfile return record.agentProvider == null
-    ? TerminalProfile.shell(record.cwd)
-    : TerminalProfile.agent(record.agentProvider, record.cwd, launch == null ? null : launch.arguments);
+  function profile(record:TerminalRecord, launch:Null<AgentTerminalLaunch>, ?permissionMode:String):TerminalProfile {
+    var env:Null<Map<String, String>> = null;
+    var extra:Array<String> = launch == null ? [] : launch.arguments.copy();
+    var bundle = harnessBundle;
+    if (bundle != null) {
+      var injected = bundle.forTerminal(record.agentProvider, workspaceId, record.id, permissionMode);
+      env = injected.env;
+      if (injected.extraArgs.length > 0) extra = extra.concat(injected.extraArgs);
+    } else if (workspaceId != null && workspaceId != "") {
+      env = HarnessBundle.identityEnv(workspaceId, record.id, "terminal");
+    }
+    return record.agentProvider == null
+      ? TerminalProfile.shell(record.cwd, env)
+      : TerminalProfile.agent(record.agentProvider, record.cwd, extra, env);
+  }
   /** How a provider terminal starts (which conversation it resumes); null for a shell. Records the choice in `record`. */
   function agentLaunch(record:TerminalRecord, restart:Bool):Null<AgentTerminalLaunch> {
     if (record.agentProvider == null) return null;
@@ -278,9 +303,9 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     return launch;
   }
   /** Starts the terminal's program in a host of its own; `prelude` is what its screen shows before the program starts. */
-  function spawnBackend(record:TerminalRecord, columns:Int, rows:Int, agent:Null<AgentTerminalLaunch>, ?prelude:Bytes):HostedPtyBackend
-    return hosts.spawn(record.id, profile(record, agent), columns, rows, record.name, prelude);
-  function validRecord(r:TerminalRecord):Bool return r != null && validAgentProvider(r.agentProvider) && r.id != null && r.id.length > 0
+  function spawnBackend(record:TerminalRecord, columns:Int, rows:Int, agent:Null<AgentTerminalLaunch>, ?prelude:Bytes, ?permissionMode:String):HostedPtyBackend
+    return hosts.spawn(record.id, profile(record, agent, permissionMode), columns, rows, record.name, prelude);
+  function validRecord(r:TerminalRecord):Bool return r != null && validAgentProvider(r.agentProvider) && SessionLineage.validRef(r.parentRef) && r.id != null && r.id.length > 0
     && r.id.length <= 128 && validName(r.name) && knownGroup(r.group) && WorkspaceProtocol.validOrder(r.order) && r.cwd != null && r.cwd.length > 0 && r.cwd.length <= 1024 && r.instance != null
     && r.instance.length > 0 && r.instance.length <= 128 && r.revision > 0 && r.revision < Int64.make(
       0x7fffffff,
@@ -343,7 +368,10 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     order: r.order,
     agentSession: r.agentSession,
     archived: WorkspaceProtocol.archivedFlag(r.archived),
-    activity: liveActivity(r.id, r.state)
+    parentRef: r.parentRef,
+    activity: liveActivity(r.id, r.state),
+    notifyParent: r.notifyParent,
+    permissionMode: r.permissionMode
   };
   function archivedError(id:String):Null<RpcError> {
     var record = catalog.get(id);
@@ -482,6 +510,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     agentProvider: record == null ? null : record.agentProvider,
     controlled: owner != null,
     archived: record == null ? null : WorkspaceProtocol.archivedFlag(record.archived),
+    parentRef: record == null ? null : record.parentRef,
     activity: t.state == "running" ? t.activity : null
     };
   }
@@ -628,7 +657,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         c.fail(error("unauthorized"));
         return;
       }
-      if (!valid(r.workspace, r.instance, r.id) || !validName(r.name) || !knownGroup(r.group) || !WorkspaceProtocol.validOrder(r.order)) {
+      if (!valid(r.workspace, r.instance, r.id) || !validName(r.name) || !knownGroup(r.group) || !WorkspaceProtocol.validOrder(r.order) || !SessionLineage.validPatch(r.parentRef)) {
         c.fail(error("invalid_request"));
         return;
       }
@@ -641,11 +670,18 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         c.fail(error("stale_revision"));
         return;
       }
+      var nextParentRef = SessionLineage.applyPatch(old.parentRef, r.parentRef);
+      if (r.archived == false && isParentArchived != null && nextParentRef != null && isParentArchived(nextParentRef)) {
+        c.fail(Remote(WorkspaceErrorCodes.PARENT_ARCHIVED, "Parent session is archived; unarchive it first", false));
+        return;
+      }
+      var wasArchived = isArchived(old);
       var updated = copy(old);
       updated.name = StringTools.trim(r.name);
       updated.group = r.group;
       if (r.order != null) updated.order = r.order;
       if (r.archived != null) updated.archived = WorkspaceProtocol.archivedFlag(r.archived);
+      updated.parentRef = nextParentRef;
       var nowArchived = isArchived(updated);
       if (nowArchived && updated.state != "exited") {
         updated.state = "exited";
@@ -661,6 +697,12 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       if (nowArchived) {
         try stopArchivedRuntime(updated.id, "the terminal was archived")
         catch (e:Dynamic) ServiceLog.note('terminal archive teardown failed for ${updated.id}: ' + Std.string(e));
+        if (r.archived == true && old.archived != true && onTerminalArchived != null)
+          try onTerminalArchived(updated.id)
+          catch (e:Dynamic) ServiceLog.note('terminal cascade-archive callback failed for ${updated.id}: ' + Std.string(e));
+        else if (!wasArchived && onTerminalClosed != null)
+          try onTerminalClosed(updated.id)
+          catch (e:Dynamic) ServiceLog.note('terminal cascade-stop callback failed for ${updated.id}: ' + Std.string(e));
       }
       notifyChanges();
       c.respond(copy(updated));
@@ -722,6 +764,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       }
       clearController(r.id);
       notifyChanges();
+      if (onTerminalClosed != null) try onTerminalClosed(r.id) catch (e:Dynamic) ServiceLog.note('terminal cascade-stop callback failed for ${r.id}: ' + Std.string(e));
       c.respond({workspace: r.workspace, instance: r.instance, id: r.id}
       );
     }
@@ -750,7 +793,8 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         return;
       }
       if ((r.group != null || r.directory != null) && capabilities.indexOf(WorkspaceProtocol.TREE) < 0) { c.fail(error("unsupported")); return; }
-      if (!valid(r.workspace, r.instance, r.id) || !size(r.columns, r.rows) || !validTheme(r.theme) || !validAgentProvider(r.agentProvider)) {
+      if (!valid(r.workspace, r.instance, r.id) || !size(r.columns, r.rows) || !validTheme(r.theme) || !validAgentProvider(r.agentProvider)
+          || !SessionLineage.validRef(r.parentRef) || (r.name != null && !validName(r.name))) {
         c.fail(error("invalid_request"));
         return;
       }
@@ -798,12 +842,16 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
             c.fail(Remote(WorkspaceErrorCodes.GROUP_ARCHIVED, GROUP_ARCHIVED_MESSAGE, false));
             return;
           }
+          if (r.parentRef != null && isParentArchived != null && isParentArchived(r.parentRef)) {
+            c.fail(Remote(WorkspaceErrorCodes.PARENT_ARCHIVED, "Parent session is archived; unarchive it first", false));
+            return;
+          }
           // The explicit directory, else the group's or nearest ancestor's folder, else the root (ADR 0006).
           var chosen = new WorkspaceDirectories(root).forSession(groupList, selectedGroup, r.directory);
           if (chosen.path == null) { c.fail(Remote("invalid_directory", chosen.error, false)); return; }
           record = {
             id: r.id,
-            name: r.agentProvider == null ? nextTerminalName() : (switch (r.agentProvider) {
+            name: r.name != null ? StringTools.trim(r.name) : r.agentProvider == null ? nextTerminalName() : (switch (r.agentProvider) {
               case "claude": "Claude Code";
               case "codex": "Codex";
               case "antigravity": "Antigravity";
@@ -819,7 +867,10 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
             available : false,
             revision : 1,
             agentProvider: r.agentProvider,
-            order: nextOrder(selectedGroup, groupList)
+            order: nextOrder(selectedGroup, groupList),
+            parentRef: r.parentRef,
+            notifyParent: r.notifyParent,
+            permissionMode: r.permissionMode
           };
         }
         var agent:Null<AgentTerminalLaunch> = null;
@@ -833,7 +884,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         }
         var created:RuntimeTerminal;
         try {
-          created = new RuntimeTerminal(r.id, record.cwd, spawnBackend(record, r.columns, r.rows, agent), r.columns, r.rows, journalBytes, handleTerminalEvent);
+          created = new RuntimeTerminal(r.id, record.cwd, spawnBackend(record, r.columns, r.rows, agent, null, record.permissionMode), r.columns, r.rows, journalBytes, handleTerminalEvent);
         } catch (cause:Dynamic) {
           ServiceLog.note('terminal host could not start for ${r.id}: ${Std.string(cause)}');
           var failed = copy(record);
@@ -863,7 +914,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       var openKey = clientKey(scope, r.clientKey);
       if (openKey != null) connectionClientKey = openKey;
       var previousOwner = controller(r.id);
-      if (control && t.state == "running" && (previousOwner == null || previousOwner == connection || sameClient(r.id, openKey))) { setController(r.id, connection, openKey); inputSequence.remove(r.id); }
+      if (r.noControl != true && control && t.state == "running" && (previousOwner == null || previousOwner == connection || sameClient(r.id, openKey))) { setController(r.id, connection, openKey); inputSequence.remove(r.id); }
       var openingTheme:Null<TerminalTheme> = r.theme;
       if (openingTheme != null && controller(r.id) == connection)
         applyTheme(t, openingTheme);
@@ -975,19 +1026,21 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         c.fail(error("terminal_not_running"));
         return;
       }
-      if (controller(r.id) != connection) {
-        c.fail(error("terminal_controlled"));
-        return;
+      if (r.dispatch != true) {
+        if (controller(r.id) != connection) {
+          c.fail(error("terminal_controlled"));
+          return;
+        }
+        var previous = inputSequence.get(r.id);
+        // Numbering starts again whenever control is given (setController): a client numbers its input per view, and a
+        // new view, a reconnect or a restarted terminal starts its own count. After the first input, each must follow on.
+        if (previous != null && r.sequence != previous + 1) {
+          c.fail(error("input_sequence"));
+          return;
+        }
+        // Reserve before writing: an exception can have delivered a prefix. Never repeat input.
+        inputSequence.set(r.id, r.sequence);
       }
-      var previous = inputSequence.get(r.id);
-      // Numbering starts again whenever control is given (setController): a client numbers its input per view, and a
-      // new view, a reconnect or a restarted terminal starts its own count. After the first input, each must follow on.
-      if (previous != null && r.sequence != previous + 1) {
-        c.fail(error("input_sequence"));
-        return;
-      }
-      // Reserve before writing: an exception can have delivered a prefix. Never repeat input.
-      inputSequence.set(r.id, r.sequence);
       try {
         t.backend.write(r.data);
         if (t.activity == "attention") {
@@ -1052,7 +1105,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         return;
       }
       var owner = controller(r.id);
-      if (owner != null && owner != connection) {
+      if (r.dispatch != true && owner != null && owner != connection) {
         c.fail(error("terminal_controlled"));
         return;
       }
@@ -1060,6 +1113,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         ServiceLog.note('terminal asked to end by a client: ${r.id}');
         t.backend.kill();
       }
+      if (onTerminalClosed != null) try onTerminalClosed(r.id) catch (e:Dynamic) ServiceLog.note('terminal cascade-stop callback failed for ${r.id}: ' + Std.string(e));
       c.respond(info(t, connection));
     }
     );
@@ -1098,7 +1152,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         starting.instance = instance; starting.state = "starting"; starting.exitCode = 0; starting.revision += 1;
         save(starting);
         if (t.backend != null) t.backend.close();
-        t.backend = spawnBackend(starting, t.columns, t.rows, agent, prelude);
+        t.backend = spawnBackend(starting, t.columns, t.rows, agent, prelude, starting.permissionMode);
         // Views take the new host's screen: it starts from the prelude (which begins with a reset), and holds what the new
         // program writes before this service is attached to the host, which no output event carries. The journal skips one
         // so every view, also one that had read all of the ended program's output, finds a gap and asks for that screen.
@@ -1297,11 +1351,18 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
       }
       var record = catalog.get(t.id);
       if (record != null &&(record.state != t.state || record.exitCode != t.exitCode) && !storageFailed) {
+        var previousState = record.state;
         var updated = copy(record);
         updated.state = t.state;
         updated.exitCode = t.exitCode;
         updated.revision += 1;
         try save(updated) catch (_:Dynamic) {
+        }
+        var onNotify = onTerminalNotifyParent;
+        if (onNotify != null && updated.notifyParent == true && updated.parentRef != null
+            && !isArchived(updated) && previousState == "running" && updated.state != "running") {
+          try onNotify(updated.parentRef, SessionLineage.terminalRef(updated.id), updated.name, updated.state, updated.exitCode)
+          catch (e:Dynamic) ServiceLog.note('terminal parent notification failed for ${updated.id}: ' + Std.string(e));
         }
       }
     }
@@ -1338,6 +1399,43 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     }
     return earliest;
   }
+  /** Programmatically stops a running terminal (used for parent→child cascade stops). */
+  public function stopTerminal(id:String):Bool {
+    var t = terminals.get(id);
+    if (t != null && t.state == "running" && t.backend != null) {
+      ServiceLog.note('terminal cascade-stopped with parent: $id');
+      try t.backend.kill() catch (_:Dynamic) {}
+      return true;
+    }
+    var record = catalog.get(id);
+    if (record != null && (record.state == "running" || record.state == "starting" || record.state == "lost")) {
+      try hosts.end(id, "parent session stopped") catch (_:Dynamic) {}
+      return true;
+    }
+    return false;
+  }
+
+  /** Programmatically archives and stops a terminal (used for parent→child cascade archives); retains parentRef. */
+  public function archiveTerminal(id:String):Bool {
+    var old = catalog.get(id);
+    if (old == null || old.archived == true) return false;
+    var updated = copy(old);
+    updated.archived = true;
+    if (updated.state != "exited") {
+      updated.state = "exited";
+      updated.exitCode = 0;
+    }
+    updated.revision += 1;
+    try save(updated) catch (e:Dynamic) {
+      ServiceLog.note('terminal cascade-archive save failed for ${updated.id}: ' + Std.string(e));
+      return false;
+    }
+    try stopArchivedRuntime(updated.id, "parent session was archived")
+    catch (e:Dynamic) ServiceLog.note('terminal cascade-archive teardown failed for ${updated.id}: ' + Std.string(e));
+    notifyChanges();
+    return true;
+  }
+
   public function activeCount():Int {
     var active = 0;
     for (t in terminals) if (t.state == "running") active++;

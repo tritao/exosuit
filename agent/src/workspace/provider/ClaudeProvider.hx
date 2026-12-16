@@ -5,6 +5,7 @@ import haxeon.rpc.RpcContext;
 import haxeon.rpc.RpcError;
 import process.OwnedProcess;
 import process.ProcessManager;
+import workspace.runtime.HarnessBundle;
 import workspace.runtime.WorkspaceDirectories;
 import workspace.service.WorkspaceAgentPersistence;
 import workspace.service.WorkspaceAgentProtocol;
@@ -48,6 +49,8 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
  public var imageUploadAvailable:Bool=false;
  public var imagePrepare:Null<(String,Array<String>,Null<String>,Null<String>)->Null<Array<Dynamic>>>;
  public var imageHold:Null<(String,String,String,String,Array<String>)->Bool>;
+ public var workspaceId:Null<String>=null;
+ public var harnessBundle:Null<HarnessBundle>=null;
  public function supportsImageUpload():Bool return true;
  public function allowsImageAction(action:String):Bool return action == "prompt";
  public function modelCatalog(q:AgentModelsQuery,ctx:RpcContext<AgentModelsPage>):Void {
@@ -101,7 +104,7 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
  }
  static function valid(v:String,n:Int):Bool return v != null && v.length > 0 && v.length <= n;
  static function uuid(v:String):Bool return v != null && ~/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.match(v);
- static function mode(v:String):Bool return v == "default" || v == "acceptEdits" || v == "plan";
+ static function mode(v:String):Bool return v == "default" || v == "acceptEdits" || v == "plan" || v == "bypassPermissions";
  static function str(v:Dynamic,key:String):String {
   var x = v == null ? null : Reflect.field(v,key);
   return Std.isOfType(x,String) ? x : "";
@@ -225,9 +228,18 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
    "--include-partial-messages","--permission-prompt-tool","stdio","--permission-mode",s.record.permissionMode]);
   args=args.concat(resume ? ["--resume",s.record.thread] : ["--session-id",s.record.thread]);
   if(s.record.preferredModel != null) args=args.concat(["--model",s.record.preferredModel]);
+  var env:Null<Map<String,String>> = null;
+  var bundle = harnessBundle;
+  if(bundle != null) {
+   var launchOpts = bundle.forChat("claude", workspaceId, s.record.id);
+   if(launchOpts.extraArgs.length > 0) args = args.concat(launchOpts.extraArgs);
+   env = launchOpts.env;
+  } else if(workspaceId != null && workspaceId != "") {
+   env = HarnessBundle.identityEnv(workspaceId, s.record.id, "agent");
+  }
   s.record.state="reconnecting";s.error=null;AgentViewChanges.mark(s.record.id);
   try {
-   s.process=processes.start(executable,args,s.record.cwd);
+   s.process=processes.start(executable,args,s.record.cwd,env);
    var t=new ClaudeTransport(s.process);s.transport=t;
    t.notification=function(type,v) event(s,type,v);
    t.serverRequest=function(id,subtype,request) approval(s,Std.string(id),subtype,request);
@@ -358,12 +370,13 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
   var cwd=directories.forAgent(groups(),q.group,q.directory,error->ctx.fail(error));
   if(cwd == null) return;
   var selected=q.permissionProfile == null ? "default" : q.permissionProfile;
-  if(!mode(selected)) {ctx.fail(Remote("invalid_permissions", "Choose default, acceptEdits or plan", false));return;}
+  if(!mode(selected)) {ctx.fail(Remote("invalid_permissions", "Choose default, acceptEdits, plan or bypassPermissions", false));return;}
   if(q.thread != null) for(s in sessions) if(s.record.thread == q.thread) {ctx.fail(Remote("conflict", "Session is already attached", false));return;}
   var hex=haxe.crypto.Sha256.encode(Std.string(clock()) + ":" + Math.random() + ":" + q.id);
   var id=hex.substr(0,8)+"-"+hex.substr(8,4)+"-4"+hex.substr(13,3)+"-a"+hex.substr(17,3)+"-"+hex.substr(20,12);
   var s=session({id:q.id,name:q.name,group:q.group,cwd:cwd,thread:q.thread == null ? id : q.thread,state:"disconnected",turn:null,
-   workspaceRoot:directories.root,provider:"claude",nameMetadata:{source:"native",nativeName:null},permissionMode:selected,preferredModel:q.defaultModel});
+   workspaceRoot:directories.root,provider:"claude",nameMetadata:{source:"native",nativeName:null},permissionMode:selected,preferredModel:q.defaultModel,
+   parentRef:q.parentRef,notifyParent:q.notifyParent});
   try save(s) catch(_:Dynamic) {ctx.fail(Remote("storage_unavailable", "Claude reservation failed", false));return;}
   sessions.set(q.id,s);launch(s,q.thread != null);ctx.respond(copy(s.record));
  }
@@ -420,7 +433,7 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
   if (q.action == "move" || q.action == "rename") {
    try {
     var error = q.action == "move"
-     ? AgentMetadata.move(s.record, q.request, q.text, groups(), function() save(s), q.order)
+     ? AgentMetadata.move(s.record, q.request, q.text, groups(), function() save(s), q.order, q.parentRef)
      : AgentMetadata.rename(s.record, q.request, q.text, function() save(s));
     if (error != null) {ctx.fail(Remote(error, "Session metadata changed or the new name or destination is invalid", false));return;}
    } catch (_:Dynamic) {
@@ -429,14 +442,6 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
    }
    if (q.action == "move" && isArchived(s)) releaseForArchive(s);
    ctx.respond(view(s));return;
-  }
-  if(q.action == "inspect-name" || q.action == "rename-native") {
-   if(!nativeNamingSupported()) {error("unsupported_operation","Native Claude naming is unavailable. Use Rename in Workbench or install the metadata adapter.");return;}
-   var sync=names(s);
-   if(q.action == "inspect-name") sync.inspect(function() ctx.respond(view(s)),function(problem) ctx.fail(problem));
-   else if(q.request==null) error(WorkspaceErrorCodes.INVALID_INPUT, "Reopen Rename before saving");
-   else sync.rename(q.request,q.expectedNativeName,q.text,function() ctx.respond(view(s)),function(problem) ctx.fail(problem));
-   return;
   }
   if(q.action == "delete") {
    if(s.busy || s.record.state == "needs-attention") {error(WorkspaceErrorCodes.AGENT_BUSY, "Stop the turn before removing this session");return;}
@@ -447,6 +452,14 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
    sessions.remove(q.id);AgentViewChanges.forget(q.id);ctx.respond(result);return;
   }
   if(isArchived(s)) {error(workspace.service.WorkspaceErrorCodes.AGENT_ARCHIVED,"Agent session is archived; unarchive it first");return;}
+  if(q.action == "inspect-name" || q.action == "rename-native") {
+   if(!nativeNamingSupported()) {error("unsupported_operation","Native Claude naming is unavailable. Use Rename in Workbench or install the metadata adapter.");return;}
+   var sync=names(s);
+   if(q.action == "inspect-name") sync.inspect(function() ctx.respond(view(s)),function(problem) ctx.fail(problem));
+   else if(q.request==null) error(WorkspaceErrorCodes.INVALID_INPUT, "Reopen Rename before saving");
+   else sync.rename(q.request,q.expectedNativeName,q.text,function() ctx.respond(view(s)),function(problem) ctx.fail(problem));
+   return;
+  }
   if(q.action == "connect") {
    if(s.broken != null) {error("session_unavailable",s.broken);return;}
    if(s.transport == null) launch(s,true);
@@ -482,6 +495,14 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
    s.busy=true;
    t.request(permissions ? "set_permission_mode" : "set_model",permissions ? {mode:q.text} : {model:q.model},clock(),function(r) {
     s.busy=false;
+    if(isArchived(s)) {
+     error(WorkspaceErrorCodes.AGENT_ARCHIVED, "Agent session is archived; unarchive it first");
+     return;
+    }
+    if(s.transport != t) {
+     error("provider_error", r.error != null ? r.error : "Claude session disconnected", true);
+     return;
+    }
     if(r.error != null) {fail(s,r.error);error("provider_error",r.error,true);return;}
     if(permissions) s.record.permissionMode=q.text;else {s.record.preferredModel=q.model;s.currentModel=q.model;}
     try save(s) catch(_:Dynamic) {fail(s,"Claude settings could not be saved");error("storage_unavailable","Claude settings could not be saved",true);return;}

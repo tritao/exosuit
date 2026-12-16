@@ -596,9 +596,13 @@ class CodexSessionPanel implements View {
     }
     if (initial.record.provider == "claude" || usesSupervisedModes(initial.record.provider)) {
       var choices:Array<MenuItem> = [];
-      for (mode in (usesSupervisedModes(initial.record.provider) ? ["supervised", "acceptEdits", "fullAccess"] : ["default", "acceptEdits", "plan"])) {
+      var claudeModes = ["default", "acceptEdits", "plan"];
+      if (initial.record.permissionMode == "bypassPermissions") claudeModes.push("bypassPermissions");
+      for (mode in (usesSupervisedModes(initial.record.provider) ? ["supervised", "acceptEdits", "fullAccess"] : claudeModes)) {
         var selectedMode = mode;
-        choices.push(new MenuItem(mode, (usesSupervisedModes(initial.record.provider) ? piPermissionLabel(mode) : mode) + (initial.record.permissionMode == mode ? "  ✓" : ""), function() {
+        var label = usesSupervisedModes(initial.record.provider) ? piPermissionLabel(mode)
+          : (mode == "bypassPermissions" ? "Bypass permissions" : mode);
+        choices.push(new MenuItem(mode, label + (initial.record.permissionMode == mode ? "  ✓" : ""), function() {
           client.agentAction(id, "permissions", selectedMode, null);
         }));
       }
