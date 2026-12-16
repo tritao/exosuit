@@ -695,6 +695,23 @@ class ExohostUnitTests {
 		check(validArr != null && validArr.length == 2 && validArr[0] == "x" && validArr[1] == "y", "stringArrayField valid failed");
 		check(exohost.ExohostRecord.ExohostRecords.stringArrayField({a: ["x", 42]}, "a") == null, "stringArrayField must reject non-string elements");
 		check(mcp.handleJsonRpc({jsonrpc: "2.0", method: "notifications/initialized"}) == null, "MCP notification produced a reply");
+
+		// 5. Shared terminal name validation and ControlRouter driving classification.
+		check(workspace.service.WorkspaceTerminalProtocol.validName("Live Terminal Rename"), "valid terminal name rejected");
+		check(workspace.service.WorkspaceTerminalProtocol.validName("  trimmed  "), "spaced terminal name rejected");
+		check(!workspace.service.WorkspaceTerminalProtocol.validName(null), "null terminal name accepted");
+		check(!workspace.service.WorkspaceTerminalProtocol.validName("   "), "blank terminal name accepted");
+		check(!workspace.service.WorkspaceTerminalProtocol.validName("a\tb"), "tab in terminal name accepted");
+		check(!workspace.service.WorkspaceTerminalProtocol.validName("a\nb"), "newline in terminal name accepted");
+		check(!workspace.service.WorkspaceTerminalProtocol.validName("a\rb"), "cr in terminal name accepted");
+		var exact128 = [for (_ in 0...128) "x"].join("");
+		check(workspace.service.WorkspaceTerminalProtocol.validName(exact128), "128-char terminal name rejected");
+		check(!workspace.service.WorkspaceTerminalProtocol.validName(exact128 + "x"), "129-char terminal name accepted");
+		check(exohost.control.ControlRouter.isDriving("exosuit.terminal.rename"), "exosuit.terminal.rename must count as driving");
+		check(exohost.control.ControlRouter.isDriving("exosuit.terminal.archive"), "exosuit.terminal.archive must count as driving");
+		check(exohost.control.ControlRouter.isDriving("exosuit.agent.archive"), "exosuit.agent.archive must count as driving");
+		check(exohost.control.ControlRouter.isDriving("exosuit.group.archive"), "exosuit.group.archive must count as driving");
+		check(!exohost.control.ControlRouter.isDriving("exosuit.terminals.list"), "exosuit.terminals.list must not count as driving");
 	}
 
 	static function check(condition:Bool, message:String):Void {

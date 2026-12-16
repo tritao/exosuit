@@ -32,7 +32,8 @@ private typedef Subscriber = {
 **/
 class ControlRouter {
 	/** Methods that drive a window like a user does (T4–T6): logged with the caller, and shown as "being driven" in the tray. */
-	static final DRIVING = ~/^exosuit\.(ui\.(activate|focus|type|key|hover|scroll|drag)|terminal\.(create|send|restart|stop|close)|agent\.(create|send)|command\.run|dialog\.answer)$/;
+	static final DRIVING = ~/^exosuit\.(ui\.(activate|focus|type|key|hover|scroll|drag)|terminal\.(create|rename|send|restart|stop|close|archive)|agent\.(create|send|archive)|group\.archive|command\.run|dialog\.answer)$/;
+	public static function isDriving(method:String):Bool return DRIVING.match(method);
 	static inline final DRIVEN_SECONDS = 10.0;
 	static inline final LOG_LINES = 500;
 
@@ -125,7 +126,7 @@ class ControlRouter {
 	/** Sends `method` to `editor`; the reply waits for the window's answer. */
 	public function forward(editor:LinkedEditor, method:String, params:Dynamic, peer:Int):DeferredReply {
 		var reply = new DeferredReply();
-		if (DRIVING.match(method)) {
+		if (isDriving(method)) {
 			driven.set(editor.window, Sys.time());
 			log(peer, editor, method);
 		} else if (!readOnly(method, params))

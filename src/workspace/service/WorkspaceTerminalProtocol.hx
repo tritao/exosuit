@@ -295,4 +295,9 @@ class WorkspaceTerminalProtocol {
     function(v:TerminalScreenSnapshot) return MessagePack.encode(v),
     function(b:Bytes):Result<TerminalScreenSnapshot, WireError> return MessagePack.decode(b)
   );
+
+  /** Terminal names must be non-empty once trimmed, at most 128 chars, and free of control whitespace. */
+  public static function validName(name:Null<String>):Bool
+    return name != null && StringTools.trim(name).length > 0
+      && name.length <= 128 && name.indexOf("\t") < 0 && name.indexOf("\n") < 0 && name.indexOf("\r") < 0;
 }

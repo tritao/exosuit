@@ -35,8 +35,8 @@ private typedef Waiting = {
 	- T3, workspaces and windows: `exosuit.workspace.open {id}`, `exosuit.context.switch {context}`,
 	  `exosuit.window.new {context?, paths?}`, `exosuit.folder.add {path, workspace?}`.
 	- T4, terminals and sessions, through what a Workbench row's menu does: `exosuit.terminals.list`,
-	  `exosuit.terminal.create {workspace?, group?}`, `exosuit.terminal.open|send|read {id, text?}`, `exosuit.agents.list`,
-	  `exosuit.agent.create {workspace?, group?, provider?}`; the event `exosuit.terminal.output`.
+	  `exosuit.terminal.create {workspace?, group?}`, `exosuit.terminal.open|rename|send|read|archive {id, ...}`, `exosuit.agents.list`,
+	  `exosuit.agent.create {workspace?, group?, provider?}`, `exosuit.agent.archive`, `exosuit.group.archive`; the event `exosuit.terminal.output`.
 	- T5, dialogs: `exosuit.dialogs.list`, `exosuit.dialog.answer {id, paths? | choice?}` (DrivenDialogs).
 	- T6, element input into the window's own event queue (SyntheticInput): `exosuit.ui.activate`, `exosuit.ui.focus`,
 	  `exosuit.ui.type {text}`, `exosuit.ui.key {chord}`, `exosuit.ui.hover`, `exosuit.ui.scroll`,
@@ -463,7 +463,7 @@ class EditorControl {
 		var workspaceId = text(params, "workspace", null);
 		if (workspaceId == null || workspaceId == app.workbenchActions.currentWorkspace()) {
 			var client = app.workbenchClient;
-			if (client == null) { answer(null, new ControlError("unavailable", "no workspace is connected")); return; }
+			if (client == null) { answer(null, ControlError.retry("busy", "no workspace is connected")); return; }
 			run(client);
 			return;
 		}
@@ -471,9 +471,24 @@ class EditorControl {
 		if (entry == null) { answer(null, new ControlError("not_found", "exohost lists no workspace " + workspaceId)); return; }
 		var linked = app.workbenchActions.linked(workspaceId);
 		if (linked != null && ui.WorkbenchActions.rowsRead(linked, agents)) { run(linked); return; }
-		var done = false;
-		app.workbenchActions.inWorkspace(entry, function(client) { if (!done) { done = true; run(client); } }, agents);
+		app.workbenchActions.inWorkspace(entry, function(_) {}, agents);
+		if (app.workbenchActions.linked(workspaceId) == null) {
+			answer(null, ControlError.retry("busy", "workspace " + workspaceId + " is not reachable"));
+			return;
+		}
 		app.requestFrame();
+		wait("workspace " + workspaceId, function(result, error) {
+			if (error != null) answer(null, error);
+			else run(cast result);
+		}, function():Null<Dynamic> {
+			var current = app.workbenchActions.linked(workspaceId);
+			if (current == null) throw ControlError.retry("busy", "workspace " + workspaceId + " disconnected");
+			if (Std.isOfType(current, workspace.client.WorkspaceLink)) {
+				var failure = (cast current : workspace.client.WorkspaceLink).failure();
+				if (failure != null) throw ControlError.internal(failure);
+			}
+			return ui.WorkbenchActions.rowsRead(current, agents) ? current : null;
+		});
 	}
 
 	function requireBool(params:Dynamic, field:String, answer:Answer):Null<Bool> {
@@ -771,14 +786,14 @@ class EditorControl {
 			return;
 		}
 		var rawName = text(params, "name", null);
-		var name = rawName == null ? "" : StringTools.trim(rawName);
-		if (name.length == 0 || name.length > 128 || name.indexOf("\t") >= 0 || name.indexOf("\n") >= 0 || name.indexOf("\r") >= 0) {
+		if (!workspace.service.WorkspaceTerminalProtocol.validName(rawName)) {
 			answer(null, new ControlError("invalid_argument", "terminal name must be 1..128 characters without control whitespace"));
 			return;
 		}
+		var name = StringTools.trim(rawName);
 		withWorkspaceClient(params, false, answer, function(client) {
 			var catalog = client.terminalCatalog();
-			if (catalog == null) { answer(null, new ControlError("unavailable", "workspace catalog is not loaded")); return; }
+			if (catalog == null) { answer(null, ControlError.retry("busy", "workspace catalog is not loaded")); return; }
 			if (!client.canControlTerminals()) { answer(null, new ControlError("permission_denied", "renaming terminals is unavailable")); return; }
 			var record = Lambda.find(catalog.terminals, function(candidate) return candidate.id == id);
 			if (record == null) { answer(null, new ControlError("not_found", "no terminal " + id)); return; }
@@ -786,18 +801,26 @@ class EditorControl {
 				answer({id: record.id, name: record.name, state: record.state}, null);
 				return;
 			}
-			if (client.terminalCatalogBusy()) { answer(null, new ControlError("busy", "another workspace operation is in progress")); return; }
-			var priorError = client.terminalCatalogError();
+			if (client.terminalCatalogBusy()) { answer(null, ControlError.retry("busy", "another workspace operation is in progress")); return; }
+			var priorRevision = record.revision;
 			client.renameTerminal(record, name, record.group);
+			if (!client.terminalCatalogBusy()) {
+				var err = client.terminalCatalogError();
+				answer(null, err != null ? ControlError.internal(err) : ControlError.retry("busy", "terminal rename could not start"));
+				return;
+			}
 			app.requestFrame();
 			wait("terminal " + id + " rename", answer, function() {
 				if (client.terminalCatalogBusy()) return null;
 				var err = client.terminalCatalogError();
-				if (err != null && err != priorError) throw ControlError.internal(err);
+				if (err != null) throw ControlError.internal(err);
 				var latest = client.terminalCatalog();
 				var updated = latest == null ? null : Lambda.find(latest.terminals, function(candidate) return candidate.id == id);
-				if (updated != null && updated.name == name)
+				if (updated == null) throw new ControlError("not_found", "terminal " + id + " was removed");
+				if (updated.name == name)
 					return {id: updated.id, name: updated.name, state: updated.state};
+				if (updated.revision > priorRevision)
+					throw ControlError.retry("busy", "terminal " + id + " was modified concurrently");
 				return null;
 			});
 		});

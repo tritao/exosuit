@@ -272,8 +272,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
   }
 
   function knownGroup(id:String):Bool return WorkspaceProtocol.knownGroup(id, groups());
-  function validName(name:String):Bool return name != null && StringTools.trim(name).length > 0
-    && name.length <= 128 && name.indexOf("\t") < 0 && name.indexOf("\n") < 0 && name.indexOf("\r") < 0;
+  function validName(name:String):Bool return WorkspaceTerminalProtocol.validName(name);
   static function validTheme(theme:Null<TerminalTheme>):Bool return theme == null
     || theme.foreground >= 0 && theme.foreground <= 0xffffff && theme.background >= 0 && theme.background <= 0xffffff;
   static function applyTheme(t:RuntimeTerminal, theme:Null<TerminalTheme>):Void {
