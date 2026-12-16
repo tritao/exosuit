@@ -22,8 +22,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import port_frames  # noqa: E402
 
 COUNTERS = [("gpuFrames", "gpu frames"), ("drawCalls", "draws"), ("uploadBytes", "upload B"), ("glyphsRasterized", "glyphs"),
-            ("glyphUploads", "glyph uploads"), ("atlasRebuilds", "atlas rebuilds"), ("planCompiles", "plan compiles"),
-            ("planReuses", "plan reuses"), ("displayListBytes", "display list B"), ("textLayoutMisses", "text layout misses")]
+            ("glyphUploads", "glyph uploads"), ("atlasRebuilds", "atlas rebuilds"), ("displayListCount", "display lists"),
+            ("renderPlanCommands", "plan cmds"), ("displayListBytes", "display list B"), ("textLayoutMisses", "text layout misses")]
 
 
 def dxgi_presents(run_dir, pid):
