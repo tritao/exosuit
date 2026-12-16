@@ -298,6 +298,8 @@ class EditorControl {
 				archiveGroup(params, answer);
 			case "exosuit.terminal.archive":
 				archiveTerminal(params, answer);
+			case "exosuit.terminal.rename":
+				renameTerminal(params, answer);
 			case "exosuit.agent.archive":
 				archiveAgent(params, answer);
 			case "exosuit.terminal.create" | "exosuit.agent.create":
@@ -761,6 +763,45 @@ class EditorControl {
 
 	static function clampCount(count:Null<Int>):Int
 		return count == null || count < 1 ? 1 : count > 3 ? 3 : count;
+
+	function renameTerminal(params:Dynamic, answer:Answer):Void {
+		var id = text(params, "id", null);
+		if (id == null || id.length == 0) {
+			answer(null, new ControlError("invalid_argument", "terminal id is needed"));
+			return;
+		}
+		var rawName = text(params, "name", null);
+		var name = rawName == null ? "" : StringTools.trim(rawName);
+		if (name.length == 0 || name.length > 128 || name.indexOf("\t") >= 0 || name.indexOf("\n") >= 0 || name.indexOf("\r") >= 0) {
+			answer(null, new ControlError("invalid_argument", "terminal name must be 1..128 characters without control whitespace"));
+			return;
+		}
+		withWorkspaceClient(params, false, answer, function(client) {
+			var catalog = client.terminalCatalog();
+			if (catalog == null) { answer(null, new ControlError("unavailable", "workspace catalog is not loaded")); return; }
+			if (!client.canControlTerminals()) { answer(null, new ControlError("permission_denied", "renaming terminals is unavailable")); return; }
+			var record = Lambda.find(catalog.terminals, function(candidate) return candidate.id == id);
+			if (record == null) { answer(null, new ControlError("not_found", "no terminal " + id)); return; }
+			if (record.name == name) {
+				answer({id: record.id, name: record.name, state: record.state}, null);
+				return;
+			}
+			if (client.terminalCatalogBusy()) { answer(null, new ControlError("busy", "another workspace operation is in progress")); return; }
+			var priorError = client.terminalCatalogError();
+			client.renameTerminal(record, name, record.group);
+			app.requestFrame();
+			wait("terminal " + id + " rename", answer, function() {
+				if (client.terminalCatalogBusy()) return null;
+				var err = client.terminalCatalogError();
+				if (err != null && err != priorError) throw ControlError.internal(err);
+				var latest = client.terminalCatalog();
+				var updated = latest == null ? null : Lambda.find(latest.terminals, function(candidate) return candidate.id == id);
+				if (updated != null && updated.name == name)
+					return {id: updated.id, name: updated.name, state: updated.state};
+				return null;
+			});
+		});
+	}
 
 	public function dispose():Void {
 		if (focusSubscription != null) focusSubscription.dispose();
