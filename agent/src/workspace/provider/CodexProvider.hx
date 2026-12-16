@@ -494,7 +494,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 							proxyEnv = new Map<String, String>();
 							proxyEnv.set("EXOSUIT_WORKSPACE_ID", workspaceId);
 							proxyEnv.set("EXOSUIT_SESSION_KIND", "agent");
-							var exohostHome = exohost.ExohostPaths.home();
+							var exohostHome = Sys.getEnv("EXOSUIT_EXOHOST_HOME");
 							if (exohostHome != null && exohostHome != "") proxyEnv.set("EXOSUIT_EXOHOST_HOME", exohostHome);
 						}
 						var proxyBundle = harnessBundle;

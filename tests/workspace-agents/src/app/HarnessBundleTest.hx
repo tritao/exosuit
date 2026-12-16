@@ -163,6 +163,21 @@ class HarnessBundleTest {
 			require(pathEntries.length == 1, "Expected single PATH entry in childEnvironment, got " + pathEntries.length);
 			var expectedBin = Sys.systemName() == "Windows" ? StringTools.replace(bundle.binDir, "/", "\\") : bundle.binDir;
 			require(pathEntries[0].indexOf(expectedBin) >= 0, "childEnvironment PATH missing bundle binDir: " + pathEntries[0]);
+			var prevExohostHome = Sys.getEnv("EXOSUIT_EXOHOST_HOME");
+			Sys.putEnv("EXOSUIT_EXOHOST_HOME", "");
+			try {
+				var defaultIdentity = HarnessBundle.identityEnv("ws-1", "s-default", "agent");
+				require(!defaultIdentity.exists("EXOSUIT_EXOHOST_HOME"),
+					"identityEnv must not set EXOSUIT_EXOHOST_HOME when unset (would hash the default Windows exohost pipe)");
+				Sys.putEnv("EXOSUIT_EXOHOST_HOME", "C:/isolated/exohost");
+				var isolatedIdentity = HarnessBundle.identityEnv("ws-1", "s-iso", "agent");
+				require(isolatedIdentity.get("EXOSUIT_EXOHOST_HOME") == "C:/isolated/exohost",
+					"identityEnv must forward explicit EXOSUIT_EXOHOST_HOME");
+			} catch (e:Dynamic) {
+				Sys.putEnv("EXOSUIT_EXOHOST_HOME", prevExohostHome == null ? "" : prevExohostHome);
+				throw e;
+			}
+			Sys.putEnv("EXOSUIT_EXOHOST_HOME", prevExohostHome == null ? "" : prevExohostHome);
 			require(FileSystem.readDirectory(fakeHome).length == 0, "Global HOME/USERPROFILE was touched during launch generation");
 
 			Sys.println("PASS: HarnessBundle zero-global-state skill/MCP injection for all 5 harnesses + shell + Windows path quoting");

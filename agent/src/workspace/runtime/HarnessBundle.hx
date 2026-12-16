@@ -261,7 +261,7 @@ class HarnessBundle {
 		} else {
 			env.set("EXOSUIT_SESSION_ID", sessionId);
 		}
-		var exohostHome = exohost.ExohostPaths.home();
+		var exohostHome = Sys.getEnv("EXOSUIT_EXOHOST_HOME");
 		if (exohostHome != null && exohostHome != "") env.set("EXOSUIT_EXOHOST_HOME", exohostHome);
 		return env;
 	}
@@ -277,7 +277,7 @@ class HarnessBundle {
 			header.push("- EXOSUIT_SESSION_ID=" + sessionId);
 			header.push("- EXOSUIT_SESSION_KIND=agent");
 		}
-		var exohostHome = exohost.ExohostPaths.home();
+		var exohostHome = Sys.getEnv("EXOSUIT_EXOHOST_HOME");
 		if (exohostHome != null && exohostHome != "") header.push("- EXOSUIT_EXOHOST_HOME=" + exohostHome);
 		header.push("");
 		return header.join("\n") + skillContent;
