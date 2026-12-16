@@ -55,7 +55,8 @@ class ButtonThemeTestMain {
 			require(selectedFill.red == t.surfaceHover.red && selectedFill.green == t.surfaceHover.green && selectedFill.blue == t.surfaceHover.blue,
 				"Chrome selection should use a neutral surface");
 			var popup = resolver.resolveStyle(new StyleTarget("selection-popup", "options", "options", null, ["selection-popup"], StyleState.empty()), null);
-			require(popup.getDecorations().decorations.length > 0, "Selection popup lost elevation");
+			var popupDeco = popup.getDecorations();
+			require(popupDeco != null && popupDeco.decorations.length > 0, "Selection popup lost elevation");
 		}
 		var live = ExosuitPalette.theme(false);
 		var liveFonts = haxeon.ui.FontCollection.create();

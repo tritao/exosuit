@@ -18,8 +18,9 @@ class CodexMarkdownLayoutMain {
   static function codeModel(context:UiContext):ui.WorkspaceFileTextModel {
     for (id in context.stateStore.paths.keys()) {
       var path = context.stateStore.paths.get(id);
-      if (path != null && path.toString().indexOf("code-model") >= 0 && context.stateStore.handles.exists(id)) {
-        var model:ui.WorkspaceFileTextModel = cast Reflect.field(context.stateStore.handles.get(id).value,"model");
+      if (path != null && path.toString().indexOf("code-model") >= 0) {
+        var handle = context.stateStore.handles.get(id);
+        var model:ui.WorkspaceFileTextModel = handle == null ? null : cast Reflect.field(handle.value,"model");
         if (model != null) return model;
       }
     }
