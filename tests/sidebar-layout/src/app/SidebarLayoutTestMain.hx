@@ -200,11 +200,59 @@ class SidebarLayoutTestMain {
   }
  }
 
+ static function checkRightPanelRail(fonts:haxeon.ui.FontCollection):Void {
+  var expanded = 0;
+  var selected:Null<ui.ContextPanelTab> = null;
+  for (dark in [false, true]) {
+   var context = new haxeon.ui.core.UiContext(null, fonts, ui.ExosuitPalette.theme(dark));
+   var rail = new ui.RightPanelRail(ui.ContextPanelTab.Files, false, 0.5,
+    function() expanded++, function(tab) selected = tab);
+   var frame = new haxeon.ui.LayoutFrame(ui.RightPanelRail.WIDTH, 320);
+   var root:haxeon.ui.core.RenderNode = null;
+   for (_ in 0...3) root = context.submit(rail, frame);
+   var rootBounds = root.globalBounds();
+   require(Math.abs(rootBounds.width - ui.RightPanelRail.WIDTH) < 0.1, "RightPanelRail width mismatch");
+   function findKey(key:String):Null<haxeon.ui.core.RenderNode> {
+    var found:Null<haxeon.ui.core.RenderNode> = null;
+    root.walk(function(node) { if (node.styleKey == key) found = node; });
+    return found;
+   }
+   var previousBottom = -1.0;
+   for (key in ["right-panel-expand", "right-rail:context-files", "right-rail:context-search", "right-rail:context-changes"]) {
+    var node = findKey(key);
+    require(node != null, "RightPanelRail missing button: " + key);
+    var bounds = node.globalBounds();
+    require(bounds.width > 0 && bounds.height > 0 && bounds.x >= -0.1 && bounds.x + bounds.width <= ui.RightPanelRail.WIDTH + 0.1,
+     "RightPanelRail button out of bounds: " + key);
+    require(bounds.y >= previousBottom - 0.1, "RightPanelRail buttons overlapped: " + key);
+    previousBottom = bounds.y + bounds.height;
+   }
+   var expandNode = findKey("right-panel-expand");
+   var eb = expandNode.globalBounds();
+   var beforeExpanded = expanded;
+   context.pointerDown(eb.x + eb.width / 2, eb.y + eb.height / 2, 0);
+   context.pointerUp(eb.x + eb.width / 2, eb.y + eb.height / 2, 0);
+   require(expanded == beforeExpanded + 1, "clicking right-panel-expand did not trigger onExpand");
+   var searchNode = findKey("right-rail:context-search");
+   var sb = searchNode.globalBounds();
+   selected = null;
+   context.pointerDown(sb.x + sb.width / 2, sb.y + sb.height / 2, 0);
+   context.pointerUp(sb.x + sb.width / 2, sb.y + sb.height / 2, 0);
+   require(selected == ui.ContextPanelTab.Search, "clicking right-rail:context-search did not select Search tab");
+   var remoteRail = new ui.RightPanelRail(ui.ContextPanelTab.Files, true, 0.5, function() {}, function(_) {});
+   for (_ in 0...3) root = context.submit(remoteRail, frame);
+   require(findKey("right-panel-expand") != null && findKey("right-rail:context-files") == null,
+    "remote unscoped RightPanelRail should only show expand button");
+   context.dispose();
+  }
+ }
+
  static function checkNarrowLayout():Void {
   var fonts = haxeon.ui.FontCollection.create();
   fonts.add(testing.TestFonts.sans());
   checkHeaderAlignment(fonts);
   checkSessionRows(fonts);
+  checkRightPanelRail(fonts);
   var session = haxeon.ui.LayoutSession.create();
   var context = new haxeon.ui.core.UiContext(session, fonts);
   var model = new haxeon.ui.sidebar.SidebarModel();

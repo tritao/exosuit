@@ -78,7 +78,7 @@ class ResponsiveLayout {
 	function syncResponsiveDockLayout():Void {
 		var preferredSidebarWidth = app.phoneLayoutActive ? app.desktopSidebarWidth : app.sidebar.width;
 		var prefersSidebar = app.phoneLayoutActive ? app.desktopSidebarVisible : app.sidebar.visible;
-		var compactWidth = Math.max(MINIMUM_COMPACT_WIDTH, ActivityBar.WIDTH + MINIMUM_CONTENT_WIDTH
+		var compactWidth = Math.max(MINIMUM_COMPACT_WIDTH, ActivityBar.WIDTH + app.rightPanelRailWidth() + MINIMUM_CONTENT_WIDTH
 			+ (prefersSidebar ? preferredSidebarWidth + DockWorkspace.DividerExtent : 0));
 		var phone = app.viewportWidth > 0 && app.viewportWidth <= compactWidth
 			+ (app.phoneLayoutActive ? RESPONSIVE_RESTORE_MARGIN : 0);

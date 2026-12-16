@@ -103,7 +103,7 @@ class WorkbenchLayoutModes {
 		and only while something else stays on the rail, so the sidebar never ends up closed with nothing to reach.
 	**/
 	public function hides(destination:Null<String>):Bool
-		return current.hides(destination) && contextPanelAvailable() && regions.rightOpen() && keepsAnother();
+		return current.hides(destination) && contextPanelAvailable() && (regions.rightOpen() || regions.rightMinimized) && keepsAnother();
 	function keepsAnother():Bool {
 		for (mode in sidebar.modes) if (mode.visible && !current.hides(mode.id)) return true;
 		return false;
@@ -174,7 +174,10 @@ class WorkbenchLayoutModes {
 		suspend(); beforeApply(); orderSidebar();
 		// The right region first: whether it is open decides what the rail hides.
 		if (!bottomChanged && regions.bottomOpen() != current.bottom) regions.toggleBottom();
-		if (!rightChanged && regions.rightOpen() != current.right) regions.toggleRight();
+		if (!rightChanged) {
+			if (regions.rightOpen() != current.right) regions.toggleRight();
+			else if (!current.right && regions.rightMinimized) regions.clearRightMinimized();
+		}
 		var selected = railDefault();
 		if ((!leftChanged || hides(sidebar.activeId)) && selected != null) sidebar.select(selected.id);
 		if (!leftChanged) {
@@ -207,7 +210,7 @@ class WorkbenchLayoutModes {
 			bottomChanged = !regions.bottomOpen(); rightChanged = regions.rightOpen();
 			for (line in lines) {
 				var f = line.split("\t");
-				if (f.length != 6 || f[0] != "L" || f[1] != "regions") continue;
+				if ((f.length != 6 && f.length != 7) || f[0] != "L" || f[1] != "regions") continue;
 				var below = Std.parseFloat(f[3]), right = Std.parseFloat(f[4]);
 				if (Math.isFinite(below) && Math.abs(below - 0.72) > 0.00001) bottomChanged = true;
 				if (Math.isFinite(right) && Math.abs(right - 0.75) > 0.00001) rightChanged = true;

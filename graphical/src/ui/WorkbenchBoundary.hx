@@ -26,9 +26,11 @@ class WorkbenchBoundary implements View {
 	public static function top(context:BuildContext, node:RenderNode):Void node.add(line(context, 0));
 	public static function bottom(context:BuildContext, node:RenderNode):Void node.add(line(context, 1));
 	public static function right(context:BuildContext, node:RenderNode):Void node.add(line(context, 2));
+	public static function left(context:BuildContext, node:RenderNode):Void node.add(line(context, 3));
 	/** The edges as nodes, for a RootModifier to add to a root another view built. */
 	public static function bottomLine(context:BuildContext):RenderNode return line(context, 1);
 	public static function rightLine(context:BuildContext):RenderNode return line(context, 2);
+	public static function leftLine(context:BuildContext):RenderNode return line(context, 3);
 	static function line(context:BuildContext, edge:Int):RenderNode {
 		var layout = new LayoutStyle();
 		layout.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
@@ -42,18 +44,19 @@ class WorkbenchBoundary implements View {
 		line.onPaint(function(canvas, geometry) {
 			var density = context.environment.pixelDensity;
 			var transform = geometry.transform;
-			var scale = (edge == 2 ? transform.a : transform.d) * density;
+			var vertical = edge == 2 || edge == 3;
+			var scale = (vertical ? transform.a : transform.d) * density;
 			if (scale == 0) return;
 			var thickness = 1.0 / Math.abs(scale);
 			var start = edge == 2 ? Math.max(0, geometry.width - thickness) :
 				edge == 1 ? Math.max(0, geometry.height - thickness) : 0;
 			// The edge's viewport position, as Transform2D.transformPoint maps it (its allocation-free form is internal).
-			var x = edge == 2 ? geometry.x + start : geometry.x, y = edge == 2 ? geometry.y : geometry.y + start;
-			var device = (edge == 2 ? transform.a * x + transform.c * y + transform.tx :
+			var x = vertical ? geometry.x + start : geometry.x, y = vertical ? geometry.y : geometry.y + start;
+			var device = (vertical ? transform.a * x + transform.c * y + transform.tx :
 				transform.b * x + transform.d * y + transform.ty) * density;
 			start += (Math.round(device) - device) / scale;
 			var epsilon = thickness * 0.001;
-			var rect = edge == 2 ? new Rect(start - epsilon, 0, thickness + 2 * epsilon, geometry.height) :
+			var rect = vertical ? new Rect(start - epsilon, 0, thickness + 2 * epsilon, geometry.height) :
 				new Rect(0, start - epsilon, geometry.width, thickness + 2 * epsilon);
 			canvas.drawRectBorder(rect, 0, ink);
 		});

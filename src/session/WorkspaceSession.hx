@@ -295,9 +295,10 @@ class WorkspaceSession {
 			for (i in 4...7) if (fields[i] != "0" && fields[i] != "1") return false;
 			return true;
 		}
-		if (fields.length == 6 && fields[0] == "L") {
+		if ((fields.length == 6 || fields.length == 7) && fields[0] == "L") {
 			var bottom = Std.parseFloat(fields[3]), right = Std.parseFloat(fields[4]);
 			return fields[1] == "regions" && fields[2] == "1" && fields[5].length <= 1048576 &&
+				(fields.length == 6 || fields[6] == "0" || fields[6] == "1") &&
 				Math.isFinite(bottom) && Math.isFinite(right) && bottom >= 0.05 && bottom <= 0.95 && right >= 0.05 && right <= 0.95;
 		}
 		if (fields.length == 4 && fields[0] == "B" && fields[1] == "sidebar")

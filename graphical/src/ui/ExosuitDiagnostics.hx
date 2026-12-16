@@ -75,6 +75,7 @@ class ExosuitDiagnostics {
 			commandViewActive: app.host.isCommandViewActive(),
 			windowId: app.windowId(), otherWindows: app.otherWindows(), newWindowMs: Std.int(workspace.NewWindow.slowestOpen * 1000 * 10) / 10,
 			contextKind: Std.string(active.kind), layoutMode: app.layoutModes.current.id, railHidden: app.layoutModes.hiddenOnRail().copy(),
+			rightMinimized: app.layoutControls.rightMinimized,
 			workbenchEmptyState: app.workbenchPanel != null && app.workbenchPanel.showsEmptyState(),
 			workbench: workbenchAutomationState(),
 			remoteAccess: app.remoteAccessPanel == null ? null : app.remoteAccessPanel.automationState()

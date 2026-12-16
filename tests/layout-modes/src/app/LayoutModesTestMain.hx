@@ -98,6 +98,15 @@ class LayoutModesTestMain {
 		computed = offlineModes.railComputations;
 		offlineModes.syncRail(inputs());
 		require(offlineModes.railComputations == computed, "the rail was worked out twice for one change");
+		// Minimizing the right panel keeps Files, Search and Source Control off the left rail (the right rail holds them).
+		offlineRegions.minimizeRight();
+		offlineModes.syncRail(inputs() | 8);
+		require(!offlineRegions.rightOpen() && offlineRegions.rightMinimized && offlineModes.hiddenOnRail().join(",") == "files,search,scm",
+			"minimizing the right panel unexpectedly returned Files to the left rail");
+		offlineRegions.restoreRight();
+		offlineModes.syncRail(inputs());
+		require(offlineRegions.rightOpen() && !offlineRegions.rightMinimized && offlineModes.hiddenOnRail().join(",") == "files,search,scm",
+			"restoring the right panel did not keep rail state");
 		// Closing the right panel by hand brings them back to the rail, and the sidebar keeps what it shows.
 		offlineRegions.toggleRight();
 		offlineModes.syncRail(inputs());

@@ -187,11 +187,14 @@ class DesktopShell implements Shell {
 		activityBar.onContextMenu = app.showActivityBarMenu;
 		activityBar.onMove = app.activityMenu.move;
 		activityBar.hiddenIds = app.layoutModes.hiddenOnRail();
-		var workspace:View = new Row("workspace-with-activity-bar", [
+		var workspaceItems:Array<KeyedView> = [
 			new KeyedView("activity-bar", activityBar),
 			new KeyedView("workspace:" + app.host.layoutContextKey,
 				app.phoneLayoutActive ? workspaceView : new WorkbenchSurface(workspaceView))
-		], ExosuitApp.fillStyle());
+		];
+		if (app.rightPanelMinimizedVisible())
+			workspaceItems.push(new KeyedView("right-panel-rail", app.rightPanelRail()));
+		var workspace:View = new Row("workspace-with-activity-bar", workspaceItems, ExosuitApp.fillStyle());
 		var body = new Column("exosuit-body", [
 			new KeyedView("workspace", workspace),
 			new KeyedView("status", app.statusBar())

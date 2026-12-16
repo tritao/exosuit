@@ -11,6 +11,7 @@ class WorkbenchLayoutControls {
 	final model:DockWorkspaceModel;
 	final release:Void->Void;
 	public var bottomMaximized(default, null):Bool = false;
+	public var rightMinimized(default, null):Bool = false;
 	var bottom:DockNode;
 	var bottomRatio:Float = 0.72;
 	var rightRatio:Float = 0.75;
@@ -24,6 +25,7 @@ class WorkbenchLayoutControls {
 		release = model.listen(function() {
 			if (!changing) remember(model.root);
 			if (!bottomOpen()) bottomMaximized = false;
+			if (rightOpen()) rightMinimized = false;
 		});
 	}
 	public function dispose():Void release();
@@ -83,9 +85,32 @@ class WorkbenchLayoutControls {
 	public function toggleRight():Void {
 		if (model.get("context-panel") == null) return;
 		remember(model.root); changing = true;
+		rightMinimized = false;
 		if (rightOpen()) model.close("context-panel");
 		else model.setRoot(withRight(model.root));
 		changing = false;
+	}
+	public function minimizeRight():Void {
+		if (model.get("context-panel") == null) return;
+		if (rightOpen()) {
+			remember(model.root); changing = true;
+			rightMinimized = true;
+			model.close("context-panel");
+			changing = false;
+		} else {
+			rightMinimized = true;
+		}
+	}
+	public function restoreRight():Void {
+		if (model.get("context-panel") == null) return;
+		if (rightOpen()) { rightMinimized = false; return; }
+		remember(model.root); changing = true;
+		rightMinimized = false;
+		model.setRoot(withRight(model.root));
+		changing = false;
+	}
+	public function clearRightMinimized():Void {
+		rightMinimized = false;
 	}
 	public function withRight(root:DockNode):DockNode {
 		var hasSidebar = root.contains("explorer");
@@ -96,13 +121,16 @@ class WorkbenchLayoutControls {
 	public function capture():String {
 		remember(model.root);
 		var snapshot = DockWorkspaceSnapshotCodec.encode(new DockWorkspaceSnapshot(bottom, bottom.firstPanel()));
-		return "L\tregions\t1\t" + bottomRatio + "\t" + rightRatio + "\t" + haxe.crypto.Base64.encode(haxe.io.Bytes.ofString(snapshot));
+		var line = "L\tregions\t1\t" + bottomRatio + "\t" + rightRatio + "\t" + haxe.crypto.Base64.encode(haxe.io.Bytes.ofString(snapshot));
+		return rightMinimized && !rightOpen() ? line + "\t1" : line;
 	}
 	public function restore(lines:Array<String>):Void {
 		bottomMaximized = false;
+		rightMinimized = false;
 		for (line in lines) {
 			var fields = line.split("\t");
-			if (fields.length != 6 || fields[0] != "L" || fields[1] != "regions" || fields[2] != "1") continue;
+			if ((fields.length != 6 && fields.length != 7) || fields[0] != "L" || fields[1] != "regions" || fields[2] != "1") continue;
+			if (fields.length == 7 && fields[6] != "0" && fields[6] != "1") continue;
 			var below = Std.parseFloat(fields[3]), right = Std.parseFloat(fields[4]);
 			if (!Math.isFinite(below) || !Math.isFinite(right) || below < 0.05 || below > 0.95 || right < 0.05 || right > 0.95) continue;
 			try {
@@ -112,6 +140,7 @@ class WorkbenchLayoutControls {
 				for (id in saved.root.panelIds()) if (model.get(id) == null) valid = false;
 				if (!valid) continue;
 				bottom = saved.root; bottomRatio = below; rightRatio = right;
+				rightMinimized = fields.length == 7 && fields[6] == "1" && !rightOpen() && model.get("context-panel") != null;
 			} catch (_:Dynamic) { /* Invalid optional region metadata falls back to the live dock layout. */ }
 		}
 	}
