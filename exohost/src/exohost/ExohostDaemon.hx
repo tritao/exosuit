@@ -294,6 +294,8 @@ class ExohostDaemon {
 			try remote.poll() catch (error:Dynamic) logLoopError("remote.poll", error);
 			try sessions.poll() catch (error:Dynamic) logLoopError("sessions.poll", error);
 			try dispatch.poll() catch (error:Dynamic) logLoopError("dispatch.poll", error);
+			// Flush deferred replies resolved by directory/services/router/remote/dispatch on this turn instead of waiting 100 ms.
+			try flushWaitingReplies() catch (error:Dynamic) logLoopError("flushWaitingReplies", error);
 			ExohostLogin.poll();
 			var index = jobs.length;
 			while (index-- > 0)
@@ -524,7 +526,8 @@ class ExohostDaemon {
 		} catch (_:Dynamic) {}
 	}
 
-	function serveClients():Void {
+	function flushWaitingReplies():Void {
+		if (waiting.length == 0) return;
 		var now = Sys.time();
 		var held = waiting.length;
 		while (held-- > 0) {
@@ -535,7 +538,7 @@ class ExohostDaemon {
 				var payload:Dynamic = item.reply.reply != null ? item.reply.reply : {ok: false, error: "timeout"};
 				waiting.splice(held, 1);
 				try item.client.send(Bytes.ofString(Json.stringify(payload))) catch (error:Dynamic) {
-					logLoopError("serveClients.deferredReply", error);
+					logLoopError("flushWaitingReplies.deferredReply", error);
 					try item.client.close() catch (_:Dynamic) {}
 				}
 				for (entry in clients)
@@ -545,6 +548,11 @@ class ExohostDaemon {
 					}
 			}
 		}
+	}
+
+	function serveClients():Void {
+		flushWaitingReplies();
+		var now = Sys.time();
 		var index = clients.length;
 		while (index-- > 0) {
 			var entry = clients[index];

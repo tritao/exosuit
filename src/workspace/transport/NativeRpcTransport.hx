@@ -86,7 +86,8 @@ class NativeRpcTransport implements MessageTransport {
 		var ready = frames.take();
 		if (ready != null)
 			return ready;
-		var budget = 32768;
+		// Large enough to decode a full 64 KiB terminal REPLAY frame (REPLAY_RESERVE = 65536 + 1024) in one wakeup.
+		var budget = 69632;
 		try {
 			while (budget > 0) {
 				if (offset == length) {

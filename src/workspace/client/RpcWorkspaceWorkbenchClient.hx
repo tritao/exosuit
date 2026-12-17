@@ -492,6 +492,7 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
   }
 
   function readActiveViews():Void {
+    if (shownAgentCount == 0) return;
     var now = clock();
     if (canReadAgents() && agentReadCount < 4 && agentReadDirty.keys().hasNext()) {
       var eligible = false;

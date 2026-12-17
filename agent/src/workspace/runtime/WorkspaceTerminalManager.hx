@@ -1052,6 +1052,12 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
           return;
         }
         var previous = inputSequence.get(r.id);
+        // A prior write in this controller lease threw: fence any already-pipelined INPUT calls behind it so a later
+        // chunk cannot land in the PTY over a gap. Cleared when control is re-established (setController).
+        if (previous == -1) {
+          c.fail(Remote("input_failed", "Input delivery is uncertain", true));
+          return;
+        }
         // Numbering starts again whenever control is given (setController): a client numbers its input per view, and a
         // new view, a reconnect or a restarted terminal starts its own count. After the first input, each must follow on.
         if (previous != null && r.sequence != previous + 1) {
@@ -1070,6 +1076,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
         }
         c.respond(info(t, connection));
       } catch (_:Dynamic) {
+        if (r.dispatch != true) inputSequence.set(r.id, -1);
         c.fail(Remote("input_failed", "Input delivery is uncertain", true)
         );
       }

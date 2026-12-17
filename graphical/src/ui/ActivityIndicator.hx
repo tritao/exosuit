@@ -14,8 +14,10 @@ import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.animation.Animation;
 import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.animation.AnimationScheduler.AnimationHandle;
+import haxeon.ui.core.BuildCallbacks;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
+import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.State;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
@@ -143,16 +145,11 @@ class ActivityIndicator implements View {
 				function(painter:ActivityIndicatorPainter) painter.dispose()
 			);
 			var painter = stored.value;
-			painter.configure(kind, resolvedColor, animating);
+			painter.configure(node, kind, resolvedColor, animating);
 
-			if (animating) {
-				// No cacheKey while animating so each 30 Hz step updates the rotated arc in place.
-				node.onPaint(function(canvas, geometry) painter.paintFrame(canvas, geometry));
-			} else {
-				var cacheKey = "activity:" + kindTag(kind) + ":"
-					+ resolvedColor.red + ":" + resolvedColor.green + ":" + resolvedColor.blue + ":" + resolvedColor.alpha;
-				node.onPaint(function(canvas, geometry) painter.paintFrame(canvas, geometry), cacheKey);
-			}
+			// Always use a stable cacheKey so non-step frames (keystrokes, terminal output, mouse moves) reuse the
+			// retained DisplayList with zero repaint; the shared 30 Hz ActivityClock invalidates paintRevision on step.
+			node.onPaint(painter.paintCallback, painter.cacheKey);
 			return node;
 		});
 	}
@@ -167,16 +164,22 @@ class ActivityIndicator implements View {
 			case ActivityKind.Failed: "failed";
 		};
 	}
+
+	@:allow(ui.ActivityIndicatorPainter)
+	static function buildCacheKey(kind:ActivityKind, animating:Bool, color:Color):String
+		return "activity:" + (animating ? "active" : kindTag(kind)) + ":"
+			+ color.red + ":" + color.green + ":" + color.blue + ":" + color.alpha;
 }
 
 /** Owns pre-built native paths, solid paint, and animation handle for one ActivityIndicator node. */
-private class ActivityIndicatorPainter {
+private class ActivityIndicatorPainter implements BuildCallbacks {
 	static inline final TWO_PI:Float = 6.283185307179586;
 
 	final scheduler:AnimationScheduler;
-	final clock:ActivityClock;
-	final animationToken:Animation;
-	var registration:Null<AnimationHandle> = null;
+	var clock:Null<SharedActivityClock> = null;
+	var node:Null<RenderNode> = null;
+	public final paintCallback:(Canvas, ResolvedLayoutItem)->Void;
+	public var cacheKey(default, null):String;
 
 	final ringPath:Path;
 	final arcPath:Path;
@@ -193,8 +196,8 @@ private class ActivityIndicatorPainter {
 		this.scheduler = scheduler;
 		this.color = color;
 		this.kind = kind;
-		this.clock = new ActivityClock();
-		this.animationToken = this.clock;
+		this.paintCallback = paintFrame;
+		this.cacheKey = ActivityIndicator.buildCacheKey(kind, false, color);
 
 		var resources = buildResources(color);
 		ringPath = resources.ring;
@@ -241,7 +244,9 @@ private class ActivityIndicatorPainter {
 		}
 	}
 
-	public function configure(nextKind:ActivityKind, nextColor:Color, nextAnimating:Bool):Void {
+	public function configure(nextNode:RenderNode, nextKind:ActivityKind, nextColor:Color, nextAnimating:Bool):Void {
+		node = nextNode;
+		var keyChanged = nextKind != kind || nextAnimating != animating;
 		kind = nextKind;
 		animating = nextAnimating;
 		if (!sameColor(color, nextColor)) {
@@ -250,19 +255,32 @@ private class ActivityIndicatorPainter {
 			paintResource = nextPaint;
 			color = nextColor;
 			previous.dispose();
+			keyChanged = true;
 		}
+		if (keyChanged) cacheKey = ActivityIndicator.buildCacheKey(kind, animating, color);
 		setRunning(nextAnimating);
 	}
 
 	function setRunning(running:Bool):Void {
 		if (running) {
-			if (registration == null || !registration.active)
-				registration = scheduler.track(animationToken);
-		} else if (registration != null) {
-			registration.cancel();
-			registration = null;
-			clock.reset();
+			if (clock == null || !clock.isTracked()) {
+				clock = SharedActivityClock.acquire(scheduler, this);
+			}
+		} else if (clock != null) {
+			clock.release(this);
+			clock = null;
 		}
+	}
+
+	/** Drop the retained RenderNode and animation clock across `UiContext.releaseRetained()` (`liveRelease`/`liveRebuild`). */
+	public function releaseBuild():Void {
+		node = null;
+		setRunning(false);
+	}
+
+	public function invalidateNode():Void {
+		var current = node;
+		if (current != null) RenderNode.latest(current).invalidatePaint();
 	}
 
 	public function paintFrame(canvas:Canvas, geometry:ResolvedLayoutItem):Void {
@@ -281,7 +299,7 @@ private class ActivityIndicatorPainter {
 						track.setAlpha(0.22);
 						track.stroke(ringPath, paintResource, 0.22, LineCap.Round, LineJoin.Round);
 					});
-					if (kind == ActivityKind.Active && animating) target.rotate(clock.phase * TWO_PI);
+					if (kind == ActivityKind.Active && animating && clock != null) target.rotate(clock.phase * TWO_PI);
 					target.stroke(arcPath, paintResource, 0.22, LineCap.Round, LineJoin.Round);
 				case ActivityKind.Idle:
 					// Calm static hollow ring.
@@ -315,8 +333,8 @@ private class ActivityIndicatorPainter {
 	}
 
 	public function dispose():Void {
-		if (registration != null) registration.cancel();
-		registration = null;
+		setRunning(false);
+		node = null;
 		paintResource.dispose();
 		alertDotPath.dispose();
 		alertStemPath.dispose();
@@ -397,20 +415,61 @@ private class ActivityIndicatorPainter {
 	}
 }
 
-/** ~30 Hz stepped animation clock that lets the host sleep between visible arc steps. */
-private class ActivityClock implements DelayedAnimation {
+/**
+	Shared ~30 Hz stepped animation clock per `AnimationScheduler`.
+
+	All active `ActivityIndicator` nodes on a window step in phase on one `DelayedAnimation` registration instead of
+	running out-of-phase 30 Hz clocks (which otherwise woke the host at 60-80 Hz), and each node's `DisplayList` is
+	only invalidated on frames where the clock actually advances a step.
+**/
+private class SharedActivityClock implements DelayedAnimation {
 	public static inline final STEPS_PER_SECOND:Float = 30.0;
 	static inline final ROTATIONS_PER_SECOND:Float = 0.9;
 	static inline final TOLERANCE:Float = 0.002;
 
+	static final registry:Array<SharedActivityClock> = [];
+
+	final scheduler:AnimationScheduler;
+	final painters:Array<ActivityIndicatorPainter> = [];
+	var registration:Null<AnimationHandle> = null;
+
 	public var phase(default, null):Float = 0.0;
 	var pending:Float = 0.0;
 
-	public function new() {}
+	function new(scheduler:AnimationScheduler) {
+		this.scheduler = scheduler;
+	}
 
-	public function reset():Void {
-		phase = 0.0;
-		pending = 0.0;
+	public static function acquire(scheduler:AnimationScheduler, painter:ActivityIndicatorPainter):SharedActivityClock {
+		var clock:Null<SharedActivityClock> = null;
+		for (entry in registry) {
+			if (entry.scheduler == scheduler) {
+				clock = entry;
+				break;
+			}
+		}
+		if (clock == null) {
+			clock = new SharedActivityClock(scheduler);
+			registry.push(clock);
+		}
+		if (clock.painters.indexOf(painter) < 0) clock.painters.push(painter);
+		if (clock.registration == null || !clock.registration.active)
+			clock.registration = scheduler.track(clock);
+		return clock;
+	}
+
+	public function isTracked():Bool
+		return registration != null && registration.active;
+
+	public function release(painter:ActivityIndicatorPainter):Void {
+		painters.remove(painter);
+		if (painters.length == 0) {
+			if (registration != null) registration.cancel();
+			registration = null;
+			phase = 0.0;
+			pending = 0.0;
+			registry.remove(this);
+		}
 	}
 
 	public function advance(deltaSeconds:Float):Bool {
@@ -425,6 +484,7 @@ private class ActivityClock implements DelayedAnimation {
 		if (elapsed == 0.0) return true;
 		phase += elapsed * ROTATIONS_PER_SECOND;
 		phase -= Std.int(phase);
+		for (painter in painters) painter.invalidateNode();
 		return true;
 	}
 

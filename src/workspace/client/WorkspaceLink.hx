@@ -513,6 +513,21 @@ class WorkspaceLink implements WorkspaceAttachment implements WorkspaceRpcEndpoi
 		}
 	}
 
+	/**
+		Drains incoming RPC frames on an already-connected link without running reconnect/eviction timers.
+		Safe to call on every wakeup before `WorkspaceLinks` callers refresh `usedAt`/`keptAt`.
+	**/
+	public function pollTransport():Void {
+		if (disposed || ended || !ready) return;
+		var current = client;
+		if (current == null) return;
+		current.poll();
+		if (client != current || error != null) return;
+		workbench.poll();
+		var watch = catalog;
+		if (watch != null) watch.poll();
+	}
+
 	public function poll():Void {
 		workbench.poll();
 		if (disposed || ended || serviceTarget == null) return;

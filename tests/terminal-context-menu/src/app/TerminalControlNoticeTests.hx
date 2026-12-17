@@ -56,6 +56,11 @@ class TerminalControlNoticeTests {
   controller=true;changed();
   settle(true);
   require(!hasNotice(root),"pane regained control but the read-only strip stayed");
+  // Subsequent caught-up replays with unchanged control/activity state must not trigger root rebuilds (requestFrame).
+  var framesBeforeReplay=frames;
+  changed();
+  for(_ in 0...5) {pane.poll();pump();}
+  require(frames==framesBeforeReplay,"steady-state terminal replay triggered unexpected root requestFrame ("+(frames-framesBeforeReplay)+")");
   context.dispose();pane.close();connection.close();server.close();
   trace("PASS: terminal control notice appears when another client takes control and goes when it is given back");
  }

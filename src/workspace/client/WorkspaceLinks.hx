@@ -85,6 +85,19 @@ class WorkspaceLinks {
 		return at != null && now - at < LINGER_MS;
 	}
 
+	/**
+		Drains live RPC connections on every event-loop wakeup without evicting links whose callers have not
+		refreshed `usedAt`/`keptAt` yet (e.g. immediately after a modal dialog or system sleep >= LINGER_MS).
+	**/
+	public function pollTransports():Void {
+		if (disposed) return;
+		var index = linkIds.length;
+		while (index > 0) {
+			var link = links.get(linkIds[--index]);
+			if (link != null) link.pollTransport();
+		}
+	}
+
 	public function poll():Void {
 		if (disposed) return;
 		none.poll();

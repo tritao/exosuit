@@ -1911,7 +1911,13 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	function pollInterval(now:Float, transportMore:Bool = false):Void {
 		var context = hostContext;
 		if (context == null) return;
-		context.pollIntervalSeconds = transportMore || now - lastEventAt < ACTIVE_POLL_SECONDS || now < eagerPollUntil || hasPolledWork(now)
+		if (transportMore) {
+			// A transport stopped on its per-turn read budget with unread bytes still buffered (so edge-triggered
+			// TransportData will not fire again). Use 1 ms instead of 0.0, which UiHost turns into 1/targetFps (16.7 ms).
+			context.pollIntervalSeconds = 0.001;
+			return;
+		}
+		context.pollIntervalSeconds = now - lastEventAt < ACTIVE_POLL_SECONDS || now < eagerPollUntil || hasPolledWork(now)
 			? 0.0 : IDLE_POLL_SECONDS;
 	}
 
@@ -1926,14 +1932,38 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			|| app.documents.loadingInBackground() || syntax.Highlighter.hasPendingValidation() || SessionClipboardImage.hasPending();
 	}
 
+	/**
+		Drains RPC links carrying live terminal I/O and control calls on every event-loop wakeup, before
+		`terminalTabs.pollTerminals()`. Without this, incoming `INPUT` acks, `CHANGED` notifications and `REPLAY`
+		replies sat unread until the 50 ms `nextBackgroundPoll` cadence (quantized to ~64 ms by the 60 Hz active wake),
+		and `pollTerminals()` ran before the RPC poll so each hop waited an extra 16.7 ms frame.
+	**/
+	function pollFastTransports():Void {
+		var exohostLink = exohost.ExohostLink.instance;
+		if (exohostLink != null) exohostLink.poll();
+		var allLinks = links;
+		if (allLinks != null) {
+			allLinks.pollTransports();
+			return;
+		}
+		var activeAttachment = workspaceAttachment;
+		if (activeAttachment != null) activeAttachment.poll();
+	}
+
 	/** Drain services without requesting a render merely because they are running. */
 	function pollBackground():Void {
 		// Preserve any buffered transport read flagged outside pollBackground (e.g. connectNow() or a UI handler).
 		if (workspace.transport.NativeRpcTransport.takeMore()) backgroundTransportMore = true;
+		// Drain exohost and workspace RPC transports BEFORE terminalTabs.pollTerminals() so an incoming INPUT ack,
+		// CHANGED notification or REPLAY reply is consumed and acted on in the same event-loop wakeup.
+		pollFastTransports();
 		// Terminal IO follows the host event pump. Filesystem/catalog maintenance
 		// keeps its slower cadence without delaying asynchronous shell echo.
 		terminalTabs.pollTerminals();
 		if (shell != null) shell.poll();
+		// A fast-path transport (workspace RPC, terminal or exohost) stopped on its read budget: keep draining promptly
+		// without forcing the full 50 ms background maintenance poll on every turn.
+		var fastTransportMore = workspace.transport.NativeRpcTransport.takeMore();
 		var now = Sys.time();
 		// The window size, the right panel and the workspace decide what the rail hides.
 		layoutModes.syncRail((phoneLayoutActive ? 1 : 0) | (responsiveRightHidden ? 2 : 0) | (remoteAgentsLayout() ? 4 : 0) | (layoutControls.rightMinimized ? 8 : 0));
@@ -1944,13 +1974,6 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			frameRateLabel.value = meter.label();
 			scheduleFrame();
 		}
-		// exohost's link carries control calls (a driven click or keystroke) and their answers: it is read on every pass,
-		// like the terminals, not at the background cadence, which held each call up to 50 ms (and its answer as long).
-		var exohostLink = exohost.ExohostLink.instance;
-		if (exohostLink != null) exohostLink.poll();
-		// A fast-path transport (terminal or exohost) stopped on its read budget: keep the active cadence without forcing
-		// the full background poll on every frame.
-		var fastTransportMore = workspace.transport.NativeRpcTransport.takeMore();
 		if (SessionClipboardImage.hasPending()) SessionClipboardImage.poll();
 		// Syntax lines answered before their validated state reached them (a large paste's end) are validated here, a few
 		// milliseconds per turn, and their views redrawn once done; with nothing pending this is one length check.

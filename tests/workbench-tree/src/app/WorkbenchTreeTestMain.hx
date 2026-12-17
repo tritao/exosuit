@@ -784,10 +784,23 @@ class WorkbenchTreeTestMain {
 		require(context.animationWaitSeconds() < 0.0, "reducedMotion active indicator left scheduled wait");
 		require(context.buildContext.animations.activeCount == 0, "reducedMotion active indicator scheduled animation");
 
-		// Re-enable motion -> active animates again, then unmount disposes and cancels handle.
+		// Re-enable motion -> active animates again; multiple active indicators share one clock; unmount cancels handle.
 		context.buildContext.environment.reducedMotion = false;
 		context.submit(new ActivityIndicator("ind-1", ActivityKind.Active, 14.0, "Agent"), frame);
 		require(context.buildContext.animations.activeCount == 1 && context.animationWaitSeconds() > 0.0, "re-enabled active indicator did not resume");
+		context.submit(new haxeon.ui.widgets.layout.Row("ind-row", [
+			new haxeon.ui.widgets.KeyedView("ind-1", new ActivityIndicator("ind-1", ActivityKind.Active, 14.0, "Agent 1")),
+			new haxeon.ui.widgets.KeyedView("ind-2", new ActivityIndicator("ind-2", ActivityKind.Active, 14.0, "Agent 2"))
+		]), frame);
+		require(context.buildContext.animations.activeCount == 1, "multiple active indicators should share one 30 Hz clock, got " + context.buildContext.animations.activeCount);
+		context.submit(new ActivityIndicator("ind-1", ActivityKind.Active, 14.0, "Agent 1"), frame);
+		require(context.buildContext.animations.activeCount == 1, "removing one shared indicator stopped the remaining one");
+		// Live-patch releaseRetained() drops retained RenderNodes/animations; the rebuilt frame must re-track cleanly.
+		context.releaseRetained();
+		require(context.buildContext.animations.activeCount == 0, "releaseRetained did not cancel shared indicator clock");
+		context.submit(new ActivityIndicator("ind-1", ActivityKind.Active, 14.0, "Agent 1"), frame);
+		require(context.buildContext.animations.activeCount == 1 && context.animationWaitSeconds() > 0.0,
+			"active indicator stayed frozen after releaseRetained()");
 		context.submit(new haxeon.ui.widgets.text.Text("unmounted"), frame);
 		require(!context.needsAnimationFrame && context.animationWaitSeconds() < 0.0 && context.buildContext.animations.activeCount == 0,
 			"unmounted active indicator leaked animation");

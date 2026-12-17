@@ -209,6 +209,9 @@ class TerminalPane implements AgentTerminalPanel {
 	var controlStatusText:String = "";
 	var controlActionText:String = "";
 	var controlDeclineText:String = "";
+	var controlActivityState:Null<String> = null;
+	var controlCanControl:Bool = false;
+	var controlTerminalStatus:String = "";
 	var foreground:Color;
 	var background:Color;
 	var cursorColor:Color;
@@ -416,10 +419,7 @@ class TerminalPane implements AgentTerminalPanel {
 		updateFontSize();
 		if (remoteBackend != null) {
 			remoteBackend.onControlChanged = function() {
-				if (!closed) {
-					syncControlLayout();
-					requestFrame();
-				}
+				if (!closed) syncControlLayout();
 			};
 			syncControlLayout();
 		}
@@ -557,6 +557,9 @@ class TerminalPane implements AgentTerminalPanel {
 		var status = remoteBackend.controlStatus();
 		var action = remoteBackend.controlAction();
 		var decline = remoteBackend.controlDeclineAction();
+		var activity = remoteBackend.activity();
+		var canControl = remoteBackend.canControl();
+		var terminalStatus = session.status;
 		var changed = false;
 		if (showing != showingControlNotice) {
 			showingControlNotice = showing;
@@ -574,6 +577,18 @@ class TerminalPane implements AgentTerminalPanel {
 		}
 		if (decline != controlDeclineText) {
 			controlDeclineText = decline;
+			changed = true;
+		}
+		if (activity != controlActivityState) {
+			controlActivityState = activity;
+			changed = true;
+		}
+		if (canControl != controlCanControl) {
+			controlCanControl = canControl;
+			changed = true;
+		}
+		if (terminalStatus != controlTerminalStatus) {
+			controlTerminalStatus = terminalStatus;
 			changed = true;
 		}
 		if (changed) {

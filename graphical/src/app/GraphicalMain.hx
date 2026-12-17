@@ -329,6 +329,7 @@ class GraphicalMain {
 				} catch (error:Dynamic) instance.application.reportError("devtools", Std.string(error));
 			}));
 			context.onPoll = function() {
+				if (applicationPoll != null) applicationPoll();
 				if (control != null) control.poll();
 				if (inspection != null) inspection.poll();
 				if (devtoolsProcess != null) {
@@ -340,7 +341,6 @@ class GraphicalMain {
 						if (code != 0) instance.application.reportError("devtools", "DevTools exited with status " + code);
 					}
 				}
-				if (applicationPoll != null) applicationPoll();
 				// Terminal tabs keep their workspaces' links (and services) in use. A link lingers for
 				// WorkspaceLinks.LINGER_MS, so once a second is enough: resolving a root's workspace checks its folders on
 				// disk, which every poll of an idle window did before, once per tab.

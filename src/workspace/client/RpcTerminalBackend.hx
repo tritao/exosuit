@@ -56,10 +56,22 @@ class RpcTerminalBackend implements TerminalBackend {
   final writes:Array<Bytes> = [];
   /** The most one INPUT call carries (48 KiB stays under MachineStreamFrame.MAX_PAYLOAD with RPC framing), and the most input queued (TerminalSession.input). **/
   static inline final INPUT_PART = 49152;
+  static inline final MAX_IN_FLIGHT_INPUTS = 8;
   static inline final INPUT_QUEUE_LIMIT = 2 * 1024 * 1024;
   static inline final UNSENT_INPUT_LIMIT = 65536;
   var writeBytes:Int = 0;
-  var writing:Bool = false;
+  var inFlightInputs:Int = 0;
+  var inFlightInputBytes:Int = 0;
+
+  inline function resetInFlightInputs():Void {
+    inFlightInputs = 0;
+    inFlightInputBytes = 0;
+  }
+
+  inline function settleInFlightInput(bytes:Int):Void {
+    inFlightInputs--;
+    inFlightInputBytes -= bytes;
+  }
   var failure:Null<String>;
   /** Typed input the terminal has not answered with output yet: its "terminal-key" mark is out, "terminal-echo" waits. */
   var echoAwaited:Bool = false;
@@ -145,7 +157,7 @@ class RpcTerminalBackend implements TerminalBackend {
       retry();
       return;
     }
-    if (writing) {
+    if (inFlightInputs > 0) {
       fail("Terminal input delivery uncertain after disconnect");
       return;
     }
@@ -153,7 +165,7 @@ class RpcTerminalBackend implements TerminalBackend {
     connection = null;
     attachEpoch++;
     resumePages = null;
-    writing = false;
+    resetInFlightInputs();
     pending = false;
     attached = false;
     synchronized = false;
@@ -303,7 +315,7 @@ class RpcTerminalBackend implements TerminalBackend {
     attachEpoch++;
     resumePages = null;
     instance = "retry";
-    writing = false;
+    resetInFlightInputs();
     pending = false;
     snapshotRetryAt = 0;
     snapshotExpiries = 0;
@@ -519,45 +531,52 @@ class RpcTerminalBackend implements TerminalBackend {
   }
   function flushInput(c:RpcConnection):Void {
     var epoch = attachEpoch;
-    if (writing || writeBytes == 0 || resizePending || themePending || !synchronized || !attached || !controller) return;
-    // The queued parts that fit one INPUT call (each part is at most INPUT_PART); the rest waits for its acknowledgement.
-    var count = 0, size = 0;
-    while (count < writes.length && size + writes[count].length <= INPUT_PART) size += writes[count++].length;
-    var bytes = count == 1 ? writes[0] : Bytes.alloc(size);
-    if (count > 1) {
-      var offset = 0;
-      for (i in 0...count) {
-        bytes.blit(offset, writes[i], 0, writes[i].length);
-        offset += writes[i].length;
+    // Pipeline small keystrokes (up to MAX_IN_FLIGHT_INPUTS within one INPUT_PART window) so fast typing does not
+    // stall behind the previous keystroke's acknowledgement, while large pastes keep one 48 KiB part in flight at a time.
+    while (writeBytes > 0 && inFlightInputs < MAX_IN_FLIGHT_INPUTS && !resizePending && !themePending && synchronized && attached && controller) {
+      if (inFlightInputs > 0 && inFlightInputBytes + writes[0].length > INPUT_PART) return;
+      var budget = inFlightInputs == 0 ? INPUT_PART : INPUT_PART - inFlightInputBytes;
+      var count = 0, size = 0;
+      while (count < writes.length && size + writes[count].length <= budget) size += writes[count++].length;
+      if (count == 0) return;
+      var bytes = count == 1 ? writes[0] : Bytes.alloc(size);
+      if (count > 1) {
+        var offset = 0;
+        for (i in 0...count) {
+          bytes.blit(offset, writes[i], 0, writes[i].length);
+          offset += writes[i].length;
+        }
       }
+      writes.splice(0, count);
+      writeBytes -= size;
+      inFlightInputs++;
+      inFlightInputBytes += size;
+      sequence++;
+      terminalsession.TerminalLatencyTrace.mark("terminal.input.sent");
+      var sentSize = size;
+      RpcCalls.call(c, WorkspaceTerminalProtocol.INPUT, {
+        workspace: "workspace",
+        instance: instance,
+        id: terminalId,
+        sequence: sequence,
+        data: bytes
+      }, rpcTimeout(), function(_) {
+        if (current(c, epoch)) {
+          settleInFlightInput(sentSize);
+          terminalsession.TerminalLatencyTrace.mark("terminal.input.acknowledged");
+          if (echoAwaited) ConnectTimeline.mark("terminal-input-acknowledged", root, terminalId);
+          nextRead = 0;
+          flushInput(c);
+        }
+      }, function(e) {
+        if (current(c, epoch)) {
+          settleInFlightInput(sentSize);
+          if (e.code() == "terminal_controlled") loseControl();
+          else if (failure == null) fail((e.mayHaveRun() ? "Terminal input delivery uncertain: " : "Terminal input refused: ") + e.code());
+        }
+      }
+      );
     }
-    writes.splice(0, count);
-    writeBytes -= size;
-    writing = true;
-    sequence++;
-    terminalsession.TerminalLatencyTrace.mark("terminal.input.sent");
-    RpcCalls.call(c, WorkspaceTerminalProtocol.INPUT, {
-      workspace: "workspace",
-      instance: instance,
-      id: terminalId,
-      sequence: sequence,
-      data: bytes
-    }, rpcTimeout(), function(_) {
-      if (current(c, epoch)) {
-        writing = false;
-        terminalsession.TerminalLatencyTrace.mark("terminal.input.acknowledged");
-        if (echoAwaited) ConnectTimeline.mark("terminal-input-acknowledged", root, terminalId);
-        nextRead = 0;
-        flushInput(c);
-      }
-    }, function(e) {
-      if (current(c, epoch)) {
-        writing = false;
-        if (e.code() == "terminal_controlled") loseControl();
-        else fail((e.mayHaveRun() ? "Terminal input delivery uncertain: " : "Terminal input refused: ") + e.code());
-      }
-    }
-    );
   }
   public function resize(columns:Int, rows:Int):Void {
     if (columns < 1 || columns > 512 || rows < 1 || rows > 256) throw "Terminal size exceeds service limits";
@@ -666,7 +685,7 @@ class RpcTerminalBackend implements TerminalBackend {
     var c = serves(client) ? client.rpcConnection() : null;
     var epoch = attachEpoch;
     if (c != connection) {
-      if (writing) {
+      if (inFlightInputs > 0) {
         fail("Terminal input delivery uncertain after disconnect");
         return;
       }
@@ -891,7 +910,7 @@ class RpcTerminalBackend implements TerminalBackend {
       replayCursor = value.next;
       if (value.next < value.end) replayDirty = true;
       if (value.next == value.end) {
-        synchronizationPending = true;
+        if (!synchronized) synchronizationPending = true;
         output.push(TerminalEvent.status(value.terminal.state, value.terminal.exitCode));
       }
       replayAfterResize = false;
