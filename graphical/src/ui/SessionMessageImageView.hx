@@ -4,7 +4,7 @@ import haxe.io.Bytes;
 import haxeon.ui.Image;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
@@ -65,7 +65,7 @@ class SessionMessageImageView implements View {
    style.clipHorizontal=true;style.clipVertical=true;style.background=context.theme.tokens.surfaceSunken;
    var raster=new RenderNode(context.id("raster"),LayoutVisualKind.Custom,style);
    raster.semantics=new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Image,"Sent image, "+image.width+" by "+image.height+" pixels");
-   raster.onPaint(function(canvas,geometry) {if(!image.isDisposed()) canvas.drawImage(image,ImagePreviewView.fittedBounds(image.width,image.height,geometry.width,geometry.height));},key+":"+image.identity);
+   raster.onPaint(function(canvas,geometry) {if(!image.isDisposed()) canvas.drawImage(image,ImagePreviewView.fittedBounds(image.width,image.height,geometry.width,geometry.height));});
    rows.push(new KeyedView("image",new SentRaster(raster)));
   }
   if(state.error!=null) rows.push(new KeyedView("error",new Text(state.error)));

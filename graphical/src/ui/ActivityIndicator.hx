@@ -5,7 +5,7 @@ import haxeon.ui.Canvas.LineCap;
 import haxeon.ui.Canvas.LineJoin;
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Paint.SolidPaint;
 import haxeon.ui.Path;
@@ -149,7 +149,7 @@ class ActivityIndicator implements View {
 
 			// Always use a stable cacheKey so non-step frames (keystrokes, terminal output, mouse moves) reuse the
 			// retained DisplayList with zero repaint; the shared 30 Hz ActivityClock invalidates paintRevision on step.
-			node.onPaint(painter.paintCallback, painter.cacheKey);
+			node.onPaint(painter.paintCallback);
 			return node;
 		});
 	}

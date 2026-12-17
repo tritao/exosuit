@@ -4,7 +4,7 @@ import haxeon.ui.Color;
 import haxeon.ui.FontCollection.FontFamily;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.LayoutStyle.LayoutAlignmentX;
 import haxeon.ui.LayoutStyle.LayoutAlignmentY;
@@ -424,8 +424,7 @@ private class PhoneBorderedBox implements View {
 			var borderNode = context.styled(context.id("border-overlay"), LayoutVisualKind.Custom,
 				new StyleIdentity(new haxeon.ui.style.StyleType("border-overlay"), key + "-border", key + "-border", [new haxeon.ui.style.StyleClass("border-overlay")]), overlayStyle);
 			borderNode.hitTestSelf = false;
-			borderNode.addDecoration(new BorderDecoration(borderColor, borderWidth),
-				'b:${borderColor.red}:${borderColor.green}:${borderColor.blue}:${borderColor.alpha}:${borderWidth}:${style.radiusTopLeft}:${style.radiusTopRight}:${style.radiusBottomLeft}:${style.radiusBottomRight}');
+			borderNode.addDecoration(new BorderDecoration(borderColor, borderWidth));
 			node.add(borderNode);
 			return node;
 		});

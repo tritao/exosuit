@@ -4,7 +4,7 @@ import haxeon.ui.Color;
 import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.TextStyle.ParagraphStyle;
 import haxeon.ui.TextLayout;
 import haxeon.ui.TextLayout.TextPosition;
@@ -87,7 +87,7 @@ class MarkdownEmphasisText implements View {
   var node=new RenderNode(context.id("emphasis-text"),LayoutVisualKind.Custom,style);
   node.setStyleIdentity(new haxeon.ui.style.StyleIdentity(new haxeon.ui.style.StyleType("markdown-emphasis"),null,null,[new haxeon.ui.style.StyleClass("markdown-emphasis")]));
   node.semantics=new Semantics(AccessibilityRole.Text,text);
-  node.onPaint(function(canvas,_) canvas.drawText(layout,-offset,0),"markdown-emphasis:" + signature);
+  node.onPaint(function(canvas,_) canvas.drawText(layout,-offset,0));
   return node;
  }
 }

@@ -173,8 +173,8 @@ class SidebarLayoutTestMain {
      require(Math.abs(button.height - height) < 0.01 && Math.abs(button.y - bounds.y) < 0.01,
       "tab background does not fill its header");
      tab.walk(function(label) {
-      if (label.layout.text == null || label.layout.text.length == 0) return;
-      require(label.layout.textStyle.fontSize == theme.tokens.tabHeaderFontSize, "tab font diverged from shared metrics");
+      if (label.text == null || label.text.length == 0) return;
+      require(label.textStyle.fontSize == theme.tokens.tabHeaderFontSize, "tab font diverged from shared metrics");
       var text = label.globalBounds();
       require(Math.abs(text.y + text.height / 2 - button.y - button.height / 2) < 0.1, "tab text is not vertically centered");
      });
@@ -264,7 +264,7 @@ class SidebarLayoutTestMain {
     model.select(name);
     var root:haxeon.ui.core.RenderNode = null;
     for (_ in 0...3) root = context.submit(host, new haxeon.ui.LayoutFrame(width, 180));
-    require(root.layout.style.clipHorizontal, "sidebar missing pane clipping");
+    require(root.style.clipHorizontal, "sidebar missing pane clipping");
     var found = false;
     function visit(node:haxeon.ui.core.RenderNode):Void {
      var resolved = node.resolved;
@@ -314,13 +314,13 @@ class SidebarLayoutTestMain {
       var resolved=node.resolved;
       if (resolved==null || !resolved.visible) return;
       var box=node.globalBounds();
-      if (node.layout.text!=null && node.layout.text.length>0) {
+      if (node.text!=null && node.text.length>0) {
        labels++;
        require(box.height<=30 && box.y>=bounds.y-0.1 && box.y+box.height<=previousBottom+0.1,"session text escaped its row");
        // Layout cuts the text (haxeon ac7fd5c05): the node keeps the whole name; what is drawn is shownText.
        require(resolved.shownText!=null && resolved.shownText.indexOf("…")>=0,"long session name was clipped instead of ellipsized");
       }
-      if (node.layout.visualKind==haxeon.ui.LayoutNode.LayoutVisualKind.Custom && box.width==14 && box.height==14) {
+      if (node.visualKind==haxeon.ui.core.RenderNode.LayoutVisualKind.Custom && box.width==14 && box.height==14) {
        icons++;
        require(box.width==14 && box.x>=0 && box.x+box.width<=width+0.1,"status icon was clipped by a narrow row: width="+width+", x="+box.x+", row="+bounds.width);
       }

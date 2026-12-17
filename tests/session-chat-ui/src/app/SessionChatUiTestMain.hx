@@ -75,7 +75,7 @@ class SessionChatUiTestMain {
 	}
 	static function checkHorizontalBounds(root:RenderNode, width:Float):Void {
 		root.walk(function(node) {
-			if (!node.layout.style.visible || !node.focusable || node.resolved == null) return;
+			if (!node.style.visible || !node.focusable || node.resolved == null) return;
 			var b = node.globalBounds();
 			var semantics:haxeon.ui.semantics.Semantics = cast node.semantics;
 			require(b.x >= -0.1 && b.x + b.width <= width + 0.1,
@@ -461,7 +461,7 @@ class SessionChatUiTestMain {
         var outputRoot=outputContext.submit(outputPanel,new LayoutFrame(outputWidth,700));
         var failed=find(outputRoot,"Failed"), failedBounds=failed.globalBounds(), danger=outputContext.buildContext.theme.tokens.danger;
         require(failedBounds.width>0 && failedBounds.x>=0 && failedBounds.x+failedBounds.width<=outputWidth
-          && failed.layout.textColor.red==danger.red && failed.layout.textColor.green==danger.green && failed.layout.textColor.blue==danger.blue,
+          && failed.textColor.red==danger.red && failed.textColor.green==danger.green && failed.textColor.blue==danger.blue,
           "Command failure status was clipped or lost its error color");
         var disclosure=find(outputRoot,"Show details");
         require(outputContext.focusWidget(disclosure.id),"Command disclosure was not keyboard focusable");
@@ -588,8 +588,8 @@ class SessionChatUiTestMain {
           footerRoot=footerBuild();
           var fullDirectoryTip=false;
           footerRoot.walk(function(node) {
-            if (node.styleType != "tooltip" || !node.layout.style.visible) return;
-            node.walk(function(child) { if (child.layout.text == footerClient.record.cwd) fullDirectoryTip=true; });
+            if (node.styleType != "tooltip" || !node.style.visible) return;
+            node.walk(function(child) { if (child.text == footerClient.record.cwd) fullDirectoryTip=true; });
           });
           require(fullDirectoryTip,"Worktree tooltip did not expose the complete session directory");
           activate(footerContext,find(footerRoot,"Select worktree"));activate(footerContext,find(footerRoot,"Select branch"));

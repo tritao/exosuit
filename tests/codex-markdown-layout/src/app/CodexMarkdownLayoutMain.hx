@@ -172,9 +172,10 @@ class CodexMarkdownLayoutMain {
     require(opened == "src/Main.hx", "Emphasized link did not activate");
     var changing = new CodexMarkdownView("**tone**", new style.Theme(), syntaxes);
     var changingRoot = context.submit(changing, new LayoutFrame(400, 200));
-    var boldKey = find(changingRoot, "tone").paintCacheKeys[0];
+    var boldNode = find(changingRoot, "tone");
     changing.update("*tone*"); changingRoot = context.submit(changing, new LayoutFrame(400, 200));
-    require(boldKey != find(changingRoot, "tone").paintCacheKeys[0], "Changing emphasis retained the old paint cache");
+    var italicNode = find(changingRoot, "tone");
+    require(italicNode != boldNode || italicNode.paintRevision != boldNode.paintRevision, "Changing emphasis retained the old paint cache");
     root = context.submit(emphasis, new LayoutFrame(160, 400));
     require(find(root, "italic").globalBounds().y >= find(root, "Normal").globalBounds().y, "Emphasis wrapping lost text");
     var international = new CodexMarkdownView("**Résumé 日本語**", new style.Theme(), syntaxes);
@@ -209,7 +210,7 @@ class CodexMarkdownLayoutMain {
         var copyBounds = find(cardRoot, "Copy code").globalBounds();
         require(copyBounds.x >= outer.x && copyBounds.x + copyBounds.width <= outer.x + outer.width + 0.1,
           "Code copy action escapes its card");
-        require(scroll != null && scroll.layout.style.clipHorizontal && find(cardRoot, "Code block: python").focusable,
+        require(scroll != null && scroll.style.clipHorizontal && find(cardRoot, "Code block: python").focusable,
           "Code card lost horizontal clipping or selectable content");
       }
       themed.dispose();
@@ -334,7 +335,7 @@ class CodexMarkdownLayoutMain {
     var diffScroll:RenderNode = null;
     root.walk(function(node) { if (node.styleType == "scroll-view" && node.styleKey == "diff-scroll-0") diffScroll = node; });
     require(diffScroll != null && diffScroll.globalBounds().height <= 320.1, "Long diff exceeded its viewport");
-    require(diffScroll.layout.style.clipHorizontal && diffScroll.layout.style.clipVertical, "Diff must scroll on both axes");
+    require(diffScroll.style.clipHorizontal && diffScroll.style.clipVertical, "Diff must scroll on both axes");
     for (dark in [false, true]) {
       var themed = new UiContext(null, fonts, ui.ExosuitPalette.theme(dark));
       var borderedDiff = new ui.SessionDiffView(patch, function(_) {});
@@ -349,7 +350,7 @@ class CodexMarkdownLayoutMain {
         var outer = diffFrame.globalBounds(), inner = diffFrame.children[0].globalBounds();
         require(Math.abs(inner.x - outer.x - 1) < 0.1 && Math.abs(inner.width - outer.width + 2) < 0.1,
           "Diff edge changed viewport bounds at " + width);
-        require(framedScroll != null && framedScroll.layout.style.clipHorizontal && framedScroll.layout.style.clipVertical,
+        require(framedScroll != null && framedScroll.style.clipHorizontal && framedScroll.style.clipVertical,
           "Framed diff lost two-axis clipping");
         require(find(diffRoot, "Diff line 5").focusable, "Framed diff lost selectable text");
         var action = find(diffRoot, "Open file").globalBounds();
@@ -367,8 +368,8 @@ class CodexMarkdownLayoutMain {
       var outputRoot=outputContext.submit(outputView,new LayoutFrame(width,500));
       var outputScroll:RenderNode=null;
       outputRoot.walk(function(node) {if (node.styleType=="scroll-view" && node.styleKey=="output-fixture-scroll") outputScroll=node;});
-      require(outputScroll!=null && outputScroll.globalBounds().height<=280.1 && outputScroll.layout.style.clipHorizontal
-        && outputScroll.layout.style.clipVertical && find(outputRoot,"Tool output").focusable,
+      require(outputScroll!=null && outputScroll.globalBounds().height<=280.1 && outputScroll.style.clipHorizontal
+        && outputScroll.style.clipVertical && find(outputRoot,"Tool output").focusable,
         "Tool output lost bounded scrolling or text selection");
       var copyOutput=find(outputRoot,"Copy output preview").globalBounds();
       require(copyOutput.x>=0 && copyOutput.x+copyOutput.width<=width+0.1,"Output copy action escaped viewport");
@@ -385,7 +386,7 @@ class CodexMarkdownLayoutMain {
     var hasRule = false;
     for (b in parsedDoc) if (b.kind == "rule") hasRule = true;
     require(hasRule, "CodexMarkdown.parse did not recognize horizontal rule ---");
-    var docView = new ui.CodexMarkdownView(docMd, palette, syntaxes, null, null, null, null, null, false, true);
+    var docView = new ui.CodexMarkdownView(docMd, new style.Theme(), syntaxes, null, null, null, null, null, false, true);
     var docRoot = context.submit(docView, new LayoutFrame(800, 1200));
     var collapsedBtn:RenderNode = null;
     docRoot.walk(function(n) { if (n.semantics != null && n.semantics.label == "Show source") collapsedBtn = n; });

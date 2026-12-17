@@ -79,7 +79,7 @@ private class MutedDirectory implements View {
 	public function build(context:BuildContext):ViewRoot {
 		var node = new MiddleEllipsisText("group-directory", value, true,
 			new haxeon.ui.core.TextStyleOverride(null, 12)).makeNode(context);
-		node.layout.textColor = context.theme.tokens.textSecondary;
+		node.textColor = context.theme.tokens.textSecondary;
 		return node;
 	}
 }
@@ -90,7 +90,7 @@ private class MutedName implements View {
 	public function build(context:BuildContext):ViewRoot {
 		var node = new MiddleEllipsisText("group-name-archived", value, false,
 			haxeon.ui.core.TextStyleOverride.text(ExosuitPalette.WORKBENCH_TEXT_SIZE)).makeNode(context);
-		node.layout.textColor = context.theme.tokens.textSecondary;
+		node.textColor = context.theme.tokens.textSecondary;
 		return node;
 	}
 }

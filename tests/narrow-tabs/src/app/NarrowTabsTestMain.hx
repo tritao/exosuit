@@ -51,7 +51,7 @@ class NarrowTabsTestMain {
 					var clip = geometry.clipBounds;
 					require(clip.x >= -0.1 && clip.x + clip.width <= width + 0.1, "tab paint escaped viewport");
 					var text:RenderNode = null;
-					tab.walk(function(node) { if (node.layout.text == name) text = node; });
+					tab.walk(function(node) { if (node.text == name) text = node; });
 					require(text != null && text.globalBounds().width <= bounds.width, "label overflowed its own header");
 					if (name == label) require(bounds.x >= -0.1 && bounds.x + Math.min(bounds.width, width) <= width + 0.1,
 						"selected tab not revealed at " + width + ": " + label + " x=" + bounds.x);

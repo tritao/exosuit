@@ -112,7 +112,7 @@ private class Muted implements View {
 	public function new(make:BuildContext->RenderNode) this.make = make;
 	public function build(context:BuildContext):ViewRoot {
 		var node = make(context);
-		node.layout.textColor = context.theme.tokens.textSecondary;
+		node.textColor = context.theme.tokens.textSecondary;
 		return node;
 	}
 }

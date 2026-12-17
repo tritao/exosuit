@@ -1686,7 +1686,7 @@ private class WorkbenchNameEditor implements View {
 			context.requestFocusAfterLayout(focus);
 		}
         var containerStyle = new LayoutStyle(); containerStyle.width = LayoutAxis.grow(); containerStyle.height = LayoutAxis.fixed(28);
-        var node = new RenderNode(context.id(kind + "-name-editor"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, containerStyle);
+        var node = new RenderNode(context.id(kind + "-name-editor"), haxeon.ui.core.RenderNode.LayoutVisualKind.Box, containerStyle);
         node.add(input);
 		restoreFocus = function() {
 			var row = node.parent;

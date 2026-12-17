@@ -10,7 +10,7 @@ import haxeon.ui.Rect;
 import haxeon.ui.Color;
 
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.LayoutStyle.LayoutPositioning;
 import haxeon.ui.TextLayout;
@@ -162,8 +162,8 @@ class EditorTabsView implements View {
 		var tint = tabColors.get(key);
 		if (tint == null) return;
 		header.walk(function(part) {
-			if (part.layout.text != null && part.layout.text.length > 0)
-				part.layout.textColor = tint;
+			if (part.text != null && part.text.length > 0)
+				part.textColor = tint;
 		});
 	}
 

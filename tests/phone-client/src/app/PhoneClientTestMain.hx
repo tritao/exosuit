@@ -202,7 +202,7 @@ class PhoneClientTestMain {
 	static function collectText(root:RenderNode):String {
 		var parts:Array<String> = [];
 		root.walk(function(node) {
-			if (node.layout.text != null && node.layout.text.length > 0) parts.push(node.layout.text);
+			if (node.text != null && node.text.length > 0) parts.push(node.text);
 			if (node.semantics != null && node.semantics.label != null && node.semantics.label.length > 0) parts.push(node.semantics.label);
 		});
 		return parts.join("\n");

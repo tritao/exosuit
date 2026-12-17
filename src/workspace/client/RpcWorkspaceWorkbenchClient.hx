@@ -878,9 +878,10 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       agentReadRetryAfter.remove(id);
       agentReadRetryCount.remove(id);
       agentReadPermanentError.remove(id);
-      if (updatesRecord && agentCatalog != null) {
+      var catalog = agentCatalog;
+      if (updatesRecord && catalog != null) {
         agentsRequestToken++; agentsPending=false; agentsWanted=true;
-        for (index in 0...agentCatalog.records.length) if (agentCatalog.records[index].id == id) agentCatalog.records[index]=value.record;
+        for (index in 0...catalog.records.length) if (catalog.records[index].id == id) catalog.records[index]=value.record;
       }
       publishLatestAgentView(connection,id,selected,value);
       if (action == "read" && agentDeliveryUncertain(id)) { deliveryReviewReady.set(deliveryKey(id), true); agentsRevision++; }

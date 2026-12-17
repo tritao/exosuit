@@ -4,7 +4,7 @@ import haxeon.ui.Image;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
@@ -74,7 +74,7 @@ class SessionImageView implements View {
     node.semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Image, label + ", " + image.width + " by " + image.height + " pixels");
     node.onPaint(function(canvas, geometry) {
      if (!image.isDisposed()) canvas.drawImage(image, ImagePreviewView.fittedBounds(image.width, image.height, geometry.width, geometry.height));
-    }, key + ":" + image.identity);
+    });
     rows.push(new KeyedView("image", new SessionImageNode(node)));
    }
    if (openLink != null && !data) rows.push(new KeyedView("open", new Button("Open image", null, function() openLink(destination), key + "-open")));

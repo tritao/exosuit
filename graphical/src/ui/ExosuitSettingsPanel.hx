@@ -99,13 +99,13 @@ class ExosuitSettingsPanel extends SettingsPanel {
 		style.width = haxeon.ui.LayoutAxis.grow(); style.height = haxeon.ui.LayoutAxis.fit();
 		// UIKit's status row no longer says this itself (it dropped the panel's unsaved-changes members).
 		if (unsaved) {
-			var note = context.createNode(context.id("settings-unsaved-slot"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, style);
+			var note = context.createNode(context.id("settings-unsaved-slot"), haxeon.ui.core.RenderNode.LayoutVisualKind.Box, style);
 			note.add(new haxeon.ui.widgets.text.Text("Unsaved list changes · Apply each list to save").build(context));
 			extras.add(note);
 		}
 		if (fonts) {
 			var path = pathEditor.previewPath.value;
-			var slot = context.createNode(context.id("settings-preview-slot"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, style);
+			var slot = context.createNode(context.id("settings-preview-slot"), haxeon.ui.core.RenderNode.LayoutVisualKind.Box, style);
 			slot.add(new haxeon.ui.widgets.layout.Column("settings-preview", [
 				new haxeon.ui.widgets.KeyedView("label", new haxeon.ui.widgets.text.Text("Font preview · " + catalog.store.getInt("editor/fonts/font_size") + " px")),
 				new haxeon.ui.widgets.KeyedView("sample", new SettingsFontPreview(path == null ? catalog.store.getString("editor/fonts/font_path") : path,

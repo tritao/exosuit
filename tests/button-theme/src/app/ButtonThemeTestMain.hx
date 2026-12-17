@@ -1,9 +1,11 @@
 package app;
 
 import haxeon.ui.Color;
+import haxeon.ui.style.StyleClass;
 import haxeon.ui.style.StyleTarget;
 import haxeon.ui.style.StyleState;
 import haxeon.ui.style.StyleProperty;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.theme.Theme;
 import ui.ExosuitPalette;
 import haxeon.ui.core.BuildContext;
@@ -38,23 +40,24 @@ class ButtonThemeTestMain {
 				require(Theme.contrastRatio(t.textSecondary, surface) >= 4.5, "Secondary text lacks contrast");
 			}
 			require(Theme.contrastRatio(t.textOnAccent, t.accent) >= 4.5, "Accent label lacks contrast");
-			var tab = styles(palette, ExosuitPalette.styleSheet(palette, dark)).resolveStyle(new StyleTarget("button", "tab", "tab", ["tab-header"], ["button"], StyleState.Selected), null);
+			var tab = styles(palette, ExosuitPalette.styleSheet(palette, dark)).resolveStyle(new StyleTarget(new StyleType("button"), "tab", "tab", [new StyleClass("tab-header")], StyleState.Selected), null);
 			var fill = tab.getColor(StyleProperty.Background);
 			var expected = ExosuitPalette.hex(dark ? style.WorkbenchColors.darkEditorBackground : style.WorkbenchColors.lightEditorBackground);
 			require(fill.red == expected.red && fill.green == expected.green && fill.blue == expected.blue,
 				"Selected tab does not match editor canvas (dark=" + dark + "): " + [fill.red, fill.green, fill.blue] + " expected " + [expected.red, expected.green, expected.blue]);
 			var resolver = styles(palette, ExosuitPalette.styleSheet(palette, dark));
-			var quiet = resolver.resolveStyle(new StyleTarget("button", "chrome", "chrome", ["navigation", "chrome-action"], ["button"], StyleState.empty()), null);
-			var hovered = resolver.resolveStyle(new StyleTarget("button", "chrome", "chrome", ["navigation", "chrome-action"], ["button"], StyleState.Hovered), null);
-			var selectedChrome = resolver.resolveStyle(new StyleTarget("button", "chrome", "chrome", ["navigation", "chrome-action"], ["button"], StyleState.Selected), null);
-			var focused = resolver.resolveStyle(new StyleTarget("button", "chrome", "chrome", ["navigation", "chrome-action"], ["button"], StyleState.Focused), null);
+			var chromeClasses = [new StyleClass("navigation"), new StyleClass("chrome-action")];
+			var quiet = resolver.resolveStyle(new StyleTarget(new StyleType("button"), "chrome", "chrome", chromeClasses, StyleState.empty()), null);
+			var hovered = resolver.resolveStyle(new StyleTarget(new StyleType("button"), "chrome", "chrome", chromeClasses, StyleState.Hovered), null);
+			var selectedChrome = resolver.resolveStyle(new StyleTarget(new StyleType("button"), "chrome", "chrome", chromeClasses, StyleState.Selected), null);
+			var focused = resolver.resolveStyle(new StyleTarget(new StyleType("button"), "chrome", "chrome", chromeClasses, StyleState.Focused), null);
 			require(quiet.getColor(StyleProperty.Background).alpha == 0 && hovered.getColor(StyleProperty.Background).alpha > 0,
 				"Chrome action must be quiet until hovered");
 			require(focused.getNumber(StyleProperty.BorderWidth) > 0, "Chrome action lost keyboard focus outline");
 			var selectedFill = selectedChrome.getColor(StyleProperty.Background);
 			require(selectedFill.red == t.surfaceHover.red && selectedFill.green == t.surfaceHover.green && selectedFill.blue == t.surfaceHover.blue,
 				"Chrome selection should use a neutral surface");
-			var popup = resolver.resolveStyle(new StyleTarget("selection-popup", "options", "options", null, ["selection-popup"], StyleState.empty()), null);
+			var popup = resolver.resolveStyle(new StyleTarget(new StyleType("selection-popup"), "options", "options", null, StyleState.empty()), null);
 			var popupDeco = popup.getDecorations();
 			require(popupDeco != null && popupDeco.decorations.length > 0, "Selection popup lost elevation");
 		}
@@ -66,7 +69,7 @@ class ButtonThemeTestMain {
 			ExosuitPalette.theme(dark, live);
 			liveContext.setTheme(live);
 			liveContext.setStyleSheet(ExosuitPalette.styleSheet(live, dark));
-			var chrome = new Button("Action", null, function() {}, "live-chrome", null, ButtonVariant.Navigation, true, ["chrome-action"]);
+			var chrome = new Button("Action", null, function() {}, "live-chrome", null, ButtonVariant.Navigation, true, [new StyleClass("chrome-action")]);
 			var node = liveContext.submit(chrome, new haxeon.ui.LayoutFrame(200, 80));
 			var background = node.computedStyle.getColor(StyleProperty.Background);
 			require(background.red == live.tokens.surfaceHover.red && background.green == live.tokens.surfaceHover.green
@@ -101,16 +104,16 @@ class ButtonThemeTestMain {
 		for (theme in [Theme.light(), Theme.dark(), ExosuitPalette.theme(false), ExosuitPalette.theme(true)]) {
 			var resolver = styles(theme);
 			for (variant in ["primary", "secondary", "navigation"]) {
-				var classes = variant == "primary" ? [] : [variant];
+				var classes:Array<StyleClass> = variant == "primary" ? [] : [new StyleClass(variant)];
 				// Each frame goes through UiContext.submit, which begins it (BuildContext.beginFrame is internal).
 				var host = new UiContext(null, fonts, theme);
 				var frame = new LayoutFrame(200, 40);
 				var buttonVariant = variant == "primary" ? ButtonVariant.Primary : variant == "secondary" ? ButtonVariant.Secondary : ButtonVariant.Navigation;
 				var button = new Button("Probe", null, function() {}, "actual-button", null, buttonVariant);
 				var buttonId = host.submit(button, frame).id;
-				var normal = resolver.resolveStyle(new StyleTarget("button", "normal", "normal", classes, ["button"], StyleState.empty()), null);
+				var normal = resolver.resolveStyle(new StyleTarget(new StyleType("button"), "normal", "normal", classes, StyleState.empty()), null);
 				for (state in states) {
-					var computed = resolver.resolveStyle(new StyleTarget("button", "probe", "probe", classes, ["button"], state), null);
+					var computed = resolver.resolveStyle(new StyleTarget(new StyleType("button"), "probe", "probe", classes, state), null);
 					var background = computed.getColor(StyleProperty.Background);
 					var disabled = state == StyleState.Disabled;
 					var foreground = theme.buttonLabelColor(!disabled, background,
@@ -126,7 +129,7 @@ class ButtonThemeTestMain {
 					host.buildContext.interactionStates.set(buttonId, state);
 					var stateButton = new Button("Probe", null, function() {}, "actual-button", !disabled, buttonVariant, state.contains(StyleState.Selected));
 					var actual = host.submit(stateButton, frame);
-					if (!disabled) require(Theme.contrastRatio(actual.children[0].layout.textColor, actual.layout.style.background) >= 4.5,
+					if (!disabled) require(Theme.contrastRatio(actual.children[0].textColor, actual.style.background) >= 4.5,
 						"Button widget ignored foreground contrast for " + variant + " state " + state);
 					count++;
 				}

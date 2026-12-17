@@ -3,7 +3,7 @@ package ui;
 import haxeon.ui.LayoutStyle.LayoutAlignmentY;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
@@ -29,7 +29,7 @@ class WorkbenchInsertionLine implements View {
 		var color = context.theme.tokens.accent, below = after;
 		node.onPaint(function(canvas, geometry) {
 			canvas.fillRectIfPositive(new Rect(0, below ? geometry.height - THICKNESS : 0, geometry.width, THICKNESS), color);
-		}, "workbench-insertion-line:" + (below ? "after:" : "before:") + color.red + ":" + color.green + ":" + color.blue + ":" + color.alpha);
+		});
 		node.add(row.build(context));
 		return node;
 	}

@@ -142,7 +142,7 @@ private class ActivityBarItem implements View {
 			railStyle.width = LayoutAxis.fixed(2);
 			railStyle.height = LayoutAxis.grow();
 			railStyle.background = context.theme.tokens.accent;
-			var rail = new RenderNode(context.id("activity-selection-rail"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, railStyle);
+			var rail = new RenderNode(context.id("activity-selection-rail"), haxeon.ui.core.RenderNode.LayoutVisualKind.Box, railStyle);
 			rail.hitTestSelf = false;
 			item.add(rail);
 		}
@@ -156,7 +156,7 @@ private class ActivityBarItem implements View {
 			lineStyle.height = LayoutAxis.fixed(2);
 			lineStyle.background = context.theme.tokens.accent;
 			lineStyle.clipToParent = false;
-			var line = new RenderNode(context.id("activity-drop-line"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, lineStyle);
+			var line = new RenderNode(context.id("activity-drop-line"), haxeon.ui.core.RenderNode.LayoutVisualKind.Box, lineStyle);
 			line.hitTestSelf = false;
 			item.add(line);
 		}

@@ -3,7 +3,7 @@ package ui;
 import haxeon.ui.TextLayout.TextPosition;
 
 import haxeon.ui.FontCollection.FontFamily;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 
 import haxeon.ui.TextStyle;
 
@@ -393,7 +393,7 @@ class EditorPane implements View {
 	**/
 	function sourceGeometryStale(node:Null<haxeon.ui.core.RenderNode>):Bool {
 		if (node == null) return false;
-		var style = haxeon.ui.core.RenderNode.latest(node).layout.style;
+		var style = haxeon.ui.core.RenderNode.latest(node).style;
 		return style.width.sizing != haxeon.ui.LayoutAxis.LayoutSizing.Fixed || style.height.sizing != haxeon.ui.LayoutAxis.LayoutSizing.Fixed ||
 			Math.abs(style.width.value - viewportGeometry.contentWidth) > 0.01 || Math.abs(style.height.value - viewportGeometry.contentHeight) > 0.01 ||
 			Math.abs(style.padding.right - viewportGeometry.rightPadding()) > 0.01 || Math.abs(style.padding.bottom - viewportGeometry.trailingSpace()) > 0.01;
@@ -574,11 +574,11 @@ class EditorPane implements View {
 		if (!minimapEnabled) return container;
 		minimap.applicationZoom = applicationZoom;
 		var preview = minimap.makeNode(context);
-		var previewStyle = preview.layout.style;
+		var previewStyle = preview.style;
 		previewStyle.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
 		previewStyle.zIndex = 10;
-		preview.layout.style = previewStyle;
-		preview.layout.placer = minimapPlacer;
+		preview.style = previewStyle;
+		preview.placer = minimapPlacer;
 		container.add(preview);
 		var shadowStyle = new LayoutStyle();
 		shadowStyle.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
@@ -587,14 +587,14 @@ class EditorPane implements View {
 		shadowStyle.zIndex = 9;
 		var shadow = new haxeon.ui.core.RenderNode(context.id("minimap-shadow:" + document.id), LayoutVisualKind.Custom, shadowStyle);
 		shadow.hitTestSelf = false;
-		shadow.layout.placer = minimapShadowPlacer;
+		shadow.placer = minimapShadowPlacer;
 		shadow.onPaint(function(canvas, geometry) {
 			if (!viewportGeometry.overlapsMinimap(scrollController.offsetX) || geometry.height <= 0) return;
 			canvas.fillLinearGradientRect(new Rect(0, 0, geometry.width, geometry.height), 0, 0, geometry.width, 0, [
 				new haxeon.ui.Paint.GradientStop(0.0, Color.rgba(0, 0, 0, 0)),
 				new haxeon.ui.Paint.GradientStop(1.0, Color.rgba(0, 0, 0, editorTheme.lightSyntax ? 0.15 : 0.35))
 			]);
-		}, "minimap-shadow:" + editorTheme.lightSyntax + ":" + viewportGeometry.overlapsMinimap(scrollController.offsetX));
+		});
 		container.add(shadow);
 		return container;
 	}

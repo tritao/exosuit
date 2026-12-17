@@ -37,7 +37,7 @@ class WorkbenchBoundary implements View {
 		layout.width = LayoutAxis.stretch();
 		layout.height = LayoutAxis.stretch();
 		layout.zIndex = 1;
-		var line = new RenderNode(context.id("workbench-boundary-" + edge), haxeon.ui.LayoutNode.LayoutVisualKind.Custom, layout);
+		var line = new RenderNode(context.id("workbench-boundary-" + edge), haxeon.ui.core.RenderNode.LayoutVisualKind.Custom, layout);
 		line.hitTestSelf = false;
 		line.cachePolicy = haxeon.ui.core.RenderNode.CachePolicy.None;
 		var ink = color(context);

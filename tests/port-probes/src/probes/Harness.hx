@@ -6,7 +6,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle.LayoutDirection;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
@@ -91,7 +91,7 @@ class Harness {
 	public static function hasText(root:RenderNode, value:String):Bool {
 		var found = false;
 		root.walk(function(node) {
-			if (node.layout.text == value && visibleChain(node)) found = true;
+			if (node.text == value && visibleChain(node)) found = true;
 		});
 		return found;
 	}
@@ -99,7 +99,7 @@ class Harness {
 	public static function textStartingWith(root:RenderNode, prefix:String):Null<String> {
 		var found:Null<String> = null;
 		root.walk(function(node) {
-			var text = node.layout.text;
+			var text = node.text;
 			if (found == null && text != null && StringTools.startsWith(text, prefix) && visibleChain(node)) found = text;
 		});
 		return found;
@@ -108,7 +108,7 @@ class Harness {
 	public static function visibleChain(node:RenderNode):Bool {
 		var current:Null<RenderNode> = node;
 		while (current != null) {
-			if (!current.layout.style.visible) return false;
+			if (!current.style.visible) return false;
 			current = current.parent;
 		}
 		return true;

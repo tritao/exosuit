@@ -105,7 +105,7 @@ private class MutedSessionText implements View {
 	}
 	public function build(context:BuildContext):ViewRoot {
 		var node = new MiddleEllipsisText(key, value, shrink, TextStyleOverride.text(size)).makeNode(context);
-		node.layout.textColor = context.theme.tokens.textSecondary;
+		node.textColor = context.theme.tokens.textSecondary;
 		return node;
 	}
 }
@@ -118,7 +118,7 @@ private class RollupBadge implements View {
 	}
 	public function build(context:BuildContext):ViewRoot {
 		var node = new Text(value, null, null, TextStyleOverride.text(ExosuitPalette.WORKBENCH_TEXT_SIZE - 1)).makeNode(context);
-		node.layout.textColor = color;
+		node.textColor = color;
 		return node;
 	}
 }

@@ -5,7 +5,7 @@ import haxeon.ui.Canvas.LineJoin;
 import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Path.PathBuilder;
 import haxeon.ui.TextStyle.TextWrap;
@@ -111,7 +111,6 @@ class SmartLogGraphGutter implements View {
 		var isCompact = compact;
 		var isSelected = selected;
 
-		var sig = buildSignature(rowRef, maxColumns, rowHeight, isCompact, isSelected, theme);
 		var node = new RenderNode(context.id("sl-gutter:" + row.key), LayoutVisualKind.Custom, style);
 		node.hitTestSelf = false;
 		node.onPaint(function(canvas, geometry) {
@@ -214,43 +213,7 @@ class SmartLogGraphGutter implements View {
 						canvas.strokeTransient(p.build(), nodeColor, 2.2, LineCap.Round, LineJoin.Round);
 					}
 			}
-		}, sig);
+		});
 		return node;
-	}
-
-	static function buildSignature(row:SmartLogGraphRow, maxColumns:Int, rowHeight:Float,
-			compact:Bool, selected:Bool, theme:Theme):String {
-		var tokens = theme.tokens;
-		var buf = new StringBuf();
-		buf.add("slg:");
-		buf.add(row.key);
-		buf.add("|c="); buf.add(row.column);
-		buf.add("|ci="); buf.add(row.colorIndex);
-		buf.add("|mc="); buf.add(maxColumns);
-		buf.add("|h="); buf.add(Std.int(rowHeight));
-		buf.add("|m="); buf.add(compact ? "c" : "f"); buf.add(selected ? "s" : "n");
-		switch row.kind {
-			case TrunkElision(_): buf.add("|k=e");
-			case WorkingCopy(_, s): buf.add("|k=w"); buf.add(s.conflicts > 0 ? "!" : "");
-			case Commit(c):
-				buf.add("|k=c");
-				if (c.isHead) buf.add("@");
-				if (c.isPublic) buf.add("p");
-		}
-		buf.add("|p=");
-		for (r in row.passThroughs) { buf.add(r.column); buf.add(":"); buf.add(r.colorIndex); buf.add(r.dashed ? "d" : ""); buf.add(r.isPublic ? "p;" : ";"); }
-		buf.add("|t=");
-		for (r in row.topVerticals) { buf.add(r.column); buf.add(":"); buf.add(r.colorIndex); buf.add(r.dashed ? "d" : ""); buf.add(r.isPublic ? "p;" : ";"); }
-		buf.add("|b=");
-		for (r in row.bottomVerticals) { buf.add(r.column); buf.add(":"); buf.add(r.colorIndex); buf.add(r.dashed ? "d" : ""); buf.add(r.isPublic ? "p;" : ";"); }
-		buf.add("|v=");
-		for (cv in row.topCurves) { buf.add(cv.fromColumn); buf.add(">"); buf.add(cv.toColumn); buf.add(":"); buf.add(cv.colorIndex); buf.add(";"); }
-		buf.add("|th=");
-		buf.add(SmartLogGraphPainter.colorKey(tokens.surface)); buf.add("/");
-		buf.add(SmartLogGraphPainter.colorKey(tokens.accent)); buf.add("/");
-		buf.add(SmartLogGraphPainter.colorKey(tokens.textSecondary)); buf.add("/");
-		buf.add(SmartLogGraphPainter.colorKey(tokens.warning)); buf.add("/");
-		buf.add(SmartLogGraphPainter.colorKey(tokens.danger));
-		return buf.toString();
 	}
 }

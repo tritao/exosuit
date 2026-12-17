@@ -3,7 +3,7 @@ package ui;
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
@@ -53,7 +53,7 @@ class ImagePreviewView implements View {
 					Math.min(12, bounds.width - x * 12), Math.min(12, bounds.height - y * 12)),
 					(x + y) % 2 == 0 ? light : dark);
 			canvas.drawImage(tab.image, bounds);
-		}, tab.id + ":" + tab.image.identity);
+		});
 		return node;
 	}
 }

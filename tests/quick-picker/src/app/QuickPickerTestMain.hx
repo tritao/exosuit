@@ -24,7 +24,7 @@ class QuickPickerTestMain {
 	}
 	static function descendantText(root:RenderNode, value:String):RenderNode {
 		var found:RenderNode = null;
-		root.walk(function(node) { if (node.layout.text == value) found = node; });
+		root.walk(function(node) { if (node.text == value) found = node; });
 		if (found == null) throw "Missing text " + value;
 		return found;
 	}

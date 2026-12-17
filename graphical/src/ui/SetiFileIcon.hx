@@ -2,7 +2,7 @@ package ui;
 
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.ViewRoot;
@@ -34,7 +34,7 @@ class SetiFileIcon implements View {
 		node.onPaint(function(canvas, geometry) {
 			canvas.drawText(layout, (geometry.width - metrics.width) / 2.0,
 				(geometry.height - metrics.height) / 2.0);
-		}, "seti:" + iconId + ":" + dark);
+		});
 		return node;
 	}
 }

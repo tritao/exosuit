@@ -94,7 +94,7 @@ private class ClippedToolbarFixture implements haxeon.ui.core.View {
 		style.height = haxeon.ui.LayoutAxis.fixed(40);
 		style.clipHorizontal = true;
 		style.clipVertical = true;
-		var root = new haxeon.ui.core.RenderNode(context.id("clipped-toolbar"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, style);
+		var root = new haxeon.ui.core.RenderNode(context.id("clipped-toolbar"), haxeon.ui.core.RenderNode.LayoutVisualKind.Box, style);
 		root.add(new NarrowTooltipFixture().build(context));
 		return root;
 	}
@@ -138,7 +138,7 @@ private class FrameClock {
 private class EmptyView implements haxeon.ui.core.View {
 	public function new() {}
 	public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot
-		return new haxeon.ui.core.RenderNode(context.id("frame-clock"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, new haxeon.ui.LayoutStyle());
+		return new haxeon.ui.core.RenderNode(context.id("frame-clock"), haxeon.ui.core.RenderNode.LayoutVisualKind.Box, new haxeon.ui.LayoutStyle());
 }
 
 /** A Custom node sized fit(0, maxWidth) by fit(0, maxHeight), which hands on the constraints layout measures it with. */
@@ -154,8 +154,8 @@ private class ConstraintsProbe implements haxeon.ui.core.View {
 		style.width = haxeon.ui.LayoutAxis.fit(0, maxWidth);
 		style.height = haxeon.ui.LayoutAxis.fit(0, maxHeight);
 		var node = new haxeon.ui.core.RenderNode(context.id("constraints-probe:" + maxWidth + "x" + maxHeight),
-			haxeon.ui.LayoutNode.LayoutVisualKind.Custom, style);
-		node.layout.intrinsicContent = new haxeon.ui.LayoutContent.LayoutMeasuredContent(function(constraints) {
+			haxeon.ui.core.RenderNode.LayoutVisualKind.Custom, style);
+		node.intrinsicContent = new haxeon.ui.LayoutContent.LayoutMeasuredContent(function(constraints) {
 			capture(constraints);
 			return new haxeon.ui.LayoutContent.LayoutMeasureResult(0, 0);
 		});
@@ -200,14 +200,14 @@ class TabTooltipTestMain {
 					require(border.red == theme.tokens.border.red && border.green == theme.tokens.border.green && border.blue == theme.tokens.border.blue,
 						"tooltip border is not the subtle theme border");
 				}
-				if (node.layout.text == null) return;
-				var expected = switch node.layout.text {
+				if (node.text == null) return;
+				var expected = switch node.text {
 					case "Plain tooltip", "Wrapped tooltip": size;
 					case "Rich tooltip": 17.0;
 					case "Outside text": 16.0;
 					case _: return;
 				};
-				require(node.layout.textStyle.fontSize == expected, "tooltip typography lost inheritance or an explicit override: " + node.layout.text + " actual=" + node.layout.textStyle.fontSize + " expected=" + expected + " standard=" + standard);
+				require(node.textStyle.fontSize == expected, "tooltip typography lost inheritance or an explicit override: " + node.text + " actual=" + node.textStyle.fontSize + " expected=" + expected + " standard=" + standard);
 				labels++;
 			});
 			require(labels == 4, "tooltip typography fixture lost labels");
@@ -309,11 +309,11 @@ class TabTooltipTestMain {
 		var root:haxeon.ui.core.RenderNode = null;
 		for (_ in 0...4) root = context.submit(fixture, new haxeon.ui.LayoutFrame(800, 600));
 		var open:haxeon.ui.core.RenderNode = null;
-		root.walk(function(node) { if (node.layout.text == "Open") open = node; });
+		root.walk(function(node) { if (node.text == "Open") open = node; });
 		var paintedTooltip = false;
 		root.walk(function(node) {
 			if (node.styleType != "tooltip") return;
-			require(node.layout.visualKind == haxeon.ui.LayoutNode.LayoutVisualKind.Custom,
+			require(node.visualKind == haxeon.ui.core.RenderNode.LayoutVisualKind.Custom,
 				"tooltip surface cannot host its themed paint decorations");
 			var decorations = node.computedStyle.getDecorations();
 			require(decorations != null && decorations.decorations.length == 2
@@ -361,7 +361,7 @@ class TabTooltipTestMain {
 			var toolbarRoot = context.submit(toolbarFixture, new haxeon.ui.LayoutFrame(800, 600));
 			var toolbarTip:haxeon.ui.core.RenderNode = null;
 			toolbarRoot.walk(function(node) { if (node.styleType == "tooltip") toolbarTip = node; });
-			require(toolbarTip != null && toolbarTip.layout.style.visible, "toolbar tooltip did not open on hover");
+			require(toolbarTip != null && toolbarTip.style.visible, "toolbar tooltip did not open on hover");
 			var tipBounds = toolbarTip.globalBounds();
 			require(tipBounds.x >= 6 && tipBounds.x + tipBounds.width <= 794 && tipBounds.y == 76,
 				"lifted toolbar tooltip lost its anchor or escaped the window");
@@ -388,9 +388,9 @@ class TabTooltipTestMain {
 					// be cut. Any overflow, subpixel included, still is.
 					var shown = "";
 					root.walk(function(node) {
-						if (node.layout.text == null) return;
+						if (node.text == null) return;
 						var geometry = node.resolved;
-						shown = geometry == null || geometry.shownText == null ? node.layout.text : geometry.shownText;
+						shown = geometry == null || geometry.shownText == null ? node.text : geometry.shownText;
 					});
 					if (available < fullWidth) require(ellipsis.label.truncated, "ellipsis ignored subpixel overflow");
 					if (available > fullWidth) require(!ellipsis.label.truncated, "ellipsis cut text that fits");

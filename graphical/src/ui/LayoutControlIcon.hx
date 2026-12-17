@@ -4,7 +4,7 @@ import haxeon.ui.Color;
 import haxeon.ui.Rect;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.ViewRoot;
@@ -23,7 +23,7 @@ class LayoutControlIcon implements View {
 			canvas.drawRectBorder(new Rect(2, 3, 14, 12), 0, color);
 			var pane = region == "left" ? new Rect(3, 4, 4, 10) : region == "right" ? new Rect(11, 4, 4, 10) : new Rect(3, 11, 12, 3);
 			canvas.drawRectBorder(pane, 1, color);
-		}, "layout-icon:" + region + ":" + color.red + ":" + color.green + ":" + color.blue);
+		});
 		return node;
 	}
 }

@@ -7,7 +7,7 @@ import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle.LayoutDirection;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.LayoutContent.LayoutMeasuredContent;
 import haxeon.ui.LayoutContent.LayoutMeasureResult;
 import haxeon.ui.LayoutContent.LayoutRenderableContent;
@@ -104,7 +104,7 @@ class EditorGutter implements View {
 		var laneNode = new RenderNode(context.id("gutter-marker-strip:" + key), LayoutVisualKind.Custom, laneStyle);
 		laneNode.styleKey = key + ":marker-strip:" + markerRevision;
 		laneNode.hitTestSelf = markers.length > 0;
-		laneNode.layout.intrinsicContent = markerState.content;
+		laneNode.intrinsicContent = markerState.content;
 		laneNode.on(UiEventKind.PointerDown, function(event) {
 			if (event.button != 0 || onMarkerClick == null) return;
 			var marker = markerState.markerAt(event.localY);
@@ -119,7 +119,7 @@ class EditorGutter implements View {
 		var labelsNode = new RenderNode(context.id("gutter-line-numbers:" + key), LayoutVisualKind.Custom, labelsStyle);
 		labelsNode.styleKey = key + ":line-numbers";
 		labelsNode.hitTestSelf = false;
-		labelsNode.layout.intrinsicContent = retained.content;
+		labelsNode.intrinsicContent = retained.content;
 		built.add(laneNode);
 		built.add(labelsNode);
 		return built;

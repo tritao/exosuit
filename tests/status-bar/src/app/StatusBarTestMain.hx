@@ -23,9 +23,9 @@ private class StatusFixture implements haxeon.ui.core.View {
 	public function build(context:haxeon.ui.core.BuildContext):ViewRoot {
 		var style = new haxeon.ui.LayoutStyle();
 		style.width = haxeon.ui.LayoutAxis.fixed(width); style.height = haxeon.ui.LayoutAxis.fixed(200);
-		var root = new RenderNode(context.id("status-fixture"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, style);
+		var root = new RenderNode(context.id("status-fixture"), haxeon.ui.core.RenderNode.LayoutVisualKind.Box, style);
 		var spaceStyle = new haxeon.ui.LayoutStyle(); spaceStyle.height = haxeon.ui.LayoutAxis.grow();
-		root.add(new RenderNode(context.id("status-fixture-space"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, spaceStyle));
+		root.add(new RenderNode(context.id("status-fixture-space"), haxeon.ui.core.RenderNode.LayoutVisualKind.Box, spaceStyle));
 		root.add(view.build(context));
 		return root;
 	}
@@ -36,7 +36,7 @@ class StatusBarTestMain {
 	static function require(value:Bool, message:String):Void { if (!value) throw message; }
 	static function drawn(node:RenderNode):Bool {
 		var at:Null<RenderNode> = node;
-		while (at != null) { if (!at.layout.style.visible) return false; at = at.parent; }
+		while (at != null) { if (!at.style.visible) return false; at = at.parent; }
 		return true;
 	}
 	static function main():Int {
@@ -58,7 +58,7 @@ class StatusBarTestMain {
 			// Layout cuts the text (haxeon ac7fd5c05): the node keeps the whole text, and what is drawn is the resolved shownText.
 			var resolved = ellipsisRoot.resolved;
 			var shown = resolved == null ? null : resolved.shownText;
-			require(ellipsisRoot.layout.paragraphStyle.wrap == TextWrap.None && shown != null && shown != status,
+			require(ellipsisRoot.paragraphStyle.wrap == TextWrap.None && shown != null && shown != status,
 				"font-only override or first-frame ellipsis allowed an overflowing message");
 			for (remote in [false, true]) for (toast in [false, true]) for (unread in [0, 100]) {
 				var center = new feedback.NotificationCenter();
@@ -82,7 +82,7 @@ class StatusBarTestMain {
 					var previousRight = 0.0;
 					// The first child is the non-interactive painted top boundary, not a slot.
 					for (child in root.children.slice(1)) {
-						if (!child.layout.style.visible) continue;
+						if (!child.style.visible) continue;
 						var bounds = child.globalBounds();
 						require(bounds.x >= previousRight - 0.1 && bounds.x + bounds.width <= width + 0.1,
 							"status slots overlap or escape at " + width + " remote=" + remote + " toast=" + toast + " unread=" + unread + ": " + bounds.x + "," + bounds.width + " slots=" + [for (slot in root.children) slot.globalBounds().x + "," + slot.globalBounds().width]);
@@ -90,24 +90,24 @@ class StatusBarTestMain {
 					}
 					var cursorShown = false;
 					// Shown means drawn: the slot hides the cursor's tooltip root, and the label inside it keeps its own style.
-					root.walk(function(node) { if (drawn(node) && node.layout.text != null && node.layout.text.indexOf("Ln 12345") == 0) cursorShown = true; });
+					root.walk(function(node) { if (drawn(node) && node.text != null && node.text.indexOf("Ln 12345") == 0) cursorShown = true; });
 					if (width == 1000) require(cursorShown, "cursor position missing from a wide status bar");
 					if (width < 400) require(!cursorShown, "cursor position crowded a narrow status bar at " + width);
 					var bell:RenderNode = null, message:RenderNode = null, dismiss:RenderNode = null, connection:RenderNode = null, indentation:RenderNode = null;
 					function visit(node:RenderNode):Void {
-						if (node.styleType == "tooltip" || !node.layout.style.visible) return;
+						if (node.styleType == "tooltip" || !node.style.visible) return;
 						var semantics = node.semantics;
 						if (semantics != null && semantics.role == AccessibilityRole.Button && semantics.label == "Notifications, " + unread + " unread") bell = node;
 						if (semantics != null && semantics.label == "Spaces: 4. Choose document indentation") indentation = node;
 						if (semantics != null && semantics.label == "Hide notification") dismiss = node;
 						if (semantics != null && semantics.role == AccessibilityRole.Button && semantics.label.indexOf("Open Remote Access") >= 0) connection = node;
 						if (semantics != null && semantics.label == (toast ? "Show notification details: " + notice.message : status)) message = node;
-						if (node.layout.text != null && node.layout.text.length > 0) {
-							require(node.layout.paragraphStyle.wrap == TextWrap.None, "status text may wrap: " + node.layout.text);
+						if (node.text != null && node.text.length > 0) {
+							require(node.paragraphStyle.wrap == TextWrap.None, "status text may wrap: " + node.text);
 							// What is drawn: layout's cut when the text did not fit (haxeon ac7fd5c05), else the text.
 							var geometry:haxeon.ui.ResolvedLayoutItem = cast node.resolved;
-							var drawnText = geometry.shownText != null ? geometry.shownText : node.layout.text;
-							var layout = TextLayout.create(fonts, drawnText, 100000, node.layout.textStyle, node.layout.paragraphStyle);
+							var drawnText = geometry.shownText != null ? geometry.shownText : node.text;
+							var layout = TextLayout.create(fonts, drawnText, 100000, node.textStyle, node.paragraphStyle);
 							var measured = layout.measure(); layout.dispose();
 							require(measured.height <= 22.1, "status text broke onto another line");
 							require(measured.width <= geometry.width + 0.1, "status label paints beyond allocated width at " + width);
@@ -136,11 +136,11 @@ class StatusBarTestMain {
 						root = context.submit(fixture, new LayoutFrame(1000, 200)).children[1];
 						var fullTip = false;
 						root.walk(function(node) {
-							if (node.styleType != "tooltip" || !node.layout.style.visible) return;
+							if (node.styleType != "tooltip" || !node.style.visible) return;
 							var geometry:haxeon.ui.ResolvedLayoutItem = cast node.resolved;
 							require(geometry.clipBounds.y < root.globalBounds().y && geometry.clipBounds.height > 26,
 								"status tooltip was clipped to the status line");
-							node.walk(function(text) { if (text.layout.text == (toast ? notice.message : status)) fullTip = true; });
+							node.walk(function(text) { if (text.text == (toast ? notice.message : status)) fullTip = true; });
 						});
 						require(fullTip, "full status text was not available on hover");
 					}
@@ -184,8 +184,8 @@ class StatusBarTestMain {
 			return context.submit(model.buildItemWithIcons("C:/repo/src", false, atlas, true), new LayoutFrame(500, 28));
 		var root = row(), highestBadge = false, tintedName = false;
 		root.walk(function(node) {
-			if (node.layout.text == "A") highestBadge = true;
-			if (node.layout.text == "src" && sameColor(node.layout.textColor, theme.tokens.success)) tintedName = true;
+			if (node.text == "A") highestBadge = true;
+			if (node.text == "src" && sameColor(node.textColor, theme.tokens.success)) tintedName = true;
 		});
 		require(highestBadge && tintedName, "explorer row did not render the highest-priority child badge and tint");
 		var before = model.revision();
@@ -195,8 +195,8 @@ class StatusBarTestMain {
 		root = row();
 		var badgeRemains = false, restoredName = false;
 		root.walk(function(node) {
-			if (node.layout.text == "A" || node.layout.text == "M") badgeRemains = true;
-			if (node.layout.text == "src" && sameColor(node.layout.textColor, theme.tokens.textPrimary)) restoredName = true;
+			if (node.text == "A" || node.text == "M") badgeRemains = true;
+			if (node.text == "src" && sameColor(node.textColor, theme.tokens.textPrimary)) restoredName = true;
 		});
 		require(model.revision() > before && !badgeRemains && restoredName,
 			"explorer decoration did not clear its badge and tint after owner removal");
@@ -215,9 +215,9 @@ class StatusBarTestMain {
 				var closed = context.submit(models[index].buildItemWithIcons(keys[index], false, atlas, dark), new LayoutFrame(width, 30));
 				var icon = closed.children[0];
 				require(!icon.hitTestSelf && icon.semantics == null && icon.globalBounds().width == 16, "Folder icon changed hit testing or size");
-				var closedPaint = icon.paintCacheKeys[0];
+				var closedIcon = icon;
 				var opened = context.submit(models[index].buildItemWithIcons(keys[index], true, atlas, dark), new LayoutFrame(width, 30));
-				require(opened.children[0].paintCacheKeys[0] != closedPaint, "Folder icon did not reflect expansion");
+				require(opened.children[0] != closedIcon || opened.children[0].paintRevision != closedIcon.paintRevision, "Folder icon did not reflect expansion");
 				require(opened.globalBounds().width <= width + 0.1, "Folder row overflowed its viewport");
 			}
 			var items = new ui.ExplorerItemBuilder(local);
@@ -252,7 +252,7 @@ class StatusBarTestMain {
 		var root = context.submit(view, new LayoutFrame(500, 120));
 		var tintedTitle = false;
 		root.walk(function(node) {
-			if (node.layout.text == item.label && sameColor(node.layout.textColor, theme.tokens.success)) tintedTitle = true;
+			if (node.text == item.label && sameColor(node.textColor, theme.tokens.success)) tintedTitle = true;
 		});
 		require(tintedTitle, "resource decoration color did not tint the editor tab title");
 		context.dispose();

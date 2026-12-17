@@ -1298,7 +1298,10 @@ class TerminalPane implements AgentTerminalPanel {
 		if (sync != null) sync();
 	}
 
-	static function isTouch(event:UiEvent):Bool return Std.isOfType(event.data, haxeon.ui.core.UiEvent.UiTouchData);
+	static function isTouch(event:UiEvent):Bool return switch (event.data) {
+		case Touch(_): true;
+		default: false;
+	};
 
 	function bottomInset():Float {
 		if (!touchKeys) return 0.0;
@@ -1978,7 +1981,7 @@ class TerminalPane implements AgentTerminalPanel {
 		}
 		// The pane's own root, around its column: the focus target, which carries the shortcut filter and the input
 		// handlers (a Column's root is the Column's to change).
-		var node = context.createNode(context.rootId("terminal-pane-root"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, fill);
+		var node = context.createNode(context.rootId("terminal-pane-root"), haxeon.ui.core.RenderNode.LayoutVisualKind.Box, fill);
 		node.add(new Column("terminal-pane", columnItems, fill).build(context));
 		terminalNode = node;
 		paneNode = node;
@@ -2315,7 +2318,10 @@ class TerminalPane implements AgentTerminalPanel {
 			}
 		});
 		node.on(UiEventKind.TextEdit, function(event:UiEvent) {
-			var edit:TextEdit = cast event.data;
+			var edit:Null<TextEdit> = switch (event.data) {
+				case Composition(value): value;
+				default: null;
+			};
 			if (edit != null) {
 				if (edit.action == TextEditAction.Compose) {
 					composingText = edit.text == null ? "" : edit.text;
@@ -3161,17 +3167,17 @@ private class TerminalGridView implements View {
 			style.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
 			style.width = LayoutAxis.grow();
 			style.height = LayoutAxis.fixed((visibleRows + 1) * pane.rowHeight);
-			var node = context.createNode(context.rootId("terminal-grid"), haxeon.ui.LayoutNode.LayoutVisualKind.Custom, style);
+			var node = context.createNode(context.rootId("terminal-grid"), haxeon.ui.core.RenderNode.LayoutVisualKind.Custom, style);
 			node.hitTestSelf = false;
 			node.cachePolicy = CachePolicy.None;
-			node.layout.placer = pane.gridPlacer;
+			node.placer = pane.gridPlacer;
 			var rowCount = visibleRows;
 			var sTop = skipTop;
 			var sBot = skipBottom;
 			var p = pane;
 			node.onPaint(function(canvas:Canvas, geometry) {
 				p.paintGrid(canvas, geometry.width, rowCount, sTop, sBot);
-			}, cacheKey);
+			});
 			return node;
 		});
 	}
@@ -3204,10 +3210,10 @@ private class TerminalBandView implements View {
 			style.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
 			style.width = LayoutAxis.grow();
 			style.height = LayoutAxis.fixed(canvasHeight);
-			var node = context.createNode(context.rootId("terminal-band"), haxeon.ui.LayoutNode.LayoutVisualKind.Custom, style);
+			var node = context.createNode(context.rootId("terminal-band"), haxeon.ui.core.RenderNode.LayoutVisualKind.Custom, style);
 			node.hitTestSelf = false;
 			node.cachePolicy = CachePolicy.None;
-			node.layout.placer = pane.bandPlacer;
+			node.placer = pane.bandPlacer;
 			var bTop = bandTop;
 			var bBot = bandBottom;
 			var edges = edgeCount;
@@ -3215,7 +3221,7 @@ private class TerminalBandView implements View {
 			var p = pane;
 			node.onPaint(function(canvas:Canvas, geometry) {
 				p.paintBand(canvas, geometry.width, bTop, bBot, edges, side);
-			}, cacheKey);
+			});
 			return node;
 		});
 	}
@@ -3237,10 +3243,10 @@ private class TerminalScrollbarView implements View {
 			style.height = LayoutAxis.fixed(24.0);
 			style.background = Color.rgba(pane.foreground.red, pane.foreground.green, pane.foreground.blue, 0.28);
 			style.radiusTopLeft = style.radiusTopRight = style.radiusBottomLeft = style.radiusBottomRight = 3.0;
-			var node = context.createNode(context.rootId("terminal-scrollbar"), haxeon.ui.LayoutNode.LayoutVisualKind.Box, style);
+			var node = context.createNode(context.rootId("terminal-scrollbar"), haxeon.ui.core.RenderNode.LayoutVisualKind.Box, style);
 			node.hitTestSelf = false;
 			node.focusable = false;
-			node.layout.placer = pane.scrollbarPlacer;
+			node.placer = pane.scrollbarPlacer;
 			return node;
 		});
 	}

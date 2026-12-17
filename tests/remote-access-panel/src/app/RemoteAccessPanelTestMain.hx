@@ -218,7 +218,7 @@ class RemoteAccessPanelTestMain {
 					var semantics = node.semantics;
 					var value = semantics != null ? semantics.value : null;
 					if (value != null) shown = value;
-					else if (node.layout.text != null) shown = node.layout.text;
+					else if (node.text != null) shown = node.text;
 				}
 			});
 			return shown;

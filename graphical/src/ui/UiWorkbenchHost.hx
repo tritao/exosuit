@@ -270,11 +270,11 @@ class UiWorkbenchHost implements WorkbenchHost {
 	public var searchErrorCount(default, null):Int = 0;
 
 	var scrollSettings:Settings;
-	public var scrollbarVisibility(get, never):haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility;
-	function get_scrollbarVisibility():haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility return switch scrollSettings.scrollbarVisibility {
-		case "always": haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Always;
-		case "hidden": haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Hidden;
-		default: haxeon.ui.widgets.scroll.ScrollView.ScrollbarVisibility.Auto;
+	public var scrollbarVisibility(get, never):haxeon.ui.style.StyleEnvironment.ScrollbarVisibility;
+	function get_scrollbarVisibility():haxeon.ui.style.StyleEnvironment.ScrollbarVisibility return switch scrollSettings.scrollbarVisibility {
+		case "always": haxeon.ui.style.StyleEnvironment.ScrollbarVisibility.Always;
+		case "hidden": haxeon.ui.style.StyleEnvironment.ScrollbarVisibility.Hidden;
+		default: haxeon.ui.style.StyleEnvironment.ScrollbarVisibility.Auto;
 	};
 
 	public function new(theme:Theme, focus:FocusManager, workspace:Workspace, settings:Settings, requestFrame:Void->Void,

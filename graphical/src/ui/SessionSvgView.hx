@@ -4,7 +4,7 @@ import haxe.crypto.Sha256;
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.Path;
 import haxeon.ui.Path.PathBuilder;
 import haxeon.ui.core.BuildContext;
@@ -55,7 +55,7 @@ class SessionSvgView implements View {
       if (shape.stroke != null && shape.strokeWidth > 0) canvas.strokeTransient(path,rgb(shape.stroke),shape.strokeWidth);
      }
      canvas.restore();
-    }, key + ":" + digest);
+    });
     rows.push(new KeyedView("image",new SvgNode(node)));
    }
    var layout=new LayoutStyle();layout.width=LayoutAxis.grow();layout.childGap=8;

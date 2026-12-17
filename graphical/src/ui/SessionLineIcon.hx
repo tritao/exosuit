@@ -3,7 +3,7 @@ package ui;
 import haxeon.ui.Color;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.Canvas.LineCap;
 import haxeon.ui.Canvas.LineJoin;
 import haxeon.ui.Path.PathBuilder;
@@ -55,7 +55,7 @@ class SessionLineIcon implements View {
         target.scale(geometry.width / 24, geometry.height / 24);
         target.strokeTransient(p.build(), color, 1.8, LineCap.Round, LineJoin.Round);
       });
-    }, "session-icon:" + name + ":" + color.red + ":" + color.green + ":" + color.blue + ":" + color.alpha);
+    });
     return node;
   }
 }

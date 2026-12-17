@@ -4,7 +4,7 @@ import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
-import haxeon.ui.LayoutNode.LayoutVisualKind;
+import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
@@ -31,8 +31,7 @@ class WorkbenchSurface implements View {
 			var rect = new Rect(INSET, INSET, Math.max(0, geometry.width - 2 * INSET), Math.max(0, geometry.height - 2 * INSET));
 			canvas.drawBoxShadow(rect, 0, 1, 5, 0, [4.0, 4.0, 4.0, 4.0], shadow);
 			canvas.fillRectIfPositive(new Rect(rect.x - 1, rect.y - 1, rect.width + 2, rect.height + 2), edge);
-		}, "workbench-surface:" + background.red + ":" + background.green + ":" + background.blue + ":" + background.alpha
-			+ ":" + edge.red + ":" + edge.green + ":" + edge.blue + ":" + edge.alpha + ":" + dark);
+		});
 		node.add(child.build(context));
 		return node;
 	}
