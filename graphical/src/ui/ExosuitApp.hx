@@ -100,7 +100,7 @@ import ui.shell.phone.PhoneShell;
  * reaches this shell's command picker through `ui.commands`.
  */
 @:access(controller.SavedWorkspaceController)
-@:allow(ui.WorkbenchActions, ui.ExohostWorkbenchMachine, ui.ScmPanelController, ui.AgentTabs, ui.TerminalTabs, ui.RemoteFileTabs, ui.ExosuitDiagnostics, ui.ExplorerPanelController, ui.ServedFolders, ui.SettingsTab, ui.ResponsiveLayout, ui.ContextSwitching, ui.DeviceWorkbenchMachine, ui.shell.DesktopShell, ui.shell.phone.PhoneShell)
+@:allow(ui.WorkbenchActions, ui.ExohostWorkbenchMachine, ui.ScmPanelController, ui.SmartLogController, ui.AgentTabs, ui.TerminalTabs, ui.RemoteFileTabs, ui.ExosuitDiagnostics, ui.ExplorerPanelController, ui.ServedFolders, ui.SettingsTab, ui.ResponsiveLayout, ui.ContextSwitching, ui.DeviceWorkbenchMachine, ui.shell.DesktopShell, ui.shell.phone.PhoneShell)
 class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	public final ui:UiContext;
 
@@ -145,6 +145,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	final servedFolders:ServedFolders;
 	/** The Settings tab. */
 	public final settingsTab:SettingsTab;
+	/** SmartLog commit graph, multi-repo overview and diff inspector. */
+	public final smartLog:SmartLogController;
 	/** How the dock follows the window's width. */
 	final responsive:ResponsiveLayout;
 	/** Moving the window between workspaces and groups. */
@@ -324,6 +326,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		explorer = new ExplorerPanelController(this);
 		servedFolders = new ServedFolders(this);
 		settingsTab = new SettingsTab(this);
+		smartLog = new SmartLogController(this);
 		responsive = new ResponsiveLayout(this);
 		contexts = new ContextSwitching(this);
 		this.capabilities = capabilities == null ? HostCapabilities.desktop() : capabilities;
@@ -907,6 +910,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		application.commands.add("scm:pull", function(_) sourceControl.applyPendingScmRemote(scm.ScmOperation.Pull), function(_) return sourceControl.canUsePendingScmRemotes());
 		application.commands.add("scm:push", function(_) sourceControl.applyPendingScmRemote(scm.ScmOperation.Push), function(_) return sourceControl.canUsePendingScmRemotes());
 		application.commands.add("scm:branches", function(_) scmBranches.open(null), function(_) return true, "Switch Git Branch…");
+		application.commands.add("scm:open-smartlog", function(_) smartLog.openSmartLog(), function(_) return true, "Source Control: Open SmartLog");
 		application.commands.add("scm:checkout", function(_) scmBranches.open(null), function(_) return sourceControl.canCheckoutScmRepository(null));
 		application.commands.add("scm:checkout-selected", function(_) scmBranches.open(sourceControl.pendingScmRepository), function(_) return sourceControl.canCheckoutScmRepository(sourceControl.pendingScmRepository));
 		application.commands.add("scm:create-branch", function(_) scmBranches.createPrompt(null), function(_) return sourceControl.canCheckoutScmRepository(null));
@@ -1476,6 +1480,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		// nor asks for frames.
 		if (workbenchPanel != null && sidebar.visible && sidebar.activeId == "workbench") workbenchPanel.prepareBuild();
 		settingsTab.syncStore();
+		smartLog.prepareBuild();
 		host.dismissStaleLanguagePopup();
 		// Plain state the root build shows, which it cannot track: a change makes this frame a full build. A document view's
 		// scroll offset, queued reveal and search marks run only its pane's scope, and its caret, selection and text only that
@@ -1712,6 +1717,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		for (key in ["rows-own:", "files:", "scm:"]) workspace.client.ConnectTimeline.rearm(key + link.timelineName());
 		sourceControl.clearSourceControlPanel();
 		sourceControl.clearScmPresentation();
+		smartLog.resetWorkspace();
 		clearExplorerModel();
 		sourceControl.clearLocalScmSource();
 		workspaceAttachment = link;
@@ -1825,6 +1831,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	public function attachWorkspace(attachment:workspace.client.WorkspaceAttachment):Void {
 		sourceControl.clearSourceControlPanel();
 		sourceControl.clearScmPresentation();
+		smartLog.resetWorkspace();
 		clearExplorerModel();
 		sourceControl.clearLocalScmSource();
 		if (workbenchPanel != null) workbenchPanel.focusChanged();
@@ -1843,6 +1850,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		if (workspaceAttachment != attachment) return;
 		sourceControl.clearSourceControlPanel();
 		sourceControl.clearScmPresentation();
+		smartLog.resetWorkspace();
 		clearExplorerModel();
 		sourceControl.clearLocalScmSource();
 		if (workbenchPanel != null) workbenchPanel.focusChanged();
@@ -2267,6 +2275,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		if (scopedSearch != null) scopedSearch.dispose();
 		if (notificationPanel != null) notificationPanel.close();
 		scmBranches.cancel();
+		smartLog.dispose();
 		SessionClipboardImage.cancel();
 		if (hostContext != null) hostContext.onPoll = null;
 		application.onScmWatchPathsChanged = null;
@@ -2834,6 +2843,12 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			var settings = UiEditorTabs.settings(item);
 			if (settings != null) {
 				var tab = new TabItem(UiSettingsTab.KEY, "Settings", settings.content(paneId), true, IconName.Settings,
+					onClose: function() host.closeTab(item, paneId, true));
+				items.push(tab); continue;
+			}
+			var smartLogTab = UiEditorTabs.smartLog(item);
+			if (smartLogTab != null) {
+				var tab = new TabItem(UiSmartLogTab.KEY, "SmartLog", smartLogTab.content(paneId), true, IconName.Hierarchy,
 					onClose: function() host.closeTab(item, paneId, true));
 				items.push(tab); continue;
 			}

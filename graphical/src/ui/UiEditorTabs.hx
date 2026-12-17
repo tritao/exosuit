@@ -27,11 +27,14 @@ class UiEditorTabs {
 	public static function document(tab:UiEditorTab):Null<UiDocumentView>
 		return switch tab {
 			case Document(view): view;
-			case Settings(_), Terminal(_), Agent(_), WorkspaceFile(_), Image(_), UnsupportedFile(_): null;
+			case Settings(_), SmartLog(_), Terminal(_), Agent(_), WorkspaceFile(_), Image(_), UnsupportedFile(_): null;
 		};
 
 	public static function settings(tab:UiEditorTab):Null<UiSettingsTab>
 		return switch tab { case Settings(value): value; case _: null; };
+
+	public static function smartLog(tab:UiEditorTab):Null<UiSmartLogTab>
+		return switch tab { case SmartLog(value): value; case _: null; };
 
 	public static function unsupportedFile(tab:UiEditorTab):Null<UiUnsupportedFileTab>
 		return switch tab { case UnsupportedFile(value): value; case _: null; };
@@ -53,7 +56,7 @@ class UiEditorTabs {
 
 	public static function terminal(tab:UiEditorTab):Null<UiTerminalTab>
 		return switch tab {
-			case Settings(_), Document(_), Agent(_), WorkspaceFile(_), Image(_), UnsupportedFile(_): null;
+			case Settings(_), SmartLog(_), Document(_), Agent(_), WorkspaceFile(_), Image(_), UnsupportedFile(_): null;
 			case Terminal(value): value;
 		};
 
@@ -67,6 +70,7 @@ class UiEditorTabs {
 			case Agent(value): "agent:" + value.id;
 			case WorkspaceFile(value): value.id;
 			case Settings(_): UiSettingsTab.KEY;
+			case SmartLog(_): UiSmartLogTab.KEY;
 		};
 
 	public static function dispose(tab:UiEditorTab):Void
@@ -80,6 +84,7 @@ class UiEditorTabs {
 			case WorkspaceFile(value):
 				value.dispose();
 			case Settings(value): value.onClosed();
+			case SmartLog(value): value.onClosed();
 			case Agent(_), UnsupportedFile(_):
 		}
 }

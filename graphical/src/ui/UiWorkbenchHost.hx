@@ -387,6 +387,14 @@ class UiWorkbenchHost implements WorkbenchHost {
 		activateEditorTab(UiSettingsTab.KEY, activePane.id);
 	}
 
+	public function attachSmartLog(tab:UiSmartLogTab):Void {
+		for (pane in panes) for (item in pane.items) if (UiEditorTabs.smartLog(item) != null) {
+			activateEditorTab(UiSmartLogTab.KEY, pane.id); return;
+		}
+		activePane.items.push(UiEditorTab.SmartLog(tab));
+		activateEditorTab(UiSmartLogTab.KEY, activePane.id);
+	}
+
  public function attachAgent(agent:UiAgentTab):Void {
   for(pane in panes) for(item in pane.items) {var a=UiEditorTabs.agent(item);if(a!=null&&a.id==agent.id) {activateEditorTab("agent:"+a.id,pane.id);return;}}
   activePane.items.push(UiEditorTab.Agent(agent));activateEditorTab("agent:"+agent.id,activePane.id);
@@ -1271,6 +1279,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 		for (index in 0...items.length) {
 			var same = switch item {
 				case Settings(value): UiEditorTabs.settings(items[index]) == value;
+				case SmartLog(value): UiEditorTabs.smartLog(items[index]) == value;
 				case Document(value): UiEditorTabs.document(items[index]) == value;
 				case Image(value): UiEditorTabs.image(items[index]) == value;
 				case UnsupportedFile(value): UiEditorTabs.unsupportedFile(items[index]) == value;
@@ -1669,7 +1678,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 			if (live.panelTerminals.length > 0 || live.hiddenTerminals.length > 0) return true;
 			for (pane in live.panes) for (item in pane.items) {
 				var view = UiEditorTabs.document(item);
-				if (view == null) { if (UiEditorTabs.unsupportedFile(item) == null && UiEditorTabs.image(item) == null) return true; }
+				if (view == null) { if (UiEditorTabs.unsupportedFile(item) == null && UiEditorTabs.image(item) == null && UiEditorTabs.smartLog(item) == null) return true; }
 				else if (view.diffDocument == null && unsavedDocument(view.document)) return true;
 			}
 			return false;
@@ -1792,7 +1801,8 @@ class UiWorkbenchHost implements WorkbenchHost {
 		if (state.panelTerminals.length > 0 || state.hiddenTerminals.length > 0) return false;
 		for (pane in state.panes) for (item in pane.items) {
 			var view = UiEditorTabs.document(item);
-			if (view == null || view.diffDocument != null) return false;
+			if (view == null) { if (UiEditorTabs.smartLog(item) == null) return false; }
+			else if (view.diffDocument != null) return false;
 		}
 		return true;
 	}

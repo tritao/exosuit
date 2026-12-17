@@ -44,6 +44,8 @@ class SourceControlPanel implements View {
 	final canCommit:ScmRepository->Bool;
 	final commitMenu:(ScmRepository, UiEvent)->Void;
 	final canFocusCommit:Null<Void->Bool>;
+	final openSmartLog:Null<Void->Void>;
+	final miniSmartLog:Null<Void->Null<View>>;
 	final model:ScmTreeModel;
 	var disposed:Bool = false;
 	var commitFocusRequested:Bool = false;
@@ -66,7 +68,9 @@ class SourceControlPanel implements View {
 		?canCommit:ScmRepository->Bool,
 		?mutationAction:(ScmRepository, Null<ScmGroup>, Null<ScmResource>)->Void,
 		?commitMenu:(ScmRepository, UiEvent)->Void,
-		?canFocusCommit:Void->Bool) {
+		?canFocusCommit:Void->Bool,
+		?openSmartLog:Void->Void,
+		?miniSmartLog:Void->Null<View>) {
 		if (source == null || theme == null || changed == null || openResource == null) throw "Invalid source-control panel";
 		this.source = source;
 		this.theme = theme;
@@ -82,6 +86,8 @@ class SourceControlPanel implements View {
 		this.canCommit = canCommit;
 		this.commitMenu = commitMenu;
 		this.canFocusCommit = canFocusCommit;
+		this.openSmartLog = openSmartLog;
+		this.miniSmartLog = miniSmartLog;
 		this.retryAction = retryAction == null ? function() {} : retryAction;
 		this.trustAction = trustAction == null ? function(_) {} : trustAction;
 		model = new ScmTreeModel(source, theme, changed, mutationAction, this.trustAction);
@@ -109,10 +115,21 @@ class SourceControlPanel implements View {
 		headerStyle.childGap = 8.0;
 		var title = new Text("Source Control", null, tokens.textPrimary, TextStyleOverride.text(15.0));
 		var refresh = new Button("Refresh", null, function() { model.refresh(); }, "scm-refresh", null, ButtonVariant.Secondary);
-		rows.push(new KeyedView("header", new Row("scm-header", [
-			new KeyedView("title", title), new KeyedView("spacer", new haxeon.ui.widgets.layout.Spacer("scm-header-spacer")),
-			new KeyedView("refresh", refresh)
-		], headerStyle)));
+		var headerItems:Array<KeyedView> = [
+			new KeyedView("title", title),
+			new KeyedView("spacer", new haxeon.ui.widgets.layout.Spacer("scm-header-spacer"))
+		];
+		if (openSmartLog != null && !source.isRemote()) {
+			var openCb = openSmartLog;
+			headerItems.push(new KeyedView("smartlog", new Button("SmartLog", null, openCb, "scm-open-smartlog", null, ButtonVariant.Secondary)));
+		}
+		headerItems.push(new KeyedView("refresh", refresh));
+		rows.push(new KeyedView("header", new Row("scm-header", headerItems, headerStyle)));
+
+		if (miniSmartLog != null) {
+			var mini = miniSmartLog();
+			if (mini != null) rows.push(new KeyedView("mini-smartlog", mini));
+		}
 
 		if (!source.connected()) rows.push(message("connection", "Source control is disconnected", tokens.textSecondary));
 		if (model.isLoading && model.repositoriesSnapshot().length == 0)

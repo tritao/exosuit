@@ -333,7 +333,7 @@ class ScmPanelController {
 			}, function(repository, event) showScmCommitMenu(source, repository, event), function() {
 				if (suppressNextCommitFocus) { suppressNextCommitFocus = false; return false; }
 				return true;
-			});
+			}, function() app.smartLog.openSmartLog(), function() return app.smartLog.buildMiniView(source));
 			syncScmPresentation(source);
 		}
 		return sourceControlPanelValue;
@@ -373,6 +373,7 @@ class ScmPanelController {
 			desired.set(owner, true);
 			var revision = haxe.Int64.toStr(snapshot.revision);
 			if (scmDecorationRevisions.get(owner) == revision) continue;
+			app.smartLog.markScmUpdated(repository.id);
 			app.host.getResourceDecorations().removeOwner(owner);
 			for (group in snapshot.groups) {
 			for (resource in group.resources) {

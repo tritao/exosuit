@@ -48,6 +48,7 @@ class ExosuitDiagnostics {
 						lines = transcript.lines; agentState = transcript.state; agentError = transcript.error;
 					case WorkspaceFile(file): kind = "workspace-file"; title = file.root + "|" + file.path;
 					case Settings(_): kind = "settings";
+					case SmartLog(_): kind = "smartlog"; title = "SmartLog";
 					case Image(_): kind = "image";
 					case UnsupportedFile(_): kind = "unsupported";
 				}
