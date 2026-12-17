@@ -100,7 +100,10 @@ class HarnessBundleTest {
 			var srv:Dynamic = Reflect.field(Reflect.field(mcpJson, "mcpServers"), "exosuit-dispatch");
 			require(srv != null && Reflect.field(srv, "command") == "C:/bin/exosuitctl", "claude mcp-config JSON invalid");
 			var claudeTerm = bundle.forTerminal("claude", "ws-1", "t-claude", "full-access");
-			require(claudeTerm.extraArgs.indexOf("--plugin-dir") >= 0 && claudeTerm.extraArgs.indexOf("bypassPermissions") >= 0, "claude term args wrong");
+			require(claudeTerm.extraArgs.indexOf("--plugin-dir") >= 0 && claudeTerm.extraArgs.indexOf("--permission-mode") >= 0
+				&& claudeTerm.extraArgs.indexOf("auto") >= 0, "claude term full-access args wrong: " + claudeTerm.extraArgs.join(" "));
+			var claudeYolo = bundle.forTerminal("claude", "ws-1", "t-claude-yolo", "yolo");
+			require(claudeYolo.extraArgs.indexOf("bypassPermissions") >= 0, "claude term yolo args wrong");
 
 			// 4. Pi (Chat + Terminal)
 			var piChat = bundle.forChat("pi", "ws-1", "s-pi");
@@ -118,9 +121,14 @@ class HarnessBundleTest {
 			// 6. Codex (Chat developerInstructions + Terminal -c model_instructions_file TOML double-quoted)
 			var codexChat = bundle.forChat("codex", "ws-1", "s-codex");
 			require(codexChat.developerInstructions != null && codexChat.developerInstructions.indexOf("EXOSUIT_SESSION_ID=s-codex") >= 0, "codex chat instructions missing identity");
-			var codexTerm = bundle.forTerminal("codex", "ws-1", "t-codex", "workspace-write");
+			var codexTerm = bundle.forTerminal("codex", "ws-1", "t-codex", "full-access", "gpt-6.3-astra", "high");
 			require(codexTerm.extraArgs.length >= 2 && codexTerm.extraArgs[0] == "-c"
 				&& StringTools.startsWith(codexTerm.extraArgs[1], "model_instructions_file=\""), "codex term -c args wrong: " + codexTerm.extraArgs.join(" "));
+			require(codexTerm.extraArgs.indexOf("-m") >= 0 && codexTerm.extraArgs.indexOf("gpt-6.3-astra") >= 0
+				&& codexTerm.extraArgs.indexOf("model_reasoning_effort=\"high\"") >= 0
+				&& codexTerm.extraArgs.indexOf("danger-full-access") >= 0, "codex term model/effort/perm args wrong: " + codexTerm.extraArgs.join(" "));
+			var codexYolo = bundle.forTerminal("codex", "ws-1", "t-codex-yolo", "yolo");
+			require(codexYolo.extraArgs.indexOf("--dangerously-bypass-approvals-and-sandbox") >= 0, "codex term yolo args wrong");
 
 			// 7. Regression (#5): Windows paths with `~`, parens `(x86)`, `+`, and `'` pass HarnessBundle + TerminalProfile validation,
 			// while shell metacharacters (`&`, `|`, `;`, `%`) are rejected.
@@ -179,6 +187,37 @@ class HarnessBundleTest {
 			}
 			Sys.putEnv("EXOSUIT_EXOHOST_HOME", prevExohostHome == null ? "" : prevExohostHome);
 			require(FileSystem.readDirectory(fakeHome).length == 0, "Global HOME/USERPROFILE was touched during launch generation");
+
+			// 8b. Verify extra bundled skills (e.g. `haxeon/skills/haxeon/SKILL.md`) are discovered and injected into every harness.
+			var extraRoot = Path.join([root, "extra-skills"]);
+			var haxeonSkillDir = Path.join([extraRoot, "haxeon"]);
+			FileSystem.createDirectory(extraRoot);
+			FileSystem.createDirectory(haxeonSkillDir);
+			var haxeonSkillText = "---\nname: haxeon\ndescription: Write idiomatic Haxeon code beyond vanilla Haxe.\n---\n# Haxeon\n";
+			File.saveContent(Path.join([haxeonSkillDir, "SKILL.md"]), haxeonSkillText);
+			var discovered = HarnessBundle.loadExtraSkills([extraRoot]);
+			require(discovered.length == 1 && discovered[0].name == "haxeon" && discovered[0].content == haxeonSkillText,
+				"loadExtraSkills did not discover haxeon skill");
+			var multiBundle = new HarnessBundle(stateBase, wsState, "# Test Dispatch Skill\n", {
+				command: "C:/bin/exosuitctl",
+				args: ["mcp"],
+				env: mcpLibEnv,
+				libraryVar: "PATH",
+				libraryDirs: "C:/native/lib"
+			}, discovered);
+			require(multiBundle.bundleDir != bundle.bundleDir, "extra skills must participate in bundle content hash");
+			require(FileSystem.exists(Path.join([multiBundle.bundleDir, ".agents", "skills", "haxeon", "SKILL.md"])),
+				"Antigravity extra haxeon SKILL.md missing");
+			require(FileSystem.exists(Path.join([multiBundle.bundleDir, "skills", "haxeon", "SKILL.md"])),
+				"Shared Claude/Pi extra haxeon SKILL.md missing");
+			var multiOcDir = multiBundle.forChat("opencode", "ws-1", "s-oc-multi").env.get("OPENCODE_CONFIG_DIR");
+			require(multiOcDir != null && FileSystem.exists(Path.join([multiOcDir, "skills", "haxeon", "SKILL.md"])),
+				"OpenCode extra haxeon SKILL.md missing");
+			var multiCodexInstr = File.getContent(multiBundle.codexInstructionsPath);
+			require(multiCodexInstr.indexOf("**haxeon**") >= 0
+				&& multiCodexInstr.indexOf("Write idiomatic Haxeon code beyond vanilla Haxe.") >= 0
+				&& multiCodexInstr.indexOf("skills/haxeon/SKILL.md") >= 0,
+				"Codex instructions missing bundled haxeon skill pointer");
 
 			// 9. Verify SessionIdDetector (read-only local GUID detection + normalization) and AgentTerminalResume initial-start resume.
 			require(workspace.client.SessionIdDetector.normalize("  {6995022c-b63e-4973-b66b-8fc23d073e7e}  ") == "6995022c-b63e-4973-b66b-8fc23d073e7e",

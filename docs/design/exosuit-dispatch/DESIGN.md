@@ -52,20 +52,33 @@ Every spawned Chat provider process and every Terminal (shell or agent) receives
 
 ### Bundled Skill & Per-Launch Bundle Layout (`HarnessBundle`)
 
-The canonical skill lives in the repo at `skills/exosuit-dispatch/SKILL.md`. At workspace service startup, `HarnessBundle` (`agent/src/workspace/runtime/HarnessBundle.hx`) materializes a content-hashed directory `<stateBase>/harness-bundle/<sha256-16>/` plus per-session MCP configs under `<workspaceState>/dispatch-mcp/`:
+The dispatch skill lives at `skills/exosuit-dispatch/SKILL.md`. Keep the [Haxeon skill](../../../haxeon/skills/haxeon/SKILL.md)
+in the Haxeon checkout, not in a second source copy under Exosuit's `skills/`.
+
+By default, [HarnessBundle](../../../agent/src/workspace/runtime/HarnessBundle.hx) looks for additional
+`<name>/SKILL.md` files in `EXOSUIT_SKILLS_DIR` first, then in `skills`, `resources/skills` and `haxeon/skills`
+at each level starting from the program's directory and walking up (eight levels total). First match by name wins.
+For a build outside the checkout, set `EXOSUIT_SKILLS_DIR` to the absolute path of `haxeon/skills`, **not**
+`haxeon/skills/haxeon`, before starting the workspace service.
+
+Additional skills participate in the bundle hash. Codex gets the bundled path and the single-line frontmatter
+`description` in its instructions. The other harnesses get files, as shown here for a checkout with Haxeon:
 
 ```text
 <stateBase>/harness-bundle/<hash>/
 ├── .agents/skills/exosuit-dispatch/SKILL.md   # Antigravity (--add-dir)
+├── .agents/skills/haxeon/SKILL.md
 ├── .claude-plugin/plugin.json                 # Claude Code (--plugin-dir)
 ├── skills/exosuit-dispatch/SKILL.md           # Claude Code, Pi (--skill), OpenCode
+├── skills/haxeon/SKILL.md
 └── codex-instructions.md                      # Codex (-c model_instructions_file='...')
 
 <workspaceState>/dispatch-mcp/
 ├── claude-<sessionHash>.json                  # Claude Code (--mcp-config)
 └── opencode-<sessionHash>/
     ├── opencode.json                          # OpenCode (OPENCODE_CONFIG_DIR)
-    └── skills/exosuit-dispatch/SKILL.md
+    ├── skills/exosuit-dispatch/SKILL.md
+    └── skills/haxeon/SKILL.md
 ```
 
 | Harness | Chat Injection | Terminal Injection |

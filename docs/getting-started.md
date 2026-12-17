@@ -61,7 +61,10 @@ the running app):
 python scripts/run.py --live
 ```
 
-An edit live mode cannot patch (a new runtime native, a changed class layout) reloads the app with its saved state,
+These are Exosuit launcher options. With Haxeon's CLI directly, `run.py --live` corresponds to `haxeon run --watch`,
+and `run.py --watch` to `haxeon run --watch --restart`. Haxeon's CLI no longer accepts `--live`.
+
+An edit live mode cannot patch (a new runtime native, a changed field type) reloads the app with its saved state,
 and the console says why. To catch reloads an edit should not need, run with `--strict-live`: it refuses such an
 edit with a banner naming the cause and keeps the app on its running revision.
 
@@ -79,7 +82,7 @@ python scripts/live-status.py --history 20 # the last 20 events too
 > compiler (`haxeon/src`, `haxeon/stdlib`) while the session runs, later rebuilds still use the old compiler and
 > nothing reports it. **Restart `run.py` after changing the compiler** before judging whether the change worked.
 > The session logs the compiler it picked once, at startup:
-> `haxeon: compiler worker version <hash> (kept for this watch session)`. See `haxeon/docs/CLI.md`.
+> `haxeon: compiler worker version <hash> (kept for this watch session)`. See [Live patching](../haxeon/docs/reference/LIVE_PATCHING.md).
 
 ## Headless tests (no UI, no window)
 

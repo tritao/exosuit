@@ -112,7 +112,7 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
  }
  static function valid(v:String,n:Int):Bool return v != null && v.length > 0 && v.length <= n;
  static function uuid(v:String):Bool return v != null && ~/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.match(v);
- static function mode(v:String):Bool return v == "default" || v == "acceptEdits" || v == "plan" || v == "bypassPermissions";
+ static function mode(v:String):Bool return v == "default" || v == "acceptEdits" || v == "auto" || v == "plan" || v == "bypassPermissions";
  static function str(v:Dynamic,key:String):String {
   var x = v == null ? null : Reflect.field(v,key);
   return Std.isOfType(x,String) ? x : "";
@@ -424,7 +424,7 @@ class ClaudeProvider implements AgentMessageSource implements AgentRequestCounts
   var cwd=directories.forAgent(groups(),q.group,q.directory,error->ctx.fail(error));
   if(cwd == null) return;
   var selected=q.permissionProfile == null ? "default" : q.permissionProfile;
-  if(!mode(selected)) {ctx.fail(Remote("invalid_permissions", "Choose default, acceptEdits, plan or bypassPermissions", false));return;}
+  if(!mode(selected)) {ctx.fail(Remote("invalid_permissions", "Choose default, acceptEdits, auto, plan or bypassPermissions", false));return;}
   if(q.thread != null) for(s in sessions) if(s.record.thread == q.thread) {ctx.fail(Remote("conflict", "Session is already attached", false));return;}
   var hex=haxe.crypto.Sha256.encode(Std.string(clock()) + ":" + Math.random() + ":" + q.id);
   var id=hex.substr(0,8)+"-"+hex.substr(8,4)+"-4"+hex.substr(13,3)+"-a"+hex.substr(17,3)+"-"+hex.substr(20,12);

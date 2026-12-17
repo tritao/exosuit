@@ -15,6 +15,7 @@ import exohost.remote.DeferredReply;
 import workspace.client.OpenedService;
 import workspace.client.WorkspaceCatalogMirror;
 import workspace.client.WorkspaceCatalogWatch;
+import workspace.service.AgentNames;
 import workspace.service.DispatchPermissions;
 import workspace.service.GroupFolders;
 import workspace.service.SessionLineage;
@@ -73,6 +74,16 @@ private typedef PendingDelete = {
 	var nextTryAt:Float;
 	var inFlight:Bool;
 	var onDone:(Bool, Null<String>) -> Void;
+}
+
+private typedef PendingTerminalSubmit = {
+	var workspace:String;
+	var terminalId:String;
+	var target:String;
+	var textBytes:Int;
+	var sendAt:Float;
+	var inFlight:Bool;
+	var reply:DeferredReply;
 }
 
 private typedef DispatchListItem = {
@@ -172,7 +183,7 @@ private typedef WorkspaceSession = {
 
 	Connects directly to each target workspace's service over its local pipe (waking idle workspaces
 	through `ExohostServices` without needing an open editor window or touching UI focus/busy locks),
-	exposes `exosuit.dispatch.{spawn,send,read,list,approve,stop,wait}`, and drives `wait` purely from
+	exposes `exosuit.dispatch.{spawn,rename,send,read,list,approve,stop,wait}`, and drives `wait` purely from
 	workspace service push notifications (`CATALOG_CHANGED`, `AGENT_CHANGED`, `TERMINAL_CHANGED`) plus
 	terminal output quiescence.
 **/
@@ -182,6 +193,8 @@ class ExohostDispatch {
 	static inline final EVENT_RING_LIMIT = 512;
 	static inline final DEFAULT_WAIT_MS = 30000;
 	static inline final DEFAULT_IDLE_AFTER_MS = 1500;
+	/** Delay before sending standalone CR on terminal submit so TUI paste-burst detectors (e.g. Codex) treat it as Enter, not a newline. */
+	static inline final TERMINAL_SUBMIT_DELAY_SEC = 0.45;
 
 	public static final DEFAULT_UNTIL:Array<String> = ["idle", "completed", "needs-attention", "failed", "exited", "interrupted"];
 
@@ -195,6 +208,7 @@ class ExohostDispatch {
 	final waiters:Array<DispatchWaitOp> = [];
 	final pendingPrompts:Array<PendingPrompt> = [];
 	final pendingDeletes:Array<PendingDelete> = [];
+	final pendingSubmits:Array<PendingTerminalSubmit> = [];
 	final events:Array<DispatchEvent> = [];
 	var eventSeq:Int = 0;
 	var idSerial:Int = 0;
@@ -219,7 +233,7 @@ class ExohostDispatch {
 
 	/** Whether active dispatch work or waits need fast daemon polling. */
 	public function busy():Bool {
-		if (waiters.length > 0 || pendingPrompts.length > 0 || pendingDeletes.length > 0) return true;
+		if (waiters.length > 0 || pendingPrompts.length > 0 || pendingDeletes.length > 0 || pendingSubmits.length > 0) return true;
 		for (link in links)
 			if (link.opening || link.readyCallbacks.length > 0) return true;
 		return false;
@@ -230,6 +244,7 @@ class ExohostDispatch {
 		if (params == null) params = {};
 		return switch method {
 			case "exosuit.dispatch.spawn": handleSpawn(params);
+			case "exosuit.dispatch.rename": handleRename(params);
 			case "exosuit.dispatch.send": handleSend(params);
 			case "exosuit.dispatch.read": handleRead(params);
 			case "exosuit.dispatch.list": handleList(params);
@@ -272,15 +287,16 @@ class ExohostDispatch {
 					continue;
 				}
 			}
-			// Evict idle connections when no waiters, prompts, or deletes depend on them.
+			// Evict idle connections when no waiters, prompts, submits, or deletes depend on them.
 			if (link.ready && !link.opening && link.readyCallbacks.length == 0
-				&& !hasWaitersFor(wsId) && !hasPromptsFor(wsId) && !hasDeletesFor(wsId)
+				&& !hasWaitersFor(wsId) && !hasPromptsFor(wsId) && !hasDeletesFor(wsId) && !hasSubmitsFor(wsId)
 				&& now - link.lastUsed >= IDLE_DISCONNECT_SECONDS) {
 				closeLink(wsId, null);
 			}
 		}
 		pollPendingPrompts(now);
 		pollPendingDeletes(now);
+		pollPendingSubmits(now);
 		pollWaiters(now);
 	}
 
@@ -290,9 +306,12 @@ class ExohostDispatch {
 				w.done = true;
 				w.reply.resolve(failPayload(new ControlError("shutdown", "exohost shutting down")));
 			}
+		for (s in pendingSubmits)
+			s.reply.resolve(failPayload(new ControlError("shutdown", "exohost shutting down")));
 		waiters.truncate(0);
 		pendingPrompts.truncate(0);
 		pendingDeletes.truncate(0);
+		pendingSubmits.truncate(0);
 		for (wsId in [for (k in links.keys()) k]) closeLink(wsId, new ControlError("shutdown", "exohost shutting down"));
 	}
 
@@ -439,6 +458,14 @@ class ExohostDispatch {
 		// Wake any active waiters for this workspace immediately so they never stall until timeout.
 		var closeErr = err != null ? err : new ControlError("service_closed", "workspace connection closed");
 		failWaitersForWorkspace(waiters, wsId, closeErr);
+		var si = pendingSubmits.length;
+		while (si-- > 0) {
+			var sub = pendingSubmits[si];
+			if (sub.workspace == wsId) {
+				pendingSubmits.splice(si, 1);
+				sub.reply.resolve(failPayload(closeErr));
+			}
+		}
 	}
 
 	/** Resolves and removes all active waiters targeting `wsId` with `err`; returns the number woken. */
@@ -726,16 +753,10 @@ class ExohostDispatch {
 				var parentPerm:Null<String> = parentAgent != null ? DispatchPermissions.ofAgentRecord(parentAgent)
 					: parentTerminal != null ? parentTerminal.permissionMode
 					: null;
-				var parentCeiling:Null<String> = parentAgent != null
-					? (parentPerm != null ? parentPerm : "default")
-					: parentTerminal != null && parentTerminal.agentProvider != null
-						? (parentPerm != null ? parentPerm : "default")
-						: null;
-				if (reqPerms != null && reqPerms != "" && DispatchPermissions.exceeds(reqPerms, parentCeiling)) {
-					reply.resolve(failPayload(new ControlError("permission_denied", "Requested permissions exceed parent session's permission level")));
-					return;
-				}
-				var inheritedPerm:Null<String> = reqPerms != null && reqPerms != "" ? reqPerms : parentPerm;
+				var explicitPerm = reqPerms != null && StringTools.trim(reqPerms) != "";
+				var inheritedPerm:String = explicitPerm
+					? DispatchPermissions.canonical(reqPerms)
+					: (parentPerm != null && StringTools.trim(parentPerm) != "" ? parentPerm : DispatchPermissions.DEFAULT_TIER);
 				var childId = nextChildId();
 				var conn = link.connection;
 				if (conn == null || !conn.isOpen()) {
@@ -748,7 +769,7 @@ class ExohostDispatch {
 						: parentAgent != null && parentAgent.provider != null ? parentAgent.provider
 						: parentTerminal != null && parentTerminal.agentProvider != null ? parentTerminal.agentProvider
 						: "codex";
-					var mappedPerm = inheritedPerm != null ? DispatchPermissions.forChatProvider(provider, inheritedPerm) : null;
+					var mappedPerm = DispatchPermissions.forChatProvider(provider, inheritedPerm);
 					var childName = reqName != null && StringTools.trim(reqName) != "" ? StringTools.trim(reqName) : defaultChildName(provider, false);
 					var createReq:AgentCreate = {
 						workspace: "workspace",
@@ -816,6 +837,7 @@ class ExohostDispatch {
 						reply.resolve(failPayload(new ControlError("invalid_request", "provider could not be auto-detected for resume; specify --provider")));
 						return;
 					}
+					var termPerm:Null<String> = termProvider != null || explicitPerm ? inheritedPerm : null;
 					var openReq:TerminalOpen = {
 						workspace: "workspace",
 						instance: link.instance,
@@ -830,7 +852,9 @@ class ExohostDispatch {
 						agentSession: reqResume,
 						parentRef: parent,
 						name: reqName != null && StringTools.trim(reqName) != "" ? StringTools.trim(reqName) : null,
-						permissionMode: inheritedPerm,
+						permissionMode: termPerm,
+						model: reqModel != null && StringTools.trim(reqModel) != "" ? StringTools.trim(reqModel) : null,
+						effort: reqEffort != null && StringTools.trim(reqEffort) != "" ? StringTools.trim(reqEffort) : null,
 						notifyParent: notifyParent ? true : null,
 						noControl: true
 					};
@@ -848,12 +872,12 @@ class ExohostDispatch {
 								dispatch: true
 							};
 							RpcCalls.call(conn, WorkspaceTerminalProtocol.INPUT, inputReq, RPC_TIMEOUT_MS, function(_) {
-								reply.resolve(okPayload(terminalSpawnResult(link.workspace, info, group, termProvider, inheritedPerm, true, null)));
+								reply.resolve(okPayload(terminalSpawnResult(link.workspace, info, group, termProvider, termPerm, true, null)));
 							}, function(inputErr) {
-								reply.resolve(okPayload(terminalSpawnResult(link.workspace, info, group, termProvider, inheritedPerm, false, fromRpcError(inputErr).message)));
+								reply.resolve(okPayload(terminalSpawnResult(link.workspace, info, group, termProvider, termPerm, false, fromRpcError(inputErr).message)));
 							});
 						} else {
-							reply.resolve(okPayload(terminalSpawnResult(link.workspace, info, group, termProvider, inheritedPerm, false, null)));
+							reply.resolve(okPayload(terminalSpawnResult(link.workspace, info, group, termProvider, termPerm, false, null)));
 						}
 					}, function(rpcErr) {
 						reply.resolve(failPayload(fromRpcError(rpcErr)));
@@ -935,7 +959,9 @@ class ExohostDispatch {
 					reply.resolve(failPayload(fromRpcError(rpcErr)));
 				});
 			} else {
-				var payload = submit && !StringTools.endsWith(text, "\r") && !StringTools.endsWith(text, "\n") ? text + "\r" : text;
+				var needsDelayedEnter = submit && text.length > 0 && !StringTools.endsWith(text, "\r") && !StringTools.endsWith(text, "\n");
+				var payload = needsDelayedEnter ? text
+					: (submit && !StringTools.endsWith(text, "\r") && !StringTools.endsWith(text, "\n") ? text + "\r" : text);
 				var req:TerminalInput = {
 					workspace: "workspace",
 					instance: link.instance,
@@ -947,14 +973,26 @@ class ExohostDispatch {
 				RpcCalls.call(conn, WorkspaceTerminalProtocol.INPUT, req, RPC_TIMEOUT_MS, function(info) {
 					ensureTerminalWatch(link, parsed.id);
 					link.terminalOutputAt.set(SessionLineage.terminalRef(parsed.id), Sys.time());
-					reply.resolve(okPayload({
-						ref: target,
-						mode: "terminal",
-						sent: payload.length,
-						state: info.state,
-						workspace: link.workspace,
-						eventSeq: eventSeq
-					}));
+					if (needsDelayedEnter) {
+						pendingSubmits.push({
+							workspace: link.workspace,
+							terminalId: parsed.id,
+							target: target,
+							textBytes: payload.length,
+							sendAt: Sys.time() + TERMINAL_SUBMIT_DELAY_SEC,
+							inFlight: false,
+							reply: reply
+						});
+					} else {
+						reply.resolve(okPayload({
+							ref: target,
+							mode: "terminal",
+							sent: payload.length,
+							state: info.state,
+							workspace: link.workspace,
+							eventSeq: eventSeq
+						}));
+					}
 				}, function(rpcErr) {
 					reply.resolve(failPayload(fromRpcError(rpcErr)));
 				});
@@ -1417,6 +1455,152 @@ class ExohostDispatch {
 		return reply;
 	}
 
+	// ---- RPC: exosuit.dispatch.rename ----
+
+	function handleRename(params:Dynamic):DeferredReply {
+		var reply = new DeferredReply();
+		var target = ExohostRecords.stringField(params, "target");
+		var rawName = ExohostRecords.stringField(params, "name");
+		var parsed = SessionLineage.parseRef(target);
+		if (parsed == null) {
+			reply.resolve(failPayload(new ControlError("invalid_request", "target must be a:<id> or t:<id>")));
+			return reply;
+		}
+		var name:Null<String> = null;
+		if (parsed.kind == "terminal") {
+			if (!WorkspaceTerminalProtocol.validName(rawName)) {
+				reply.resolve(failPayload(new ControlError("invalid_request", "terminal name must be 1..128 characters without control whitespace")));
+				return reply;
+			}
+			name = StringTools.trim(rawName);
+		} else {
+			name = AgentNames.normalize(rawName);
+			if (name == null) {
+				reply.resolve(failPayload(new ControlError("invalid_request", "session name must be 1..256 characters without control characters")));
+				return reply;
+			}
+		}
+		withWorkspace(params, reply, function(link) {
+			var conn = link.connection;
+			if (conn == null || !conn.isOpen()) {
+				reply.resolve(failPayload(new ControlError("service_closed", "workspace connection closed")));
+				return;
+			}
+			if (parsed.kind == "terminal") {
+				function findTerminal(after:Null<String>):Void {
+					var q:TerminalCatalogQuery = {workspace: "workspace", instance: link.instance, after: after};
+					RpcCalls.call(conn, WorkspaceTerminalProtocol.LIST, q, RPC_TIMEOUT_MS, function(cat) {
+						var found:Null<TerminalRecord> = null;
+						for (r in cat.terminals) {
+							if (r.id == parsed.id) {
+								found = r;
+								break;
+							}
+						}
+						if (found != null) {
+							if (found.name == name) {
+								reply.resolve(okPayload({
+									ref: target,
+									id: found.id,
+									mode: "terminal",
+									name: found.name,
+									state: found.state,
+									workspace: link.workspace,
+									eventSeq: eventSeq
+								}));
+								return;
+							}
+							var renameReq:TerminalRename = {
+								workspace: "workspace",
+								instance: link.instance,
+								id: found.id,
+								name: name,
+								group: found.group,
+								expectedRevision: found.revision
+							};
+							RpcCalls.call(conn, WorkspaceTerminalProtocol.RENAME, renameReq, RPC_TIMEOUT_MS, function(updated) {
+								reply.resolve(okPayload({
+									ref: target,
+									id: updated.id,
+									mode: "terminal",
+									name: updated.name,
+									state: updated.state,
+									workspace: link.workspace,
+									eventSeq: eventSeq
+								}));
+							}, function(rpcErr) {
+								reply.resolve(failPayload(fromRpcError(rpcErr)));
+							});
+						} else if (cat.next != null) {
+							findTerminal(cat.next);
+						} else {
+							reply.resolve(failPayload(new ControlError("not_found", "no terminal " + parsed.id)));
+						}
+					}, function(rpcErr) {
+						reply.resolve(failPayload(fromRpcError(rpcErr)));
+					});
+				}
+				findTerminal(null);
+			} else {
+				function findAgent(after:Null<String>):Void {
+					var q:AgentQuery = {workspace: "workspace", instance: link.instance, after: after};
+					RpcCalls.call(conn, WorkspaceAgentProtocol.LIST, q, RPC_TIMEOUT_MS, function(cat) {
+						var found:Null<AgentRecord> = null;
+						for (r in cat.records) {
+							if (r.id == parsed.id) {
+								found = r;
+								break;
+							}
+						}
+						if (found != null) {
+							if (found.name == name) {
+								reply.resolve(okPayload({
+									ref: target,
+									id: found.id,
+									mode: "chat",
+									name: found.name,
+									state: found.state,
+									workspace: link.workspace,
+									eventSeq: eventSeq
+								}));
+								return;
+							}
+							var renameReq:AgentAction = {
+								workspace: "workspace",
+								instance: link.instance,
+								id: found.id,
+								action: "rename",
+								text: name,
+								request: found.name
+							};
+							RpcCalls.call(conn, WorkspaceAgentProtocol.ACTION, renameReq, RPC_TIMEOUT_MS, function(view) {
+								reply.resolve(okPayload({
+									ref: target,
+									id: view.record.id,
+									mode: "chat",
+									name: view.record.name,
+									state: view.record.state,
+									workspace: link.workspace,
+									eventSeq: eventSeq
+								}));
+							}, function(rpcErr) {
+								reply.resolve(failPayload(fromRpcError(rpcErr)));
+							});
+						} else if (cat.next != null) {
+							findAgent(cat.next);
+						} else {
+							reply.resolve(failPayload(new ControlError("not_found", "no agent " + parsed.id)));
+						}
+					}, function(rpcErr) {
+						reply.resolve(failPayload(fromRpcError(rpcErr)));
+					});
+				}
+				findAgent(null);
+			}
+		});
+		return reply;
+	}
+
 	// ---- RPC: exosuit.dispatch.wait (event-driven, zero polling) ----
 
 	function handleWait(params:Dynamic):DeferredReply {
@@ -1646,6 +1830,49 @@ class ExohostDispatch {
 	function hasDeletesFor(wsId:String):Bool {
 		for (d in pendingDeletes) if (d.workspace == wsId) return true;
 		return false;
+	}
+
+	function hasSubmitsFor(wsId:String):Bool {
+		for (s in pendingSubmits) if (s.workspace == wsId) return true;
+		return false;
+	}
+
+	function pollPendingSubmits(now:Float):Void {
+		var i = pendingSubmits.length;
+		while (i-- > 0) {
+			var s = pendingSubmits[i];
+			if (s.inFlight || now < s.sendAt) continue;
+			var link = links.get(s.workspace);
+			if (link == null || link.connection == null || !link.connection.isOpen()) {
+				pendingSubmits.splice(i, 1);
+				s.reply.resolve(failPayload(new ControlError("service_closed", "workspace connection closed")));
+				continue;
+			}
+			s.inFlight = true;
+			var enterReq:TerminalInput = {
+				workspace: "workspace",
+				instance: link.instance,
+				id: s.terminalId,
+				sequence: 2,
+				data: Bytes.ofString("\r"),
+				dispatch: true
+			};
+			RpcCalls.call(link.connection, WorkspaceTerminalProtocol.INPUT, enterReq, RPC_TIMEOUT_MS, function(info) {
+				pendingSubmits.remove(s);
+				link.terminalOutputAt.set(SessionLineage.terminalRef(s.terminalId), Sys.time());
+				s.reply.resolve(okPayload({
+					ref: s.target,
+					mode: "terminal",
+					sent: s.textBytes + 1,
+					state: info.state,
+					workspace: link.workspace,
+					eventSeq: eventSeq
+				}));
+			}, function(rpcErr) {
+				pendingSubmits.remove(s);
+				s.reply.resolve(failPayload(fromRpcError(rpcErr)));
+			});
+		}
 	}
 
 	function ensureAgentWatch(link:WorkspaceSession, agentId:String):Void {

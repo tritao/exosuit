@@ -132,10 +132,23 @@ class ExosuitMcpServer {
 						cwd: {type: "string", description: "Working directory (defaults to parent's cwd)"},
 						model: {type: "string", description: "Optional model id"},
 						effort: {type: "string", description: "Optional reasoning effort"},
-						permissions: {type: "string", description: "Permission tier (full-access, workspace-write, read-only, plan); defaults to inheriting parent's level"},
+						permissions: {type: "string", description: "Permission tier (full-access/auto, workspace-write, read-only, plan, or yolo); defaults to inheriting parent's mode (global default: full-access)"},
 						name: {type: "string", description: "Display name in Workbench"},
 						resume: {type: "string", description: "Existing conversation/session GUID to resume (auto-detects provider locally when omitted)"},
 						notifyParent: {type: "boolean", description: "If true and parent is Chat, auto-queue a notification turn when child finishes or needs attention"}
+					}
+				}
+			},
+			{
+				name: "dispatch_rename",
+				description: "Rename the current session/terminal (when target is omitted) or any Chat session (a:<id>) or Terminal (t:<id>) in Exosuit.",
+				inputSchema: {
+					type: "object",
+					required: ["name"],
+					properties: {
+						workspace: {type: "string", description: "Target workspace id (defaults to EXOSUIT_WORKSPACE_ID)"},
+						target: {type: "string", description: "Target ref: a:<id> or t:<id> (defaults to current session/terminal)"},
+						name: {type: "string", description: "New display name in Workbench"}
 					}
 				}
 			},
@@ -274,9 +287,13 @@ class ExosuitMcpServer {
 			&& (name == "dispatch_spawn" || name == "dispatch_wait" || name == "dispatch_list")) {
 			Reflect.setField(forwarded, "parent", defaultParent);
 		}
+		if (name == "dispatch_rename" && ExohostRecords.stringField(forwarded, "target") == null && defaultParent != null) {
+			Reflect.setField(forwarded, "target", defaultParent);
+		}
 
 		var dispatchMethod = switch name {
 			case "dispatch_spawn": "exosuit.dispatch.spawn";
+			case "dispatch_rename": "exosuit.dispatch.rename";
 			case "dispatch_send": "exosuit.dispatch.send";
 			case "dispatch_read": "exosuit.dispatch.read";
 			case "dispatch_list": "exosuit.dispatch.list";

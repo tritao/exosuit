@@ -663,7 +663,7 @@ class AgentTabs {
    return;
   }
   var defaults:workspace.client.AgentSessionDefaults={provider:provider,model:null,effort:null,
-   permissionProfile:(provider == "claude" || provider == "antigravity" || provider == "opencode") ? "default" : "supervised",directory:directory};
+   permissionProfile:workspace.service.DispatchPermissions.forChatProvider(provider, workspace.service.DispatchPermissions.DEFAULT_TIER),directory:directory};
   if(provider == "codex") {
    var settings=app.application.settings.current,model=StringTools.trim(settings.codexDefaultModel);
    defaults.model=model == "" ? null : model;

@@ -7,7 +7,48 @@ than stock Haxe in places) is listed under "Unclear" until someone decides.
 Each entry: the symptom (the exact error), a minimal repro if we have one, what we think causes it, the workaround,
 and the status.
 
+This is a history of findings, not a list of current language restrictions. **Current checkout** notes below are
+source checks against the Haxeon submodule, not reruns of the original Exosuit reproductions. Branch and upstream
+status in the original reports refers to the dates of those reports.
+
 ## Open
+
+### Required scalar abstracts can throw during wire decoding (Windows HL, a60e38c3a3c7)
+
+Run this as `haxeon Probe.hx` outside a project:
+
+```haxe
+import std.wire.JsonWire;
+abstract Distance(Float) from Float to Float {}
+typedef Reading = { var length:Distance; }
+function main():Void {
+    var input:Reading = {length: 1.5};
+    trace(JsonWire.decode<Reading>(JsonWire.encode(input)));
+}
+```
+
+Instead of returning `Ok`, the generated record reader throws `Uncaught exception: Null access`
+at `nullable-scalar:require:F64` and the process exits 1. Replacing both uses of `JsonWire` and
+its import with `MessagePack` reproduces it. The field is present; the failure is inside the
+generated value decoder. Use `Float` in the wire record and wrap the value after decoding.
+
+### Address-only C records hit contradictory initialization checks (a60e38c3a3c7)
+
+With the default strict policy, `haxeon run -W error` on a project containing
+`@:value @:repr("C") class Pair { public var x:Float32; public var y:Float32; }`
+reports `E1005` (initialize both fields). Giving them initializers instead produces
+`E1022` (native value fields cannot have initializers). The strict field check and
+the native record rules disagree. Leave the declarations uninitialized and apply
+`@:nullSafety(Off)` to this record only. Initialize the pointed-to storage before use.
+
+### Windows guide check sees extra carriage returns (a60e38c3a3c7)
+
+From the Haxeon checkout, `haxeon tests/integration/test-docs-guides.hx --only wire-and-rpc`
+builds and runs the example successfully but reports an output mismatch. The captured
+`run.log` ends each line with CR CR LF; the fixture uses LF. The check normalizes CR LF
+once, leaving a stray CR. Comparing after normalizing the doubled carriage returns
+matches exactly. The source of the extra CR in the capture path is unconfirmed;
+keep the portable expected output unchanged.
 
 ### The language server answered nothing for a file outside every project (found 2026-12-06, goal-1206b track R)
 
@@ -66,7 +107,8 @@ evidence and probe: `exosuit-wt/goal-1206b/evidence/r-lsp-robust/`.
   `#if (hl && !haxeon)`; the tool is built by Haxeon, so the switch is an empty function and the C runtime keeps
   stdout in text mode (each `\n` becomes `\r\n`).
 - **Workaround:** Exosuit's JsonRpcTransport accepts any number of `\r` before a header line's `\n`.
-- **Status:** open in haxeon: binary stdio should also be set when Haxeon builds LspMain.
+- **Current checkout:** `src/LspMain.hx` calls `std.io.Stdio.setBinary()` before opening the streams.
+  Its native binding (`native/runtime/fs.c`, `__fs_standard_binary`) switches both streams to binary on Windows.
 
 ### The language server keeps IR objects it never lowers with (found 2026-12-06, goal-1206 t3-mem)
 
@@ -81,6 +123,8 @@ evidence and probe: `exosuit-wt/goal-1206b/evidence/r-lsp-robust/`.
   840 -> 838 MB after one file, 2070 -> 1496 MB after two, 2530 -> 2131 MB after six; the same diagnostics.
 - **Status:** the remaining size is the typed closure's semantic models and the GC keeping its pages mapped after the
   peak (536 MB live in 1409 MB mapped at the end before the fix).
+- **Current checkout:** `LspMain` constructs its local `LanguageService` with `analysisOnly = true`;
+  `FrontendCompilation` skips publishing IR objects for this analysis.
 
 ### The language server keeps a typed compiler per project and recovers modules nobody analysed (found 2026-12-06, goal-1206b M)
 
@@ -107,6 +151,8 @@ evidence and probe: `exosuit-wt/goal-1206b/evidence/r-lsp-robust/`.
 - **Status:** the rest is one typed closure (~0.7-1.3 GB private for the graphical app) and every workspace source held
   as a module. tritao's `feature/partial-source-recovery` (Sep 2026, not merged) improves recovery and edit latency but
   still preloads every source and recovers every module.
+- **Current checkout:** `LanguageService.configurationCompilerLimit` defaults to two, not the experimental limit
+  of one above. The memory measurements are specific to those earlier builds.
 
 ### The language server overflows its stack naming a type for the editor (found 2026-12-06, goal-1206b M)
 
@@ -126,6 +172,8 @@ evidence and probe: `exosuit-wt/goal-1206b/evidence/r-lsp-robust/`.
   is an identity key (`abstract:Foo<>`, `$anon:<digest>`) and throws on an open structure. ExosuitApp.hx alone:
   definition, hover and completion answer, first definition ready in about 15-25 s, peak about 2.1 GB; of 695 hovers on
   its declarations, the 23 that showed an abstract or a structure now spell it, the rest are unchanged.
+- **Current checkout:** both `SemanticIndex.displayType` and `LanguageService.compilerTypeName` use
+  `SemanticSignature.display`.
 
 ### A failed analysis stopped the language server (found 2026-12-06, goal-1206b M)
 
@@ -269,7 +317,9 @@ entry has the minimal source.
   same rule.
 - **Repro:** `U8/repro-enum-identity`.
 - **Workaround:** compare the held object (`UiWorkbenchHost.tabIndex`, `removeTab`).
-- **Status:** open; the docs or the compiler is wrong.
+- **Current checkout:** the identity comparison of two plain class references does not make the class
+  `Equatable`. `ProgramTyper` checks every payload when synthesizing enum equality. Compare the objects after
+  matching, or implement `equals` on the enum explicitly (see Haxeon's `tests/programs/enum-custom-equality.hx`).
 
 ### Several probe compiles of one package at once: intermittent internal errors in the worker
 
@@ -446,7 +496,8 @@ entry has the minimal source.
 - **Found:** 2026-10-31, M19 Phase 6 (`WorkspaceRpcServer`).
 - **Workaround:** name the inner function type: `typedef CatalogCleanup = Void->Void;` and then
   `A->B->CatalogCleanup`.
-- **Status:** open.
+- **Current checkout:** `Parser.parseTypeUnit` accepts a single parenthesized type without a following arrow.
+  `A->B->(Void->Void)` preserves the callback result; the typedef is no longer required for parsing.
 
 ### MessagePack cannot encode an anonymous structure type
 
@@ -464,7 +515,8 @@ entry has the minimal source.
   MessagePack. It is deliberate, but nothing at compile time says that `toString()` is unsafe for binary data.
 - **Found:** 2026-10-31, M19 Phase 6 (`WorkspaceCatalogService` compared encoded items as strings).
 - **Workaround:** `WorkspaceCatalogService.hex` turns the bytes into hex digits.
-- **Status:** open.
+- **Current checkout:** this is deliberate (`native/runtime/strings.c`). Keep binary data as bytes; use
+  `bytes.toHex()` for lowercase hex text.
 
 ### A default parameter value from an `inline final` without a type is unresolved
 
@@ -517,7 +569,8 @@ entry has the minimal source.
 - **Workaround:** copy the fields by name (`ExosuitPalette.copyTokens`).
 - **Cause:** not investigated; presumably the boxed struct from `Reflect.field` is stored into the inline field
   without unboxing.
-- **Status:** open.
+- **Current checkout:** `tests/programs/struct-reflection.hx` and `generic-struct-reflection.hx` now cover
+  writing struct fields by reflection. The original `ThemeTokens` copy still needs a separate retest.
 
 ### Nested `Map<String, Map<String, Array<String>>>` misbehaved in a store: lookups failed, once an access violation
 
@@ -657,6 +710,11 @@ The mainline port (Exosuit branch `ml-1205-*`, haxeon main `9181559ea`) hit the 
 we made on our haxeon branch (`ml-1205-haxeon-batch2`, on top of main), approved one by one; each is a small patch for
 something Exosuit cannot do from outside. The second group are open bugs Exosuit works around. The third are requests
 we did not take. Nothing here is pushed.
+
+**Current checkout:** `stdlib/haxeon/rpc` now has the escaping completion on `RpcConnector.connect` (D1) and
+public `RpcHandshake.client` and `server` (D2). The UI package has `EmbeddedUiHost` (D3) and the escaping chooser
+handler (H-CHOOSE). The T1 caveat still applies: `RpcProtocol.errorFromWire` maps `"busy"` to `Busy`, not a
+`Remote` carrying the original text.
 
 ### Changes made on our haxeon branch
 
@@ -933,7 +991,7 @@ after a fix or a throwaway stub. Result on `exosuit-m19` (9e0a4259) plus the fix
 
 - **Rest parameters do not parse.** `static function path(...parts:String)` fails with `E0002: Expected Identifier,
   got Dot`. The only one in haxeon's sources (`HaxeonBuild.path`) now takes an `Array<String>` (`9d986eda2`). Status:
-  open; needs parsing and `haxe.Rest`.
+  supported in the current checkout (`Parser.matchEllipsis`, `Parser.restType` and `stdlib/haxe/Rest.hx`).
 - **The stock fallback idiom `@:hlNative(...) function f() return 0;` is rejected** with `E1021: @:hlNative binds
   only an extern function`. `CompilerServer.processId` now uses `Sys.getPid()` under `#if haxeon` (`3986cfbf3`).
   Probably deliberate; listed so nobody re-adds the idiom.
@@ -953,7 +1011,10 @@ after a fix or a throwaway stub. Result on `exosuit-m19` (9e0a4259) plus the fix
   function types like `Function([Bytes, Array(Bytes)], ...)`. Harmless there; anything that parses or compares such
   strings would differ. Status: open, maybe deliberate.
 
-### Standard library needed by the tools (none of it exists in haxeon's stdlib)
+### Standard library needed by the tools in the 2026-11-11 build
+
+**Current checkout:** the missing API list below is historical. The SDK now includes socket and host classes,
+streaming `sys.io.Process`, Haxe I/O streams, file status and the listed Haxe utility modules.
 
 - `sys.net.Socket` and `sys.net.Host` (worker and client: bind, listen, accept, connect, `setTimeout`, `select`,
   `host()`, `input`/`output`). Needs runtime natives; `CompilerServer`, `CompilerClient`, `HldiClient`,
@@ -1011,7 +1072,11 @@ after a fix or a throwaway stub. Result on `exosuit-m19` (9e0a4259) plus the fix
 
 ## Standard library gaps
 
-Standard Haxe APIs haxeon's standard library does not have yet. Each one forced a hand-written replacement.
+These gaps forced hand-written replacements at the time. **Current checkout:** `Bytes.toHex()`, the calendar
+getters on `Date`, `DateTools.format`, `sys.FileSystem.stat`, `sys.io.File.read`, `FileInput.seek` and
+`sys.io.File.copy` are available. For durability on native targets, use `std.fs.FileHandle.sync()` to wait for
+the file's writes to reach disk, or `std.fs.Files.writeAtomic` for whole-file replacement. `FileOutput.flush()`
+is not a disk sync.
 
 - **No `haxe.io.Bytes.toHex()`, and the error does not say so.** `bytes.toHex()` fails with "E1007: Cannot call method
   on non-object" naming the receiver, even when it is a local typed `Bytes` (seen 2026-11-06 in
@@ -1099,7 +1164,9 @@ These are stricter than stock Haxe. Each needs a decision, and a better message 
   a local first. This is sound flow typing, but the error does not say why.
 - **After a call that always throws, only `return null;` or `return;` is accepted** as the following statement.
 - **A `Null<function>` field must be called through a typed local** (`var f = this.callback; if (f != null) f();`).
-- **Parsed JSON cast to a typedef is rejected.** Deliberate: structures are records by design.
+- **Parsed JSON as a typedef.** The current checkout supports structural views over dynamic objects, including
+  arrays from `haxe.Json.parse`. A typed view is not schema validation: see `tests/programs/json-typed-object-array.hx`
+  and `json-decoded-object-array.hx` for the distinction.
 - **A `;` after a block inside a block is a parse error** ("E0002: Expected expression", seen 2026-11-12):
   `for (i in 0...5) { try f() catch (_:Dynamic) {}; g(); }` is accepted by stock Haxe and rejected here at the `;`.
   Workaround: put the statements on lines of their own, with no `;` after the `}`.

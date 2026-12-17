@@ -600,16 +600,24 @@ class ExohostUnitTests {
 		var bottomUp = workspace.service.SessionLineage.descendantsBottomUp("a:p1", function(r) return children.exists(r) ? children.get(r) : []);
 		check(bottomUp.length == 3 && bottomUp[0] == "a:g1", "bottom-up descendants order wrong: " + bottomUp.join(","));
 
-		// 2. Cross-harness permission mapping.
-		check(workspace.service.DispatchPermissions.forChatProvider("claude", "full-access") == "bypassPermissions", "codex full-access -> claude");
+		// 2. Cross-harness permission mapping (full-access/auto distinct from yolo).
+		check(workspace.service.DispatchPermissions.DEFAULT_TIER == workspace.service.DispatchPermissions.FULL_ACCESS, "global default must be full-access");
+		check(workspace.service.DispatchPermissions.forChatProvider("claude", "full-access") == "auto", "codex full-access -> claude auto");
+		check(workspace.service.DispatchPermissions.forChatProvider("claude", "yolo") == "bypassPermissions", "yolo -> claude bypassPermissions");
 		check(workspace.service.DispatchPermissions.forChatProvider("codex", "bypassPermissions") == "full-access", "claude bypass -> codex");
 		check(workspace.service.DispatchPermissions.forChatProvider("pi", "auto") == "fullAccess", "antigravity auto -> pi");
 		check(workspace.service.DispatchPermissions.forChatProvider("antigravity", "acceptEdits") == "accept-edits", "claude acceptEdits -> antigravity");
 		check(workspace.service.DispatchPermissions.forChatProvider("codex", "default") == "read-only", "default -> codex read-only");
-		check(workspace.service.DispatchPermissions.forTerminalArgs("claude", "full-access").join(" ") == "--permission-mode bypassPermissions", "terminal claude perm args");
+		check(workspace.service.DispatchPermissions.forTerminalArgs("claude", "full-access").join(" ") == "--permission-mode auto", "terminal claude full-access perm args");
+		check(workspace.service.DispatchPermissions.forTerminalArgs("claude", "yolo").join(" ") == "--permission-mode bypassPermissions", "terminal claude yolo perm args");
+		check(workspace.service.DispatchPermissions.forTerminalArgs("codex", "full-access").join(" ") == "-s danger-full-access -a on-request -c approvals_reviewer=\"auto_review\"", "terminal codex full-access perm args");
+		check(workspace.service.DispatchPermissions.forTerminalArgs("codex", "yolo").join(" ") == "--dangerously-bypass-approvals-and-sandbox", "terminal codex yolo perm args");
+		check(workspace.service.DispatchPermissions.forTerminalArgs("antigravity", "full-access").join(" ") == "--mode auto", "terminal agy full-access perm args");
+		check(workspace.service.DispatchPermissions.forTerminalArgs("antigravity", "yolo").join(" ") == "--dangerously-skip-permissions", "terminal agy yolo perm args");
 		check(workspace.service.DispatchPermissions.forTerminalArgs("codex", "workspace-write").join(" ") == "-s workspace-write -a on-request", "terminal codex perm args");
-		// Fail closed on unknown strings and enforce parent permission ceiling.
+		// Fail closed on unknown strings and preserve rank ordering.
 		check(workspace.service.DispatchPermissions.canonical("unknown-tier") == workspace.service.DispatchPermissions.READ_ONLY, "unknown permission must fail closed to read-only");
+		check(workspace.service.DispatchPermissions.exceeds("yolo", "full-access"), "yolo must exceed full-access");
 		check(workspace.service.DispatchPermissions.exceeds("full-access", "read-only"), "full-access must exceed read-only");
 		check(workspace.service.DispatchPermissions.exceeds("workspace-write", "plan"), "workspace-write must exceed plan");
 		check(!workspace.service.DispatchPermissions.exceeds("read-only", "full-access"), "read-only must not exceed full-access");
@@ -648,7 +656,18 @@ class ExohostUnitTests {
 		check(initRes != null && Reflect.field(Reflect.field(initRes, "result"), "protocolVersion") == exohost.control.ExosuitMcpServer.PROTOCOL_VERSION, "MCP initialize failed");
 		var listRes = mcp.handleJsonRpc({jsonrpc: "2.0", id: 2, method: "tools/list", params: {}});
 		var tools:Array<Dynamic> = Reflect.field(Reflect.field(listRes, "result"), "tools");
-		check(tools.length == 7, "MCP expected 7 dispatch tools, got " + tools.length);
+		check(tools.length == 8, "MCP expected 8 dispatch tools, got " + tools.length);
+		var renameSelfRes = mcp.handleJsonRpc({jsonrpc: "2.0", id: 21, method: "tools/call", params: {name: "dispatch_rename", arguments: {name: "Renamed Self"}}});
+		check(renameSelfRes != null && lastCallMethod == "exosuit.dispatch.rename"
+			&& Reflect.field(lastCallParams, "workspace") == "ws-unit"
+			&& Reflect.field(lastCallParams, "target") == "a:parent-1"
+			&& Reflect.field(lastCallParams, "name") == "Renamed Self",
+			"MCP dispatch_rename did not default workspace/target to current session");
+		var renameOtherRes = mcp.handleJsonRpc({jsonrpc: "2.0", id: 22, method: "tools/call", params: {name: "dispatch_rename", arguments: {target: "t:child-2", name: "Renamed Child"}}});
+		check(renameOtherRes != null && lastCallMethod == "exosuit.dispatch.rename"
+			&& Reflect.field(lastCallParams, "target") == "t:child-2"
+			&& Reflect.field(lastCallParams, "name") == "Renamed Child",
+			"MCP dispatch_rename did not preserve explicit target");
 		var spawnRes = mcp.handleJsonRpc({jsonrpc: "2.0", id: 3, method: "tools/call", params: {name: "dispatch_spawn", arguments: {prompt: "hi"}}});
 		check(lastCallMethod == "exosuit.dispatch.spawn" && Reflect.field(lastCallParams, "workspace") == "ws-unit"
 			&& Reflect.field(lastCallParams, "parent") == "a:parent-1" && mcp.cursorSeq == 5,

@@ -597,7 +597,7 @@ class CodexSessionPanel implements View {
     }
     if (initial.record.provider == "claude" || usesSupervisedModes(initial.record.provider)) {
       var choices:Array<MenuItem> = [];
-      var claudeModes = ["default", "acceptEdits", "plan"];
+      var claudeModes = ["default", "acceptEdits", "auto", "plan"];
       if (initial.record.permissionMode == "bypassPermissions") claudeModes.push("bypassPermissions");
       for (mode in (usesSupervisedModes(initial.record.provider) ? ["supervised", "acceptEdits", "fullAccess"] : claudeModes)) {
         var selectedMode = mode;

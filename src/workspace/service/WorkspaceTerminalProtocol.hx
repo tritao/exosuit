@@ -42,6 +42,10 @@ import std.wire.WireError;
 @:optional @:id(23) var noControl:Null<Bool>;
 /** Optional existing conversation/session GUID to resume immediately on first agent terminal start. */
 @:optional @:id(24) var agentSession:Null<String>;
+/** Optional model identifier applied when launching an agent provider terminal. */
+@:optional @:id(25) var model:Null<String>;
+/** Optional reasoning effort applied when launching an agent provider terminal. */
+@:optional @:id(26) var effort:Null<String>;
 }
 @:wire typedef TerminalInfo = {@: id(1) var id: String;
 @:id(2) var cwd:String;
@@ -179,6 +183,10 @@ import std.wire.WireError;
 @:optional @:id(22) var notifyParent:Null<Bool>;
 /** Persisted permission level for interactive provider terminals, preserved across restarts and inherited by children. */
 @:optional @:id(23) var permissionMode:Null<String>;
+/** Persisted model identifier for interactive provider terminals, preserved across restarts. */
+@:optional @:id(24) var model:Null<String>;
+/** Persisted reasoning effort for interactive provider terminals, preserved across restarts. */
+@:optional @:id(25) var effort:Null<String>;
 }
 @:wire typedef TerminalCatalog = {@: id(1) var instance: String;
 @:id(2) var groups:Array<workspace.service.WorkspaceProtocol.WorkspaceGroup>;

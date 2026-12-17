@@ -285,7 +285,7 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     var extra:Array<String> = launch == null ? [] : launch.arguments.copy();
     var bundle = harnessBundle;
     if (bundle != null) {
-      var injected = bundle.forTerminal(record.agentProvider, workspaceId, record.id, permissionMode);
+      var injected = bundle.forTerminal(record.agentProvider, workspaceId, record.id, permissionMode, record.model, record.effort);
       env = injected.env;
       if (injected.extraArgs.length > 0) extra = extra.concat(injected.extraArgs);
     } else if (workspaceId != null && workspaceId != "") {
@@ -389,7 +389,9 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     parentRef: r.parentRef,
     activity: liveActivity(r.id, r.state),
     notifyParent: r.notifyParent,
-    permissionMode: r.permissionMode
+    permissionMode: r.permissionMode,
+    model: r.model,
+    effort: r.effort
   };
   function archivedError(id:String):Null<RpcError> {
     var record = catalog.get(id);
@@ -868,6 +870,11 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
           // The explicit directory, else the group's or nearest ancestor's folder, else the root (ADR 0006).
           var chosen = new WorkspaceDirectories(root).forSession(groupList, selectedGroup, r.directory);
           if (chosen.path == null) { c.fail(Remote("invalid_directory", chosen.error, false)); return; }
+          var resolvedPerm = r.permissionMode != null && StringTools.trim(r.permissionMode) != ""
+            ? StringTools.trim(r.permissionMode)
+            : (r.agentProvider != null ? workspace.service.DispatchPermissions.DEFAULT_TIER : null);
+          var resolvedModel = r.model != null && StringTools.trim(r.model) != "" ? StringTools.trim(r.model) : null;
+          var resolvedEffort = r.effort != null && StringTools.trim(r.effort) != "" ? StringTools.trim(r.effort) : null;
           record = {
             id: r.id,
             name: r.name != null ? StringTools.trim(r.name) : r.agentProvider == null ? nextTerminalName() : (switch (r.agentProvider) {
@@ -890,7 +897,9 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
             order: nextOrder(selectedGroup, groupList),
             parentRef: r.parentRef,
             notifyParent: r.notifyParent,
-            permissionMode: r.permissionMode
+            permissionMode: resolvedPerm,
+            model: resolvedModel,
+            effort: resolvedEffort
           };
         }
         var agent:Null<AgentTerminalLaunch> = null;

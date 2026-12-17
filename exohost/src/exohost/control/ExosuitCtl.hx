@@ -6,6 +6,7 @@ import haxe.io.Path;
 import haxeon.platform.Runtime;
 import exohost.ExohostControl;
 import sys.FileSystem;
+import workspace.service.SessionLineage;
 import workspace.transport.NativeRpcHub;
 import workspace.transport.NativeRpcTransport;
 
@@ -33,7 +34,7 @@ class ExosuitCtl {
 		"  watch [EVENT...]             print events as JSON lines until interrupted (all of them when none is named)",
 		"  devices                      remote access: paired and pending devices, as JSON",
 		"  approve --code NNNNNN [DEVICE] [WORKSPACE...]  approve the one pending device that shows this code (spaces are ignored: --code 760823 or --code \"760 823\"), granting the workspaces",
-		"  dispatch spawn|send|read|list|wait|watch|approve|stop ...  orchestrate child agent sessions & terminals directly via exohost",
+		"  dispatch spawn|rename|send|read|list|wait|watch|approve|stop ...  orchestrate & manage Exosuit sessions & terminals directly via exohost",
 		"  mcp                          run the exosuit-dispatch JSON-RPC 2.0 MCP stdio server",
 		"options: --instance ID, --new-window, --line N, --column N, --timeout N[s|ms] (default 5 s), --output text|json",
 		"exit codes: 0 ok, 2 usage, 3 no such window, 4 connection or timeout, 5 the window refused, 6 protocol, 7 internal"
@@ -393,7 +394,8 @@ class ExosuitCtl {
 	static final DISPATCH_USAGE:String = [
 		"usage: exosuitctl dispatch <subcommand> [options]",
 		"  spawn [--workspace ID] [--parent REF] [--mode chat|terminal] [--provider NAME] [--prompt TEXT] [--cwd PATH] [--model ID] [--effort LEVEL] [--permissions TIER] [--name NAME] [--notify-parent]",
-		"  send [--workspace ID] [--mode prompt|steer|queue|input] [--no-submit] <target> <text...>",
+		"  rename [--workspace ID] [--target REF] [a:<id>|t:<id>] <name...>",
+		"  send [--workspace ID] [--mode prompt|steer|queue|input] [--no-submit] [--enter] <target> [text...]",
 		"  read [--workspace ID] [--limit N] [--after CURSOR] [--no-scrollback] <target>",
 		"  list [--workspace ID] [--parent REF] [--recursive]",
 		"  wait [--workspace ID] [--parent REF] [--target REF]... [--until STATE[,STATE...]] [--since SEQ] [--idle-after MS] [--timeout N[s|ms]]",
@@ -421,7 +423,7 @@ class ExosuitCtl {
 			var permissions:Null<String> = null, name:Null<String> = null, after:Null<String> = null, resume:Null<String> = null;
 			var requestId:Null<String> = null, decision = "approve", answerText:Null<String> = null;
 			var limit:Null<Int> = null, since:Null<Int> = null, idleAfterMs:Null<Int> = null;
-			var recursive = false, notifyParent = false, noSubmit = false, noScrollback = false, noCascade = false, deleteFlag = false;
+			var recursive = false, notifyParent = false, noSubmit = false, enterOnly = false, noScrollback = false, noCascade = false, deleteFlag = false;
 			var targets:Array<String> = [];
 			var until:Array<String> = [];
 			var positional:Array<String> = [];
@@ -461,6 +463,7 @@ class ExosuitCtl {
 					case "--recursive": recursive = true;
 					case "--notify-parent": notifyParent = true;
 					case "--no-submit": noSubmit = true;
+					case "--enter": enterOnly = true;
 					case "--no-scrollback": noScrollback = true;
 					case "--no-cascade": noCascade = true;
 					case "--delete": deleteFlag = true;
@@ -495,12 +498,34 @@ class ExosuitCtl {
 					if (resume != null) Reflect.setField(params, "resume", resume);
 					if (notifyParent) Reflect.setField(params, "notifyParent", true);
 					report(call("exosuit.dispatch.spawn", params, null));
+				case "rename":
+					if (targets.length > 1) throw new Usage("dispatch rename accepts at most one --target");
+					var renameTarget:Null<String> = targets.length == 1 ? targets[0] : null;
+					var renameWords = positional.copy();
+					if (renameTarget == null && renameWords.length >= 2 && SessionLineage.parseRef(renameWords[0]) != null) {
+						renameTarget = renameWords.shift();
+					}
+					if (renameTarget == null) renameTarget = parent;
+					var renameName = name != null ? name : (renameWords.length > 0 ? renameWords.join(" ") : null);
+					if (renameTarget == null || renameTarget == "")
+						throw new Usage("dispatch rename needs <target> (a:<id> or t:<id>) when not running inside an Exosuit session");
+					if (renameName == null || StringTools.trim(renameName) == "")
+						throw new Usage("dispatch rename [a:<id>|t:<id>] <name...>");
+					Reflect.setField(params, "target", renameTarget);
+					Reflect.setField(params, "name", renameName);
+					report(call("exosuit.dispatch.rename", params, null));
 				case "send":
-					if (positional.length < 2) throw new Usage("dispatch send <target> <text...>");
-					Reflect.setField(params, "target", positional[0]);
-					Reflect.setField(params, "text", positional.slice(1).join(" "));
-					if (mode != null) Reflect.setField(params, "mode", mode);
-					if (noSubmit) Reflect.setField(params, "submit", false);
+					if (enterOnly) {
+						if (positional.length != 1) throw new Usage("dispatch send --enter <target>");
+						Reflect.setField(params, "target", positional[0]);
+						Reflect.setField(params, "text", "\r");
+					} else {
+						if (positional.length < 2) throw new Usage("dispatch send <target> <text...>");
+						Reflect.setField(params, "target", positional[0]);
+						Reflect.setField(params, "text", positional.slice(1).join(" "));
+						if (mode != null) Reflect.setField(params, "mode", mode);
+						if (noSubmit) Reflect.setField(params, "submit", false);
+					}
 					report(call("exosuit.dispatch.send", params, null));
 				case "read":
 					if (positional.length != 1) throw new Usage("dispatch read <target>");

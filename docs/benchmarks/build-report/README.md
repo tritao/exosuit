@@ -46,7 +46,7 @@ idle timeout, or stop it.
 
 | Parameter | Default | Meaning |
 |---|---|---|
-| `-Worktree` | (required) | The Exosuit checkout to build. Its `haxeon` must be bootstrapped (`haxeon/out/haxeon-cli.hl`). |
+| `-Worktree` | (required) | The Exosuit checkout to build. Bootstrap its `haxeon` first: `haxeon-cli.hl` belongs in the directory printed by `python scripts/haxeon_paths.py` (currently `haxeon/out/sdk/bin`). |
 | `-Kind` | `cold` | `cold`: no app build folders may exist. `noop`: a build right after another. `warm`: deletes `agent/build`, `exohost/build` and `graphical/build` first. |
 | `-Name` | the kind | The run's name: the prefix of its files, so several runs of one kind can share a folder. |
 | `-Out` | `%TEMP%\exosuit-build-reports\<checkout folder name>` | The run folder. Keep it out of the repository: a cold run's process samples are several MB. |

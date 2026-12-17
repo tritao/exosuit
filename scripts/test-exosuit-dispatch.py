@@ -142,6 +142,17 @@ def main() -> int:
             refs = [item["ref"] for item in listed.get("items", [])]
             assert child_ref in refs, f"child missing from recursive list: {listed}"
 
+            # 6b. Rename child explicitly AND rename parent via self-identity env (no target / no workspace flags).
+            renamed_child = ctl_json(env, "dispatch", "rename", "--workspace", ws_id, child_ref, "Child Renamed")
+            assert renamed_child.get("ref") == child_ref and renamed_child.get("name") == "Child Renamed", renamed_child
+            self_env = dict(env, EXOSUIT_WORKSPACE_ID=ws_id, EXOSUIT_TERMINAL_ID=parent["id"], EXOSUIT_SESSION_KIND="terminal")
+            renamed_self = ctl_json(self_env, "dispatch", "rename", "Parent Self Renamed")
+            assert renamed_self.get("ref") == parent_ref and renamed_self.get("name") == "Parent Self Renamed", renamed_self
+            listed_all = ctl_json(env, "dispatch", "list", "--workspace", ws_id, "--parent", "")
+            names_by_ref = {item["ref"]: item["name"] for item in listed_all.get("items", [])}
+            assert names_by_ref.get(child_ref) == "Child Renamed", names_by_ref
+            assert names_by_ref.get(parent_ref) == "Parent Self Renamed", names_by_ref
+
             # 7. Spawn a live long-running grandchild under child (or second child under parent) and verify cascade stop.
             child2 = ctl_json(
                 env, "dispatch", "spawn",
@@ -178,7 +189,13 @@ def main() -> int:
                 assert init["result"]["serverInfo"]["name"] == "exosuit-dispatch", init
                 tools = rpc({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})["result"]["tools"]
                 tool_names = {t["name"] for t in tools}
-                assert {"dispatch_spawn", "dispatch_send", "dispatch_read", "dispatch_list", "dispatch_wait", "dispatch_approve", "dispatch_stop"} <= tool_names, tool_names
+                assert {"dispatch_rename", "dispatch_spawn", "dispatch_send", "dispatch_read", "dispatch_list", "dispatch_wait", "dispatch_approve", "dispatch_stop"} <= tool_names, tool_names
+
+                # Call dispatch_rename via MCP with omitted target -> renames current terminal from env!
+                call_rename = rpc({"jsonrpc": "2.0", "id": 25, "method": "tools/call", "params": {"name": "dispatch_rename", "arguments": {"name": "MCP Self Renamed"}}})
+                assert call_rename["result"]["isError"] is False, call_rename
+                rename_data = json.loads(call_rename["result"]["content"][0]["text"])
+                assert rename_data.get("ref") == parent_ref and rename_data.get("name") == "MCP Self Renamed", rename_data
 
                 # Call dispatch_list via MCP (workspace & parent defaulted from env!).
                 call_list = rpc({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "dispatch_list", "arguments": {"recursive": True}}})

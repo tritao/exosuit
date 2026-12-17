@@ -147,12 +147,16 @@ compile (3 functions retyped; the rest is the 54 MB module's backend assembly), 
 
 ### Live patches on the phone (`-Live`)
 
+> **CLI compatibility:** `android/scripts/dev.ps1` and `android/scripts/haxe-lib.ps1` still pass the removed
+> `--live` option in this mode. With the current Haxeon CLI the command below fails at the compile step until the
+> scripts use `haxeon build --compiler-only --patchable`. Use the restart loop above without `-Live` in the meantime.
+
 ```
 pwsh -NoProfile -File android/scripts/dev.ps1 -Serial emulator-5556 -Live [-Once] [-Screenshot out.png]
 ```
 
 The same kind of live patch the desktop editor takes with `scripts/run.py --live`, applied inside the running app: no
-relaunch, no lost screen, no lost scroll or focus. Each round runs `haxeon build --compiler-only --live` (into
+relaunch, no lost screen, no lost scroll or focus. Each round needs a patchable compiler-only build (into
 `android/build/haxe-live`, so it never touches the ordinary build). The compiler publishes the HLP patch and its
 `.live.*` descriptions before it writes the 54 MB module. The script sees the new stamp, checks that the patch applies to the
 revision the phone runs (`android/build/dev/live-state-<serial>.json`), pushes only the patch into `files/dev/patch.hlp` and
