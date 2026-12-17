@@ -11,6 +11,7 @@ import haxeon.ui.LayoutStyle.LayoutDistribution;
 import haxeon.ui.Transform2D;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiEvent.UiEventKind;
@@ -69,7 +70,7 @@ private class PhoneSheetDrag {
 	- Drag transform isolated inside a `TrackedScope` so dragging never rebuilds choice rows at 60fps.
 	- Optional header action ("Clear") and footer CTA ("Done") for multi-select sheets.
 **/
-class PhoneSheet implements View {
+class PhoneSheet implements Component {
 	static inline final MAX_HEIGHT_FRACTION:Float = 0.85;
 	static inline final DISMISS_DRAG:Float = 80.0;
 	static inline final DISMISS_VELOCITY:Float = 500.0;
@@ -93,7 +94,7 @@ class PhoneSheet implements View {
 		this.footerAction = footerAction;
 	}
 
-	public function scopeKey():Null<String> return "phone-sheet-" + key;
+	public function scopeKey():String return "phone-sheet-" + key;
 
 	function makeDragModifier(drag:PhoneSheetDrag, focusable:Bool):RootModifier {
 		var mod = new RootModifier();
@@ -135,7 +136,7 @@ class PhoneSheet implements View {
 		return mod;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var drag = context.lazyState(context.id("sheet-drag"), () -> new PhoneSheetDrag()).value;
 		var available = safeHeight > 0 ? safeHeight : context.viewportHeight;
 		var maxHeight = Math.max(160.0, available * MAX_HEIGHT_FRACTION);
@@ -276,7 +277,7 @@ class PhoneSheet implements View {
 	- Supports leading icons, destructive tint, non-interactive section headers, and trailing state badges.
 	- Implements `inputsEqual` so sheet drag-transform updates skip rebuilding choice rows completely.
 **/
-class PhoneChoiceList implements View {
+class PhoneChoiceList implements Component {
 	static inline final ROW_HEIGHT:Float = 52.0;
 	static inline final INDENT_PER_DEPTH:Float = 16.0;
 
@@ -301,7 +302,7 @@ class PhoneChoiceList implements View {
 		this.hasFooter = hasFooter;
 	}
 
-	public function scopeKey():Null<String> return "phone-choices-" + key;
+	public function scopeKey():String return "phone-choices-" + key;
 
 	public function inputsEqual(previous:View):Bool {
 		if (!(previous is PhoneChoiceList)) return false;
@@ -334,7 +335,7 @@ class PhoneChoiceList implements View {
 		onChange(next);
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var searchable = searchPlaceholder != null && searchPlaceholder.length > 0;
 		var query = context.lazyState(context.id("query"), () -> new Signal<String>("")).value;
 		var needle = searchable ? query.value.toLowerCase() : "";
@@ -474,7 +475,7 @@ class PhoneChoiceList implements View {
 /**
 	Sleek filter chip: 34dp visual pill centered inside a 44dp hit target, with a tight 32x44 clear button when active.
 **/
-class PhoneChip implements View {
+class PhoneChip implements Component {
 	final key:String;
 	final label:String;
 	final onClick:Void->Void;
@@ -491,9 +492,9 @@ class PhoneChip implements View {
 		this.onClear = onClear;
 	}
 
-	public function scopeKey():Null<String> return "phone-chip-" + key;
+	public function scopeKey():String return "phone-chip-" + key;
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var fg = active ? PhoneUi.CHIP_ACTIVE_TEXT : PhoneUi.TEXT;
 		var parts:Array<KeyedView> = [PhoneUi.kv("label", PhoneUi.text(label, 13.5, fg))];
 		var clearAction = onClear;

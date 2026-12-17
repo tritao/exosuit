@@ -163,11 +163,12 @@ class TerminalContextMenuTestMain {
 	}
 
 	static function testCloseToRightAndMarkdownPreview(app:ui.ExosuitApp):Void {
-		// Create 3 documents in the active pane: A, B (Markdown), C.
-		var docA = app.application.documents.createUntitled("alpha");
-		var docB = app.application.documents.createUntitled("# Heading\n\n---\n\n- [x] Done\n- [ ] Todo");
-		docB.rename(haxe.io.Path.join([Sys.getCwd(), "README.md"]), false);
-		var docC = app.application.documents.createUntitled("gamma");
+		// Create 3 documents in the active pane: A, B (Markdown), C (keep C clean so Close All to the Right closes it immediately).
+		var docA = app.application.documents.createUntitled();
+		var docB = app.application.documents.createUntitled();
+		docB.buffer.replaceAllText("# Heading\n\n---\n\n- [x] Done\n- [ ] Todo");
+		docB.setPath(haxe.io.Path.join([Sys.getCwd(), "README.md"]));
+		var docC = app.application.documents.createUntitled();
 		app.host.openDocument(docA);
 		app.host.openDocument(docB);
 		app.host.openDocument(docC);
@@ -197,9 +198,11 @@ class TerminalContextMenuTestMain {
 			"markdown:open-preview command failed");
 		var previewTab = app.activeMarkdownPreview();
 		require(previewTab != null && previewTab.document == docB, "Markdown preview tab did not activate for docB");
-		var revBefore = previewTab.revision.value;
-		docB.buffer.insert(docB.buffer.endPosition(), "\n\nLive edit!");
-		require(previewTab.revision.value > revBefore && previewTab.markdownText().indexOf("Live edit!") >= 0,
+		var preview:ui.UiMarkdownPreviewTab = cast previewTab;
+		var revBefore = preview.revision.value;
+		var endSel = new editor.BufferSelection(docB.buffer.endPosition(), docB.buffer.endPosition());
+		docB.buffer.insert(endSel, "\n\nLive edit!");
+		require(preview.revision.value > revBefore && preview.markdownText().indexOf("Live edit!") >= 0,
 			"Markdown preview did not observe live buffer edit");
 		app.submit(new haxeon.ui.LayoutFrame(900, 600));
 
@@ -212,6 +215,7 @@ class TerminalContextMenuTestMain {
 		require(app.host.panes.length >= 2 && app.activeMarkdownPreview() != null,
 			"markdown:open-preview-to-side did not open preview in a side pane");
 		app.submit(new haxeon.ui.LayoutFrame(900, 600));
+		MarkdownPreviewPerfProbe.run(app);
 		Sys.println("PASS: Close All to the Right and Markdown Preview commands/live updates");
 	}
 }

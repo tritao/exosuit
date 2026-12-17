@@ -8,6 +8,7 @@ import haxeon.ui.LayoutFrame;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.ViewRoot;
@@ -166,7 +167,7 @@ private class RootView implements View {
 	The probes' root component, whose one input is its key (as haxeon's tests/support KeyedRoot): submitted again with
 	the last key it is kept while nothing its body read changed; another key builds its body again.
 **/
-private class KeyedRoot implements View {
+private class KeyedRoot implements Component {
 	public final key:String;
 	final make:Void->View;
 
@@ -175,12 +176,12 @@ private class KeyedRoot implements View {
 		this.make = make;
 	}
 
-	public function scopeKey():Null<String>
+	public function scopeKey():String
 		return "keyed-root";
 
 	public function inputsEqual(previous:View):Bool
 		return previous is KeyedRoot && (cast previous:KeyedRoot).key == key;
 
-	public function build(context:BuildContext):ViewRoot
+	public function body(context:BuildContext):ViewRoot
 		return make().build(context);
 }

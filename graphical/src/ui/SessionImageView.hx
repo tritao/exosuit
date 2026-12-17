@@ -28,6 +28,7 @@ class SessionImageView implements View {
  public function build(context:BuildContext):ViewRoot {
   return context.withScope(new Key(key), function() {
    var state = context.resourceState(context.id("image-resource"), function() return new SessionImageState(), function(value) value.dispose()).value;
+   state.revision.value;
    state.target(destination);
    var rows:Array<KeyedView> = [];
    var label = alt == "" ? "Image" : alt;
@@ -48,6 +49,7 @@ class SessionImageView implements View {
        if (loaded == null) throw "Unsupported image or dimensions exceed 4096 pixels";
        state.image=loaded;
       } catch (problem:Dynamic) state.error=Std.string(problem);
+      state.bump();
       frame();
      }
      if (data) { var bytes=SessionImageProbe.dataUrl(destination); finish(bytes,bytes == null ? "Invalid or unsupported image data" : null); return; }
@@ -55,6 +57,7 @@ class SessionImageView implements View {
      if (loadImage != null) {
       var loader:(String, (Null<haxe.io.Bytes>, Null<String>)->Void)->Void=cast loadImage;
       try loader(destination,finish) catch (problem:Dynamic) finish(null,Std.string(problem));
+      state.bump();
       frame(); return;
      }
      try {
@@ -84,10 +87,12 @@ class SessionImageView implements View {
  }
 }
 private class SessionImageState {
+ public final revision = new std.reactive.Signal<Int>(0);
  public var image:Null<Image>; public var error:Null<String>;
  public var loading:Bool=false; public var closed:Bool=false; public var generation:Int=0;
  var destination:Null<String>;
  public function new() {}
+ public function bump():Void revision.value = revision.value + 1;
  public function target(next:String):Void {
   if (destination == next) return;
   destination=next; generation++; loading=false; error=null;

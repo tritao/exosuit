@@ -5,6 +5,7 @@ import haxeon.ui.LayoutFrame;
 import haxeon.ui.Rect;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.widgets.KeyedView;
@@ -86,7 +87,7 @@ private class FuzzState {
 }
 
 /** The window root: a component, equal to the last while its revision is (ExosuitRoot). */
-private class FuzzRoot implements View {
+private class FuzzRoot implements Component {
 	final state:FuzzState;
 	public final revision:Int;
 	final haxeonHost:Bool;
@@ -95,10 +96,10 @@ private class FuzzRoot implements View {
 		this.revision = revision;
 		this.haxeonHost = haxeonHost;
 	}
-	public function scopeKey():Null<String> return "fuzz-root";
+	public function scopeKey():String return "fuzz-root";
 	public function inputsEqual(previous:View):Bool
 		return previous is FuzzRoot && (cast previous : FuzzRoot).revision == revision;
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var rows:Array<KeyedView> = [];
 		for (index in 0...state.panels.length) rows.push(new KeyedView("panel-" + index, new FuzzPanel(state.panels[index], index)));
 		var main = new Column("fuzz-main", rows);

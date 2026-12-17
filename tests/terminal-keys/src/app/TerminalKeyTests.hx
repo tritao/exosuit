@@ -119,7 +119,7 @@ class TerminalKeyTests {
 			"Ctrl+Left/Right in win32-input-mode reached the PTY as " + show(backend.replies));
 		// Windows WM_CHAR(0x7f) emitted after Ctrl+Backspace must not leak a trailing DEL byte.
 		backend.replies = "";
-		fixture.context.text(UiEventKind.TextInput, "\x7f");
+		fixture.text("\x7f");
 		require(backend.replies == "", "Control TextInput leaked bytes to PTY: " + show(backend.replies));
 		backend.replies = "";
 		fixture.key(UiKey.Backspace, control | shift);
@@ -491,7 +491,9 @@ private class Fixture {
 		if (!context.focusWidget(root.id)) throw "Terminal key fixture did not focus";
 	}
 
-	public function key(key:UiKey, modifiers:UiModifier, ?kind:String):Void context.key(kind == null ? UiEventKind.KeyDown : kind, key, modifiers);
+	public function key(key:UiKey, modifiers:UiModifier, ?kind:UiEventKind):Void context.key(kind == null ? UiEventKind.KeyDown : kind, key, modifiers);
+
+	public function text(value:String):Void context.text(UiEventKind.TextInput, value);
 
 	public function scroll(x:Float, y:Float, dx:Float, dy:Float):Void context.scroll(x, y, dx, dy);
 

@@ -43,6 +43,8 @@ class CodexMarkdownView implements View {
   var parsedValue:Null<String> = null;
   var parsedBlocks:Array<CodexMarkdownBlock> = [];
   final diffs:Map<String, SessionDiffView> = [];
+  final spaceWidths:Map<String, Float> = [];
+  var spaceWidthsFonts:Null<haxeon.ui.FontCollection> = null;
   final palette:style.Theme;
   final syntaxes:SyntaxRegistry;
   final openLink:String->Void;
@@ -92,21 +94,48 @@ class CodexMarkdownView implements View {
 
   public function build(context:BuildContext):ViewRoot {
     var faces = context.resourceState(context.id("markdown-emphasis-faces"), MarkdownEmphasis.acquire, function(value) value.dispose()).value;
-    var emphasisRuns = 0;
-    function emphasisFace(value:String, bold:Bool, italic:Bool):Null<haxeon.ui.FontCollection> {
-      if ((!bold && !italic) || emphasisRuns >= 256 || haxe.io.Bytes.ofString(value).length > 512) return null;
-      var face = faces.face(bold, italic);
-      if (face != null) emphasisRuns++;
-      return face;
-    }
+    var emphasisRuns = { value: 0 };
     var isTouch = touch || context.environment.pointer == EnvironmentPointer.Coarse;
     var actionHeight = isTouch ? 44.0 : 30.0;
     var rows:Array<KeyedView> = [];
-    var spaceWidths:Map<String, Float> = [];
     var index = 0;
-    if (parsedValue != value) { parsedBlocks = CodexMarkdown.parse(value); parsedValue = value; }
+    if (parsedValue != value) {
+      parsedBlocks = CodexMarkdown.parse(value);
+      parsedValue = value;
+      var activeDiffKeys:Map<String, Bool> = [];
+      for (i in 0...parsedBlocks.length) {
+        var b = parsedBlocks[i];
+        if (b.kind == "code" && (b.language == "diff" || b.language == "patch")) activeDiffKeys.set("block-" + i, true);
+      }
+      for (k in [for (key in diffs.keys()) key]) if (!activeDiffKeys.exists(k)) diffs.remove(k);
+    }
     for (block in parsedBlocks) {
       var key = "block-" + index++;
+      appendBlock(context, block, key, faces, isTouch, actionHeight, emphasisRuns, rows);
+    }
+    var layout = new LayoutStyle(); layout.width = LayoutAxis.grow(); layout.childGap = 12;
+    return new Column("codex-markdown", rows, layout).build(context);
+  }
+
+  /** Renders a single parsed Markdown block for virtualized document previews. */
+  public function buildSingleBlock(context:BuildContext, block:CodexMarkdownBlock, key:String, faces:MarkdownEmphasis):ViewRoot {
+    var isTouch = touch || context.environment.pointer == EnvironmentPointer.Coarse;
+    var actionHeight = isTouch ? 44.0 : 30.0;
+    var rows:Array<KeyedView> = [];
+    appendBlock(context, block, key, faces, isTouch, actionHeight, { value: 0 }, rows);
+    if (rows.length == 1) return rows[0].view.build(context);
+    var layout = new LayoutStyle(); layout.width = LayoutAxis.grow(); layout.childGap = 12;
+    return new Column(key + "-wrap", rows, layout).build(context);
+  }
+
+  function appendBlock(context:BuildContext, block:CodexMarkdownBlock, key:String, faces:MarkdownEmphasis,
+      isTouch:Bool, actionHeight:Float, emphasisRuns:{value:Int}, rows:Array<KeyedView>):Void {
+    function emphasisFace(value:String, bold:Bool, italic:Bool):Null<haxeon.ui.FontCollection> {
+      if ((!bold && !italic) || emphasisRuns.value >= 256 || haxe.io.Bytes.ofString(value).length > 512) return null;
+      var face = faces.face(bold, italic);
+      if (face != null) emphasisRuns.value++;
+      return face;
+    }
       if (block.kind == "rule") {
         var ruleWrap = new LayoutStyle();
         ruleWrap.width = LayoutAxis.grow();
@@ -118,7 +147,7 @@ class CodexMarkdownView implements View {
         rows.push(new KeyedView(key, new Column(key + "-rule-wrap", [
           new KeyedView("line", new Column(key + "-rule", [], line))
         ], ruleWrap)));
-        continue;
+        return;
       }
       if (block.kind == "code" && (block.language == "diff" || block.language == "patch")) {
         var diff = diffs.get(key);
@@ -161,7 +190,7 @@ class CodexMarkdownView implements View {
           controls.push(new KeyedView("show", show)); controls.push(new KeyedView("copy", copy));
           rows.push(new KeyedView(key, new Row(key + "-artifact", controls, bar)));
           if (block.language == "svg") rows.push(new KeyedView(key + "-svg", new SessionSvgView(key + "-svg", raw, frame)));
-          continue;
+          return;
         }
         var state = context.resourceState(context.id(key + "-code-model"), function() return new SessionCodeModelState(), function(value) value.dispose()).value;
         var model = state.model;
@@ -283,8 +312,12 @@ class CodexMarkdownView implements View {
             // stay together. Trailing spaces on Text widgets are not measurable.
             function flushWord():Void {
               if (word.length == 0) return;
-              var wordStyle = new LayoutStyle(); wordStyle.width = LayoutAxis.fit();
-              pieces.push(new KeyedView("word-" + part++, new Row(lineKey + "-word-" + part, word, wordStyle)));
+              if (word.length == 1) {
+                pieces.push(word[0]);
+              } else {
+                var wordStyle = new LayoutStyle(); wordStyle.width = LayoutAxis.fit();
+                pieces.push(new KeyedView("word-" + part++, new Row(lineKey + "-word-" + part, word, wordStyle)));
+              }
               word = [];
             }
             function appendText(value:String, bold:Bool, italic:Bool):Void {
@@ -314,7 +347,11 @@ class CodexMarkdownView implements View {
               }
             }
             flushWord();
-            var spaceKey = Std.string(size);
+            if (spaceWidthsFonts != context.fonts) {
+              spaceWidths.clear();
+              spaceWidthsFonts = context.fonts;
+            }
+            var spaceKey = Std.string(size) + (context.fonts != null ? ":f" : ":n");
             var spaceWidth = spaceWidths.get(spaceKey);
             if (spaceWidth == null) {
               spaceWidth = size / 3;
@@ -367,9 +404,6 @@ class CodexMarkdownView implements View {
           rows.push(new KeyedView(key, blockView));
         }
       }
-    }
-    var layout = new LayoutStyle(); layout.width = LayoutAxis.grow(); layout.childGap = 12;
-    return new Column("codex-markdown", rows, layout).build(context);
   }
 }
 

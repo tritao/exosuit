@@ -2998,7 +2998,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 					function() openMarkdownSource(markdownPreview),
 					function(dest) openMarkdownLink(markdownPreview, dest),
 					function(target) resolveMarkdownImage(markdownPreview, target),
-					function() requestFrame());
+					function() requestFrame(), paneId);
 				var previewTab = new TabItem(previewKey,
 					markdownPreview.displayTitle() + (markdownPreview.isDirty() ? " *" : ""),
 					previewView, true,
@@ -3648,19 +3648,19 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	nothing its build read changed reuses the submitted one. haxeon removed submitCached, the keyed reuse ExosuitApp
 	submitted with before (4904057d8); its key never changed, so this keeps what it did.
 **/
-private class ExosuitRoot implements View {
+private class ExosuitRoot implements haxeon.ui.core.Component {
 	final make:Void->View;
 
 	public function new(@:escaping make:Void->View)
 		this.make = make;
 
-	public function scopeKey():Null<String>
+	public function scopeKey():String
 		return "exosuit-root";
 
 	public function inputsEqual(previous:View):Bool
 		return previous is ExosuitRoot && (cast previous:ExosuitRoot).make == make;
 
-	public function build(context:haxeon.ui.core.BuildContext):ViewRoot
+	public function body(context:haxeon.ui.core.BuildContext):ViewRoot
 		return make().build(context);
 }
 

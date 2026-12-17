@@ -14,6 +14,7 @@ import haxeon.ui.LayoutStyle.LayoutPositioning;
 import haxeon.ui.TextStyle.TextAlignment;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.TextStyleOverride;
@@ -442,7 +443,7 @@ private class PressState {
 	Touch-friendly pressable wrapper: isolates pressed-state rebuilds to its own scope, renders an immediate subtle press
 	overlay matching the child's corner radius, forwards tap/long-press gestures, and attaches Button semantics when named.
 **/
-private class PhonePressable implements View {
+private class PhonePressable implements Component {
 	final key:String;
 	final child:View;
 	final onTap:Void->Void;
@@ -462,9 +463,9 @@ private class PhonePressable implements View {
 		this.pressRadius = pressRadius;
 	}
 
-	public function scopeKey():Null<String> return "press-" + key;
+	public function scopeKey():String return "press-" + key;
 
-	public function build(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext):ViewRoot {
 		var state = context.lazyState(context.id("press"), () -> new PressState()).value;
 		var isPressed = state.pressed.value;
 		var boxStyle = new LayoutStyle();
