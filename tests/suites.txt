@@ -29,6 +29,7 @@ command-clipboard         all      haxeon   300      -                  tests/co
 haxeon-rpc                all      haxeon   300      -                  tests/haxeon-rpc/haxeon.json
 workspace-catalog         all      haxeon   300      -                  tests/workspace-catalog/haxeon.json
 scm-git                   all      haxeon   300      -                  tests/scm-git/haxeon.json
+scm-smartlog              all      haxeon   300      -                  tests/scm-smartlog/haxeon.json
 scm-watch                 all      haxeon   300      -                  tests/scm-watch/haxeon.json
 workspace-transport       posix    bash     600      -                  scripts/test-workspace-transport.sh                   # Bash wrapper around python3/wrangler (covered on POSIX and CI)
 workspace-transport-noise windows  python   300      -                  -c                                                    import sys; sys.path.insert(0, 'scripts'); import test_driver; sys.exit(test_driver.haxeon(['run', '--project', 'tests/workspace-transport/haxeon.json', *test_driver.MODE, '--', '--noise-only'], check=False))
