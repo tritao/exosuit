@@ -580,23 +580,57 @@ class EditorPane implements View {
 		preview.style = previewStyle;
 		preview.placer = minimapPlacer;
 		container.add(preview);
+		container.add(new MinimapShadowView(document.id, editorTheme.lightSyntax, viewportGeometry, scrollController,
+			minimapShadowPlacer).build(context));
+		return container;
+	}
+}
+
+/** Retained minimap edge shadow that repaints reactively when horizontal scroll moves. */
+private class MinimapShadowView implements haxeon.ui.core.Component {
+	final documentId:Int;
+	final lightSyntax:Bool;
+	final viewportGeometry:editor.EditorViewportGeometry;
+	final scrollController:haxeon.ui.widgets.scroll.ScrollController;
+	final placer:haxeon.ui.LayoutPlacer;
+
+	public function new(documentId:Int, lightSyntax:Bool, viewportGeometry:editor.EditorViewportGeometry,
+			scrollController:haxeon.ui.widgets.scroll.ScrollController, placer:haxeon.ui.LayoutPlacer) {
+		this.documentId = documentId;
+		this.lightSyntax = lightSyntax;
+		this.viewportGeometry = viewportGeometry;
+		this.scrollController = scrollController;
+		this.placer = placer;
+	}
+
+	public function scopeKey():String return "minimap-shadow:" + documentId;
+
+	public function inputsEqual(previous:haxeon.ui.core.View):Bool {
+		if (!(previous is MinimapShadowView)) return false;
+		var other:MinimapShadowView = cast previous;
+		return documentId == other.documentId && lightSyntax == other.lightSyntax
+			&& viewportGeometry == other.viewportGeometry && scrollController == other.scrollController
+			&& placer == other.placer;
+	}
+
+	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
 		var shadowStyle = new LayoutStyle();
 		shadowStyle.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
 		shadowStyle.width = LayoutAxis.fixed(8.0);
 		shadowStyle.height = LayoutAxis.grow();
 		shadowStyle.zIndex = 9;
-		var shadow = new haxeon.ui.core.RenderNode(context.id("minimap-shadow:" + document.id), LayoutVisualKind.Custom, shadowStyle);
+		var shadow = context.createNode(context.rootId("minimap-shadow"), LayoutVisualKind.Custom, shadowStyle);
 		shadow.hitTestSelf = false;
-		shadow.placer = minimapShadowPlacer;
+		shadow.placer = placer;
 		shadow.onPaint(function(canvas, geometry) {
+			scrollController.revision;
 			if (!viewportGeometry.overlapsMinimap(scrollController.offsetX) || geometry.height <= 0) return;
 			canvas.fillLinearGradientRect(new Rect(0, 0, geometry.width, geometry.height), 0, 0, geometry.width, 0, [
 				new haxeon.ui.Paint.GradientStop(0.0, Color.rgba(0, 0, 0, 0)),
-				new haxeon.ui.Paint.GradientStop(1.0, Color.rgba(0, 0, 0, editorTheme.lightSyntax ? 0.15 : 0.35))
+				new haxeon.ui.Paint.GradientStop(1.0, Color.rgba(0, 0, 0, lightSyntax ? 0.15 : 0.35))
 			]);
 		});
-		container.add(shadow);
-		return container;
+		return shadow;
 	}
 }
 

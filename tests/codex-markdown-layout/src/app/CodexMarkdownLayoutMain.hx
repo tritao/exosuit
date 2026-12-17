@@ -173,9 +173,10 @@ class CodexMarkdownLayoutMain {
     var changing = new CodexMarkdownView("**tone**", new style.Theme(), syntaxes);
     var changingRoot = context.submit(changing, new LayoutFrame(400, 200));
     var boldNode = find(changingRoot, "tone");
+    var boldPaintRevision = boldNode.paintRevision;
     changing.update("*tone*"); changingRoot = context.submit(changing, new LayoutFrame(400, 200));
     var italicNode = find(changingRoot, "tone");
-    require(italicNode != boldNode || italicNode.paintRevision != boldNode.paintRevision, "Changing emphasis retained the old paint cache");
+    require(italicNode != boldNode || italicNode.paintRevision != boldPaintRevision, "Changing emphasis retained the old paint cache");
     root = context.submit(emphasis, new LayoutFrame(160, 400));
     require(find(root, "italic").globalBounds().y >= find(root, "Normal").globalBounds().y, "Emphasis wrapping lost text");
     var international = new CodexMarkdownView("**Résumé 日本語**", new style.Theme(), syntaxes);

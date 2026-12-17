@@ -1298,10 +1298,8 @@ class TerminalPane implements AgentTerminalPanel {
 		if (sync != null) sync();
 	}
 
-	static function isTouch(event:UiEvent):Bool return switch (event.data) {
-		case Touch(_): true;
-		default: false;
-	};
+	static function isTouch(event:UiEvent):Bool
+		return event.data != null && event.data.match(Touch(_));
 
 	function bottomInset():Float {
 		if (!touchKeys) return 0.0;
@@ -1762,9 +1760,6 @@ class TerminalPane implements AgentTerminalPanel {
 		var bandLive = tuiBandActive() && visibleRows > 0 && tuiBandBottom < visibleRows && renderedScrollback == 0;
 		var skipTop = bandLive ? tuiBandTop : -1;
 		var skipBottom = bandLive ? tuiBandBottom : -1;
-		var gridKey = bandLive
-			? 'terminal-grid-$gridContentRevision-$visibleRows-$focusGeneration-$skipTop-$skipBottom'
-			: 'terminal-grid-$gridContentRevision-$visibleRows-$focusGeneration';
 		var gridStyle = new LayoutStyle();
 		gridStyle.width = LayoutAxis.grow();
 		gridStyle.height = pinchActive ? LayoutAxis.grow() : LayoutAxis.fixed(gridClipHeight);
@@ -1776,7 +1771,7 @@ class TerminalPane implements AgentTerminalPanel {
 			gridStyle.transformOriginY = 0.0;
 		}
 		var gridChildren:Array<StackChild> = [
-			new StackChild("grid-canvas", new TerminalGridView(this, visibleRows, gridKey, skipTop, skipBottom), 0.0, 0.0, 0,
+			new StackChild("grid-canvas", new TerminalGridView(this, gridContentRevision, visibleRows, focusGeneration, skipTop, skipBottom, rowHeight), 0.0, 0.0, 0,
 				LayoutAxis.grow(), LayoutAxis.fixed((visibleRows + 1) * rowHeight))
 		];
 		if (bandLive) {
@@ -1786,8 +1781,7 @@ class TerminalPane implements AgentTerminalPanel {
 			bandClipStyle.height = LayoutAxis.fixed(bandHeight);
 			bandClipStyle.clipVertical = true;
 			bandClipStyle.clipHorizontal = true;
-			var bandKey = 'terminal-band-$gridContentRevision-$tuiBandTop-$tuiBandBottom-$tuiEdgeCount-$tuiBandEdgeSide-$focusGeneration';
-			var bandView = new TerminalBandView(this, tuiBandTop, tuiBandBottom, tuiEdgeCount, tuiBandEdgeSide, tuiBandCanvasHeight, bandKey);
+			var bandView = new TerminalBandView(this, gridContentRevision, tuiBandTop, tuiBandBottom, tuiEdgeCount, tuiBandEdgeSide, tuiBandCanvasHeight, focusGeneration);
 			var bandStack = new Stack("terminal-band-clip", [
 				new StackChild("band-canvas", bandView, 0.0, 0.0, 0, LayoutAxis.grow(), LayoutAxis.fixed(tuiBandCanvasHeight))
 			], bandClipStyle);
@@ -2319,6 +2313,7 @@ class TerminalPane implements AgentTerminalPanel {
 		});
 		node.on(UiEventKind.TextEdit, function(event:UiEvent) {
 			var edit:Null<TextEdit> = switch (event.data) {
+				case null: null;
 				case Composition(value): value;
 				default: null;
 			};
@@ -3146,84 +3141,108 @@ private class TerminalScrollbarPlacer implements LayoutPlacer {
 
 /** Single custom-painted canvas for all visible terminal rows, placed by TerminalGridPlacer. */
 @:access(ui.TerminalPane)
-private class TerminalGridView implements View {
+private class TerminalGridView implements haxeon.ui.core.Component {
 	final pane:TerminalPane;
+	final revision:Int;
 	final visibleRows:Int;
-	final cacheKey:String;
+	final focusGeneration:Int;
 	final skipTop:Int;
 	final skipBottom:Int;
+	final rowHeight:Float;
 
-	public function new(pane:TerminalPane, visibleRows:Int, cacheKey:String, skipTop:Int = -1, skipBottom:Int = -1) {
+	public function new(pane:TerminalPane, revision:Int, visibleRows:Int, focusGeneration:Int, skipTop:Int,
+			skipBottom:Int, rowHeight:Float) {
 		this.pane = pane;
+		this.revision = revision;
 		this.visibleRows = visibleRows;
-		this.cacheKey = cacheKey;
+		this.focusGeneration = focusGeneration;
 		this.skipTop = skipTop;
 		this.skipBottom = skipBottom;
+		this.rowHeight = rowHeight;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(new haxeon.ui.core.Key("terminal-grid"), () -> {
-			var style = new LayoutStyle();
-			style.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
-			style.width = LayoutAxis.grow();
-			style.height = LayoutAxis.fixed((visibleRows + 1) * pane.rowHeight);
-			var node = context.createNode(context.rootId("terminal-grid"), haxeon.ui.core.RenderNode.LayoutVisualKind.Custom, style);
-			node.hitTestSelf = false;
-			node.cachePolicy = CachePolicy.None;
-			node.placer = pane.gridPlacer;
-			var rowCount = visibleRows;
-			var sTop = skipTop;
-			var sBot = skipBottom;
-			var p = pane;
-			node.onPaint(function(canvas:Canvas, geometry) {
-				p.paintGrid(canvas, geometry.width, rowCount, sTop, sBot);
-			});
-			return node;
+	public function scopeKey():String return "terminal-grid";
+
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is TerminalGridView)) return false;
+		var other:TerminalGridView = cast previous;
+		return pane == other.pane && revision == other.revision && visibleRows == other.visibleRows
+			&& focusGeneration == other.focusGeneration && skipTop == other.skipTop
+			&& skipBottom == other.skipBottom && rowHeight == other.rowHeight;
+	}
+
+	public function body(context:BuildContext):ViewRoot {
+		var style = new LayoutStyle();
+		style.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
+		style.width = LayoutAxis.grow();
+		style.height = LayoutAxis.fixed((visibleRows + 1) * rowHeight);
+		var node = context.createNode(context.rootId("terminal-grid"), haxeon.ui.core.RenderNode.LayoutVisualKind.Custom, style);
+		node.hitTestSelf = false;
+		node.cachePolicy = CachePolicy.None;
+		node.placer = pane.gridPlacer;
+		var rowCount = visibleRows;
+		var sTop = skipTop;
+		var sBot = skipBottom;
+		var p = pane;
+		node.onPaint(function(canvas:Canvas, geometry) {
+			p.paintGrid(canvas, geometry.width, rowCount, sTop, sBot);
 		});
+		return node;
 	}
 }
 
 /** Clipped sliding-band canvas for TUI smooth scroll interpolation, placed by TerminalBandPlacer. */
 @:access(ui.TerminalPane)
-private class TerminalBandView implements View {
+private class TerminalBandView implements haxeon.ui.core.Component {
 	final pane:TerminalPane;
+	final revision:Int;
 	final bandTop:Int;
 	final bandBottom:Int;
 	final edgeCount:Int;
 	final edgeSide:Int;
 	final canvasHeight:Float;
-	final cacheKey:String;
+	final focusGeneration:Int;
 
-	public function new(pane:TerminalPane, bandTop:Int, bandBottom:Int, edgeCount:Int, edgeSide:Int, canvasHeight:Float, cacheKey:String) {
+	public function new(pane:TerminalPane, revision:Int, bandTop:Int, bandBottom:Int, edgeCount:Int, edgeSide:Int,
+			canvasHeight:Float, focusGeneration:Int) {
 		this.pane = pane;
+		this.revision = revision;
 		this.bandTop = bandTop;
 		this.bandBottom = bandBottom;
 		this.edgeCount = edgeCount;
 		this.edgeSide = edgeSide;
 		this.canvasHeight = canvasHeight;
-		this.cacheKey = cacheKey;
+		this.focusGeneration = focusGeneration;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(new haxeon.ui.core.Key("terminal-band"), () -> {
-			var style = new LayoutStyle();
-			style.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
-			style.width = LayoutAxis.grow();
-			style.height = LayoutAxis.fixed(canvasHeight);
-			var node = context.createNode(context.rootId("terminal-band"), haxeon.ui.core.RenderNode.LayoutVisualKind.Custom, style);
-			node.hitTestSelf = false;
-			node.cachePolicy = CachePolicy.None;
-			node.placer = pane.bandPlacer;
-			var bTop = bandTop;
-			var bBot = bandBottom;
-			var edges = edgeCount;
-			var side = edgeSide;
-			var p = pane;
-			node.onPaint(function(canvas:Canvas, geometry) {
-				p.paintBand(canvas, geometry.width, bTop, bBot, edges, side);
-			});
-			return node;
+	public function scopeKey():String return "terminal-band";
+
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is TerminalBandView)) return false;
+		var other:TerminalBandView = cast previous;
+		return pane == other.pane && revision == other.revision && bandTop == other.bandTop
+			&& bandBottom == other.bandBottom && edgeCount == other.edgeCount && edgeSide == other.edgeSide
+			&& canvasHeight == other.canvasHeight && focusGeneration == other.focusGeneration;
+	}
+
+	public function body(context:BuildContext):ViewRoot {
+		var style = new LayoutStyle();
+		style.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
+		style.width = LayoutAxis.grow();
+		style.height = LayoutAxis.fixed(canvasHeight);
+		var node = context.createNode(context.rootId("terminal-band"), haxeon.ui.core.RenderNode.LayoutVisualKind.Custom, style);
+		node.hitTestSelf = false;
+		node.cachePolicy = CachePolicy.None;
+		node.placer = pane.bandPlacer;
+		var bTop = bandTop;
+		var bBot = bandBottom;
+		var edges = edgeCount;
+		var side = edgeSide;
+		var p = pane;
+		node.onPaint(function(canvas:Canvas, geometry) {
+			p.paintBand(canvas, geometry.width, bTop, bBot, edges, side);
 		});
+		return node;
 	}
 }
 

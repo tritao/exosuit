@@ -79,7 +79,7 @@ class SmartLogGraphPainter {
 }
 
 /** Custom-painted graph gutter for a single SmartLog row (rails, smooth Bezier forks, elisions, commit nodes). */
-class SmartLogGraphGutter implements View {
+class SmartLogGraphGutter implements haxeon.ui.core.Component {
 	final row:SmartLogGraphRow;
 	final maxColumns:Int;
 	final compact:Bool;
@@ -97,7 +97,16 @@ class SmartLogGraphGutter implements View {
 		};
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function scopeKey():String return "sl-gutter:" + row.key;
+
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is SmartLogGraphGutter)) return false;
+		var other:SmartLogGraphGutter = cast previous;
+		return row == other.row && maxColumns == other.maxColumns && compact == other.compact
+			&& selected == other.selected && rowHeight == other.rowHeight;
+	}
+
+	public function body(context:BuildContext):ViewRoot {
 		var width = SmartLogGraphPainter.gutterWidth(maxColumns, compact);
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(width);
@@ -111,7 +120,7 @@ class SmartLogGraphGutter implements View {
 		var isCompact = compact;
 		var isSelected = selected;
 
-		var node = new RenderNode(context.id("sl-gutter:" + row.key), LayoutVisualKind.Custom, style);
+		var node = context.createNode(context.rootId("sl-gutter"), LayoutVisualKind.Custom, style);
 		node.hitTestSelf = false;
 		node.onPaint(function(canvas, geometry) {
 			var h = geometry.height;

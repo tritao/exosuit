@@ -216,8 +216,9 @@ class StatusBarTestMain {
 				var icon = closed.children[0];
 				require(!icon.hitTestSelf && icon.semantics == null && icon.globalBounds().width == 16, "Folder icon changed hit testing or size");
 				var closedIcon = icon;
+				var closedPaintRevision = closedIcon.paintRevision;
 				var opened = context.submit(models[index].buildItemWithIcons(keys[index], true, atlas, dark), new LayoutFrame(width, 30));
-				require(opened.children[0] != closedIcon || opened.children[0].paintRevision != closedIcon.paintRevision, "Folder icon did not reflect expansion");
+				require(opened.children[0] != closedIcon || opened.children[0].paintRevision != closedPaintRevision, "Folder icon did not reflect expansion");
 				require(opened.globalBounds().width <= width + 0.1, "Folder row overflowed its viewport");
 			}
 			var items = new ui.ExplorerItemBuilder(local);

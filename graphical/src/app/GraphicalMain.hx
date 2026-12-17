@@ -216,18 +216,6 @@ class GraphicalMain {
 		var profileFrames = 0;
 		var reportedFirstFrame = false;
 		var memoryFrames = 0;
-		host.onError = function(error) {
-			var stderr = Sys.stderr();
-			stderr.writeString("UiHostError (" + error.stage + "): " + error.message + "\n");
-			var cause:Null<haxe.Exception> = error.previous;
-			var depth = 0;
-			while (cause != null && depth < 8) {
-				stderr.writeString("Caused by: " + cause.message + "\n" + haxe.CallStack.toString(cause.stack) + "\n");
-				cause = cause.previous;
-				depth++;
-			}
-			stderr.flush();
-		};
 		host.contentReady = function() {
 			// Runs after every rendered frame: the title bar's frame rate counts it.
 			renderedFrames++;

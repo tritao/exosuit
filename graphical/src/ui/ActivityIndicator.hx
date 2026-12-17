@@ -16,6 +16,7 @@ import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.animation.AnimationScheduler.AnimationHandle;
 import haxeon.ui.core.BuildCallbacks;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.State;
@@ -118,57 +119,66 @@ class ActivityIndicator implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
+		var animating = kind == ActivityKind.Active && !context.environment.reducedMotion;
+		var resolvedColor = color != null ? color : resolveColor(kind, context.theme.tokens);
+		return new ActivityIndicatorNode(key, kind, size, label, resolvedColor, animating).build(context);
+	}
+}
+
+/** Retained component so unrelated parent rebuilds reuse the RenderNode and its cached DisplayList with zero repaint. */
+private class ActivityIndicatorNode implements Component {
+	final key:String;
+	final kind:ActivityKind;
+	final size:Float;
+	final label:Null<String>;
+	final color:Color;
+	final animating:Bool;
+
+	public function new(key:String, kind:ActivityKind, size:Float, label:Null<String>, color:Color, animating:Bool) {
+		this.key = key;
+		this.kind = kind;
+		this.size = size;
+		this.label = label;
+		this.color = color;
+		this.animating = animating;
+	}
+
+	public function scopeKey():String return key;
+
+	public function inputsEqual(previous:View):Bool {
+		if (!(previous is ActivityIndicatorNode)) return false;
+		var other:ActivityIndicatorNode = cast previous;
+		return key == other.key && kind == other.kind && size == other.size && label == other.label
+			&& animating == other.animating && color.red == other.color.red && color.green == other.color.green
+			&& color.blue == other.color.blue && color.alpha == other.color.alpha;
+	}
+
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(size);
 		style.height = LayoutAxis.fixed(size);
-		return context.withScope(new Key(key), function() {
-			var node = context.createNode(context.rootId("activity-indicator"), LayoutVisualKind.Custom, style);
-			node.hitTestSelf = false;
-
-			var reducedMotion = context.environment.reducedMotion;
-			var animating = kind == ActivityKind.Active && !reducedMotion;
-			var resolvedColor = color != null ? color : resolveColor(kind, context.theme.tokens);
-
-			if (label != null && label.length > 0) {
-				var semantics = new Semantics(
-					kind == ActivityKind.Active ? AccessibilityRole.ProgressBar : AccessibilityRole.Status,
-					label,
-					statusWord(kind)
-				);
-				if (kind == ActivityKind.Active) semantics.states = AccessibilityState.Busy;
-				node.semantics = semantics;
-			}
-
-			var stored:State<ActivityIndicatorPainter> = context.resourceState(
-				node.id,
-				function() return new ActivityIndicatorPainter(context.animations, resolvedColor, kind),
-				function(painter:ActivityIndicatorPainter) painter.dispose()
+		var node = context.createNode(context.rootId("activity-indicator"), LayoutVisualKind.Custom, style);
+		node.hitTestSelf = false;
+		if (label != null && label.length > 0) {
+			var semantics = new Semantics(
+				kind == ActivityKind.Active ? AccessibilityRole.ProgressBar : AccessibilityRole.Status,
+				label,
+				ActivityIndicator.statusWord(kind)
 			);
-			var painter = stored.value;
-			painter.configure(node, kind, resolvedColor, animating);
-
-			// Always use a stable cacheKey so non-step frames (keystrokes, terminal output, mouse moves) reuse the
-			// retained DisplayList with zero repaint; the shared 30 Hz ActivityClock invalidates paintRevision on step.
-			node.onPaint(painter.paintCallback);
-			return node;
-		});
+			if (kind == ActivityKind.Active) semantics.states = AccessibilityState.Busy;
+			node.semantics = semantics;
+		}
+		var stored:State<ActivityIndicatorPainter> = context.resourceState(
+			node.id,
+			function() return new ActivityIndicatorPainter(context.animations, color, kind),
+			function(painter:ActivityIndicatorPainter) painter.dispose()
+		);
+		var painter = stored.value;
+		painter.configure(node, kind, color, animating);
+		// Reused across non-step frames via Component retention; SharedActivityClock invalidates paintRevision on step.
+		node.onPaint(painter.paintCallback);
+		return node;
 	}
-
-	static function kindTag(kind:ActivityKind):String {
-		return switch (kind) {
-			case ActivityKind.Active: "active-static";
-			case ActivityKind.Paused: "paused";
-			case ActivityKind.Idle: "idle";
-			case ActivityKind.Completed: "completed";
-			case ActivityKind.Stopped: "stopped";
-			case ActivityKind.Failed: "failed";
-		};
-	}
-
-	@:allow(ui.ActivityIndicatorPainter)
-	static function buildCacheKey(kind:ActivityKind, animating:Bool, color:Color):String
-		return "activity:" + (animating ? "active" : kindTag(kind)) + ":"
-			+ color.red + ":" + color.green + ":" + color.blue + ":" + color.alpha;
 }
 
 /** Owns pre-built native paths, solid paint, and animation handle for one ActivityIndicator node. */
@@ -179,7 +189,6 @@ private class ActivityIndicatorPainter implements BuildCallbacks {
 	var clock:Null<SharedActivityClock> = null;
 	var node:Null<RenderNode> = null;
 	public final paintCallback:(Canvas, ResolvedLayoutItem)->Void;
-	public var cacheKey(default, null):String;
 
 	final ringPath:Path;
 	final arcPath:Path;
@@ -197,7 +206,6 @@ private class ActivityIndicatorPainter implements BuildCallbacks {
 		this.color = color;
 		this.kind = kind;
 		this.paintCallback = paintFrame;
-		this.cacheKey = ActivityIndicator.buildCacheKey(kind, false, color);
 
 		var resources = buildResources(color);
 		ringPath = resources.ring;
@@ -246,7 +254,6 @@ private class ActivityIndicatorPainter implements BuildCallbacks {
 
 	public function configure(nextNode:RenderNode, nextKind:ActivityKind, nextColor:Color, nextAnimating:Bool):Void {
 		node = nextNode;
-		var keyChanged = nextKind != kind || nextAnimating != animating;
 		kind = nextKind;
 		animating = nextAnimating;
 		if (!sameColor(color, nextColor)) {
@@ -255,9 +262,7 @@ private class ActivityIndicatorPainter implements BuildCallbacks {
 			paintResource = nextPaint;
 			color = nextColor;
 			previous.dispose();
-			keyChanged = true;
 		}
-		if (keyChanged) cacheKey = ActivityIndicator.buildCacheKey(kind, animating, color);
 		setRunning(nextAnimating);
 	}
 
