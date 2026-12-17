@@ -360,7 +360,7 @@ class PreferencesRegistry {
 		if (!projectOnly) {
 			var options = new SettingOptions();
 			options.label = "Default agent provider";
-			options.options = [new PropertyOption("claude", "Claude"), new PropertyOption("codex", "Codex"), new PropertyOption("pi", "Pi"), new PropertyOption("antigravity", "Antigravity"), new PropertyOption("opencode", "OpenCode")];
+			options.options = [new PropertyOption("antigravity", "Antigravity"), new PropertyOption("claude", "Claude"), new PropertyOption("codex", "Codex"), new PropertyOption("pi", "Pi"), new PropertyOption("opencode", "OpenCode")];
 			options.tooltip = "The provider New Agent Session starts at once. The other providers are in its submenu.";
 			registry.define("workbench/agents/default_provider", PropertyType.Enum, PropertyValue.Enum(defaults.defaultAgentProvider), options);
 		}

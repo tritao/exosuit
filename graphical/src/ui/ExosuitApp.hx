@@ -620,6 +620,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				sidebar.rememberWidth(value.sidebarWidth);
 				syncSidebar();
 			}
+			installChatCommands();
 			CommandBridge.refreshShortcuts(ui.commands, application.commands, application.keymap);
 			requestFrame();
 		});
@@ -801,19 +802,32 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		requestFrame();
 	}
 
-	/** New Chat with <provider> and Resume Session by ID… in the Command Palette. */
+	/** New Agent Session, New Chat (default and per-provider), and Resume Session by ID… commands. */
 	function installChatCommands():Void {
+		var rootGroup = workspace.service.WorkspaceProtocol.ROOT_GROUP;
+		var defaultProvider = application.settings.current.defaultAgentProvider;
+		var defaultLabel = WorkbenchActions.providerLabel(defaultProvider);
+		function hasOpenWorkspace(_:Dynamic):Bool return workbenchPanel != null && workbenchPanel.model.openWorkspace != null;
+		function canCreateSession(arg:Dynamic):Bool return hasOpenWorkspace(arg) && agentTabs.canCreateAgentSession();
+		application.commands.add("agent:new-session", function(_) {
+			if (workbenchPanel != null) workbenchPanel.make(null, rootGroup, false);
+		}, canCreateSession, "New Agent Session (" + defaultLabel + ")");
+		application.commands.add("agent:new-chat", function(_) {
+			if (workbenchPanel != null) workbenchPanel.makeChat(null, rootGroup, application.settings.current.defaultAgentProvider);
+		}, hasOpenWorkspace, "New Chat (" + defaultLabel + ")");
 		for (provider in WorkbenchActions.PROVIDERS) {
 			var chosen = provider;
+			var label = WorkbenchActions.providerLabel(chosen);
+			application.commands.add("agent:new-session-" + chosen, function(_) {
+				if (workbenchPanel != null) workbenchPanel.make(null, rootGroup, false, chosen);
+			}, canCreateSession, "New Agent Session with " + label);
 			application.commands.add("agent:new-chat-" + chosen, function(_) {
-				if (workbenchPanel != null) workbenchPanel.makeChat(null, workspace.service.WorkspaceProtocol.ROOT_GROUP, chosen);
-			}, function(_) return workbenchPanel != null && workbenchPanel.model.openWorkspace != null,
-				"New Chat with " + WorkbenchActions.providerLabel(chosen));
+				if (workbenchPanel != null) workbenchPanel.makeChat(null, rootGroup, chosen);
+			}, hasOpenWorkspace, "New Chat with " + label);
 		}
 		application.commands.add("agent:resume-by-id", function(_) {
-			if (workbenchPanel != null) workbenchPanel.resumeById(null, workspace.service.WorkspaceProtocol.ROOT_GROUP);
-		}, function(_) return workbenchPanel != null && workbenchPanel.model.openWorkspace != null,
-			"Resume Session by ID…");
+			if (workbenchPanel != null) workbenchPanel.resumeById(null, rootGroup);
+		}, hasOpenWorkspace, "Resume Session by ID…");
 	}
 
 	function installCommands():Void {

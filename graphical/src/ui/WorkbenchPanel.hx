@@ -92,7 +92,7 @@ class WorkbenchPanel implements View {
 	/** What the rows do to workspaces; its machine's workspaces are the tree's top level. */
 	public var actions:Null<WorkbenchActions>;
 	/** The provider New Agent Session starts at once (the "Default agent provider" setting). */
-	public var defaultProvider:Void->String = function() return "claude";
+	public var defaultProvider:Void->String = function() return "antigravity";
 	/** New Agent Session With… › Change Folder…: picks a folder, then starts a session of the provider in the group. */
 	public var chooseSessionFolder:Null<(String, String)->Void>;
 	/** Why the window could not connect to the workspace it shows, or null; set by the app. */
@@ -508,10 +508,12 @@ class WorkbenchPanel implements View {
 		goThere(workspace, function() { reveal(workspace); act.resumeSessionById(group); });
 	}
 
-	/** New Chat With…: every provider, each opening its chat in the workspace. */
+	/** New Chat With…: every provider, default first, each opening its chat in the workspace. */
 	function chatItems(id:String, group:String):Array<MenuItem> {
-		var items:Array<MenuItem> = [];
-		for (provider in WorkbenchActions.PROVIDERS) {
+		var items:Array<MenuItem> = [], preferred = defaultProvider();
+		var ordered = WorkbenchActions.PROVIDERS.copy();
+		if (ordered.remove(preferred)) ordered.unshift(preferred);
+		for (provider in ordered) {
 			var chosen = provider;
 			items.push(new MenuItem("new-chat-" + chosen, WorkbenchActions.providerLabel(chosen), function() makeChat(id, group, chosen)));
 		}

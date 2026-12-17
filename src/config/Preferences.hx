@@ -1,5 +1,6 @@
 package config;
 
+import haxeon.ui.properties.PropertyValue;
 import haxeon.ui.settings.SettingsStore;
 import haxeon.ui.settings.SettingsRegistry;
 import sys.FileSystem;
@@ -8,7 +9,7 @@ import sys.FileSystem;
 class Preferences {
 	public var current(default, null):Settings;
 	public var store(default, null):SettingsStore;
-	public final registry:SettingsRegistry;
+	public var registry(default, null):SettingsRegistry;
 	public final diagnostics:Array<String> = [];
 	final listeners:Array<Settings->Void> = [];
 	final parent:Null<Preferences>;
@@ -58,7 +59,9 @@ class Preferences {
 		nextPoll = now + 0.5;
 		var next = diskSignature();
 		if (!force && next == signature) return parentChanged;
-		var candidate = new PreferencesStore(registry, path);
+		var nextRegistry = force ? PreferencesRegistry.create(parent != null) : registry;
+		var registryChanged = force && !sameRegistry(registry, nextRegistry);
+		var candidate = new PreferencesStore(nextRegistry, path);
 		if (candidate.lastError != null) {
 			diagnostics.truncate(0); diagnostics.push(candidate.lastError);
 			signature = next;
@@ -66,7 +69,7 @@ class Preferences {
 		}
 		try {
 			var candidateValue = PreferencesRegistry.snapshot(candidate, parent == null ? null : parent.current);
-			if (!force && haxe.Json.stringify(candidateValue) == haxe.Json.stringify(current)) {
+			if (!registryChanged && haxe.Json.stringify(candidateValue) == haxe.Json.stringify(current)) {
 				signature = next;
 				diagnostics.truncate(0);
 				return parentChanged;
@@ -78,10 +81,25 @@ class Preferences {
 		var previousRelease = releaseStore;
 		if (previousRelease != null) previousRelease();
 		candidate.inheritRestartBaseline(store);
+		registry = nextRegistry;
 		store = candidate;
 		attach();
 		signature = next;
 		return refresh();
+	}
+
+	static function sameRegistry(a:SettingsRegistry, b:SettingsRegistry):Bool {
+		var left = a.all(), right = b.all();
+		if (left.length != right.length) return false;
+		for (i in 0...left.length) {
+			var x = left[i], y = right[i];
+			if (x.path != y.path || x.label != y.label || x.tooltip != y.tooltip || x.type != y.type
+				|| !PropertyValue.same(x.defaultValue, y.defaultValue)
+				|| x.options.length != y.options.length) return false;
+			for (j in 0...x.options.length)
+				if (x.options[j].key != y.options[j].key || x.options[j].label != y.options[j].label) return false;
+		}
+		return true;
 	}
 
 	function attach():Void {

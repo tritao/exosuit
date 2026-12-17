@@ -23,12 +23,12 @@ class Settings {
 	public var activityBar:String = "";
 	/** Launch mode for newly created agent sessions across providers. */
 	public var agentSessionMode:String = "terminal";
-	/** The provider New Agent Session starts at once (claude, codex or pi); the others are one submenu away. */
-	public var defaultAgentProvider:String = "claude";
+	/** The provider New Agent Session starts at once (antigravity, claude, codex, pi or opencode); the others are one submenu away. */
+	public var defaultAgentProvider:String = "antigravity";
 	/** Codex defaults used when Workbench creates a new thread. */
 	public var codexDefaultModel:String = "";
 	public var codexDefaultEffort:String = "model-default";
-	public var codexDefaultPermissions:String = "workspace-write";
+	public var codexDefaultPermissions:String = "full-access";
 	public var fontSize:Int = 15;
 	public var explorerFontSize:Int = 15;
 	public var confirmTrash:Bool = true;

@@ -115,12 +115,14 @@ class GraphicalMain {
 	}
 
 	/**
-		After every live patch, applied or refused: the next frame builds the UI from the code that now runs. The retained
-		tree goes too, as a view it keeps would otherwise show the old code's output until something changes it.
+		After every live patch, applied or refused: reload settings so updated defaults take effect, then build the next
+		frame from the code that now runs. The retained tree goes too, as a view it keeps would otherwise show the old
+		code's output until something changes it.
 	**/
 	@:keep public static function liveRebuild():Void {
 		var current = app;
 		if (current == null) return;
+		current.application.settings.reload(true);
 		current.releaseRetained();
 		current.requestFrame();
 	}
