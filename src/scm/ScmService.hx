@@ -7,6 +7,9 @@ import process.ProcessManager;
 import scm.ScmRepositoryHandle;
 import scm.ScmProvider;
 import scm.git.GitScmProvider;
+import scm.smartlog.SmartLogModels.SmartLogDiffResult;
+import scm.smartlog.SmartLogModels.SmartLogDiffScope;
+import scm.smartlog.SmartLogModels.SmartLogSnapshot;
 import sys.FileSystem;
 
 private class ScmRootState {
@@ -233,6 +236,24 @@ class ScmService {
 			return failedAt(generation, null, complete, "unsupported_operation", "Origin metadata is unavailable");
 		var reader:ScmOriginHandle = cast handle;
 		return reader.origin(generation, complete);
+	}
+
+	public function smartLogSnapshot(repositoryId:String, generation:Int, complete:ScmJobResult<SmartLogSnapshot>->Void,
+			?worktreeRoot:String):ScmJob<SmartLogSnapshot> {
+		var state = stateForRepository(repositoryId), handle = state == null ? null : findHandle(state, repositoryId);
+		if (!enabled || disposed || handle == null || !Std.isOfType(handle, ScmSmartLogHandle))
+			return failedAt(generation, null, complete, "unsupported_operation", "SmartLog is unavailable");
+		var reader:ScmSmartLogHandle = cast handle;
+		return reader.smartLogSnapshot(generation, complete, worktreeRoot);
+	}
+
+	public function smartLogDiff(repositoryId:String, scope:SmartLogDiffScope, title:String, subtitle:String, generation:Int,
+			complete:ScmJobResult<SmartLogDiffResult>->Void, ?worktreeRoot:String):ScmJob<SmartLogDiffResult> {
+		var state = stateForRepository(repositoryId), handle = state == null ? null : findHandle(state, repositoryId);
+		if (!enabled || disposed || handle == null || !Std.isOfType(handle, ScmSmartLogHandle))
+			return failedAt(generation, null, complete, "unsupported_operation", "SmartLog is unavailable");
+		var reader:ScmSmartLogHandle = cast handle;
+		return reader.smartLogDiff(scope, title, subtitle, generation, complete, worktreeRoot);
 	}
 
 	public function branches(repositoryId:String, generation:Int, complete:ScmJobResult<Array<ScmBranch>>->Void):ScmJob<Array<ScmBranch>> {

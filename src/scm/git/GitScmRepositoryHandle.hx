@@ -16,11 +16,15 @@ import scm.ScmRef;
 import scm.ScmRepository;
 import scm.ScmSnapshot;
 import scm.ScmRepositoryHandle;
+import scm.smartlog.GitSmartLogReader;
+import scm.smartlog.SmartLogModels.SmartLogDiffResult;
+import scm.smartlog.SmartLogModels.SmartLogDiffScope;
+import scm.smartlog.SmartLogModels.SmartLogSnapshot;
 import sys.FileSystem;
 import sys.io.File;
 
 /** Git status and original-content access for one worktree. */
-class GitScmRepositoryHandle implements ScmRepositoryHandle implements scm.ScmOriginHandle {
+class GitScmRepositoryHandle implements ScmRepositoryHandle implements scm.ScmOriginHandle implements scm.ScmSmartLogHandle {
 	final process:GitProcess;
 	final processes:ProcessManager;
 	final scheduler:JobScheduler;
@@ -32,6 +36,7 @@ class GitScmRepositoryHandle implements ScmRepositoryHandle implements scm.ScmOr
 	final parentId:Null<String>;
 	var blobReader:GitBlobReader;
 	var blobReaderRestricted:Bool;
+	var smartLogReader:Null<GitSmartLogReader>;
 	var current:Null<ScmSnapshot>;
 	var signature:Null<Bytes>;
 	var signatureOperation:Null<scm.ScmHeadOperation>;
@@ -167,6 +172,25 @@ class GitScmRepositoryHandle implements ScmRepositoryHandle implements scm.ScmOr
 			}
 		}, true, !trusted(), 4096);
 		return job;
+	}
+
+	function ensureSmartLogReader():GitSmartLogReader {
+		if (smartLogReader == null) smartLogReader = new GitSmartLogReader(processes, scheduler, null, null, process);
+		return smartLogReader;
+	}
+
+	public function smartLogSnapshot(generation:Int, complete:ScmJobResult<SmartLogSnapshot>->Void,
+			?worktreeRoot:String):ScmJob<SmartLogSnapshot> {
+		if (disposed) return failed(generation, complete, "repository_closed", "The Git repository handle is closed");
+		var targetRoot = worktreeRoot == null || worktreeRoot.length == 0 ? root : worktreeRoot;
+		return ensureSmartLogReader().readSnapshot(id, targetRoot, generation, complete, !trusted());
+	}
+
+	public function smartLogDiff(scope:SmartLogDiffScope, title:String, subtitle:String, generation:Int,
+			complete:ScmJobResult<SmartLogDiffResult>->Void, ?worktreeRoot:String):ScmJob<SmartLogDiffResult> {
+		if (disposed) return failed(generation, complete, "repository_closed", "The Git repository handle is closed");
+		var targetRoot = worktreeRoot == null || worktreeRoot.length == 0 ? root : worktreeRoot;
+		return ensureSmartLogReader().readDiff(targetRoot, scope, title, subtitle, generation, complete, !trusted());
 	}
 
 	public function branches(generation:Int, complete:ScmJobResult<Array<ScmBranch>>->Void):ScmJob<Array<ScmBranch>> {
@@ -678,6 +702,7 @@ class GitScmRepositoryHandle implements ScmRepositoryHandle implements scm.ScmOr
 		return Sys.systemName() == "Windows" ? normalized.toLowerCase() : normalized;
 	}
 
+	@:allow(scm)
 	static function configuredFilters(bytes:Bytes):Array<String> {
 		var filters:Map<String, Bool> = [];
 		if (bytes.length == 0) return [];

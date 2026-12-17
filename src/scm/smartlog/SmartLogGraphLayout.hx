@@ -104,6 +104,22 @@ private typedef PlacedItem = {
 	var stackInfo:Null<SmartLogStackInfo>;
 }
 
+private class LayoutContext {
+	public final byHash:Map<String, SmartLogCommit> = [];
+	public final childrenOf:Map<String, Array<SmartLogCommit>> = [];
+	public final headAncestors:Map<String, Bool> = [];
+	public final stackByHash:Map<String, SmartLogStackInfo> = [];
+	public final placed:Array<PlacedItem> = [];
+	public final placedCommits:Map<String, Bool> = [];
+	public final headHash:Null<String>;
+	public final workingCopy:Null<SmartLogWorkingCopySummary>;
+
+	public function new(headHash:Null<String>, workingCopy:Null<SmartLogWorkingCopySummary>) {
+		this.headHash = headHash;
+		this.workingCopy = workingCopy;
+	}
+}
+
 /**
 	Pure, deterministic Meta SmartLog / ISL bottom-to-top DAG layout engine.
 	Does not mutate input `SmartLogCommit` instances.
@@ -126,15 +142,14 @@ class SmartLogGraphLayout {
 			return new SmartLogGraph(emptyRows, 1, 0, [], []);
 		}
 
-		var byHash:Map<String, SmartLogCommit> = [];
-		var childrenOf:Map<String, Array<SmartLogCommit>> = [];
+		var ctx = new LayoutContext(headHash, workingCopy);
 		for (c in commits) {
-			byHash.set(c.hash, c);
-			childrenOf.set(c.hash, []);
+			ctx.byHash.set(c.hash, c);
+			ctx.childrenOf.set(c.hash, []);
 		}
 		for (c in commits) {
 			for (p in c.parents) {
-				var list = childrenOf.get(p);
+				var list = ctx.childrenOf.get(p);
 				if (list != null && list.indexOf(c) < 0) list.push(c);
 			}
 		}
@@ -145,18 +160,17 @@ class SmartLogGraphLayout {
 			if (c.isPublic) publicCommits.push(c);
 			else draftCommits.push(c);
 		}
-		publicCommits = topoSortNewestFirst(publicCommits, byHash);
+		publicCommits = topoSortNewestFirst(publicCommits, ctx.byHash);
 
 		// Determine which commits are on the path to HEAD (so the HEAD branch stays in column 1).
-		var headAncestors:Map<String, Bool> = [];
-		if (headHash != null && byHash.exists(headHash)) {
+		if (headHash != null && ctx.byHash.exists(headHash)) {
 			var queue:Array<String> = [headHash];
 			while (queue.length > 0) {
 				var cur = queue.shift();
-				if (cur == null || headAncestors.exists(cur)) continue;
-				headAncestors.set(cur, true);
-				var node = byHash.get(cur);
-				if (node != null) for (p in node.parents) if (byHash.exists(p) && !headAncestors.exists(p)) queue.push(p);
+				if (cur == null || ctx.headAncestors.exists(cur)) continue;
+				ctx.headAncestors.set(cur, true);
+				var node = ctx.byHash.get(cur);
+				if (node != null) for (p in node.parents) if (ctx.byHash.exists(p) && !ctx.headAncestors.exists(p)) queue.push(p);
 			}
 		}
 
@@ -166,11 +180,11 @@ class SmartLogGraphLayout {
 		for (c in draftCommits) {
 			var hasDraftParent = false;
 			for (p in c.parents) {
-				var parentCommit = byHash.get(p);
+				var parentCommit = ctx.byHash.get(p);
 				if (parentCommit != null && !parentCommit.isPublic) { hasDraftParent = true; break; }
 			}
 			if (hasDraftParent) continue;
-			var anchor = findPublicAnchor(c, byHash);
+			var anchor = findPublicAnchor(ctx, c);
 			if (anchor == null) {
 				orphanRoots.push(c);
 			} else {
@@ -181,13 +195,12 @@ class SmartLogGraphLayout {
 		}
 
 		// Compute pure stack metadata per draft commit.
-		var stackByHash:Map<String, SmartLogStackInfo> = [];
 		var nextStackId = 1;
 		function annotateRootList(roots:Array<SmartLogCommit>, anchorHash:Null<String>):Void {
-			roots.sort(function(a, b) return compareSubtrees(a, b, childrenOf, headAncestors));
+			roots.sort(function(a, b) return compareSubtrees(ctx, a, b));
 			for (root in roots) {
 				var sid = nextStackId++;
-				annotateStack(root, sid, anchorHash, childrenOf, headAncestors, stackByHash);
+				annotateStack(ctx, root, sid, anchorHash);
 			}
 		}
 		annotateRootList(orphanRoots, null);
@@ -197,8 +210,6 @@ class SmartLogGraphLayout {
 		}
 
 		// Place rows top (newest) to bottom (oldest).
-		var placed:Array<PlacedItem> = [];
-		var placedCommits:Map<String, Bool> = [];
 		var nextColor = 1;
 		var stackColors:Map<Int, Int> = [];
 		function colorForStack(info:Null<SmartLogStackInfo>, isHeadStack:Bool):Int {
@@ -215,10 +226,9 @@ class SmartLogGraphLayout {
 		if (orphanRoots.length > 0) {
 			var colCursor = publicCommits.length > 0 ? 1 : 0;
 			for (root in orphanRoots) {
-				var isHeadStack = containsHeadSubtree(root, childrenOf, headAncestors);
-				var color = colorForStack(stackByHash.get(root.hash), isHeadStack);
-				colCursor = placeDraftSubtree(root, colCursor, color, isHeadStack, childrenOf, headAncestors,
-					stackByHash, placed, placedCommits, headHash, workingCopy);
+				var isHeadStack = containsHeadSubtree(ctx, root);
+				var color = colorForStack(ctx.stackByHash.get(root.hash), isHeadStack);
+				colCursor = placeDraftSubtree(ctx, root, colCursor, color, isHeadStack);
 			}
 		}
 
@@ -228,14 +238,13 @@ class SmartLogGraphLayout {
 			if (anchorRoots != null && anchorRoots.length > 0) {
 				var colCursor = 1;
 				for (root in anchorRoots) {
-					var isHeadStack = containsHeadSubtree(root, childrenOf, headAncestors);
-					var color = colorForStack(stackByHash.get(root.hash), isHeadStack);
-					colCursor = placeDraftSubtree(root, colCursor, color, isHeadStack, childrenOf, headAncestors,
-						stackByHash, placed, placedCommits, headHash, workingCopy);
+					var isHeadStack = containsHeadSubtree(ctx, root);
+					var color = colorForStack(ctx.stackByHash.get(root.hash), isHeadStack);
+					colCursor = placeDraftSubtree(ctx, root, colCursor, color, isHeadStack);
 				}
 			}
 			if (headHash != null && pub.hash == headHash && workingCopy != null && workingCopy.isDirty()) {
-				placed.push({
+				ctx.placed.push({
 					key: "wc:" + pub.hash,
 					kind: SmartLogRowKind.WorkingCopy(pub.hash, workingCopy),
 					column: 0,
@@ -244,7 +253,7 @@ class SmartLogGraphLayout {
 					stackInfo: null
 				});
 			}
-			placed.push({
+			ctx.placed.push({
 				key: "commit:" + pub.hash,
 				kind: SmartLogRowKind.Commit(pub),
 				column: 0,
@@ -252,12 +261,12 @@ class SmartLogGraphLayout {
 				isHeadStack: headHash != null && pub.hash == headHash,
 				stackInfo: null
 			});
-			placedCommits.set(pub.hash, true);
+			ctx.placedCommits.set(pub.hash, true);
 
 			if (i + 1 < publicCommits.length) {
 				var older = publicCommits[i + 1];
 				if (pub.parents.indexOf(older.hash) < 0) {
-					placed.push({
+					ctx.placed.push({
 						key: "elision:" + pub.hash + ":" + older.hash,
 						kind: SmartLogRowKind.TrunkElision("elided trunk commits"),
 						column: 0,
@@ -271,24 +280,24 @@ class SmartLogGraphLayout {
 
 		// Safety pass for any unreachable draft commit.
 		for (c in draftCommits) {
-			if (!placedCommits.exists(c.hash)) {
-				placed.push({
+			if (!ctx.placedCommits.exists(c.hash)) {
+				ctx.placed.push({
 					key: "commit:" + c.hash,
 					kind: SmartLogRowKind.Commit(c),
 					column: publicCommits.length > 0 ? 1 : 0,
 					colorIndex: 2,
 					isHeadStack: c.isHead,
-					stackInfo: stackByHash.get(c.hash)
+					stackInfo: ctx.stackByHash.get(c.hash)
 				});
-				placedCommits.set(c.hash, true);
+				ctx.placedCommits.set(c.hash, true);
 			}
 		}
 
 		var rows:Array<SmartLogGraphRow> = [];
 		var rowByHash:Map<String, SmartLogGraphRow> = [];
 		var maxColumns = 1;
-		for (idx in 0...placed.length) {
-			var item = placed[idx];
+		for (idx in 0...ctx.placed.length) {
+			var item = ctx.placed[idx];
 			if (item.column + 1 > maxColumns) maxColumns = item.column + 1;
 			var row = new SmartLogGraphRow(item.key, item.kind, idx, item.column, item.colorIndex, item.isHeadStack, item.stackInfo);
 			rows.push(row);
@@ -326,13 +335,12 @@ class SmartLogGraphLayout {
 			}
 		}
 
-		return new SmartLogGraph(rows, maxColumns, nextStackId - 1, rowByHash, stackByHash);
+		return new SmartLogGraph(rows, maxColumns, nextStackId - 1, rowByHash, ctx.stackByHash);
 	}
 
-	static function compareSubtrees(a:SmartLogCommit, b:SmartLogCommit,
-			childrenOf:Map<String, Array<SmartLogCommit>>, headAncestors:Map<String, Bool>):Int {
-		var aHead = containsHeadSubtree(a, childrenOf, headAncestors);
-		var bHead = containsHeadSubtree(b, childrenOf, headAncestors);
+	static function compareSubtrees(ctx:LayoutContext, a:SmartLogCommit, b:SmartLogCommit):Int {
+		var aHead = containsHeadSubtree(ctx, a);
+		var bHead = containsHeadSubtree(ctx, b);
 		if (aHead != bHead) return aHead ? -1 : 1;
 		return b.timestamp - a.timestamp;
 	}
@@ -344,21 +352,15 @@ class SmartLogGraphLayout {
 
 	static function connectRows(rows:Array<SmartLogGraphRow>, child:SmartLogGraphRow, parent:SmartLogGraphRow,
 			colorIndex:Int, dashed:Bool, isPublic:Bool):Void {
+		addRail(child.bottomVerticals, new SmartLogRail(child.column, colorIndex, dashed, isPublic));
+		var mid = child.rowIndex + 1;
+		while (mid < parent.rowIndex) {
+			addRail(rows[mid].passThroughs, new SmartLogRail(child.column, colorIndex, dashed, isPublic));
+			mid++;
+		}
 		if (child.column == parent.column) {
-			addRail(child.bottomVerticals, new SmartLogRail(child.column, colorIndex, dashed, isPublic));
-			var mid = child.rowIndex + 1;
-			while (mid < parent.rowIndex) {
-				addRail(rows[mid].passThroughs, new SmartLogRail(child.column, colorIndex, dashed, isPublic));
-				mid++;
-			}
 			addRail(parent.topVerticals, new SmartLogRail(parent.column, colorIndex, dashed, isPublic));
 		} else {
-			addRail(child.bottomVerticals, new SmartLogRail(child.column, colorIndex, dashed, isPublic));
-			var mid = child.rowIndex + 1;
-			while (mid < parent.rowIndex) {
-				addRail(rows[mid].passThroughs, new SmartLogRail(child.column, colorIndex, dashed, isPublic));
-				mid++;
-			}
 			addCurve(parent.topCurves, new SmartLogCurve(child.column, parent.column, colorIndex, dashed));
 		}
 	}
@@ -377,29 +379,27 @@ class SmartLogGraphLayout {
 		list.push(curve);
 	}
 
-	static function placeDraftSubtree(root:SmartLogCommit, column:Int, colorIndex:Int, isHeadStack:Bool,
-			childrenOf:Map<String, Array<SmartLogCommit>>, headAncestors:Map<String, Bool>,
-			stackByHash:Map<String, SmartLogStackInfo>, placed:Array<PlacedItem>, placedCommits:Map<String, Bool>,
-			headHash:Null<String>, workingCopy:Null<SmartLogWorkingCopySummary>):Int {
-		if (placedCommits.exists(root.hash)) return column;
+	static function placeDraftSubtree(ctx:LayoutContext, root:SmartLogCommit, column:Int, colorIndex:Int,
+			isHeadStack:Bool):Int {
+		if (ctx.placedCommits.exists(root.hash)) return column;
 
 		var chain:Array<SmartLogCommit> = [];
 		var sideForks:Array<{var parentIndex:Int; var child:SmartLogCommit;}> = [];
 		var current:Null<SmartLogCommit> = root;
 		var visited:Map<String, Bool> = [];
-		while (current != null && !visited.exists(current.hash) && !placedCommits.exists(current.hash)) {
+		while (current != null && !visited.exists(current.hash) && !ctx.placedCommits.exists(current.hash)) {
 			visited.set(current.hash, true);
 			chain.push(current);
-			var rawChildren = childrenOf.get(current.hash);
+			var rawChildren = ctx.childrenOf.get(current.hash);
 			var draftChildren:Array<SmartLogCommit> = [];
 			if (rawChildren != null) {
-				for (ch in rawChildren) if (!ch.isPublic && !placedCommits.exists(ch.hash) && !visited.exists(ch.hash))
+				for (ch in rawChildren) if (!ch.isPublic && !ctx.placedCommits.exists(ch.hash) && !visited.exists(ch.hash))
 					draftChildren.push(ch);
 			}
 			if (draftChildren.length == 0) {
 				current = null;
 			} else {
-				draftChildren.sort(function(a, b) return compareSubtrees(a, b, childrenOf, headAncestors));
+				draftChildren.sort(function(a, b) return compareSubtrees(ctx, a, b));
 				var primary = draftChildren[0];
 				for (k in 1...draftChildren.length) {
 					sideForks.push({parentIndex: chain.length - 1, child: draftChildren[k]});
@@ -414,38 +414,37 @@ class SmartLogGraphLayout {
 		while (idx >= 0) {
 			var commit = chain[idx];
 			for (fork in sideForks) {
-				if (fork.parentIndex == idx && !placedCommits.exists(fork.child.hash)) {
-					var forkHead = containsHeadSubtree(fork.child, childrenOf, headAncestors);
+				if (fork.parentIndex == idx && !ctx.placedCommits.exists(fork.child.hash)) {
+					var forkHead = containsHeadSubtree(ctx, fork.child);
 					forkColorCursor = forkHead ? 1 : nextNonHeadColor(forkColorCursor);
-					nextCol = placeDraftSubtree(fork.child, nextCol, forkColorCursor, forkHead, childrenOf, headAncestors,
-						stackByHash, placed, placedCommits, headHash, workingCopy);
+					nextCol = placeDraftSubtree(ctx, fork.child, nextCol, forkColorCursor, forkHead);
 				}
 			}
-			if (headHash != null && commit.hash == headHash && workingCopy != null && workingCopy.isDirty()) {
-				placed.push({
+			if (ctx.headHash != null && commit.hash == ctx.headHash && ctx.workingCopy != null && ctx.workingCopy.isDirty()) {
+				ctx.placed.push({
 					key: "wc:" + commit.hash,
-					kind: SmartLogRowKind.WorkingCopy(commit.hash, workingCopy),
+					kind: SmartLogRowKind.WorkingCopy(commit.hash, ctx.workingCopy),
 					column: column,
 					colorIndex: colorIndex,
 					isHeadStack: true,
 					stackInfo: null
 				});
 			}
-			placed.push({
+			ctx.placed.push({
 				key: "commit:" + commit.hash,
 				kind: SmartLogRowKind.Commit(commit),
 				column: column,
 				colorIndex: colorIndex,
 				isHeadStack: isHeadStack,
-				stackInfo: stackByHash.get(commit.hash)
+				stackInfo: ctx.stackByHash.get(commit.hash)
 			});
-			placedCommits.set(commit.hash, true);
+			ctx.placedCommits.set(commit.hash, true);
 			idx--;
 		}
 		return nextCol;
 	}
 
-	static function findPublicAnchor(commit:SmartLogCommit, byHash:Map<String, SmartLogCommit>):Null<String> {
+	static function findPublicAnchor(ctx:LayoutContext, commit:SmartLogCommit):Null<String> {
 		var visited:Map<String, Bool> = [];
 		var queue:Array<SmartLogCommit> = [commit];
 		while (queue.length > 0) {
@@ -453,7 +452,7 @@ class SmartLogGraphLayout {
 			if (cur == null || visited.exists(cur.hash)) continue;
 			visited.set(cur.hash, true);
 			for (p in cur.parents) {
-				var parent = byHash.get(p);
+				var parent = ctx.byHash.get(p);
 				if (parent == null) continue;
 				if (parent.isPublic) return parent.hash;
 				if (!visited.exists(parent.hash)) queue.push(parent);
@@ -462,25 +461,22 @@ class SmartLogGraphLayout {
 		return null;
 	}
 
-	static function containsHeadSubtree(root:SmartLogCommit, childrenOf:Map<String, Array<SmartLogCommit>>,
-			headAncestors:Map<String, Bool>):Bool {
-		if (headAncestors.exists(root.hash)) return true;
+	static function containsHeadSubtree(ctx:LayoutContext, root:SmartLogCommit):Bool {
+		if (ctx.headAncestors.exists(root.hash)) return true;
 		var visited:Map<String, Bool> = [];
 		var stack:Array<SmartLogCommit> = [root];
 		while (stack.length > 0) {
 			var cur = stack.pop();
 			if (cur == null || visited.exists(cur.hash)) continue;
 			visited.set(cur.hash, true);
-			if (cur.isHead || headAncestors.exists(cur.hash)) return true;
-			var kids = childrenOf.get(cur.hash);
+			if (cur.isHead || ctx.headAncestors.exists(cur.hash)) return true;
+			var kids = ctx.childrenOf.get(cur.hash);
 			if (kids != null) for (k in kids) if (!k.isPublic && !visited.exists(k.hash)) stack.push(k);
 		}
 		return false;
 	}
 
-	static function annotateStack(root:SmartLogCommit, stackId:Int, baseHash:Null<String>,
-			childrenOf:Map<String, Array<SmartLogCommit>>, headAncestors:Map<String, Bool>,
-			stackByHash:Map<String, SmartLogStackInfo>):Void {
+	static function annotateStack(ctx:LayoutContext, root:SmartLogCommit, stackId:Int, baseHash:Null<String>):Void {
 		var members:Array<SmartLogCommit> = [];
 		var queue:Array<SmartLogCommit> = [root];
 		var localSeen:Map<String, Bool> = [];
@@ -489,27 +485,51 @@ class SmartLogGraphLayout {
 			if (cur == null || localSeen.exists(cur.hash)) continue;
 			localSeen.set(cur.hash, true);
 			members.push(cur);
-			var kids = childrenOf.get(cur.hash);
+			var kids = ctx.childrenOf.get(cur.hash);
 			if (kids != null) for (k in kids) if (!k.isPublic && !localSeen.exists(k.hash)) queue.push(k);
 		}
+		var chainSizeByTip:Map<String, Int> = [];
 		for (m in members) {
-			if (stackByHash.exists(m.hash)) continue;
-			var tip = findTip(m, childrenOf, headAncestors);
-			stackByHash.set(m.hash, new SmartLogStackInfo(stackId, baseHash, tip, members.length));
+			if (ctx.stackByHash.exists(m.hash)) continue;
+			var tip = findTip(ctx, m);
+			var chainSize = chainSizeByTip.get(tip);
+			if (chainSize == null) {
+				chainSize = countChainDrafts(ctx, tip, baseHash);
+				chainSizeByTip.set(tip, chainSize);
+			}
+			ctx.stackByHash.set(m.hash, new SmartLogStackInfo(stackId, baseHash, tip, chainSize));
 		}
 	}
 
-	static function findTip(start:SmartLogCommit, childrenOf:Map<String, Array<SmartLogCommit>>,
-			headAncestors:Map<String, Bool>):String {
+	static function countChainDrafts(ctx:LayoutContext, tipHash:String, baseHash:Null<String>):Int {
+		var visited:Map<String, Bool> = [];
+		var queue:Array<String> = [tipHash];
+		var count = 0;
+		while (queue.length > 0) {
+			var hash = queue.shift();
+			if (hash == null || visited.exists(hash)) continue;
+			if (baseHash != null && hash == baseHash) continue;
+			var node = ctx.byHash.get(hash);
+			if (node == null || node.isPublic) continue;
+			visited.set(hash, true);
+			count++;
+			for (p in node.parents) {
+				if (!visited.exists(p) && (baseHash == null || p != baseHash)) queue.push(p);
+			}
+		}
+		return count;
+	}
+
+	static function findTip(ctx:LayoutContext, start:SmartLogCommit):String {
 		var cur = start;
 		var guard:Map<String, Bool> = [];
 		while (!guard.exists(cur.hash)) {
 			guard.set(cur.hash, true);
-			var kids = childrenOf.get(cur.hash);
+			var kids = ctx.childrenOf.get(cur.hash);
 			var draftKids:Array<SmartLogCommit> = [];
 			if (kids != null) for (k in kids) if (!k.isPublic && !guard.exists(k.hash)) draftKids.push(k);
 			if (draftKids.length == 0) return cur.hash;
-			draftKids.sort(function(a, b) return compareSubtrees(a, b, childrenOf, headAncestors));
+			draftKids.sort(function(a, b) return compareSubtrees(ctx, a, b));
 			cur = draftKids[0];
 		}
 		return cur.hash;

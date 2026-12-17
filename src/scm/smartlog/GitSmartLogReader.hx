@@ -1,18 +1,101 @@
 package scm.smartlog;
 
-import config.ConfigurationPaths;
 import haxe.io.Bytes;
+import jobs.JobHandle;
 import jobs.JobScheduler;
+import jobs.JobTask;
 import process.ProcessManager;
 import scm.ScmError;
 import scm.ScmJob;
 import scm.ScmJobResult;
 import scm.git.GitCommandResult;
 import scm.git.GitProcess;
+import scm.git.GitScmProvider;
+import scm.git.GitScmRepositoryHandle;
+import scm.git.GitVersion;
 import scm.smartlog.SmartLogModels;
 import sys.FileSystem;
 import sys.io.File;
+import sys.thread.Mutex;
 import workspace.PathKey;
+
+private typedef HeadStateFlags = {
+	var rebase:Bool;
+	var merge:Bool;
+}
+
+private class BackgroundIoTask<T> implements JobTask {
+	final name:String;
+	final work:(Void->Bool)->T;
+	final fallback:T;
+	final complete:T->Void;
+	final mutex:Mutex = new Mutex();
+	var started:Bool = false;
+	var finished:Bool = false;
+	var cancelled:Bool = false;
+	var result:Null<T> = null;
+
+	public function new(name:String, work:(Void->Bool)->T, fallback:T, complete:T->Void) {
+		this.name = name;
+		this.work = work;
+		this.fallback = fallback;
+		this.complete = complete;
+	}
+
+	public function step():Bool {
+		mutex.acquire();
+		var isCancelled = cancelled;
+		var isStarted = started;
+		var isFinished = finished;
+		var out = result;
+		mutex.release();
+
+		if (isCancelled) return true;
+		if (!isStarted) {
+			mutex.acquire();
+			started = true;
+			mutex.release();
+			try {
+				core.Threads.start(name, runWorker);
+			} catch (_:Dynamic) {
+				mutex.acquire();
+				result = fallback;
+				finished = true;
+				mutex.release();
+			}
+			return false;
+		}
+		if (!isFinished) return false;
+		complete(out == null ? fallback : out);
+		return true;
+	}
+
+	public function cancel():Void {
+		mutex.acquire();
+		cancelled = true;
+		mutex.release();
+	}
+
+	function isCancelledFlag():Bool {
+		mutex.acquire();
+		var flag = cancelled;
+		mutex.release();
+		return flag;
+	}
+
+	function runWorker():Void {
+		var out:T = fallback;
+		try {
+			out = work(isCancelledFlag);
+		} catch (_:Dynamic) {
+			out = fallback;
+		}
+		mutex.acquire();
+		result = out;
+		finished = true;
+		mutex.release();
+	}
+}
 
 private typedef ParsedRef = {
 	var refname:String;
@@ -49,19 +132,45 @@ class GitSmartLogReader {
 	static inline final LOG_FORMAT = "%x1e%H%x1f%h%x1f%P%x1f%an%x1f%ct%x1f%s%x1f%b%x1d";
 
 	final git:GitProcess;
+	final scheduler:JobScheduler;
 	var nextRevision:Int = 1;
 
-	public function new(processes:ProcessManager, scheduler:JobScheduler, ?gitPath:String, ?emptyHooksPath:String) {
-		var hooksPath = emptyHooksPath != null && emptyHooksPath.length > 0 ? emptyHooksPath : defaultHooksPath();
-		this.git = new GitProcess(processes, scheduler, gitPath, hooksPath);
+	public function new(processes:ProcessManager, scheduler:JobScheduler, ?gitPath:String, ?emptyHooksPath:String,
+			?existingProcess:GitProcess) {
+		this.scheduler = scheduler;
+		if (existingProcess != null) {
+			this.git = existingProcess;
+		} else {
+			var hooksPath = emptyHooksPath != null && emptyHooksPath.length > 0 ? emptyHooksPath : GitScmProvider.defaultHooksPath();
+			this.git = new GitProcess(processes, scheduler, gitPath, hooksPath);
+		}
+	}
+
+	function ensureGitVersion(generation:Int, setProbe:ScmJob<GitVersion>->Void, onReady:Void->Void, onError:ScmError->Void):Void {
+		if (git.version != null) {
+			onReady();
+			return;
+		}
+		var probeJob = git.probeVersion(generation, function(res) {
+			if (res.error != null) {
+				onError(res.error);
+			} else {
+				onReady();
+			}
+		});
+		setProbe(probeJob);
 	}
 
 	/** Reads the SmartLog graph snapshot (refs, worktrees, submodules, draft stacks, trunk anchors) for one repo. */
 	public function readSnapshot(repositoryId:String, root:String, generation:Int,
 			complete:ScmJobResult<SmartLogSnapshot>->Void, restricted:Bool = false):ScmJob<SmartLogSnapshot> {
+		var activeVersionProbe:Null<ScmJob<GitVersion>> = null;
 		var activeChild:Null<ScmJob<GitCommandResult>> = null;
+		var activeIoHandle:Null<JobHandle> = null;
 		var job = new ScmJob<SmartLogSnapshot>(generation, function() {
+			if (activeVersionProbe != null) activeVersionProbe.cancel();
 			if (activeChild != null) activeChild.cancel();
+			if (activeIoHandle != null) scheduler.cancel(activeIoHandle);
 		});
 
 		var refs:Array<ParsedRef> = [];
@@ -292,11 +401,32 @@ class GitSmartLogReader {
 				if (job.cancelled || job.complete) return;
 				if (res.value != null) {
 					var lines = splitCleanLines(res.value.stdout.toString());
-					if (lines.length >= 3) {
-						rebaseInProgress = pathExistsInRoot(root, lines[0]) || pathExistsInRoot(root, lines[1]);
-						mergeInProgress = pathExistsInRoot(root, lines[2]);
-					}
 					if (lines.length >= 4 && isHexHash(lines[3])) headHash = lines[3];
+					if (lines.length >= 3) {
+						var rebaseMergePath = lines[0];
+						var rebaseApplyPath = lines[1];
+						var mergeHeadPath = lines[2];
+						var ioTask = new BackgroundIoTask<HeadStateFlags>(
+							"exo.git.smartlog.state",
+							function(isCancelled) {
+								if (isCancelled()) return {rebase: false, merge: false};
+								var reb = pathExistsInRoot(root, rebaseMergePath) || pathExistsInRoot(root, rebaseApplyPath);
+								if (isCancelled()) return {rebase: reb, merge: false};
+								var mrg = pathExistsInRoot(root, mergeHeadPath);
+								return {rebase: reb, merge: mrg};
+							},
+							{rebase: false, merge: false},
+							function(flags) {
+								activeIoHandle = null;
+								if (job.cancelled || job.complete) return;
+								rebaseInProgress = flags.rebase;
+								mergeInProgress = flags.merge;
+								stepWorktrees();
+							}
+						);
+						activeIoHandle = scheduler.schedule(ioTask);
+						return;
+					}
 				} else {
 					for (r in refs) if (r.isHead) { headHash = r.objectname; break; }
 				}
@@ -304,29 +434,40 @@ class GitSmartLogReader {
 			}, true, restricted, 64 * 1024);
 		}
 
-		activeChild = git.run([
-			"for-each-ref",
-			"--format=%(refname)\t%(objectname)\t%(HEAD)\t%(symref)",
-			"refs/heads", "refs/remotes", "refs/tags"
-		], root, generation, function(res) {
+		function stepRefs():Void {
 			if (job.cancelled || job.complete) return;
-			if (res.error != null) {
-				fail(res.error);
-				return;
-			}
-			var output = res.value == null ? "" : res.value.stdout.toString();
-			refs = parseRefs(output);
-			for (r in refs) {
-				if (r.isHead && StringTools.startsWith(r.refname, "refs/heads/")) {
-					headBranch = r.refname.substr("refs/heads/".length);
-					headHash = r.objectname;
+			activeChild = git.run([
+				"for-each-ref",
+				"--format=%(refname)\t%(objectname)\t%(HEAD)\t%(symref)",
+				"refs/heads", "refs/remotes", "refs/tags"
+			], root, generation, function(res) {
+				if (job.cancelled || job.complete) return;
+				if (res.error != null) {
+					fail(res.error);
+					return;
 				}
-			}
-			var trunk = detectTrunk(refs);
-			trunkRef = trunk.refname;
-			trunkHash = trunk.hash;
-			stepHeadAndState();
-		}, true, restricted, 4 * 1024 * 1024);
+				var output = res.value == null ? "" : res.value.stdout.toString();
+				refs = parseRefs(output);
+				for (r in refs) {
+					if (r.isHead && StringTools.startsWith(r.refname, "refs/heads/")) {
+						headBranch = r.refname.substr("refs/heads/".length);
+						headHash = r.objectname;
+					}
+				}
+				var trunk = detectTrunk(refs);
+				trunkRef = trunk.refname;
+				trunkHash = trunk.hash;
+				stepHeadAndState();
+			}, true, restricted, 4 * 1024 * 1024);
+		}
+
+		ensureGitVersion(generation, function(probe) activeVersionProbe = probe, function() {
+			activeVersionProbe = null;
+			if (!job.cancelled && !job.complete) stepRefs();
+		}, function(error) {
+			activeVersionProbe = null;
+			fail(error);
+		});
 
 		return job;
 	}
@@ -334,40 +475,68 @@ class GitSmartLogReader {
 	/** Reads a unified multi-file diff for any SmartLogDiffScope. */
 	public function readDiff(root:String, scope:SmartLogDiffScope, title:String, subtitle:String, generation:Int,
 			complete:ScmJobResult<SmartLogDiffResult>->Void, restricted:Bool = false):ScmJob<SmartLogDiffResult> {
+		var activeVersionProbe:Null<ScmJob<GitVersion>> = null;
 		var activeChild:Null<ScmJob<GitCommandResult>> = null;
+		var activeIoHandle:Null<JobHandle> = null;
 		var job = new ScmJob<SmartLogDiffResult>(generation, function() {
+			if (activeVersionProbe != null) activeVersionProbe.cancel();
 			if (activeChild != null) activeChild.cancel();
+			if (activeIoHandle != null) scheduler.cancel(activeIoHandle);
 		});
+
+		function fail(error:ScmError):Void {
+			if (job.finish()) complete(new ScmJobResult<SmartLogDiffResult>(generation, null, error));
+		}
 
 		function appendUntrackedAndFinish(rawTracked:String, trackedFiles:Array<SmartLogFileDiff>):Void {
 			if (job.cancelled || job.complete) return;
 			activeChild = git.run(["ls-files", "-z", "--others", "--exclude-standard"], root, generation, function(utRes) {
 				if (job.cancelled || job.complete) return;
-				var allFiles = trackedFiles.copy();
-				var patchParts:Array<String> = rawTracked.length > 0 ? [rawTracked] : [];
-				var truncated = false;
-				if (utRes.error == null && utRes.value != null) {
-					var relPaths = parseNulPaths(utRes.value.stdout);
-					var limit = relPaths.length > MAX_UNTRACKED_PREVIEWS ? MAX_UNTRACKED_PREVIEWS : relPaths.length;
-					if (relPaths.length > MAX_UNTRACKED_PREVIEWS) truncated = true;
-					var cleanRoot = PathKey.of(root, false);
-					for (i in 0...limit) {
-						var rel = relPaths[i];
-						var full = cleanRoot + "/" + rel;
-						var bytes:Null<Bytes> = null;
-						try {
-							if (FileSystem.exists(full) && !FileSystem.isDirectory(full)) {
-								var stat = FileSystem.stat(full);
-								if (stat.size <= MAX_UNTRACKED_FILE_BYTES) bytes = File.getBytes(full);
-							}
-						} catch (_:Dynamic) {}
-						var entry = SmartLogPatchParser.fromUntrackedFile(rel, bytes, MAX_UNTRACKED_FILE_BYTES);
-						allFiles.push(entry);
-						if (entry.patch.length > 0) patchParts.push(entry.patch);
-					}
+				var relPaths:Array<String> = utRes.error == null && utRes.value != null
+					? parseNulPaths(utRes.value.stdout)
+					: [];
+				if (relPaths.length == 0) {
+					if (job.finish()) complete(new ScmJobResult<SmartLogDiffResult>(generation,
+						new SmartLogDiffResult(scope, title, subtitle, trackedFiles, rawTracked, false)));
+					return;
 				}
-				if (job.finish()) complete(new ScmJobResult<SmartLogDiffResult>(generation,
-					new SmartLogDiffResult(scope, title, subtitle, allFiles, patchParts.join("\n"), truncated)));
+				var limit = relPaths.length > MAX_UNTRACKED_PREVIEWS ? MAX_UNTRACKED_PREVIEWS : relPaths.length;
+				var truncated = relPaths.length > MAX_UNTRACKED_PREVIEWS;
+				var cleanRoot = PathKey.of(root, false);
+				var targetPaths = relPaths.slice(0, limit);
+				var ioTask = new BackgroundIoTask<Array<SmartLogFileDiff>>(
+					"exo.git.smartlog.untracked",
+					function(isCancelled) {
+						var entries:Array<SmartLogFileDiff> = [];
+						for (rel in targetPaths) {
+							if (isCancelled()) break;
+							var full = cleanRoot + "/" + rel;
+							var bytes:Null<Bytes> = null;
+							try {
+								if (FileSystem.exists(full) && !FileSystem.isDirectory(full)) {
+									var stat = FileSystem.stat(full);
+									if (stat.size <= MAX_UNTRACKED_FILE_BYTES) bytes = File.getBytes(full);
+								}
+							} catch (_:Dynamic) {}
+							entries.push(SmartLogPatchParser.fromUntrackedFile(rel, bytes, MAX_UNTRACKED_FILE_BYTES));
+						}
+						return entries;
+					},
+					[],
+					function(untrackedEntries) {
+						activeIoHandle = null;
+						if (job.cancelled || job.complete) return;
+						var allFiles = trackedFiles.copy();
+						var patchParts:Array<String> = rawTracked.length > 0 ? [rawTracked] : [];
+						for (entry in untrackedEntries) {
+							allFiles.push(entry);
+							if (entry.patch.length > 0) patchParts.push(entry.patch);
+						}
+						if (job.finish()) complete(new ScmJobResult<SmartLogDiffResult>(generation,
+							new SmartLogDiffResult(scope, title, subtitle, allFiles, patchParts.join("\n"), truncated)));
+					}
+				);
+				activeIoHandle = scheduler.schedule(ioTask);
 			}, true, restricted, 2 * 1024 * 1024);
 		}
 
@@ -385,47 +554,80 @@ class GitSmartLogReader {
 				["diff", "--patch", "--find-renames", "--no-color", "--no-ext-diff", "--no-textconv", "HEAD"];
 		};
 
-		activeChild = git.run(args, root, generation, function(res) {
+		function runDiff(disabledFilters:Array<String>):Void {
 			if (job.cancelled || job.complete) return;
-			if (res.error != null) {
-				if (res.error.code == "output_too_large") {
-					if (job.finish()) complete(new ScmJobResult<SmartLogDiffResult>(generation,
-						new SmartLogDiffResult(scope, title, subtitle, [], "", true)));
-					return;
+			activeChild = git.run(args, root, generation, function(res) {
+				if (job.cancelled || job.complete) return;
+				if (res.error != null) {
+					if (res.error.code == "output_too_large") {
+						if (job.finish()) complete(new ScmJobResult<SmartLogDiffResult>(generation,
+							new SmartLogDiffResult(scope, title, subtitle, [], "", true)));
+						return;
+					}
+					switch scope {
+						case WorkingCopy:
+							activeChild = git.run(["diff", "--patch", "--cached", "--find-renames",
+								"--no-color", "--no-ext-diff", "--no-textconv"],
+								root, generation, function(fallback) {
+									if (job.cancelled || job.complete) return;
+									var raw = fallback.value == null ? "" : fallback.value.stdout.toString();
+									appendUntrackedAndFinish(raw, SmartLogPatchParser.parse(raw));
+								}, true, restricted, MAX_DIFF_BYTES, disabledFilters);
+							return;
+						case _:
+							fail(res.error);
+							return;
+					}
 				}
+				var raw = res.value == null ? "" : res.value.stdout.toString();
+				var files = SmartLogPatchParser.parse(raw);
 				switch scope {
 					case WorkingCopy:
-						activeChild = git.run(["diff", "--patch", "--cached", "--find-renames",
-							"--no-color", "--no-ext-diff", "--no-textconv"],
-							root, generation, function(fallback) {
-								if (job.cancelled || job.complete) return;
-								var raw = fallback.value == null ? "" : fallback.value.stdout.toString();
-								appendUntrackedAndFinish(raw, SmartLogPatchParser.parse(raw));
-							}, true, restricted, MAX_DIFF_BYTES);
-						return;
+						appendUntrackedAndFinish(raw, files);
 					case _:
-						if (job.finish()) complete(new ScmJobResult<SmartLogDiffResult>(generation, null, res.error));
-						return;
+						if (job.finish()) complete(new ScmJobResult<SmartLogDiffResult>(generation,
+							new SmartLogDiffResult(scope, title, subtitle, files, raw, false)));
 				}
+			}, true, restricted, MAX_DIFF_BYTES, disabledFilters);
+		}
+
+		function startDiff():Void {
+			if (job.cancelled || job.complete) return;
+			var isWorkingCopy = switch scope { case WorkingCopy: true; case _: false; };
+			if (isWorkingCopy && restricted) {
+				// `diff` against the worktree may run clean filters. Inspect config names first,
+				// then override every external command for those filters before running `diff`.
+				activeChild = git.run(["config", "--null", "--name-only", "--list"], root, generation, function(result) {
+					if (job.cancelled || job.complete) return;
+					if (result.error != null || result.value == null) {
+						fail(new ScmError("restricted_config_failed",
+							"Git configuration could not be inspected safely; working copy diff was not read"));
+						return;
+					}
+					var filters:Array<String>;
+					try {
+						filters = GitScmRepositoryHandle.configuredFilters(result.value.stdout);
+					} catch (_:Dynamic) {
+						fail(new ScmError("restricted_config_failed",
+							"Git filter configuration was malformed; working copy diff was not read"));
+						return;
+					}
+					runDiff(filters);
+				}, true, true, 1024 * 1024);
+			} else {
+				runDiff([]);
 			}
-			var raw = res.value == null ? "" : res.value.stdout.toString();
-			var files = SmartLogPatchParser.parse(raw);
-			switch scope {
-				case WorkingCopy:
-					appendUntrackedAndFinish(raw, files);
-				case _:
-					if (job.finish()) complete(new ScmJobResult<SmartLogDiffResult>(generation,
-						new SmartLogDiffResult(scope, title, subtitle, files, raw, false)));
-			}
-		}, true, restricted, MAX_DIFF_BYTES);
+		}
+
+		ensureGitVersion(generation, function(probe) activeVersionProbe = probe, function() {
+			activeVersionProbe = null;
+			if (!job.cancelled && !job.complete) startDiff();
+		}, function(error) {
+			activeVersionProbe = null;
+			fail(error);
+		});
 
 		return job;
-	}
-
-	static function defaultHooksPath():String {
-		var path = ConfigurationPaths.stateRoot() + "/scm/empty-hooks";
-		try FileSystem.createDirectory(path) catch (_:Dynamic) {}
-		return PathKey.of(path, false);
 	}
 
 	static function parseNulPaths(output:Bytes):Array<String> {

@@ -910,7 +910,15 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		application.commands.add("scm:pull", function(_) sourceControl.applyPendingScmRemote(scm.ScmOperation.Pull), function(_) return sourceControl.canUsePendingScmRemotes());
 		application.commands.add("scm:push", function(_) sourceControl.applyPendingScmRemote(scm.ScmOperation.Push), function(_) return sourceControl.canUsePendingScmRemotes());
 		application.commands.add("scm:branches", function(_) scmBranches.open(null), function(_) return true, "Switch Git Branch…");
-		application.commands.add("scm:open-smartlog", function(_) smartLog.openSmartLog(), function(_) return true, "Source Control: Open SmartLog");
+		if (this.capabilities.supports(HostCapability.SourceControl)) {
+			application.commands.add("scm:open-smartlog", function(_) smartLog.openSmartLog(), function(_) {
+				var source = sourceControl.editorSourceControlSource();
+				if (source == null) source = sourceControl.sourceControlSource();
+				return this.capabilities.supports(HostCapability.SourceControl)
+					&& source != null && source.connected() && !source.isRemote()
+					&& Std.isOfType(source, scm.ScmSmartLogReader);
+			}, "Source Control: Open SmartLog");
+		}
 		application.commands.add("scm:checkout", function(_) scmBranches.open(null), function(_) return sourceControl.canCheckoutScmRepository(null));
 		application.commands.add("scm:checkout-selected", function(_) scmBranches.open(sourceControl.pendingScmRepository), function(_) return sourceControl.canCheckoutScmRepository(sourceControl.pendingScmRepository));
 		application.commands.add("scm:create-branch", function(_) scmBranches.createPrompt(null), function(_) return sourceControl.canCheckoutScmRepository(null));

@@ -2,6 +2,7 @@ package scm.smartlog;
 
 import haxe.io.Bytes;
 import scm.smartlog.SmartLogModels.SmartLogDiffLine;
+import scm.smartlog.SmartLogModels.SmartLogDiffLineKind;
 import scm.smartlog.SmartLogModels.SmartLogFileDiff;
 import scm.smartlog.SmartLogModels.SmartLogFileStatus;
 
@@ -47,11 +48,11 @@ class SmartLogPatchParser {
 		if (rawLines.length > 0) {
 			var header = "@@ -0,0 +1," + rawLines.length + " @@";
 			patchLines.push(header);
-			diffLines.push(new SmartLogDiffLine(header, "hunk", -1, -1));
+			diffLines.push(new SmartLogDiffLine(header, SmartLogDiffLineKind.Hunk, -1, -1));
 			for (i in 0...rawLines.length) {
 				var addedLine = "+" + rawLines[i];
 				patchLines.push(addedLine);
-				diffLines.push(new SmartLogDiffLine(addedLine, "added", -1, i + 1));
+				diffLines.push(new SmartLogDiffLine(addedLine, SmartLogDiffLineKind.Added, -1, i + 1));
 			}
 		}
 		return new SmartLogFileDiff(path, null, SmartLogFileStatus.Untracked, rawLines.length, 0, false, false,
@@ -86,7 +87,7 @@ class SmartLogPatchParser {
 				inHunk = true;
 				oldLine = Std.parseInt(HUNK_HEADER.matched(1)) ?? 0;
 				newLine = Std.parseInt(HUNK_HEADER.matched(3)) ?? 0;
-				parsedLines.push(new SmartLogDiffLine(line, "hunk", -1, -1));
+				parsedLines.push(new SmartLogDiffLine(line, SmartLogDiffLineKind.Hunk, -1, -1));
 				continue;
 			}
 			if (!inHunk) {
@@ -122,19 +123,19 @@ class SmartLogPatchParser {
 				if (StringTools.startsWith(line, "+") && !StringTools.startsWith(line, "+++")) {
 					additions++;
 					if (StringTools.startsWith(line, "+Subproject commit ")) isSubmodule = true;
-					parsedLines.push(new SmartLogDiffLine(line, "added", -1, newLine));
+					parsedLines.push(new SmartLogDiffLine(line, SmartLogDiffLineKind.Added, -1, newLine));
 					newLine++;
 				} else if (StringTools.startsWith(line, "-") && !StringTools.startsWith(line, "---")) {
 					deletions++;
 					if (StringTools.startsWith(line, "-Subproject commit ")) isSubmodule = true;
-					parsedLines.push(new SmartLogDiffLine(line, "removed", oldLine, -1));
+					parsedLines.push(new SmartLogDiffLine(line, SmartLogDiffLineKind.Removed, oldLine, -1));
 					oldLine++;
 				} else if (StringTools.startsWith(line, " ")) {
-					parsedLines.push(new SmartLogDiffLine(line, "context", oldLine, newLine));
+					parsedLines.push(new SmartLogDiffLine(line, SmartLogDiffLineKind.Context, oldLine, newLine));
 					oldLine++;
 					newLine++;
 				} else if (StringTools.startsWith(line, "\\")) {
-					parsedLines.push(new SmartLogDiffLine(line, "meta", -1, -1));
+					parsedLines.push(new SmartLogDiffLine(line, SmartLogDiffLineKind.Meta, -1, -1));
 				}
 			}
 		}

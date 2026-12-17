@@ -26,7 +26,6 @@ import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.scroll.ScrollView.ScrollAxis;
 import haxeon.ui.widgets.text.MiddleEllipsisText;
 import haxeon.ui.widgets.text.Text;
-import scm.ScmRepository;
 import scm.smartlog.SmartLogGraphLayout.SmartLogGraph;
 import scm.smartlog.SmartLogGraphLayout.SmartLogGraphRow;
 import scm.smartlog.SmartLogGraphLayout.SmartLogRowKind;
@@ -37,7 +36,10 @@ import workspace.PathKey;
 
 /** Summary card data for one repository, submodule, or linked worktree in the workspace. */
 class SmartLogRepoInfo {
-	public final repository:ScmRepository;
+	public final targetId:String;
+	public final root:String;
+	public final trusted:Bool;
+	public final canWrite:Bool;
 	public final displayName:String;
 	public final kindLabel:String;
 	public final branchLabel:String;
@@ -49,10 +51,14 @@ class SmartLogRepoInfo {
 	public final isSubmodule:Bool;
 	public final isWorktree:Bool;
 
-	public function new(repository:ScmRepository, displayName:String, kindLabel:String, branchLabel:String,
+	public function new(targetId:String, root:String, trusted:Bool, canWrite:Bool,
+			displayName:String, kindLabel:String, branchLabel:String,
 			dirtyCount:Int, draftCount:Int, driftedSubmodule:Bool, rebaseOrMerge:Bool,
 			activeSessions:Array<String>, isSubmodule:Bool, isWorktree:Bool) {
-		this.repository = repository;
+		this.targetId = targetId;
+		this.root = root;
+		this.trusted = trusted;
+		this.canWrite = canWrite;
 		this.displayName = displayName;
 		this.kindLabel = kindLabel;
 		this.branchLabel = branchLabel;
@@ -192,13 +198,15 @@ class SmartLogView implements View {
 			"sl-all-repos-btn", true, showAllReposOverview ? ButtonVariant.Primary : ButtonVariant.Secondary);
 
 		var pillItems:Array<KeyedView> = [];
+		var totalPillEst = 0.0;
 		for (i in 0...repos.length) {
 			var info = repos[i];
-			var repoId = info.repository.id;
-			var isSelected = !showAllReposOverview && selectedRepoId == repoId;
+			var targetId = info.targetId;
+			var isSelected = !showAllReposOverview && selectedRepoId == targetId;
 			pillItems.push(new KeyedView("repo-" + i, buildRepoPill(context, info, isSelected, function() {
-				callbacks.selectRepository(repoId);
+				callbacks.selectRepository(targetId);
 			})));
+			totalPillEst += estimateRepoPillWidth(info) + (i > 0 ? 6.0 : 0.0);
 		}
 
 		var pillsRowStyle = new LayoutStyle();
@@ -208,8 +216,11 @@ class SmartLogView implements View {
 		var pillsScrollStyle = new LayoutStyle();
 		pillsScrollStyle.width = LayoutAxis.grow();
 		pillsScrollStyle.height = LayoutAxis.fixed(34.0);
+		pillsScrollStyle.clipHorizontal = true;
+		var estW = totalPillEst + 16.0;
 		var pillsScroll = new ScrollView("sl-repo-strip-scroll", new Row("sl-repo-strip-row", pillItems, pillsRowStyle),
-			pillsScrollStyle, ScrollAxis.Horizontal, fillViewport: false);
+			pillsScrollStyle, ScrollAxis.Horizontal, fillViewport: false,
+			contentExtentProvider: function(vw, vh) return {width: Math.max(vw, estW), height: vh});
 
 		var refreshStyle = new LayoutStyle();
 		refreshStyle.height = LayoutAxis.fixed(28.0);
@@ -267,8 +278,8 @@ class SmartLogView implements View {
 		frameStyle.background = selected ? tokens.accent : WorkbenchBoundary.color(context);
 		frameStyle.radiusTopLeft = frameStyle.radiusTopRight = frameStyle.radiusBottomLeft = frameStyle.radiusBottomRight = 6.0;
 
-		var row = new Column("sl-repo-pill-frame:" + info.repository.id, [
-			new KeyedView("inner", new Row("sl-repo-pill:" + info.repository.id, parts, innerStyle))
+		var row = new Column("sl-repo-pill-frame:" + info.targetId, [
+			new KeyedView("inner", new Row("sl-repo-pill:" + info.targetId, parts, innerStyle))
 		], frameStyle);
 
 		var mod = new RootModifier();
@@ -283,7 +294,8 @@ class SmartLogView implements View {
 		var cards:Array<KeyedView> = [];
 
 		var headerStyle = new LayoutStyle();
-		headerStyle.width = LayoutAxis.grow();
+		headerStyle.width = LayoutAxis.stretch();
+		headerStyle.clipHorizontal = true;
 		headerStyle.padding = new Insets(10.0, 12.0, 8.0, 12.0);
 		headerStyle.childGap = 3.0;
 		cards.push(new KeyedView("hdr", new Column("sl-ov-hdr", [
@@ -297,17 +309,18 @@ class SmartLogView implements View {
 		} else {
 			for (i in 0...repos.length) {
 				var info = repos[i];
-				var repoId = info.repository.id;
+				var targetId = info.targetId;
 				var topLine:Array<KeyedView> = [
-					new KeyedView("name", new Text(info.displayName, null, tokens.textPrimary, TextStyleOverride.text(13.5))),
-					new KeyedView("kind", SmartLogGraphPainter.pill(info.kindLabel, tokens.textSecondary, 0.14)),
-					new KeyedView("sp", new Spacer("sl-ov-sp-" + i))
+					new KeyedView("name", new MiddleEllipsisText("sl-ov-name:" + targetId, info.displayName, false,
+						new TextStyleOverride(null, 13.5, null, TextWrap.None, null, null, null, tokens.textPrimary))),
+					new KeyedView("kind", SmartLogGraphPainter.pill(info.kindLabel, tokens.textSecondary, 0.14))
 				];
 				if (info.branchLabel.length > 0)
 					topLine.push(new KeyedView("branch", SmartLogGraphPainter.pill(info.branchLabel, tokens.accent, 0.16)));
 
 				var topStyle = new LayoutStyle();
-				topStyle.width = LayoutAxis.grow();
+				topStyle.width = LayoutAxis.stretch();
+				topStyle.clipHorizontal = true;
 				topStyle.childGap = 6.0;
 				topStyle.childAlignY = LayoutAlignmentY.Center;
 
@@ -327,12 +340,14 @@ class SmartLogView implements View {
 					badges.push(new KeyedView("clean", new Text("Clean · up to date with trunk", null, tokens.textSecondary, TextStyleOverride.text(11.5))));
 
 				var badgeRowStyle = new LayoutStyle();
-				badgeRowStyle.width = LayoutAxis.grow();
+				badgeRowStyle.width = LayoutAxis.stretch();
+				badgeRowStyle.clipHorizontal = true;
 				badgeRowStyle.childGap = 6.0;
 				badgeRowStyle.childAlignY = LayoutAlignmentY.Center;
 
 				var cardInnerStyle = new LayoutStyle();
-				cardInnerStyle.width = LayoutAxis.grow();
+				cardInnerStyle.width = LayoutAxis.stretch();
+				cardInnerStyle.clipHorizontal = true;
 				cardInnerStyle.padding = new Insets(9.0, 12.0, 9.0, 12.0);
 				cardInnerStyle.childGap = 5.0;
 				cardInnerStyle.background = info.hasActivity()
@@ -341,37 +356,41 @@ class SmartLogView implements View {
 				cardInnerStyle.radiusTopLeft = cardInnerStyle.radiusTopRight = cardInnerStyle.radiusBottomLeft = cardInnerStyle.radiusBottomRight = 5.0;
 
 				var cardFrameStyle = new LayoutStyle();
-				cardFrameStyle.width = LayoutAxis.grow();
+				cardFrameStyle.width = LayoutAxis.stretch();
+				cardFrameStyle.clipHorizontal = true;
 				cardFrameStyle.padding = new Insets(1.0, 1.0, 1.0, 1.0);
 				cardFrameStyle.background = info.driftedSubmodule || info.rebaseOrMerge
 					? tokens.danger
 					: info.hasActivity() ? SmartLogGraphPainter.tint(tokens.accent, 0.45) : WorkbenchBoundary.color(context);
 				cardFrameStyle.radiusTopLeft = cardFrameStyle.radiusTopRight = cardFrameStyle.radiusBottomLeft = cardFrameStyle.radiusBottomRight = 6.0;
 
-				var card = new Column("sl-ov-card-f:" + repoId, [
-					new KeyedView("in", new Column("sl-ov-card:" + repoId, [
-						new KeyedView("top", new Row("sl-ov-top:" + repoId, topLine, topStyle)),
-						new KeyedView("path", new Text(info.repository.root, null, tokens.textSecondary, TextStyleOverride.text(11.0, null, null, FontFamily.Monospace))),
-						new KeyedView("badges", new Row("sl-ov-badges:" + repoId, badges, badgeRowStyle))
+				var card = new Column("sl-ov-card-f:" + targetId, [
+					new KeyedView("in", new Column("sl-ov-card:" + targetId, [
+						new KeyedView("top", new Row("sl-ov-top:" + targetId, topLine, topStyle)),
+						new KeyedView("path", new MiddleEllipsisText("sl-ov-path:" + targetId, info.root, true,
+							new TextStyleOverride(FontFamily.Monospace, 11.0, null, TextWrap.None, null, null, null, tokens.textSecondary))),
+						new KeyedView("badges", new Row("sl-ov-badges:" + targetId, badges, badgeRowStyle))
 					], cardInnerStyle))
 				], cardFrameStyle);
 
 				var mod = new RootModifier();
 				mod.on(UiEventKind.PointerDown, function(e) {
-					if (e.button == 0) callbacks.selectRepository(repoId);
+					if (e.button == 0) callbacks.selectRepository(targetId);
 				});
-				cards.push(new KeyedView("card:" + repoId, mod.modify(card)));
+				cards.push(new KeyedView("card:" + targetId, mod.modify(card)));
 			}
 		}
 
 		var listStyle = new LayoutStyle();
-		listStyle.width = LayoutAxis.grow();
+		listStyle.width = LayoutAxis.stretch();
+		listStyle.clipHorizontal = true;
 		listStyle.padding = new Insets(6.0, 12.0, 14.0, 12.0);
 		listStyle.childGap = 8.0;
 
 		var svStyle = new LayoutStyle();
-		svStyle.width = LayoutAxis.grow();
+		svStyle.width = LayoutAxis.stretch();
 		svStyle.height = LayoutAxis.grow();
+		svStyle.clipHorizontal = true;
 		return new ScrollView("sl-ov-scroll", new Column("sl-ov-col", cards, listStyle), svStyle, ScrollAxis.Vertical, fillViewport: true);
 	}
 
@@ -380,7 +399,7 @@ class SmartLogView implements View {
 		var sections:Array<KeyedView> = [];
 
 		var activeRepo:Null<SmartLogRepoInfo> = null;
-		for (r in repos) if (r.repository.id == selectedRepoId) { activeRepo = r; break; }
+		for (r in repos) if (r.targetId == selectedRepoId) { activeRepo = r; break; }
 		var titleText = activeRepo != null ? activeRepo.displayName : "SmartLog";
 		var metaParts:Array<String> = [];
 		if (snapshot != null && snapshot.trunkRef != null) metaParts.push("trunk: " + snapshot.trunkRef);
@@ -403,7 +422,7 @@ class SmartLogView implements View {
 			new KeyedView("s", new Text(subText, subTextStyle, tokens.textSecondary, new TextStyleOverride(null, 11.0, null, TextWrap.WordCharacter)))
 		], hdrStyle)));
 
-		if (activeRepo != null && !activeRepo.repository.trusted) {
+		if (activeRepo != null && !activeRepo.trusted) {
 			var untrustedStyle = new LayoutStyle();
 			untrustedStyle.width = LayoutAxis.stretch();
 			untrustedStyle.padding = new Insets(6.0, 12.0, 6.0, 12.0);
@@ -667,6 +686,20 @@ class SmartLogView implements View {
 				});
 				return mod.modify(commitRow);
 		}
+	}
+
+	static function estimateRepoPillWidth(info:SmartLogRepoInfo):Float {
+		var prefixLen = info.isSubmodule ? 6 : info.isWorktree ? 5 : 0;
+		var est = 28.0 + (prefixLen + info.displayName.length) * 7.8;
+		if (info.branchLabel.length > 0) est += info.branchLabel.length * 7.0 + 24.0;
+		if (info.draftCount > 0) est += 38.0;
+		if (info.dirtyCount > 0) est += 38.0;
+		if (info.driftedSubmodule) est += 64.0;
+		if (info.activeSessions.length > 0) {
+			var label = info.activeSessions.length == 1 ? info.activeSessions[0] : info.activeSessions.length + " agents";
+			est += label.length * 7.0 + 24.0;
+		}
+		return est;
 	}
 
 	static function truncateLabel(text:String, maxChars:Int):String

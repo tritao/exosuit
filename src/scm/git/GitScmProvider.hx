@@ -77,6 +77,7 @@ class GitScmProvider implements ScmProvider {
 		return value;
 	}
 
+	@:allow(scm)
 	static function defaultHooksPath():String {
 		var path = ConfigurationPaths.stateRoot() + "/scm/empty-hooks";
 		try FileSystem.createDirectory(path) catch (_:Dynamic) {}

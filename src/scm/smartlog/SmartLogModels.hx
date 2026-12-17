@@ -208,15 +208,23 @@ enum SmartLogFileStatus {
 	Untracked;
 }
 
+/** Kind of pre-parsed unified diff line inside a SmartLogFileDiff. */
+enum SmartLogDiffLineKind {
+	Added;
+	Removed;
+	Hunk;
+	Context;
+	Meta;
+}
+
 /** One pre-parsed unified diff line, cached once on SmartLogFileDiff so UI frames do zero parsing. */
 class SmartLogDiffLine {
 	public final text:String;
-	/** "added", "removed", "hunk", "context", or "meta". */
-	public final kind:String;
+	public final kind:SmartLogDiffLineKind;
 	public final oldLine:Int;
 	public final newLine:Int;
 
-	public function new(text:String, kind:String, oldLine:Int, newLine:Int) {
+	public function new(text:String, kind:SmartLogDiffLineKind, oldLine:Int, newLine:Int) {
 		this.text = text;
 		this.kind = kind;
 		this.oldLine = oldLine;

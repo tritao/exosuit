@@ -2,7 +2,11 @@ package app;
 
 import jobs.JobScheduler;
 import process.ProcessManager;
+import scm.LocalScmSource;
 import scm.ScmJobResult;
+import scm.ScmRepository;
+import scm.ScmService;
+import scm.ScmSmartLogReader;
 import scm.smartlog.GitSmartLogReader;
 import scm.smartlog.SmartLogGraphLayout;
 import scm.smartlog.SmartLogGraphLayout.SmartLogRowKind;
@@ -21,9 +25,27 @@ class SmartLogTestMain {
 		testGraphLayoutEmpty();
 		testGraphLayoutBottomToTopAndElision();
 		testGraphLayoutForkAndHeadPriority();
+		testGraphLayoutForkedStackSizes();
 		testPatchParserAndPreParsedLines();
-		testGitSmartLogReaderEndToEnd();
+		if (!isGitAvailable()) {
+			Sys.println("SKIP git not available");
+		} else {
+			testGitSmartLogReaderEndToEnd();
+			testScmServiceAndLocalSourceSmartLog();
+		}
 		Sys.println("SmartLog tests passed.");
+	}
+
+	static function isGitAvailable():Bool {
+		try {
+			var p = new Process("git", ["--version"]);
+			var out = p.stdout.readAll().toString();
+			var code = p.exitCode();
+			p.close();
+			return code == 0 && out.length > 0;
+		} catch (_:Dynamic) {
+			return false;
+		}
 	}
 
 	static function mkCommit(hash:String, parents:Array<String>, subject:String, ts:Int, isPublic:Bool, isHead:Bool = false):SmartLogCommit {
@@ -117,6 +139,45 @@ class SmartLogTestMain {
 		}
 	}
 
+	static function testGraphLayoutForkedStackSizes():Void {
+		// Case 1: Anchor P has fork A (2 commits: a1 -> a2) and fork B (1 commit: b1).
+		var p = mkCommit("1000000000000000000000000000000000000000", [], "anchor P", 100, true);
+		var a1 = mkCommit("1000001000000000000000000000000000000000", [p.hash], "fork A1", 200, false);
+		var a2 = mkCommit("1000002000000000000000000000000000000000", [a1.hash], "fork A2", 210, false, true);
+		var b1 = mkCommit("1000003000000000000000000000000000000000", [p.hash], "fork B1", 205, false);
+
+		var g1 = SmartLogGraphLayout.build([p, a1, a2, b1], a2.hash, null);
+		var infoA1 = g1.stackInfoFor(a1.hash);
+		var infoA2 = g1.stackInfoFor(a2.hash);
+		var infoB1 = g1.stackInfoFor(b1.hash);
+		require(infoA1 != null && infoA1.baseHash == p.hash && infoA1.tipHash == a2.hash && infoA1.size == 2,
+			"fork A1 should report chain size 2, got " + (infoA1 == null ? "null" : Std.string(infoA1.size)));
+		require(infoA2 != null && infoA2.baseHash == p.hash && infoA2.tipHash == a2.hash && infoA2.size == 2,
+			"fork A2 should report chain size 2, got " + (infoA2 == null ? "null" : Std.string(infoA2.size)));
+		require(infoB1 != null && infoB1.baseHash == p.hash && infoB1.tipHash == b1.hash && infoB1.size == 1,
+			"fork B1 should report chain size 1 (not 3), got " + (infoB1 == null ? "null" : Std.string(infoB1.size)));
+
+		// Case 2: Shared draft base d1 off anchor P splits into chain A (d1 -> c2 -> c3, len 3) and chain B (d1 -> d2, len 2).
+		var d1 = mkCommit("2000001000000000000000000000000000000000", [p.hash], "shared draft base", 300, false);
+		var c2 = mkCommit("2000002000000000000000000000000000000000", [d1.hash], "chain A mid", 310, false);
+		var c3 = mkCommit("2000003000000000000000000000000000000000", [c2.hash], "chain A tip", 320, false, true);
+		var d2 = mkCommit("2000004000000000000000000000000000000000", [d1.hash], "chain B tip", 315, false);
+
+		var g2 = SmartLogGraphLayout.build([p, d1, c2, c3, d2], c3.hash, null);
+		var infoD1 = g2.stackInfoFor(d1.hash);
+		var infoC2 = g2.stackInfoFor(c2.hash);
+		var infoC3 = g2.stackInfoFor(c3.hash);
+		var infoD2 = g2.stackInfoFor(d2.hash);
+		require(infoD1 != null && infoD1.tipHash == c3.hash && infoD1.size == 3,
+			"d1 on primary chain should report size 3 (not 4), got " + (infoD1 == null ? "null" : Std.string(infoD1.size)));
+		require(infoC2 != null && infoC2.tipHash == c3.hash && infoC2.size == 3,
+			"c2 should report size 3, got " + (infoC2 == null ? "null" : Std.string(infoC2.size)));
+		require(infoC3 != null && infoC3.tipHash == c3.hash && infoC3.size == 3,
+			"c3 should report size 3, got " + (infoC3 == null ? "null" : Std.string(infoC3.size)));
+		require(infoD2 != null && infoD2.tipHash == d2.hash && infoD2.size == 2,
+			"d2 side fork should report chain size 2 (d1..d2, not 4), got " + (infoD2 == null ? "null" : Std.string(infoD2.size)));
+	}
+
 	static function testPatchParserAndPreParsedLines():Void {
 		var sample = [
 			"diff --git a/src/added.hx b/src/added.hx",
@@ -152,10 +213,14 @@ class SmartLogTestMain {
 		require(files.length == 4, "expected 4 parsed files, got " + files.length);
 		require(files[0].path == "src/added.hx" && files[0].status == SmartLogFileStatus.Added && files[0].additions == 2 && files[0].deletions == 0,
 			"added file parse mismatch");
-		require(files[0].lines.length == 3 && files[0].lines[0].kind == "hunk" && files[0].lines[1].newLine == 1,
+		require(files[0].lines.length == 3 && files[0].lines[0].kind == SmartLogDiffLineKind.Hunk
+			&& files[0].lines[1].kind == SmartLogDiffLineKind.Added && files[0].lines[1].newLine == 1,
 			"pre-parsed hunk lines mismatch");
 		require(files[1].path == "new.txt" && files[1].oldPath == "old.txt" && files[1].status == SmartLogFileStatus.Renamed
 			&& files[1].additions == 1 && files[1].deletions == 1, "renamed file parse mismatch");
+		require(files[1].lines.length == 4 && files[1].lines[1].kind == SmartLogDiffLineKind.Removed
+			&& files[1].lines[2].kind == SmartLogDiffLineKind.Added && files[1].lines[3].kind == SmartLogDiffLineKind.Context,
+			"renamed file diff line kinds mismatch");
 		require(files[2].path == "haxeon" && files[2].isSubmodule, "submodule diff should set isSubmodule=true");
 		require(files[3].path == "logo.png" && files[3].binary, "binary diff should set binary=true");
 	}
@@ -281,6 +346,121 @@ class SmartLogTestMain {
 			}
 			require(foundUntracked, "untracked_note.txt should appear as Untracked with +2 additions");
 
+			// Configure a failing clean filter and verify restricted WorkingCopy diff still succeeds via disabledFilters!
+			runGit(repoDir, ["config", "filter.blocked.clean", "false"]);
+			runGit(repoDir, ["config", "filter.blocked.smudge", "false"]);
+			File.saveContent(repoDir + "/.gitattributes", "*.txt filter=blocked\n");
+			var restrictedWcRes:Null<ScmJobResult<SmartLogDiffResult>> = null;
+			reader.readDiff(repoDir, SmartLogDiffScope.WorkingCopy, "wc-restricted", "", 6, function(r) restrictedWcRes = r, true);
+			pumpUntil(scheduler, function() return restrictedWcRes != null, 15.0);
+			var restrictedWcCopy = restrictedWcRes;
+			if (restrictedWcCopy == null || restrictedWcCopy.error != null || restrictedWcCopy.value == null)
+				throw "restricted WorkingCopy diff should succeed with filter inspection: "
+				+ (restrictedWcCopy != null && restrictedWcCopy.error != null ? restrictedWcCopy.error.message : "null");
+			var restrictedWcVal = restrictedWcCopy.value;
+			require(restrictedWcVal.files.length >= 2,
+				"restricted WorkingCopy diff should still include modified and untracked files");
+
+			processes.shutdown();
+		} catch (e:Dynamic) {
+			deleteRecursive(tmpBase);
+			throw e;
+		}
+		deleteRecursive(tmpBase);
+	}
+
+	static function testScmServiceAndLocalSourceSmartLog():Void {
+		var tmpBase = systemTempDir() + "/exosuit-smartlog-service-" + Std.int(Sys.time() * 1000) + "-" + Std.random(100000);
+		var repoDir = tmpBase + "/repo";
+		var wtDir = tmpBase + "/wt-linked";
+		var trustPath = tmpBase + "/trust.json";
+		FileSystem.createDirectory(tmpBase);
+		FileSystem.createDirectory(repoDir);
+
+		try {
+			runGit(repoDir, ["init", "-b", "main"]);
+			runGit(repoDir, ["config", "user.name", "SmartLog Service Test"]);
+			runGit(repoDir, ["config", "user.email", "smartlog@example.com"]);
+
+			File.saveContent(repoDir + "/app.txt", "v1\n");
+			runGit(repoDir, ["add", "app.txt"]);
+			runGit(repoDir, ["commit", "-m", "initial commit"]);
+			var mainHead = runGit(repoDir, ["rev-parse", "HEAD"]);
+
+			runGit(repoDir, ["worktree", "add", "-b", "linked-feature", wtDir, mainHead]);
+			File.saveContent(wtDir + "/linked.txt", "from worktree\n");
+			runGit(wtDir, ["add", "linked.txt"]);
+			runGit(wtDir, ["commit", "-m", "linked commit"]);
+			var wtCommit = runGit(wtDir, ["rev-parse", "HEAD"]);
+			File.saveContent(wtDir + "/linked.txt", "from worktree\nmodified in wt\n");
+
+			runGit(repoDir, ["checkout", "-b", "main-feature"]);
+			File.saveContent(repoDir + "/main_feat.txt", "hello\n");
+			runGit(repoDir, ["add", "main_feat.txt"]);
+			runGit(repoDir, ["commit", "-m", "main feature commit"]);
+			var featCommit = runGit(repoDir, ["rev-parse", "HEAD"]);
+
+			var processes = new ProcessManager(true);
+			var scheduler = new JobScheduler();
+			var service = new ScmService(processes, scheduler, null, 10000, 3, false, trustPath);
+			var source = new LocalScmSource(service, repoDir);
+
+			require(Std.isOfType(source, ScmSmartLogReader), "LocalScmSource must implement ScmSmartLogReader");
+			var smartLog:ScmSmartLogReader = source;
+
+			var discovered:Null<ScmJobResult<Array<ScmRepository>>> = null;
+			source.discover(function(res) discovered = res);
+			pumpUntil(scheduler, function() return discovered != null, 15.0);
+			var discCopy = discovered;
+			if (discCopy == null || discCopy.error != null || discCopy.value == null || discCopy.value.length < 1)
+				throw "ScmService discovery should find the test repository";
+			var repo = discCopy.value[0];
+			require(smartLog.canReadSmartLog(repo.id), "canReadSmartLog should return true for Git repository");
+
+			// Read snapshot via LocalScmSource while untrusted (restricted mode).
+			var snapRes:Null<ScmJobResult<SmartLogSnapshot>> = null;
+			smartLog.smartLogSnapshot(repo.id, function(res) snapRes = res);
+			pumpUntil(scheduler, function() return snapRes != null, 15.0);
+			var snapCopy = snapRes;
+			if (snapCopy == null || snapCopy.error != null || snapCopy.value == null)
+				throw "LocalScmSource.smartLogSnapshot should succeed";
+			var snap = snapCopy.value;
+			require(snap.headBranch == "main-feature" && snap.headHash == featCommit,
+				"main worktree snapshot should report main-feature HEAD");
+			require(snap.worktrees.length == 2,
+				"main worktree snapshot should list 2 worktrees");
+
+			// Read SingleCommit diff via LocalScmSource.
+			var diffRes:Null<ScmJobResult<SmartLogDiffResult>> = null;
+			smartLog.smartLogDiff(repo.id, SmartLogDiffScope.SingleCommit(featCommit), "feat", "", function(res) diffRes = res);
+			pumpUntil(scheduler, function() return diffRes != null, 15.0);
+			var diffCopy = diffRes;
+			require(diffCopy != null && diffCopy.error == null && diffCopy.value != null && diffCopy.value.files.length == 1
+				&& diffCopy.value.files[0].path == "main_feat.txt",
+				"LocalScmSource.smartLogDiff SingleCommit should return main_feat.txt");
+
+			// Read linked worktree snapshot via worktreeRoot parameter!
+			var wtSnapRes:Null<ScmJobResult<SmartLogSnapshot>> = null;
+			smartLog.smartLogSnapshot(repo.id, function(res) wtSnapRes = res, wtDir);
+			pumpUntil(scheduler, function() return wtSnapRes != null, 15.0);
+			var wtSnapCopy = wtSnapRes;
+			if (wtSnapCopy == null || wtSnapCopy.error != null || wtSnapCopy.value == null)
+				throw "LocalScmSource.smartLogSnapshot with worktreeRoot should succeed";
+			var wtSnap = wtSnapCopy.value;
+			require(wtSnap.headBranch == "linked-feature" && wtSnap.headHash == wtCommit,
+				"linked worktree snapshot should report linked-feature HEAD");
+
+			// Read linked worktree WorkingCopy diff via worktreeRoot parameter (untrusted / restricted)!
+			var wtDiffRes:Null<ScmJobResult<SmartLogDiffResult>> = null;
+			smartLog.smartLogDiff(repo.id, SmartLogDiffScope.WorkingCopy, "wt wc", "", function(res) wtDiffRes = res, wtDir);
+			pumpUntil(scheduler, function() return wtDiffRes != null, 15.0);
+			var wtDiffCopy = wtDiffRes;
+			require(wtDiffCopy != null && wtDiffCopy.error == null && wtDiffCopy.value != null
+				&& wtDiffCopy.value.files.length == 1 && wtDiffCopy.value.files[0].path == "linked.txt",
+				"linked worktree WorkingCopy diff should return linked.txt");
+
+			source.dispose();
+			service.dispose();
 			processes.shutdown();
 		} catch (e:Dynamic) {
 			deleteRecursive(tmpBase);

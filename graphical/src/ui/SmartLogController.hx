@@ -5,19 +5,17 @@ import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.View;
 import haxeon.ui.widgets.overlays.Menu.MenuItem;
 import feedback.NotificationKind;
-import scm.ScmGroupId;
 import scm.ScmJob;
 import scm.ScmOperation;
 import scm.ScmRepository;
-import scm.ScmRepositoryKind;
-import scm.ScmSnapshot;
+import scm.ScmSmartLogReader;
 import scm.ScmSource;
-import scm.smartlog.GitSmartLogReader;
 import scm.smartlog.SmartLogGraphLayout;
 import scm.smartlog.SmartLogGraphLayout.SmartLogGraph;
 import scm.smartlog.SmartLogModels;
 import ui.SmartLogDiffInspector.SmartLogDiffState;
-import ui.SmartLogView.SmartLogRepoInfo;
+import ui.SmartLogWorkspaceIndex.SmartLogSessionRef;
+import ui.SmartLogWorkspaceIndex.SmartLogTarget;
 import workspace.PathKey;
 
 private class RepoSmartLogEntry {
@@ -29,32 +27,35 @@ private class RepoSmartLogEntry {
 	public var wcSummaryKey:String = "";
 	public var dirtyRevision:Bool = false;
 	public var activeJob:Null<ScmJob<SmartLogSnapshot>>;
+	public var activeRequestId:Int = 0;
 
 	public function new() {}
 }
 
 /**
-	Owns the SmartLog reader, cached per-repo DAG snapshots, multi-repo/submodule/worktree summaries,
-	active diff inspection state, full-pane SmartLog tab lifecycle, and the sidebar mini-SmartLog view.
+	Owns cached per-target SmartLog DAG snapshots, active diff inspection state, full-pane SmartLog
+	tab lifecycle, and the sidebar mini-SmartLog view.
 
-	All Git reads and state mutations happen in `prepareBuild()` (called before UI build) or explicit
-	user action callbacks; `buildFullView()` and `buildMiniView()` are pure reads of cached state.
+	All Git reads go through `ScmSmartLogReader` on the workspace `ScmSource` and run in `prepareBuild()`
+	(called before UI build) or explicit user action callbacks; `buildFullView()` and `buildMiniView()`
+	are pure reads of cached state.
 **/
 @:allow(ui)
 class SmartLogController {
 	final app:ExosuitApp;
-	var reader:Null<GitSmartLogReader>;
 	final entries:Map<String, RepoSmartLogEntry> = [];
-	var nextGeneration:Int = 1;
+	var nextRequestId:Int = 1;
+	var activeDiffRequestId:Int = 0;
 	var nextOpId:Int = 1;
 	var discoveredSourceId:Null<String>;
 	var discoveringRepos:Bool = false;
 
-	var selectedRepoId:Null<String>;
+	var selectedTargetId:Null<String>;
 	var showAllReposOverview:Bool = false;
 	var selectedCommitHash:Null<String>;
 	var rangeAnchorHash:Null<String>;
 	var activeScope:SmartLogDiffScope = SmartLogDiffScope.WorkingCopy;
+	var explicitWorkingCopySelection:Bool = false;
 	var diffResult:Null<SmartLogDiffResult>;
 	var diffLoading:Bool = false;
 	var diffError:Null<String>;
@@ -66,15 +67,6 @@ class SmartLogController {
 		this.app = app;
 	}
 
-	function gitReader():GitSmartLogReader {
-		var current = reader;
-		if (current != null) return current;
-		var created = new GitSmartLogReader(app.application.processes, app.application.workspace.jobs,
-			app.application.settings.current.scmGitPath);
-		reader = created;
-		return created;
-	}
-
 	/**
 		Runs from `ExosuitApp.submit()` BEFORE the reactive build starts.
 		Synchronizes cached SmartLog snapshots, default selection, and active diff loads cleanly outside `body()`.
@@ -82,11 +74,12 @@ class SmartLogController {
 	public function prepareBuild():Void {
 		var fullTabOpen = isSmartLogTabOpen();
 		var panelSource = app.sourceControl.sourceControlSource();
-		var miniVisible = panelSource != null && !panelSource.isRemote() && isSourceControlSidebarVisible();
+		var miniVisible = panelSource != null && smartLogReader(panelSource) != null && isSourceControlSidebarVisible();
 		if (!fullTabOpen && !miniVisible) return;
 
 		var source = workspaceScmSource();
-		if (source == null || source.isRemote()) return;
+		var reader = smartLogReader(source);
+		if (source == null || reader == null) return;
 		var rawRepos = source.repositories();
 		if (rawRepos.length == 0 && discoveredSourceId != source.identity() && !discoveringRepos) {
 			discoveringRepos = true;
@@ -99,69 +92,109 @@ class SmartLogController {
 			return;
 		}
 
-		// Ensure visible repos are loaded or refreshed when their SCM revision advanced.
+		var targets = SmartLogWorkspaceIndex.buildTargets(source, rawRepos, snapshotsById());
+
+		// Ensure visible targets (discovered repos + external linked worktrees) are loaded or refreshed.
 		if (fullTabOpen) {
-			for (r in rawRepos) ensureLoaded(source, r, false);
+			for (t in targets) ensureLoaded(reader, t, false);
 		} else if (miniVisible && panelSource != null) {
-			var miniRepo = pickMiniRepo(panelSource);
-			if (miniRepo != null) ensureLoaded(panelSource, miniRepo, false);
+			var panelReader = smartLogReader(panelSource);
+			if (panelReader != null) {
+				var miniRepo = pickMiniRepo(panelSource);
+				if (miniRepo != null) {
+					var miniTargets = SmartLogWorkspaceIndex.buildTargets(panelSource, panelSource.repositories(), snapshotsById());
+					var miniTarget = SmartLogWorkspaceIndex.findTarget(miniTargets, miniRepo.id);
+					if (miniTarget != null) ensureLoaded(panelReader, miniTarget, false);
+				}
+			}
 		}
 
 		if (!fullTabOpen) return;
 
-		// Keep selection valid across repo discovery / removal.
-		if (selectedRepoId == null || !hasRepo(rawRepos, selectedRepoId)) {
-			selectedRepoId = rawRepos.length > 0 ? rawRepos[0].id : null;
-			selectedCommitHash = null;
-			rangeAnchorHash = null;
-			diffResult = null;
-			diffError = null;
-			diffKey = "";
+		// Keep selection valid across repo/worktree discovery or removal.
+		var activeTarget = SmartLogWorkspaceIndex.findTarget(targets, selectedTargetId);
+		if (activeTarget == null) {
+			var nextTarget = targets.length > 0 ? targets[0] : null;
+			selectedTargetId = nextTarget == null ? null : nextTarget.targetId;
+			resetSelectionForTarget(source, nextTarget);
+			activeTarget = nextTarget;
 		}
 
-		// Auto-select HEAD commit once the active repo's snapshot arrives.
-		var activeEntry = selectedRepoId == null ? null : entries.get(selectedRepoId);
+		if (activeTarget == null) return;
+
+		// Validate activeScope against activeSnapshot and auto-select HEAD once the snapshot arrives.
+		var activeEntry = entries.get(activeTarget.targetId);
 		var activeSnapshot = activeEntry == null ? null : activeEntry.snapshot;
 		if (activeSnapshot != null) {
-			var selectedCommit = selectedCommitHash == null ? null : activeSnapshot.findCommit(selectedCommitHash);
-			if (selectedCommit == null && activeSnapshot.headHash != null) {
-				selectedCommit = activeSnapshot.findCommit(activeSnapshot.headHash);
-				if (selectedCommit != null && selectedCommitHash == null) {
-					selectedCommitHash = selectedCommit.hash;
-					var wc = selectedRepoId == null ? null : workingCopySummary(source.snapshot(selectedRepoId));
-					if (wc == null || !wc.isDirty()) {
-						activeScope = SmartLogDiffScope.SingleCommit(selectedCommit.hash);
-						diffKey = "";
-					}
-				}
-			}
+			syncActiveScopeWithSnapshot(source, activeTarget, activeSnapshot);
 			if (diffKey == "" && !diffLoading) triggerSelectedDiff();
+		} else {
+			var wc = targetWorkingCopy(source, activeTarget);
+			if (wc != null && wc.isDirty() && diffKey == "" && !diffLoading) {
+				triggerSelectedDiff();
+			}
 		}
 	}
 
 	/** Opens or focuses the full-pane SmartLog tab. */
 	public function openSmartLog(?repoId:String, ?commitHash:String, ?showWorkingCopy:Bool):Void {
 		app.host.closeCommandView();
+		var source = workspaceScmSource();
+		var reader = smartLogReader(source);
+		var targets = buildCurrentTargets(source);
+
+		var switchingTarget = repoId != null && repoId != selectedTargetId;
 		if (repoId != null) {
-			selectedRepoId = repoId;
+			selectedTargetId = repoId;
 			showAllReposOverview = false;
+		} else if (selectedTargetId == null && targets.length > 0) {
+			selectedTargetId = targets[0].targetId;
+			switchingTarget = true;
 		}
+
+		var explicitScope = showWorkingCopy == true || commitHash != null;
 		if (showWorkingCopy == true) {
 			showAllReposOverview = false;
+			cancelDiffJob();
 			selectedCommitHash = null;
 			rangeAnchorHash = null;
-			applyDiffScope(SmartLogDiffScope.WorkingCopy);
+			focusedFilePath = null;
+			diffResult = null;
+			diffError = null;
+			activeScope = SmartLogDiffScope.WorkingCopy;
+			explicitWorkingCopySelection = true;
+			diffKey = "";
 		} else if (commitHash != null) {
 			showAllReposOverview = false;
+			cancelDiffJob();
 			selectedCommitHash = commitHash;
 			rangeAnchorHash = null;
-			applyDiffScope(SmartLogDiffScope.SingleCommit(commitHash));
+			focusedFilePath = null;
+			diffResult = null;
+			diffError = null;
+			activeScope = SmartLogDiffScope.SingleCommit(commitHash);
+			explicitWorkingCopySelection = false;
+			diffKey = "";
+		} else if (switchingTarget) {
+			var nextTarget = SmartLogWorkspaceIndex.findTarget(targets, selectedTargetId);
+			resetSelectionForTarget(source, nextTarget);
+		}
+
+		var activeTarget = SmartLogWorkspaceIndex.findTarget(targets, selectedTargetId);
+		var shouldTriggerDiff = explicitScope;
+		if (!shouldTriggerDiff && activeTarget != null) {
+			var entry = entries.get(activeTarget.targetId);
+			var wc = targetWorkingCopy(source, activeTarget);
+			if ((wc != null && wc.isDirty()) || (entry != null && entry.snapshot != null)) {
+				shouldTriggerDiff = true;
+			}
 		}
 
 		for (pane in app.host.panes) for (item in pane.items) {
 			if (UiEditorTabs.smartLog(item) != null) {
 				app.host.activateEditorTab(UiSmartLogTab.KEY, pane.id);
-				triggerSelectedDiff();
+				if (reader != null && activeTarget != null) ensureLoaded(reader, activeTarget, false);
+				if (shouldTriggerDiff) triggerSelectedDiff();
 				app.requestFrame();
 				return;
 			}
@@ -171,34 +204,33 @@ class SmartLogController {
 			cancelDiffJob();
 		});
 		app.host.attachSmartLog(tab);
-		var source = workspaceScmSource();
-		if (source != null && !source.isRemote()) {
-			var repos = source.repositories();
-			if (selectedRepoId == null && repos.length > 0) selectedRepoId = repos[0].id;
-			for (r in repos) ensureLoaded(source, r, false);
+		if (reader != null) {
+			for (t in targets) ensureLoaded(reader, t, false);
 		}
-		triggerSelectedDiff();
+		if (shouldTriggerDiff) triggerSelectedDiff();
 		app.requestFrame();
 	}
 
 	/** Pure read: builds the compact SmartLog section embedded inside the Source Control sidebar panel. */
 	public function buildMiniView(source:ScmSource):Null<View> {
-		if (source == null || source.isRemote()) return null;
+		if (source == null || smartLogReader(source) == null) return null;
 		var repo = pickMiniRepo(source);
 		if (repo == null) return null;
 
 		var entry = entries.get(repo.id);
-		var repoName = GitSmartLogReader.baseName(repo.root);
+		var repoName = SmartLogWorkspaceIndex.baseName(repo.root);
 		var repoId = repo.id;
 		var allSource = workspaceScmSource();
-		var totalRepos = allSource != null && !allSource.isRemote() ? allSource.repositories().length : source.repositories().length;
+		var totalTargets = allSource != null && smartLogReader(allSource) != null
+			? buildCurrentTargets(allSource).length
+			: source.repositories().length;
 
 		return new MiniSmartLogView(
 			repoName,
 			entry == null ? null : entry.graph,
 			entry == null ? true : entry.loading,
 			entry == null ? null : entry.error,
-			totalRepos,
+			totalTargets,
 			function() openSmartLog(repoId),
 			function(commit) openSmartLog(repoId, commit.hash, false),
 			function() openSmartLog(repoId, null, true)
@@ -208,25 +240,30 @@ class SmartLogController {
 	/** Pure read: builds the full-pane SmartLogView for the SmartLog workbench tab. */
 	public function buildFullView():View {
 		var source = workspaceScmSource();
-		var isRemote = source != null && source.isRemote();
+		var reader = smartLogReader(source);
+		var isRemote = source != null && (source.isRemote() || reader == null);
 		var rawRepos = source != null && !isRemote ? source.repositories() : [];
+		var snaps = snapshotsById();
+		var targets = SmartLogWorkspaceIndex.buildTargets(source, rawRepos, snaps);
 
-		var repoId = selectedRepoId != null && hasRepo(rawRepos, selectedRepoId)
-			? selectedRepoId
-			: (rawRepos.length > 0 ? rawRepos[0].id : null);
+		var activeTarget = SmartLogWorkspaceIndex.findTarget(targets, selectedTargetId);
+		if (activeTarget == null && targets.length > 0) activeTarget = targets[0];
+		var targetId = activeTarget == null ? null : activeTarget.targetId;
 
-		var ownedSessions = matchSessionsToReposAndWorktrees(rawRepos);
-		var repoInfos = buildRepoInfos(source, rawRepos, ownedSessions.byRepoId);
+		var ownedSessions = SmartLogWorkspaceIndex.matchSessionsToTargetsAndWorktrees(targets, snaps, collectActiveSessions());
+		var repoInfos = SmartLogWorkspaceIndex.buildRepoInfos(source, targets, snaps, ownedSessions.byTargetId);
 
-		var activeEntry:Null<RepoSmartLogEntry> = repoId == null ? null : entries.get(repoId);
+		var activeEntry:Null<RepoSmartLogEntry> = targetId == null ? null : entries.get(targetId);
 		var activeSnapshot = activeEntry == null ? null : activeEntry.snapshot;
 		var activeGraph = activeEntry == null ? null : activeEntry.graph;
 
 		var selectedCommit:Null<SmartLogCommit> = null;
 		if (activeSnapshot != null) {
-			if (selectedCommitHash != null) selectedCommit = activeSnapshot.findCommit(selectedCommitHash);
-			if (selectedCommit == null && activeSnapshot.headHash != null)
-				selectedCommit = activeSnapshot.findCommit(activeSnapshot.headHash);
+			var selHash = selectedCommitHash;
+			if (selHash != null) selectedCommit = activeSnapshot.findCommit(selHash);
+			var headHash = activeSnapshot.headHash;
+			if (selectedCommit == null && headHash != null)
+				selectedCommit = activeSnapshot.findCommit(headHash);
 		}
 		var selectedStack = (activeGraph != null && selectedCommit != null)
 			? activeGraph.stackInfoFor(selectedCommit.hash)
@@ -245,7 +282,7 @@ class SmartLogController {
 		return new SmartLogView(
 			isRemote,
 			repoInfos,
-			repoId,
+			targetId,
 			showAllReposOverview,
 			activeSnapshot,
 			activeGraph,
@@ -256,21 +293,7 @@ class SmartLogController {
 			ownedSessions.byWorktreeKey,
 			{
 				selectRepository: function(nextId) {
-					selectedRepoId = nextId;
-					showAllReposOverview = false;
-					selectedCommitHash = null;
-					rangeAnchorHash = null;
-					focusedFilePath = null;
-					diffResult = null;
-					diffError = null;
-					diffKey = "";
-					var s = workspaceScmSource();
-					if (s != null && !s.isRemote()) {
-						var r = s.repository(nextId);
-						if (r != null) ensureLoaded(s, r, false);
-					}
-					triggerSelectedDiff();
-					app.requestFrame();
+					selectTarget(nextId);
 				},
 				toggleAllReposOverview: function() {
 					showAllReposOverview = !showAllReposOverview;
@@ -278,10 +301,13 @@ class SmartLogController {
 				},
 				refreshRepository: function() {
 					var s = workspaceScmSource();
-					if (s != null && !s.isRemote() && selectedRepoId != null) {
-						s.refreshNow(selectedRepoId);
-						var r = s.repository(selectedRepoId);
-						if (r != null) ensureLoaded(s, r, true);
+					var rdr = smartLogReader(s);
+					if (s != null && rdr != null) {
+						var active = SmartLogWorkspaceIndex.findTarget(buildCurrentTargets(s), selectedTargetId);
+						if (active != null) {
+							if (active.worktreeRoot == null) s.refreshNow(active.ownerRepoId);
+							ensureLoaded(rdr, active, true);
+						}
 					}
 					diffKey = "";
 					triggerSelectedDiff();
@@ -289,10 +315,11 @@ class SmartLogController {
 				},
 				refreshAll: function() {
 					var s = workspaceScmSource();
-					if (s != null && !s.isRemote()) {
-						for (r in s.repositories()) {
-							s.refreshNow(r.id);
-							ensureLoaded(s, r, true);
+					var rdr = smartLogReader(s);
+					if (s != null && rdr != null) {
+						for (t in buildCurrentTargets(s)) {
+							if (t.worktreeRoot == null) s.refreshNow(t.ownerRepoId);
+							ensureLoaded(rdr, t, true);
 						}
 					}
 					diffKey = "";
@@ -300,9 +327,13 @@ class SmartLogController {
 					app.requestFrame();
 				},
 				selectCommit: function(commit, shift) {
-					if (shift && selectedCommitHash != null && selectedCommitHash != commit.hash) {
-						var ordered = orderCommitRange(selectedCommitHash, commit.hash);
-						rangeAnchorHash = selectedCommitHash;
+					var prevHash = selectedCommitHash;
+					if (shift && prevHash != null && prevHash != commit.hash) {
+						var selId = selectedTargetId;
+						var curEntry = selId == null ? null : entries.get(selId);
+						var curGraph = curEntry == null ? null : curEntry.graph;
+						var ordered = SmartLogWorkspaceIndex.orderCommitRange(curGraph, prevHash, commit.hash);
+						rangeAnchorHash = prevHash;
 						selectedCommitHash = commit.hash;
 						applyDiffScope(SmartLogDiffScope.CommitRange(ordered.older, ordered.newer));
 					} else {
@@ -342,13 +373,19 @@ class SmartLogController {
 	}
 
 	/**
-		Marks a repository as stale when ScmPanelController sees a new SCM revision.
+		Marks a repository (and any external linked worktrees owned by it) as stale when
+		`ScmPanelController` sees a new SCM revision.
 		Safe to call from inside `syncScmPresentation` (no subprocesses started here; `prepareBuild` picks it up).
 	**/
 	public function markScmUpdated(repositoryId:String):Void {
 		var entry = entries.get(repositoryId);
 		if (entry != null) entry.dirtyRevision = true;
-		if (repositoryId == selectedRepoId) {
+		var extPrefix = SmartLogWorkspaceIndex.EXTERNAL_WORKTREE_PREFIX + repositoryId + ":";
+		for (key => e in entries) {
+			if (StringTools.startsWith(key, extPrefix)) e.dirtyRevision = true;
+		}
+		var selId = selectedTargetId;
+		if (selId != null && (selId == repositoryId || StringTools.startsWith(selId, extPrefix))) {
 			switch activeScope {
 				case WorkingCopy: diffKey = "";
 				case _:
@@ -356,18 +393,22 @@ class SmartLogController {
 		}
 	}
 
-	/** Clears cached repo entries when switching or detaching workspaces so stale repos never linger. */
+	/** Clears cached target entries when switching or detaching workspaces so stale repos never linger. */
 	public function resetWorkspace():Void {
 		cancelDiffJob();
 		for (e in entries) {
-			if (e.activeJob != null) { e.activeJob.cancel(); e.activeJob = null; }
+			e.activeRequestId++;
+			var job = e.activeJob;
+			if (job != null) { job.cancel(); e.activeJob = null; }
 		}
 		entries.clear();
 		discoveredSourceId = null;
 		discoveringRepos = false;
-		selectedRepoId = null;
+		selectedTargetId = null;
 		selectedCommitHash = null;
 		rangeAnchorHash = null;
+		activeScope = SmartLogDiffScope.WorkingCopy;
+		explicitWorkingCopySelection = false;
 		diffResult = null;
 		diffError = null;
 		diffKey = "";
@@ -378,28 +419,113 @@ class SmartLogController {
 		resetWorkspace();
 	}
 
+	function selectTarget(nextTargetId:String):Void {
+		var source = workspaceScmSource();
+		var reader = smartLogReader(source);
+		var targets = buildCurrentTargets(source);
+		var target = SmartLogWorkspaceIndex.findTarget(targets, nextTargetId);
+
+		selectedTargetId = nextTargetId;
+		showAllReposOverview = false;
+		resetSelectionForTarget(source, target);
+
+		if (reader != null && target != null) {
+			ensureLoaded(reader, target, false);
+		}
+		var entry = entries.get(nextTargetId);
+		var wc = targetWorkingCopy(source, target);
+		if ((wc != null && wc.isDirty()) || (entry != null && entry.snapshot != null)) {
+			triggerSelectedDiff();
+		}
+		app.requestFrame();
+	}
+
+	function resetSelectionForTarget(source:Null<ScmSource>, target:Null<SmartLogTarget>):Void {
+		cancelDiffJob();
+		selectedCommitHash = null;
+		rangeAnchorHash = null;
+		focusedFilePath = null;
+		diffResult = null;
+		diffError = null;
+		diffKey = "";
+		explicitWorkingCopySelection = false;
+
+		var wc = targetWorkingCopy(source, target);
+		if (wc != null && wc.isDirty()) {
+			activeScope = SmartLogDiffScope.WorkingCopy;
+			return;
+		}
+		var entry = target == null ? null : entries.get(target.targetId);
+		var snap = entry == null ? null : entry.snapshot;
+		var headHash = snap == null ? null : snap.headHash;
+		if (snap != null && headHash != null && snap.findCommit(headHash) != null) {
+			selectedCommitHash = headHash;
+			activeScope = SmartLogDiffScope.SingleCommit(headHash);
+		} else {
+			activeScope = SmartLogDiffScope.WorkingCopy;
+		}
+	}
+
+	function syncActiveScopeWithSnapshot(source:Null<ScmSource>, target:SmartLogTarget,
+			activeSnapshot:SmartLogSnapshot):Void {
+		var wc = targetWorkingCopy(source, target);
+		var isDirty = wc != null && wc.isDirty();
+		var headHash = activeSnapshot.headHash;
+		var headCommit = headHash == null ? null : activeSnapshot.findCommit(headHash);
+
+		if (!SmartLogWorkspaceIndex.scopeValidForSnapshot(activeScope, activeSnapshot)) {
+			cancelDiffJob();
+			rangeAnchorHash = null;
+			focusedFilePath = null;
+			diffResult = null;
+			diffError = null;
+			diffKey = "";
+			explicitWorkingCopySelection = false;
+			if (isDirty) {
+				selectedCommitHash = headCommit == null ? null : headCommit.hash;
+				activeScope = SmartLogDiffScope.WorkingCopy;
+			} else if (headCommit != null) {
+				selectedCommitHash = headCommit.hash;
+				activeScope = SmartLogDiffScope.SingleCommit(headCommit.hash);
+			} else {
+				selectedCommitHash = null;
+				activeScope = SmartLogDiffScope.WorkingCopy;
+			}
+			return;
+		}
+
+		var selHash = selectedCommitHash;
+		if (selHash != null && activeSnapshot.findCommit(selHash) == null) {
+			selectedCommitHash = null;
+			rangeAnchorHash = null;
+		}
+		var anchorHash = rangeAnchorHash;
+		if (anchorHash != null && activeSnapshot.findCommit(anchorHash) == null) {
+			rangeAnchorHash = null;
+		}
+
+		if (selectedCommitHash == null && headCommit != null) {
+			selectedCommitHash = headCommit.hash;
+			if (!isDirty && !explicitWorkingCopySelection) {
+				switch activeScope {
+					case WorkingCopy:
+						activeScope = SmartLogDiffScope.SingleCommit(headCommit.hash);
+						diffKey = "";
+					case _:
+				}
+			}
+		}
+	}
+
 	function applyDiffScope(scope:SmartLogDiffScope):Void {
 		activeScope = scope;
+		explicitWorkingCopySelection = switch scope {
+			case WorkingCopy: true;
+			case _: false;
+		};
 		focusedFilePath = null;
 		diffKey = "";
 		triggerSelectedDiff();
-	}
-
-	/** Orders two commit hashes as (older -> newer) using the laid-out bottom-to-top graph row indices. */
-	function orderCommitRange(firstHash:String, secondHash:String):{var older:String; var newer:String;} {
-		var entry = selectedRepoId == null ? null : entries.get(selectedRepoId);
-		var g = entry == null ? null : entry.graph;
-		if (g != null) {
-			var r1 = g.commitRow(firstHash);
-			var r2 = g.commitRow(secondHash);
-			if (r1 != null && r2 != null) {
-				// Bottom-to-top graph: larger rowIndex is older, smaller rowIndex is newer.
-				return r1.rowIndex >= r2.rowIndex
-					? {older: firstHash, newer: secondHash}
-					: {older: secondHash, newer: firstHash};
-			}
-		}
-		return {older: firstHash, newer: secondHash};
 	}
 
 	function isSmartLogTabOpen():Bool {
@@ -416,8 +542,12 @@ class SmartLogController {
 	function pickMiniRepo(source:ScmSource):Null<ScmRepository> {
 		var repos = source.repositories();
 		if (repos.length == 0) return null;
-		if (selectedRepoId != null) {
-			for (r in repos) if (r.id == selectedRepoId) return r;
+		var selId = selectedTargetId;
+		if (selId != null) {
+			for (r in repos) {
+				if (r.id == selId || StringTools.startsWith(selId, SmartLogWorkspaceIndex.EXTERNAL_WORKTREE_PREFIX + r.id + ":"))
+					return r;
+			}
 		}
 		return repos[0];
 	}
@@ -427,23 +557,77 @@ class SmartLogController {
 		return editorSource != null ? editorSource : app.sourceControl.sourceControlSource();
 	}
 
-	function ensureLoaded(source:ScmSource, repo:ScmRepository, force:Bool):RepoSmartLogEntry {
-		var existing = entries.get(repo.id);
+	static function smartLogReader(source:Null<ScmSource>):Null<ScmSmartLogReader> {
+		if (source == null || source.isRemote() || !Std.isOfType(source, ScmSmartLogReader)) return null;
+		var reader:ScmSmartLogReader = cast source;
+		return reader;
+	}
+
+	function snapshotsById():Map<String, SmartLogSnapshot> {
+		var map:Map<String, SmartLogSnapshot> = [];
+		for (id => entry in entries) {
+			var snap = entry.snapshot;
+			if (snap != null) map.set(id, snap);
+		}
+		return map;
+	}
+
+	function buildCurrentTargets(source:Null<ScmSource>):Array<SmartLogTarget> {
+		var reader = smartLogReader(source);
+		var rawRepos = source != null && reader != null ? source.repositories() : [];
+		return SmartLogWorkspaceIndex.buildTargets(source, rawRepos, snapshotsById());
+	}
+
+	static function targetWorkingCopy(source:Null<ScmSource>, target:Null<SmartLogTarget>):Null<SmartLogWorkingCopySummary> {
+		if (source == null || target == null || target.worktreeRoot != null) return null;
+		return SmartLogWorkspaceIndex.workingCopySummary(source.snapshot(target.ownerRepoId));
+	}
+
+	function collectActiveSessions():Array<SmartLogSessionRef> {
+		var rawSessions:Array<SmartLogSessionRef> = [];
+		var client = app.workbenchClient;
+		if (client != null) {
+			var agents = client.agentService().agents();
+			if (agents != null) {
+				for (rec in agents.records) {
+					if (rec.archived == true || rec.cwd == null || rec.cwd.length == 0) continue;
+					if (rec.state == "running" || rec.state == "waiting" || rec.state == "idle") {
+						rawSessions.push({cwd: rec.cwd, label: rec.name});
+					}
+				}
+			}
+			var terminals = client.terminalCatalog();
+			if (terminals != null) {
+				for (grp in terminals.groups) {
+					if (grp.archived == true || grp.cwd == null || grp.cwd.length == 0) continue;
+					rawSessions.push({cwd: grp.cwd, label: grp.name});
+				}
+			}
+		}
+		return rawSessions;
+	}
+
+	function ensureLoaded(reader:ScmSmartLogReader, target:SmartLogTarget, force:Bool):RepoSmartLogEntry {
+		var targetId = target.targetId;
+		var existing = entries.get(targetId);
 		var entry:RepoSmartLogEntry;
 		if (existing == null) {
 			entry = new RepoSmartLogEntry();
-			entries.set(repo.id, entry);
+			entries.set(targetId, entry);
 		} else {
 			entry = existing;
 		}
-		var scmSnap = source.snapshot(repo.id);
+		if (!reader.canReadSmartLog(target.ownerRepoId)) return entry;
+
+		var scmSnap = target.worktreeRoot == null ? reader.snapshot(target.ownerRepoId) : null;
 		var revKey = scmSnap == null ? "none" : Int64.toStr(scmSnap.revision);
-		var wc = workingCopySummary(scmSnap);
+		var wc = SmartLogWorkspaceIndex.workingCopySummary(scmSnap);
 		var wcKey = wc == null ? "0:0:0:0" : wc.staged + ":" + wc.unstaged + ":" + wc.untracked + ":" + wc.conflicts;
 
-		if (entry.snapshot != null && entry.wcSummaryKey != wcKey) {
+		var existingSnap = entry.snapshot;
+		if (existingSnap != null && entry.wcSummaryKey != wcKey) {
 			entry.wcSummaryKey = wcKey;
-			entry.graph = SmartLogGraphLayout.build(entry.snapshot.commits, entry.snapshot.headHash, wc);
+			entry.graph = SmartLogGraphLayout.build(existingSnap.commits, existingSnap.headHash, wc);
 		}
 
 		var needsFetch = force || entry.dirtyRevision
@@ -451,48 +635,66 @@ class SmartLogController {
 			|| (entry.scmRevision != null && entry.scmRevision != revKey && !entry.loading);
 
 		if (needsFetch) {
-			if (entry.activeJob != null) entry.activeJob.cancel();
+			var oldJob = entry.activeJob;
+			if (oldJob != null) {
+				oldJob.cancel();
+				entry.activeJob = null;
+			}
 			entry.loading = true;
 			entry.dirtyRevision = false;
 			entry.error = null;
 			entry.scmRevision = revKey;
-			var repoId = repo.id;
-			var root = repo.root;
-			var restricted = !repo.trusted;
-			var gen = nextGeneration++;
-			entry.activeJob = gitReader().readSnapshot(repoId, root, gen, function(result) {
-				if (entry.activeJob == null || entry.activeJob.generation != gen) return;
+			var ownerRepoId = target.ownerRepoId;
+			var worktreeRoot = target.worktreeRoot;
+			var reqId = ++nextRequestId;
+			entry.activeRequestId = reqId;
+			var job = reader.smartLogSnapshot(ownerRepoId, function(result) {
+				if (entry.activeRequestId != reqId) return;
 				entry.activeJob = null;
 				entry.loading = false;
-				if (result.error != null) {
-					entry.error = result.error.message;
-				} else if (result.value != null) {
-					entry.snapshot = result.value;
+				var err = result.error;
+				var snap = result.value;
+				if (err != null) {
+					entry.error = err.message;
+				} else if (snap != null) {
+					entry.snapshot = snap;
 					var currentSource = workspaceScmSource();
-					var latestWc = currentSource == null ? null : workingCopySummary(currentSource.snapshot(repoId));
+					var latestWc = (currentSource != null && worktreeRoot == null)
+						? SmartLogWorkspaceIndex.workingCopySummary(currentSource.snapshot(ownerRepoId))
+						: null;
 					entry.wcSummaryKey = latestWc == null ? "0:0:0:0"
 						: latestWc.staged + ":" + latestWc.unstaged + ":" + latestWc.untracked + ":" + latestWc.conflicts;
-					entry.graph = SmartLogGraphLayout.build(result.value.commits, result.value.headHash, latestWc);
-					if (repoId == selectedRepoId && diffKey == "") triggerSelectedDiff();
+					entry.graph = SmartLogGraphLayout.build(snap.commits, snap.headHash, latestWc);
+					if (targetId == selectedTargetId) {
+						syncActiveScopeWithSnapshot(currentSource, target, snap);
+						if (diffKey == "" && !diffLoading) triggerSelectedDiff();
+					}
 				}
 				requestFrameSafe();
-			}, restricted);
+			}, worktreeRoot);
+			if (entry.activeRequestId == reqId && entry.loading) {
+				entry.activeJob = job;
+			}
 		}
 		return entry;
 	}
 
 	function triggerSelectedDiff():Void {
-		var repoId = selectedRepoId;
-		if (repoId == null) return;
-		var s = workspaceScmSource();
-		if (s == null || s.isRemote()) return;
-		var repo = s.repository(repoId);
-		if (repo == null) return;
-		var entry = entries.get(repoId);
+		var targetId = selectedTargetId;
+		if (targetId == null) return;
+		var source = workspaceScmSource();
+		var reader = smartLogReader(source);
+		if (source == null || reader == null) return;
+		var target = SmartLogWorkspaceIndex.findTarget(buildCurrentTargets(source), targetId);
+		if (target == null || !reader.canReadSmartLog(target.ownerRepoId)) return;
+
+		var entry = entries.get(targetId);
 		var snap = entry == null ? null : entry.snapshot;
 		var graph = entry == null ? null : entry.graph;
+		var revVal = entry == null ? null : entry.scmRevision;
+		var revPart = revVal == null ? "" : revVal;
 
-		var key = repoId + ":" + scopeKey(activeScope) + ":" + (entry == null || entry.scmRevision == null ? "" : entry.scmRevision);
+		var key = targetId + ":" + SmartLogWorkspaceIndex.scopeKey(activeScope) + ":" + revPart;
 		if (key == diffKey) return;
 		diffKey = key;
 
@@ -500,26 +702,32 @@ class SmartLogController {
 		diffLoading = true;
 		diffError = null;
 
-		var labels = describeScope(activeScope, snap, graph);
-		var gen = nextGeneration++;
-		activeDiffJob = gitReader().readDiff(repo.root, activeScope, labels.title, labels.subtitle, gen, function(res) {
-			if (activeDiffJob == null || activeDiffJob.generation != gen) return;
+		var labels = SmartLogWorkspaceIndex.describeScope(activeScope, snap, graph);
+		var reqId = ++activeDiffRequestId;
+		var job = reader.smartLogDiff(target.ownerRepoId, activeScope, labels.title, labels.subtitle, function(res) {
+			if (activeDiffRequestId != reqId) return;
 			activeDiffJob = null;
 			diffLoading = false;
-			if (res.error != null) {
-				diffError = res.error.message;
+			var err = res.error;
+			if (err != null) {
+				diffError = err.message;
 				diffResult = null;
 			} else {
 				diffError = null;
 				diffResult = res.value;
 			}
 			requestFrameSafe();
-		}, !repo.trusted);
+		}, target.worktreeRoot);
+		if (activeDiffRequestId == reqId && diffLoading) {
+			activeDiffJob = job;
+		}
 	}
 
 	function cancelDiffJob():Void {
-		if (activeDiffJob != null) {
-			activeDiffJob.cancel();
+		activeDiffRequestId++;
+		var job = activeDiffJob;
+		if (job != null) {
+			job.cancel();
 			activeDiffJob = null;
 		}
 		diffLoading = false;
@@ -534,28 +742,34 @@ class SmartLogController {
 			app.requestFrame();
 		}));
 
-		var entry = selectedRepoId == null ? null : entries.get(selectedRepoId);
-		var stackInfo = entry != null && entry.graph != null ? entry.graph.stackInfoFor(commit.hash) : null;
-		if (!commit.isPublic && stackInfo != null && stackInfo.baseHash != null) {
+		var selId = selectedTargetId;
+		var entry = selId == null ? null : entries.get(selId);
+		var entryGraph = entry == null ? null : entry.graph;
+		var stackInfo = entryGraph == null ? null : entryGraph.stackInfoFor(commit.hash);
+		if (!commit.isPublic && stackInfo != null) {
 			var base = stackInfo.baseHash;
-			var tip = stackInfo.tipHash;
-			items.push(new MenuItem("sl-view-stack", "View Entire Stack Diff (" + stackInfo.size + " commits)", function() {
-				selectedCommitHash = commit.hash;
-				applyDiffScope(SmartLogDiffScope.FullStack(base, tip));
-				app.requestFrame();
-			}));
-			if (commit.hash != tip) {
-				items.push(new MenuItem("sl-view-cumul", "View Cumulative Diff (Base → " + commit.shortHash + ")", function() {
+			if (base != null) {
+				var tip = stackInfo.tipHash;
+				items.push(new MenuItem("sl-view-stack", "View Entire Stack Diff (" + stackInfo.size + " commits)", function() {
 					selectedCommitHash = commit.hash;
-					applyDiffScope(SmartLogDiffScope.StackToCommit(base, commit.hash));
+					applyDiffScope(SmartLogDiffScope.FullStack(base, tip));
 					app.requestFrame();
 				}));
+				if (commit.hash != tip) {
+					items.push(new MenuItem("sl-view-cumul", "View Cumulative Diff (Base → " + commit.shortHash + ")", function() {
+						selectedCommitHash = commit.hash;
+						applyDiffScope(SmartLogDiffScope.StackToCommit(base, commit.hash));
+						app.requestFrame();
+					}));
+				}
 			}
 		}
 
-		// Gate checkout actions on repository trust + write capability, and offer all local branches at this commit.
+		// Gate checkout actions on discovered writable repositories (trust + write capability + non-external).
 		var s = workspaceScmSource();
-		var canWriteRepo = s != null && selectedRepoId != null && s.canWrite(selectedRepoId);
+		var activeTarget = s == null ? null : SmartLogWorkspaceIndex.findTarget(buildCurrentTargets(s), selectedTargetId);
+		var canWriteRepo = s != null && activeTarget != null && activeTarget.canWrite && activeTarget.worktreeRoot == null
+			&& s.canWrite(activeTarget.ownerRepoId);
 		if (canWriteRepo && !commit.isHead) {
 			var branchIndex = 0;
 			for (ref in commit.refs) {
@@ -579,18 +793,22 @@ class SmartLogController {
 	}
 
 	function checkoutRef(ref:String):Void {
-		var repoId = selectedRepoId;
 		var s = workspaceScmSource();
-		if (repoId == null || s == null || !s.canWrite(repoId)) return;
+		if (s == null) return;
+		var activeTarget = SmartLogWorkspaceIndex.findTarget(buildCurrentTargets(s), selectedTargetId);
+		if (activeTarget == null || !activeTarget.canWrite || activeTarget.worktreeRoot != null) return;
+		var repoId = activeTarget.ownerRepoId;
+		if (!s.canWrite(repoId)) return;
 		var snap = s.snapshot(repoId);
 		if (snap == null) return;
 		var opId = "smartlog-checkout-" + (nextOpId++);
 		s.apply(repoId, opId, snap.revision, ScmOperation.Checkout(ref), function(result) {
-			if (result.error != null) {
-				app.host.getNotifications().publish("Checkout failed: " + result.error.message, NotificationKind.Error, "scm");
+			var err = result.error;
+			if (err != null) {
+				app.host.getNotifications().publish("Checkout failed: " + err.message, NotificationKind.Error, "scm");
 			} else {
-				var r = s.repository(repoId);
-				if (r != null) ensureLoaded(s, r, true);
+				var reader = smartLogReader(s);
+				if (reader != null) ensureLoaded(reader, activeTarget, true);
 				diffKey = "";
 				triggerSelectedDiff();
 			}
@@ -599,218 +817,16 @@ class SmartLogController {
 	}
 
 	function openRepoRelativeFile(relPath:String):Void {
-		var repoId = selectedRepoId;
 		var s = workspaceScmSource();
-		if (repoId == null || s == null || relPath == null || relPath.length == 0) return;
-		var repo = s.repository(repoId);
-		if (repo == null) return;
-		var fullPath = PathKey.of(repo.root, false) + "/" + relPath;
+		if (s == null || relPath == null || relPath.length == 0) return;
+		var activeTarget = SmartLogWorkspaceIndex.findTarget(buildCurrentTargets(s), selectedTargetId);
+		if (activeTarget == null) return;
+		var fullPath = PathKey.of(activeTarget.root, false) + "/" + relPath;
 		app.application.open(fullPath);
 		app.requestFrame();
 	}
 
-	function buildRepoInfos(source:Null<ScmSource>, rawRepos:Array<ScmRepository>,
-			sessionsByRepoId:Map<String, Array<String>>):Array<SmartLogRepoInfo> {
-		var result:Array<SmartLogRepoInfo> = [];
-		var byId:Map<String, ScmRepository> = [];
-		for (r in rawRepos) byId.set(r.id, r);
-
-		var driftedPaths:Map<String, Bool> = [];
-		for (r in rawRepos) {
-			var entry = entries.get(r.id);
-			if (entry == null || entry.snapshot == null) continue;
-			for (sm in entry.snapshot.submodules) {
-				switch sm.state {
-					case Modified, Conflict:
-						driftedPaths.set(PathKey.of(PathKey.of(r.root, false) + "/" + sm.path), true);
-					case _:
-				}
-			}
-		}
-
-		for (r in rawRepos) {
-			var entry = entries.get(r.id);
-			var slSnap = entry == null ? null : entry.snapshot;
-			var scmSnap = source == null ? null : source.snapshot(r.id);
-			var wc = workingCopySummary(scmSnap);
-			var dirty = wc == null ? 0 : wc.total();
-			var drafts = slSnap == null ? 0 : slSnap.draftCount;
-			var branch = "";
-			if (slSnap != null && slSnap.headBranch != null) branch = slSnap.headBranch;
-			else if (scmSnap != null && scmSnap.head.branch != null) branch = scmSnap.head.branch;
-			else if (slSnap != null && slSnap.headHash != null) branch = slSnap.headHash.substr(0, 7);
-			else if (scmSnap != null && scmSnap.head.detachedCommit != null) branch = scmSnap.head.detachedCommit.substr(0, 7);
-
-			var isSubmodule = r.kind == ScmRepositoryKind.Submodule;
-			var isWorktree = r.kind == ScmRepositoryKind.Worktree && r.parentId != null;
-			var kindLabel = isSubmodule ? "submodule" : isWorktree ? "worktree" : "repo";
-
-			var displayName = GitSmartLogReader.baseName(r.root);
-			if (r.parentId != null) {
-				var parent = byId.get(r.parentId);
-				if (parent != null) {
-					var rel = PathKey.relative(parent.root, r.root);
-					if (rel != null && rel.length > 0) displayName = rel;
-				}
-			}
-
-			var drifted = driftedPaths.exists(PathKey.of(r.root));
-			var rebaseOrMerge = slSnap != null && (slSnap.rebaseInProgress || slSnap.mergeInProgress);
-			var activeSessions = sessionsByRepoId.get(r.id);
-
-			result.push(new SmartLogRepoInfo(r, displayName, kindLabel, branch, dirty, drafts, drifted,
-				rebaseOrMerge, activeSessions == null ? [] : activeSessions, isSubmodule, isWorktree));
-		}
-		return result;
-	}
-
-	/**
-		Matches each active agent session / group to its MOST SPECIFIC (longest-root) repository and worktree,
-		so sessions inside a nested submodule badge the submodule (not the parent), while sessions inside a normal
-		subdirectory still badge their owning repository and worktree commit.
-	**/
-	function matchSessionsToReposAndWorktrees(rawRepos:Array<ScmRepository>):{
-		var byRepoId:Map<String, Array<String>>;
-		var byWorktreeKey:Map<String, Array<String>>;
-	} {
-		var byRepoId:Map<String, Array<String>> = [];
-		var byWorktreeKey:Map<String, Array<String>> = [];
-		var rawSessions:Array<{var cwd:String; var label:String;}> = [];
-
-		var client = app.workbenchClient;
-		if (client != null) {
-			var agents = client.agentService().agents();
-			if (agents != null) {
-				for (rec in agents.records) {
-					if (rec.archived == true || rec.cwd == null || rec.cwd.length == 0) continue;
-					if (rec.state == "running" || rec.state == "waiting" || rec.state == "idle") {
-						rawSessions.push({cwd: rec.cwd, label: rec.name});
-					}
-				}
-			}
-			var terminals = client.terminalCatalog();
-			if (terminals != null) {
-				for (grp in terminals.groups) {
-					if (grp.archived == true || grp.cwd == null || grp.cwd.length == 0) continue;
-					rawSessions.push({cwd: grp.cwd, label: grp.name});
-				}
-			}
-		}
-
-		// Collect all known worktree roots across loaded snapshots as well as discovered repo roots.
-		var worktreeRoots:Array<String> = [];
-		var seenWt:Map<String, Bool> = [];
-		for (r in rawRepos) {
-			var k = PathKey.of(r.root);
-			if (!seenWt.exists(k)) { seenWt.set(k, true); worktreeRoots.push(r.root); }
-			var entry = entries.get(r.id);
-			if (entry != null && entry.snapshot != null) {
-				for (wt in entry.snapshot.worktrees) {
-					var wk = PathKey.of(wt.path);
-					if (!seenWt.exists(wk)) { seenWt.set(wk, true); worktreeRoots.push(wt.path); }
-				}
-			}
-		}
-
-		function pushUnique(map:Map<String, Array<String>>, key:String, label:String):Void {
-			var list = map.get(key);
-			if (list == null) { list = []; map.set(key, list); }
-			if (list.indexOf(label) < 0) list.push(label);
-		}
-
-		for (s in rawSessions) {
-			// Longest-prefix matching repository.
-			var bestRepo:Null<ScmRepository> = null;
-			var bestRepoLen = -1;
-			for (r in rawRepos) {
-				if (PathKey.within(r.root, s.cwd)) {
-					var len = PathKey.of(r.root).length;
-					if (len > bestRepoLen) { bestRepoLen = len; bestRepo = r; }
-				}
-			}
-			if (bestRepo != null) pushUnique(byRepoId, bestRepo.id, s.label);
-
-			// Longest-prefix matching worktree root for commit-row badges.
-			var bestWtKey:Null<String> = null;
-			var bestWtLen = -1;
-			for (wtRoot in worktreeRoots) {
-				if (PathKey.within(wtRoot, s.cwd)) {
-					var k = PathKey.of(wtRoot);
-					if (k.length > bestWtLen) { bestWtLen = k.length; bestWtKey = k; }
-				}
-			}
-			if (bestWtKey != null) pushUnique(byWorktreeKey, bestWtKey, s.label);
-		}
-
-		return {byRepoId: byRepoId, byWorktreeKey: byWorktreeKey};
-	}
-
-	static function workingCopySummary(snapshot:Null<ScmSnapshot>):Null<SmartLogWorkingCopySummary> {
-		if (snapshot == null) return null;
-		var staged = 0, unstaged = 0, untracked = 0, conflicts = 0;
-		for (group in snapshot.groups) {
-			switch group.id {
-				case ScmGroupId.Index: staged += group.resources.length;
-				case ScmGroupId.WorkingTree: unstaged += group.resources.length;
-				case ScmGroupId.Untracked: untracked += group.resources.length;
-				case ScmGroupId.Merge: conflicts += group.resources.length;
-				default:
-			}
-		}
-		return new SmartLogWorkingCopySummary(staged, unstaged, untracked, conflicts);
-	}
-
-	static function scopeKey(scope:SmartLogDiffScope):String {
-		return switch scope {
-			case SingleCommit(h): "single:" + h;
-			case StackToCommit(b, t): "cumul:" + b + ":" + t;
-			case FullStack(b, t): "stack:" + b + ":" + t;
-			case CommitRange(f, t): "range:" + f + ":" + t;
-			case WorkingCopy: "wc";
-		};
-	}
-
-	static function describeScope(scope:SmartLogDiffScope, snapshot:Null<SmartLogSnapshot>,
-			graph:Null<SmartLogGraph>):{var title:String; var subtitle:String;} {
-		return switch scope {
-			case SingleCommit(hash):
-				var c = snapshot == null ? null : snapshot.findCommit(hash);
-				if (c != null) {
-					{
-						title: c.subject.length > 0 ? c.subject : c.shortHash,
-						subtitle: "Commit " + c.shortHash + " · " + c.author + " · " + SmartLogView.formatRelativeAge(c.timestamp)
-					};
-				} else {
-					{title: "Commit " + hash.substr(0, 7), subtitle: hash};
-				}
-			case StackToCommit(base, target):
-				var b = snapshot == null ? null : snapshot.findCommit(base);
-				var t = snapshot == null ? null : snapshot.findCommit(target);
-				var bLbl = b != null ? b.shortHash : base.substr(0, 7);
-				var tLbl = t != null ? t.shortHash : target.substr(0, 7);
-				{title: "Cumulative Stack Diff", subtitle: bLbl + " → " + tLbl + " (all changes from trunk anchor up to selected commit)"};
-			case FullStack(base, tip):
-				var b = snapshot == null ? null : snapshot.findCommit(base);
-				var t = snapshot == null ? null : snapshot.findCommit(tip);
-				var stackInfo = graph == null ? null : graph.stackInfoFor(tip);
-				var bLbl = b != null ? b.shortHash : base.substr(0, 7);
-				var tLbl = t != null ? t.shortHash : tip.substr(0, 7);
-				var countLbl = stackInfo != null && stackInfo.size > 0 ? " · " + stackInfo.size + " commits" : "";
-				{title: "Full Stack Diff" + countLbl, subtitle: bLbl + " → " + tLbl + " (combined changes across entire stack)"};
-			case CommitRange(fromHash, toHash):
-				{title: "Commit Range Diff", subtitle: fromHash.substr(0, 7) + " → " + toHash.substr(0, 7) + " (older → newer)"};
-			case WorkingCopy:
-				var br = snapshot != null && snapshot.headBranch != null ? snapshot.headBranch : "HEAD";
-				{title: "Working Copy Changes", subtitle: "All staged, unstaged & untracked edits compared against " + br};
-		};
-	}
-
 	function requestFrameSafe():Void {
 		if (!std.reactive.ReactiveRuntime.isTracking()) app.requestFrame();
-	}
-
-	static function hasRepo(repos:Array<ScmRepository>, id:String):Bool {
-		for (r in repos) if (r.id == id) return true;
-		return false;
 	}
 }

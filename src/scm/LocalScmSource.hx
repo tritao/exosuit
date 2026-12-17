@@ -3,10 +3,13 @@ package scm;
 import haxe.Int64;
 import haxe.io.Bytes;
 import scm.ScmSource.ScmApplyCompletion;
+import scm.smartlog.SmartLogModels.SmartLogDiffResult;
+import scm.smartlog.SmartLogModels.SmartLogDiffScope;
+import scm.smartlog.SmartLogModels.SmartLogSnapshot;
 import workspace.PathKey;
 
 /** Root-scoped view of the desktop's in-process SCM service. */
-class LocalScmSource implements ScmSource implements ScmRemoteReader {
+class LocalScmSource implements ScmSource implements ScmRemoteReader implements ScmSmartLogReader {
 	final service:ScmService;
 	final root:String;
 	final roots:Array<String>;
@@ -47,6 +50,23 @@ class LocalScmSource implements ScmSource implements ScmRemoteReader {
 	public function origin(repositoryId:String, complete:ScmJobResult<String>->Void):ScmJob<String> {
 		if (scopedRepository(repositoryId) == null) return failed(null, complete, "not_found", "Repository is outside this workspace root");
 		return service.origin(repositoryId, nextGeneration++, complete);
+	}
+	public function canReadSmartLog(repositoryId:String):Bool {
+		var repository = scopedRepository(repositoryId);
+		return repository != null && repository.providerId == "git";
+	}
+	public function smartLogSnapshot(repositoryId:String, complete:ScmJobResult<SmartLogSnapshot>->Void, ?worktreeRoot:String):ScmJob<SmartLogSnapshot> {
+		if (disposed) return failed(null, complete, "service_closed", "Source control source is closed");
+		if (complete == null) throw "SCM SmartLog callback cannot be null";
+		if (scopedRepository(repositoryId) == null) return failed(null, complete, "not_found", "Repository is outside this workspace root");
+		return service.smartLogSnapshot(repositoryId, nextGeneration++, complete, worktreeRoot);
+	}
+	public function smartLogDiff(repositoryId:String, scope:SmartLogDiffScope, title:String, subtitle:String,
+			complete:ScmJobResult<SmartLogDiffResult>->Void, ?worktreeRoot:String):ScmJob<SmartLogDiffResult> {
+		if (disposed) return failed(null, complete, "service_closed", "Source control source is closed");
+		if (complete == null) throw "SCM SmartLog callback cannot be null";
+		if (scopedRepository(repositoryId) == null) return failed(null, complete, "not_found", "Repository is outside this workspace root");
+		return service.smartLogDiff(repositoryId, scope, title, subtitle, nextGeneration++, complete, worktreeRoot);
 	}
 	public function repositories():Array<ScmRepository> {
 		var result:Array<ScmRepository> = [], seen:Map<String, Bool> = [];

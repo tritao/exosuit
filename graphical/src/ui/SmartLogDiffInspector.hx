@@ -21,7 +21,6 @@ import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.scroll.ScrollView.ScrollAxis;
 import haxeon.ui.widgets.text.Text;
-import scm.smartlog.GitSmartLogReader;
 import scm.smartlog.SmartLogModels;
 
 /** Bundled read-only diff state passed from SmartLogController to SmartLogView & SmartLogDiffInspector. */
@@ -272,7 +271,7 @@ class SmartLogDiffInspector implements View {
 			var f = files[i];
 			var fPath = f.path;
 			var isFocused = state.focusedFilePath == fPath;
-			var shortName = GitSmartLogReader.baseName(fPath);
+			var shortName = SmartLogWorkspaceIndex.baseName(fPath);
 			var label = f.shortCode() + " " + shortName + " (+" + f.additions + " -" + f.deletions + ")";
 			items.push(new KeyedView("f-" + i, SmartLogGraphPainter.scopeButton(label, isFocused, "sl-file-pill-" + i, function() {
 				onFocusFile(isFocused ? null : fPath);
@@ -284,7 +283,7 @@ class SmartLogDiffInspector implements View {
 		var totalPillEst = 110.0;
 		for (i in 0...maxPills) {
 			var f = files[i];
-			var shortName = GitSmartLogReader.baseName(f.path);
+			var shortName = SmartLogWorkspaceIndex.baseName(f.path);
 			totalPillEst += shortName.length * 7.5 + 88.0;
 		}
 		var rowStyle = new LayoutStyle();
@@ -374,15 +373,22 @@ class SmartLogDiffInspector implements View {
 
 				for (li in 0...limit) {
 					var line = diffLines[li];
-					var isHunk = line.kind == "hunk";
-					var accentColor = isHunk ? tokens.accent
-						: line.kind == "added" ? tokens.success
-						: line.kind == "removed" ? tokens.danger
-						: tokens.textSecondary;
-					var bgTint = isHunk ? SmartLogGraphPainter.tint(tokens.accent, 0.10)
-						: (line.kind == "added" || line.kind == "removed")
-							? SmartLogGraphPainter.tint(accentColor, 0.13)
-							: tokens.surface;
+					var isHunk = false;
+					var accentColor = tokens.textSecondary;
+					var bgTint = tokens.surface;
+					switch line.kind {
+						case SmartLogDiffLineKind.Hunk:
+							isHunk = true;
+							accentColor = tokens.accent;
+							bgTint = SmartLogGraphPainter.tint(tokens.accent, 0.10);
+						case SmartLogDiffLineKind.Added:
+							accentColor = tokens.success;
+							bgTint = SmartLogGraphPainter.tint(tokens.success, 0.13);
+						case SmartLogDiffLineKind.Removed:
+							accentColor = tokens.danger;
+							bgTint = SmartLogGraphPainter.tint(tokens.danger, 0.13);
+						case SmartLogDiffLineKind.Context, SmartLogDiffLineKind.Meta:
+					}
 
 					var lineStyle = new LayoutStyle();
 					lineStyle.width = LayoutAxis.grow(contentWidth);

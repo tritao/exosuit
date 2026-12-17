@@ -17,7 +17,6 @@ import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
-import haxeon.ui.widgets.layout.Spacer;
 import haxeon.ui.widgets.text.MiddleEllipsisText;
 import haxeon.ui.widgets.text.Text;
 import scm.smartlog.SmartLogGraphLayout.SmartLogGraph;
@@ -61,12 +60,24 @@ class MiniSmartLogView implements View {
 
 		var rows:Array<KeyedView> = [];
 
-		var toggleStyle = new LayoutStyle();
-		toggleStyle.height = LayoutAxis.fixed(24.0);
-		toggleStyle.padding = new Insets(2.0, 4.0, 2.0, 4.0);
-		var label = (isCollapsed ? "▸ " : "▾ ") + "SmartLog · " + repoName;
-		var toggle = new Button(label, toggleStyle, function() collapsed.update(!isCollapsed),
-			"mini-sl-toggle", true, ButtonVariant.Navigation);
+		var toggleRowStyle = new LayoutStyle();
+		toggleRowStyle.width = LayoutAxis.grow();
+		toggleRowStyle.height = LayoutAxis.fixed(24.0);
+		toggleRowStyle.clipHorizontal = true;
+		toggleRowStyle.padding = new Insets(2.0, 4.0, 2.0, 4.0);
+		toggleRowStyle.childGap = 4.0;
+		toggleRowStyle.childAlignY = LayoutAlignmentY.Center;
+		var toggleRow = new Row("mini-sl-toggle", [
+			new KeyedView("chev", new Text(isCollapsed ? "▸" : "▾", null, tokens.textSecondary,
+				new TextStyleOverride(null, 11.5, null, TextWrap.None))),
+			new KeyedView("lbl", new MiddleEllipsisText("mini-sl-title", "SmartLog · " + repoName, false,
+				new TextStyleOverride(null, 12.0, null, TextWrap.None, null, null, null, tokens.textPrimary)))
+		], toggleRowStyle);
+		var toggleMod = new RootModifier();
+		toggleMod.on(UiEventKind.PointerDown, function(e) {
+			if (e.button == 0) collapsed.update(!isCollapsed);
+		});
+		var toggle = toggleMod.modify(toggleRow);
 
 		var openStyle = new LayoutStyle();
 		openStyle.height = LayoutAxis.fixed(22.0);
@@ -75,14 +86,14 @@ class MiniSmartLogView implements View {
 		var openBtn = new Button(openLabel, openStyle, onOpenFull, "mini-sl-open", true, ButtonVariant.Secondary);
 
 		var hdrStyle = new LayoutStyle();
-		hdrStyle.width = LayoutAxis.grow();
+		hdrStyle.width = LayoutAxis.stretch();
+		hdrStyle.clipHorizontal = true;
 		hdrStyle.padding = new Insets(4.0, 8.0, 4.0, 8.0);
 		hdrStyle.childGap = 6.0;
 		hdrStyle.childAlignY = LayoutAlignmentY.Center;
 		hdrStyle.background = tokens.surfaceSunken;
 		rows.push(new KeyedView("hdr", new Row("mini-sl-hdr", [
 			new KeyedView("toggle", toggle),
-			new KeyedView("sp", new Spacer("mini-sl-sp")),
 			new KeyedView("open", openBtn)
 		], hdrStyle)));
 
@@ -99,8 +110,9 @@ class MiniSmartLogView implements View {
 				}
 				if (window.start > 0 || window.end < graph.rows.length) {
 					var moreStyle = new LayoutStyle();
-					moreStyle.width = LayoutAxis.grow();
+					moreStyle.width = LayoutAxis.stretch();
 					moreStyle.height = LayoutAxis.fixed(22.0);
+					moreStyle.clipHorizontal = true;
 					moreStyle.padding = new Insets(2.0, 10.0, 2.0, 10.0);
 					rows.push(new KeyedView("more", new Button("Show all " + graph.rows.length + " nodes in SmartLog…",
 						moreStyle, onOpenFull, "mini-sl-more", true, ButtonVariant.Navigation)));
@@ -109,7 +121,8 @@ class MiniSmartLogView implements View {
 		}
 
 		var style = new LayoutStyle();
-		style.width = LayoutAxis.grow();
+		style.width = LayoutAxis.stretch();
+		style.clipHorizontal = true;
 		style.childGap = 0.0;
 		style.padding = new Insets(0.0, 0.0, 4.0, 0.0);
 		return new Column("mini-smartlog", rows, style).build(context);
@@ -141,8 +154,9 @@ class MiniSmartLogView implements View {
 		switch row.kind {
 			case TrunkElision(_):
 				var style = new LayoutStyle();
-				style.width = LayoutAxis.grow();
+				style.width = LayoutAxis.stretch();
 				style.height = LayoutAxis.fixed(20.0);
+				style.clipHorizontal = true;
 				style.childAlignY = LayoutAlignmentY.Center;
 				return new Row("mini-el:" + row.key, [
 					new KeyedView("g", new SmartLogGraphGutter(row, maxColumns, true, false, 20.0)),
@@ -151,15 +165,18 @@ class MiniSmartLogView implements View {
 
 			case WorkingCopy(_, summary):
 				var style = new LayoutStyle();
-				style.width = LayoutAxis.grow();
+				style.width = LayoutAxis.stretch();
 				style.height = LayoutAxis.fixed(SmartLogGraphPainter.COMPACT_ROW_HEIGHT);
+				style.clipHorizontal = true;
 				style.childAlignY = LayoutAlignmentY.Center;
 				style.childGap = 6.0;
+				style.padding = new Insets(0.0, 8.0, 0.0, 0.0);
 				style.background = SmartLogGraphPainter.tint(tokens.warning, 0.08);
 				var wcRow = new Row("mini-wc:" + row.key, [
 					new KeyedView("g", new SmartLogGraphGutter(row, maxColumns, true, false)),
-					new KeyedView("lbl", new Text("Working Copy · " + summary.total() + " changes",
-						null, tokens.warning, TextStyleOverride.text(11.5)))
+					new KeyedView("lbl", new MiddleEllipsisText("mini-wc-lbl:" + row.key,
+						"Working Copy · " + summary.total() + " changes", false,
+						new TextStyleOverride(null, 11.5, null, TextWrap.None, null, null, null, tokens.warning)))
 				], style);
 				var mod = new RootModifier();
 				mod.on(UiEventKind.PointerDown, function(e) {
