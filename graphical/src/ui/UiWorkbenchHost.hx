@@ -774,6 +774,13 @@ class UiWorkbenchHost implements WorkbenchHost {
 				candidate.preview = false; duplicate = index; break;
 			}
 		}
+		var movingMarkdown = UiEditorTabs.markdownPreview(moving);
+		if (movingMarkdown != null) for (index in 0...target.items.length) {
+			var candidate = UiEditorTabs.markdownPreview(target.items[index]);
+			if (candidate != null && candidate.id == movingMarkdown.id) {
+				duplicate = index; break;
+			}
+		}
 		if (duplicate >= 0) { UiEditorTabs.dispose(moving); target.activeIndex = duplicate; }
 		else { target.items.push(moving); target.activeIndex = target.items.length - 1; }
 		target.focusTarget = null;
@@ -1097,6 +1104,11 @@ class UiWorkbenchHost implements WorkbenchHost {
 		return function() return item != null && closeTab(item, pane, force);
 	}
 
+	public function captureCloseTabsToRight(force:Bool):Void->Bool {
+		var item = activeTab(), pane = activePane.id;
+		return function() return item != null && closeTabsToRightOf(item, pane, force);
+	}
+
 	public function captureCloseActivePane(force:Bool):Void->Bool {
 		var pane = activePane.id;
 		return function() return closePane(pane, force);
@@ -1271,6 +1283,74 @@ class UiWorkbenchHost implements WorkbenchHost {
 		return item == null ? [] : documentsLostByClosingTab(item);
 	}
 
+	static function tabsToRightOf(pane:UiEditorPane, item:UiEditorTab):Array<UiEditorTab> {
+		var index = tabIndex(pane.items, item);
+		if (index < 0 || index >= pane.items.length - 1) return [];
+		return pane.items.slice(index + 1);
+	}
+
+	public function canCloseTabsToRightOf(item:UiEditorTab, paneId:String):Bool {
+		var pane = paneById(paneId);
+		return pane != null && tabsToRightOf(pane, item).length > 0;
+	}
+
+	public function canCloseTabsToRight():Bool {
+		var item = activeTab();
+		return item != null && canCloseTabsToRightOf(item, activePane.id);
+	}
+
+	public function documentsLostByClosingTabs(targets:Array<UiEditorTab>):Array<Document> {
+		var result:Array<Document> = [];
+		var closingViews:Array<UiDocumentView> = [];
+		for (target in targets) {
+			var view = UiEditorTabs.document(target);
+			if (view != null && view.diffDocument == null) closingViews.push(view);
+		}
+		for (view in closingViews) {
+			var shared = false;
+			for (other in retainedViews()) if (closingViews.indexOf(other) < 0 && other.document == view.document) shared = true;
+			if (pendingDocument(view.document)) shared = true;
+			if (!shared && !result.contains(view.document)) result.push(view.document);
+		}
+		return result;
+	}
+
+	public function documentsLostByClosingTabsToRightOf(item:UiEditorTab, paneId:String):Array<Document> {
+		var pane = paneById(paneId);
+		return pane == null ? [] : documentsLostByClosingTabs(tabsToRightOf(pane, item));
+	}
+
+	public function documentsLostByClosingTabsToRight():Array<Document> {
+		var item = activeTab();
+		return item == null ? [] : documentsLostByClosingTabsToRightOf(item, activePane.id);
+	}
+
+	public function closeTabsToRightOf(item:UiEditorTab, paneId:String, force:Bool = false):Bool {
+		var pane = paneById(paneId);
+		if (pane == null) return false;
+		var targets = tabsToRightOf(pane, item);
+		if (targets.length == 0) return false;
+		for (target in targets) {
+			var settings = UiEditorTabs.settings(target);
+			if (settings != null && !settings.allowClose && !settings.requestClose()) return false;
+		}
+		if (!force) for (document in documentsLostByClosingTabs(targets)) if (document.dirty) return false;
+		var closedAny = false;
+		var index = targets.length - 1;
+		while (index >= 0) {
+			var target = targets[index--];
+			var agent = UiEditorTabs.agent(target);
+			if (agent != null) agent.panel.cancelPendingPaste();
+			if (closeTab(target, paneId, force)) closedAny = true;
+		}
+		return closedAny;
+	}
+
+	public function closeTabsToRight(force:Bool):Bool {
+		var item = activeTab();
+		return item != null && closeTabsToRightOf(item, activePane.id, force);
+	}
+
 	/**
 		Where `item` is in `items`, or -1: the tab holding the same object, not an equal one. `UiEditorTab` declares no
 		equality, so `indexOf` and `remove` do not take it.
@@ -1282,6 +1362,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 				case SmartLog(value): UiEditorTabs.smartLog(items[index]) == value;
 				case Document(value): UiEditorTabs.document(items[index]) == value;
 				case Image(value): UiEditorTabs.image(items[index]) == value;
+				case MarkdownPreview(value): UiEditorTabs.markdownPreview(items[index]) == value;
 				case UnsupportedFile(value): UiEditorTabs.unsupportedFile(items[index]) == value;
 				case Terminal(value): UiEditorTabs.terminal(items[index]) == value;
 				case Agent(value): UiEditorTabs.agent(items[index]) == value;
@@ -1298,6 +1379,54 @@ class UiWorkbenchHost implements WorkbenchHost {
 	}
 
 	/** Close by identity so confirmation cannot accidentally close a different active tab. */
+	/** Opens or focuses a live Markdown preview tab in the active pane or in a side-by-side split pane. */
+	public function openMarkdownPreview(tab:UiMarkdownPreviewTab, toSide:Bool = false):UiMarkdownPreviewTab {
+		for (pane in panes) for (index in 0...pane.items.length) {
+			var existing = UiEditorTabs.markdownPreview(pane.items[index]);
+			if (existing != null && existing.id == tab.id) {
+				tab.dispose();
+				if (toSide && pane == activePane) {
+					var target = sidePaneForPreview();
+					if (target != null && target != pane) {
+						var moving = pane.items[index];
+						pane.items.splice(index, 1);
+						if (pane.activeIndex >= pane.items.length) pane.activeIndex = pane.items.length - 1;
+						target.items.push(moving);
+						target.activeIndex = target.items.length - 1;
+						activatePane(target);
+						return existing;
+					}
+				}
+				pane.activeIndex = index;
+				activatePane(pane);
+				return existing;
+			}
+		}
+		var targetPane = toSide ? sidePaneForPreview() : activePane;
+		if (targetPane == null) targetPane = activePane;
+		var insertAt = targetPane == activePane && targetPane.activeIndex >= 0 ? targetPane.activeIndex + 1 : targetPane.items.length;
+		targetPane.items.insert(insertAt, UiEditorTab.MarkdownPreview(tab));
+		targetPane.activeIndex = insertAt;
+		activatePane(targetPane);
+		return tab;
+	}
+
+	function sidePaneForPreview():Null<UiEditorPane> {
+		var right = neighboringPane(1, 0);
+		if (right != null) return right;
+		for (pane in panes) if (pane != activePane) return pane;
+		var created = new UiEditorPane("editor-pane-" + nextPaneId++);
+		dockActions.model.register(new DockPanelDescriptor(created.id, "Editor", false, true, null,
+			haxeon.ui.docking.DockNode.DockPanelHeaderMode.Content,
+			new haxeon.ui.docking.DockNode.DockPanelGrouping("editors", false)));
+		if (!dockActions.model.dock(created.id, activePane.id, DockDropZone.Right)) {
+			dockActions.model.unregister(created.id);
+			return null;
+		}
+		panes.push(created);
+		return created;
+	}
+
 	public function closeTab(item:UiEditorTab, paneId:String, force:Bool = false):Bool {
 		var pane = paneById(paneId);
 		if (pane == null) return false;
@@ -1385,6 +1514,8 @@ class UiWorkbenchHost implements WorkbenchHost {
 		for (pane in panes.copy()) for (item in pane.items.copy()) {
 			var view = UiEditorTabs.document(item);
 			if (view != null && view.document == document) closeTab(item, pane.id);
+			var preview = UiEditorTabs.markdownPreview(item);
+			if (preview != null && preview.document == document) closeTab(item, pane.id, true);
 		}
 		return true;
 	}
@@ -2411,7 +2542,7 @@ private class OverlayBuilderView implements NkView {
 		this.factory = factory;
 	}
 
-	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot
+	public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot
 		return factory(context).build(context);
 }
 

@@ -14,7 +14,7 @@ class WorkbenchRowProbe implements View {
 		this.label = label; this.built = built;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var node = label.build(context);
 		built(node);
 		return node;

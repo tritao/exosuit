@@ -63,7 +63,7 @@ class QuickPickView implements View {
 		return StringTools.endsWith(title, ":") ? title.substr(0, title.length - 1) : title;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(new Key("quick-pick"), function() {
 			var width = Math.max(1.0, Math.min(720.0, context.viewportWidth - 24.0));
 			rowHeight = provider.prompt.length == 0 && width < 520 ? 52 : 32;
@@ -172,7 +172,7 @@ private class QuickPickGear implements View {
 	public function new(color:haxeon.ui.Color, configure:Void->Void) {
 		this.color = color; this.configure = configure;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle(); style.width = LayoutAxis.fixed(24); style.height = LayoutAxis.fixed(24);
 		style.childDistribution = haxeon.ui.LayoutStyle.LayoutDistribution.Center;
 		style.childAlignY = LayoutAlignmentY.Center;

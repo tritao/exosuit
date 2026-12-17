@@ -172,7 +172,7 @@ class WorkspaceSearchPanel implements View {
 		return mod.modify(list);
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var search = application.search.workspaceSearch;
 		if (!remoteSearch.active && queryValue != search.query) queryValue = search.query;
 		var remoteActive = remoteSearch.active;

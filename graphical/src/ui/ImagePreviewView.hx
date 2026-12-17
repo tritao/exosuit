@@ -28,7 +28,7 @@ class ImagePreviewView implements View {
 		return new Rect((availableWidth - w) / 2, (availableHeight - h) / 2, w, h);
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var surface = new LayoutStyle();
 		surface.width = LayoutAxis.stretch(); surface.height = LayoutAxis.stretch();
 		surface.clipHorizontal = true; surface.clipVertical = true;

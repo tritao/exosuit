@@ -50,6 +50,7 @@ class ExosuitDiagnostics {
 					case Settings(_): kind = "settings";
 					case SmartLog(_): kind = "smartlog"; title = "SmartLog";
 					case Image(_): kind = "image";
+					case MarkdownPreview(preview): kind = "markdown-preview"; title = preview.displayTitle();
 					case UnsupportedFile(_): kind = "unsupported";
 				}
 				var tab:Dynamic = {kind: kind, title: title};

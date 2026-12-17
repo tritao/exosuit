@@ -1,7 +1,7 @@
 package language;
 
 import build.HashLinkPath;
-import build.HaxeonSdk;
+import build.Sdk;
 import haxe.io.Path;
 import process.OwnedProcess;
 import process.ProcessManager;
@@ -63,7 +63,7 @@ class LanguageServerLauncher {
 		if (FileSystem.exists(HashLinkPath.executable(sdk, "haxeon-aot")) || FileSystem.exists(Path.join([directory, "haxeon-compiler.hl"])))
 			return null;
 		try {
-			if (HaxeonSdk.source(sdk) == null) return null;
+			if (Sdk.source(sdk) == null) return null;
 		} catch (_:Dynamic) return null;
 		return new LanguageServerLauncher(command, executable, sdk);
 	}
@@ -134,7 +134,7 @@ class LanguageServerLauncher {
 		if (!FileSystem.exists(vm)) throw "the SDK has no VM at " + vm;
 		var separator = Sys.systemName() == "Windows" ? ";" : ":", inherited = Sys.getEnv("PATH");
 		var path = [for (directory in HashLinkPath.libraryPath(sdk)) Path.normalize(directory)].join(separator);
-		command = [vm, bytecode, "--stdlib=" + HaxeonSdk.stdlib(sdk)];
+		command = [vm, bytecode, "--stdlib=" + Sdk.stdlib(sdk)];
 		environment = ["PATH" => inherited == null || inherited.length == 0 ? path : path + separator + inherited];
 		done = true;
 	}

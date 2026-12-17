@@ -33,7 +33,7 @@ class ExplorerTreeView implements View {
 		this.runCommand = runCommand;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(new Key("explorer-icons"), function() {
 			if (events != null && Std.isOfType(model, DirectoryTreeModel)) {
 				var localModel:DirectoryTreeModel = cast model;

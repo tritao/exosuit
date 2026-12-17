@@ -977,6 +977,13 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		// The keymap takes platform key codes; UiKey.A (65) matches nothing, so these chords did nothing until now.
 		application.keymap.add(platform.Platform.KEY_D, platform.Platform.MOD_CTRL | platform.Platform.MOD_SHIFT, ["context:previous"]);
 		application.keymap.add(platform.Platform.KEY_A, platform.Platform.MOD_CTRL | platform.Platform.MOD_SHIFT, ["context:switch"]);
+		application.commands.add("markdown:open-preview", function(_) openMarkdownPreview(false),
+			function(_) return canOpenMarkdownPreview(), "Markdown: Open Preview");
+		application.commands.add("markdown:open-preview-to-side", function(_) openMarkdownPreview(true),
+			function(_) return canOpenMarkdownPreview(), "Markdown: Open Preview to the Side");
+		application.commands.add("markdown:open-source", function(_) openActiveMarkdownSource(),
+			function(_) return activeMarkdownPreview() != null, "Markdown: Open Source");
+		application.keymap.add(platform.Platform.KEY_V, platform.Platform.MOD_CTRL | platform.Platform.MOD_SHIFT, ["markdown:open-preview"]);
 		application.commands.add("settings:open", function(_) settingsTab.openSettings());
 		ui.commands.register(new Command("preferences.open", "Settings", settingsTab.openSettings,
 			new Shortcut(UiKey.Comma, UiModifier.Control)));
@@ -2557,7 +2564,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var style = new LayoutStyle(); style.width = LayoutAxis.fixed(TOOLBAR_BUTTON_WIDTH); style.height = LayoutAxis.fixed(TOOLBAR_BUTTON_WIDTH);
 		style.padding = new Insets(6, 6, 6, 6);
 		var button = new Button("", style, function() { ui.commands.executeContext(command, ui.commandContext); requestFrame(); }, "layout-" + region,
-			null, ButtonVariant.Navigation, selected, ["chrome-action"], region == "menu" ? IconName.Grid : null, null,
+			null, ButtonVariant.Navigation, selected, [ExosuitPalette.ChromeActionClass], region == "menu" ? IconName.Grid : null, null,
 			region == "menu" ? null : new LayoutControlIcon(region, theme.tokens.textSecondary), null, null, null, null, label);
 		var shortcut = layoutShortcut(command);
 		return new TabTooltip("layout-tooltip-" + region, button, new Text(label + (shortcut.length == 0 ? "" : " (" + shortcut + ")")),
@@ -2702,10 +2709,95 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		if (custom) { style.width = LayoutAxis.fixed(TOOLBAR_BUTTON_WIDTH); style.height = LayoutAxis.fixed(28); style.padding = new Insets(8, 0, 8, 0); }
 		var button = new Button(custom ? "" : label, style, action, "toolbar-" + label,
 			label == "Terminal" ? terminalTabs.canShowTerminal() : null, custom ? ButtonVariant.Navigation : ButtonVariant.Secondary,
-			null, custom ? ["chrome-action"] : null, icon, null, null, null, null, null, null, label);
+			null, custom ? [ExosuitPalette.ChromeActionClass] : null, icon, null, null, null, null, null, null, label);
 		return custom || label == "Terminal" ? new TabTooltip("toolbar-tooltip:" + label, button,
 			new Text(label == "Terminal" && !terminalTabs.canShowTerminal() ? terminalTabs.terminalCreationFailure() : label),
 			function() return new Rect(0, 0, viewportWidth, viewportHeight), application.settings.current.tabTooltipDelay) : button;
+	}
+
+	function activeMarkdownPreview():Null<UiMarkdownPreviewTab> {
+		var tab = host.activeTab();
+		return tab == null ? null : UiEditorTabs.markdownPreview(tab);
+	}
+
+	function canOpenMarkdownPreview():Bool {
+		var tab = host.activeTab();
+		if (tab == null) return false;
+		var view = UiEditorTabs.document(tab);
+		if (view != null && view.diffDocument == null)
+			return UiMarkdownPreviewTab.isMarkdownDocument(view.document) || !view.document.hasBackingPath();
+		var wsFile = UiEditorTabs.workspaceFile(tab);
+		if (wsFile != null) return UiMarkdownPreviewTab.isMarkdownPath(wsFile.path);
+		return false;
+	}
+
+	function openMarkdownPreview(toSide:Bool):Void {
+		var tab = host.activeTab();
+		if (tab == null) return;
+		var view = UiEditorTabs.document(tab);
+		if (view != null && view.diffDocument == null) {
+			var preview = new UiMarkdownPreviewTab(view.document, null, function() scheduleFrame());
+			host.openMarkdownPreview(preview, toSide);
+			requestFrame();
+			return;
+		}
+		var wsFile = UiEditorTabs.workspaceFile(tab);
+		if (wsFile != null && UiMarkdownPreviewTab.isMarkdownPath(wsFile.path)) {
+			var preview = new UiMarkdownPreviewTab(null, wsFile, function() scheduleFrame());
+			host.openMarkdownPreview(preview, toSide);
+			requestFrame();
+		}
+	}
+
+	function openActiveMarkdownSource():Void {
+		var preview = activeMarkdownPreview();
+		if (preview != null) openMarkdownSource(preview);
+	}
+
+	function openMarkdownSource(preview:UiMarkdownPreviewTab):Void {
+		if (preview.document != null) {
+			if (!host.revealDocument(preview.document)) host.openDocument(preview.document);
+			requestFrame();
+		} else if (preview.workspaceFile != null) {
+			var wsFile = preview.workspaceFile;
+			for (pane in host.panes) for (index in 0...pane.items.length) {
+				if (UiEditorTabs.workspaceFile(pane.items[index]) == wsFile) {
+					host.activateEditorTab(UiEditorTabs.key(pane.items[index]), pane.id);
+					requestFrame();
+					return;
+				}
+			}
+		}
+	}
+
+	function resolveMarkdownPath(preview:UiMarkdownPreviewTab, target:String):Null<String> {
+		var parsed = workspace.client.SessionLinkTarget.parse(target);
+		if (parsed == null) return null;
+		var basePath = preview.sourcePath();
+		var fallbackRoot = application.workspace.activeProject != null ? application.workspace.activeProject.root
+			: (application.workspace.projects.length > 0 ? application.workspace.projects[0].root : null);
+		var baseDir = basePath != null ? haxe.io.Path.directory(basePath) : fallbackRoot;
+		if (baseDir == null || baseDir.length == 0) return parsed.path;
+		var candidate = haxe.io.Path.isAbsolute(parsed.path) ? parsed.path : haxe.io.Path.normalize(haxe.io.Path.join([baseDir, parsed.path]));
+		return candidate;
+	}
+
+	function resolveMarkdownImage(preview:UiMarkdownPreviewTab, target:String):Null<String> {
+		var path = resolveMarkdownPath(preview, target);
+		return path != null && sys.FileSystem.exists(path) && !sys.FileSystem.isDirectory(path) ? path : null;
+	}
+
+	function openMarkdownLink(preview:UiMarkdownPreviewTab, destination:String):Void {
+		if (workspace.client.SessionLinkTarget.external(destination)) {
+			nativekit.ffi.NativeKit.nk_shell_open_url(destination);
+			return;
+		}
+		var parsed = workspace.client.SessionLinkTarget.parse(destination);
+		if (parsed == null) return;
+		var path = resolveMarkdownPath(preview, destination);
+		if (path != null && sys.FileSystem.exists(path) && !sys.FileSystem.isDirectory(path)) {
+			openArgument(path, parsed.line, parsed.column);
+		}
 	}
 
 	function showNotifications(?entry:feedback.Notification):Void {
@@ -2745,8 +2837,10 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var label = active == null ? (terminal == null ? "No document open" : terminal.title) :
 			(active.title + (active.dirty && !diff ? " *" : "") + " - " + active.encodingLabel());
 		var image = tab == null ? null : UiEditorTabs.image(tab);
+		var markdownPreview = tab == null ? null : UiEditorTabs.markdownPreview(tab);
 		var unsupported = tab == null ? null : UiEditorTabs.unsupportedFile(tab);
 		if (image != null) label = image.title;
+		else if (markdownPreview != null) label = markdownPreview.displayTitle() + (markdownPreview.isDirty() ? " *" : "");
 		else if (unsupported != null) label = unsupported.title;
 		var center = host.getNotifications();
 		var notification = center.current();
@@ -2759,10 +2853,11 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var indentSettings = active == null ? null : application.configuration.settingsFor(active);
 		var indentation = indentSettings == null ? "" : (indentSettings.insertSpaces ? "Spaces: " : "Tabs: ") + indentSettings.indentSize;
 		var indentationDetails = active == null || indentSettings == null ? "" : indentation + " · Tab width: " + indentSettings.tabWidth + " · " + active.indentation.source;
-		var cursor = active == null || activeView == null || image != null || unsupported != null ? null
+		var cursor = active == null || activeView == null || image != null || markdownPreview != null || unsupported != null ? null
 			: StatusBarCursor.label(active.buffer, activeView.selection);
 		var trailing = languageStatus.length > 0 ? languageStatus : '${host.activePane.items.length} open';
 		if (image != null) trailing = "Whole Image · " + image.image.width + " × " + image.image.height + " px · " + FileSizeLabel.format(image.sizeBytes);
+		else if (markdownPreview != null) trailing = "Markdown Preview · " + markdownPreview.lineCount() + " lines";
 		else if (unsupported != null) trailing = (unsupported.file.binary ? "Binary file" : "Unsupported encoding") + " · " + FileSizeLabel.format(unsupported.file.sizeBytes);
 		var revision = (active == null ? "" : Std.string(active.id)) + ":" + (activeView != null ? "1" : "0") + ":" + cursor + ":" + indentationDetails + ":" + remoteDetails + ":" + label + ":" + trailing + ":" +
 			host.getPluginStatusItems().revision + ":" + (notification == null ? 0 : notification.id) + ":" + center.revision + ":" + notificationsVisible + ":" + application.settings.current.tabTooltipDelay;
@@ -2891,6 +2986,26 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 					onClose: function() host.closeTab(item, paneId, true));
 				filenames.set(imageKey, image.path);
 				items.push(imageTab);
+				continue;
+			}
+			var markdownPreview = UiEditorTabs.markdownPreview(item);
+			if (markdownPreview != null) {
+				var previewKey = UiEditorTabs.key(item);
+				var previewPath = markdownPreview.sourcePath();
+				var previewView = new MarkdownPreviewView(markdownPreview, editorPalette, application.syntaxes,
+					function() host.activateEditorTab(previewKey, paneId),
+					function(bounds, id) host.editorResolved(paneId, bounds, id),
+					function() openMarkdownSource(markdownPreview),
+					function(dest) openMarkdownLink(markdownPreview, dest),
+					function(target) resolveMarkdownImage(markdownPreview, target),
+					function() requestFrame());
+				var previewTab = new TabItem(previewKey,
+					markdownPreview.displayTitle() + (markdownPreview.isDirty() ? " *" : ""),
+					previewView, true,
+					onClose: function() host.closeTab(item, paneId, true));
+				filenames.set(previewKey, previewPath != null ? previewPath : "preview.md");
+				tooltips.set(previewKey, previewPath != null ? "Markdown Preview — " + previewPath : markdownPreview.displayTitle());
+				items.push(previewTab);
 				continue;
 			}
    var agent=UiEditorTabs.agent(item);
@@ -3031,7 +3146,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 					var terminal = UiEditorTabs.terminal(item);
 					if (terminal == null || key != UiEditorTabs.key(item)) continue;
 					host.activateEditorTab(key, paneId);
-					terminalTabs.showTerminalContextMenu(terminal, event);
+					terminalTabs.showTerminalContextMenu(terminal, event, item, paneId);
 					return;
 				}
 				for (item in editorPane.items) {
@@ -3045,11 +3160,29 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 					var document = view.document;
 					if (key != "doc:" + document.id) continue;
 					host.activateTab(document, paneId);
+					var entries:Array<CommandMenuEntry> = [];
+					if (UiMarkdownPreviewTab.isMarkdownDocument(document)) {
+						entries.push(new CommandMenuEntry("markdown:open-preview", "Open Preview"));
+						entries.push(new CommandMenuEntry("markdown:open-preview-to-side", "Open Preview to the Side"));
+					}
+					entries.push(new CommandMenuEntry("doc:save", "Save"));
+					entries.push(new CommandMenuEntry("doc:save-as", "Save As…"));
+					entries.push(new CommandMenuEntry("root:close", "Close Tab"));
+					entries.push(new CommandMenuEntry("root:close-to-right", "Close All to the Right"));
+					showContextMenu(entries, event, function() return host.activeView() == view);
+					return;
+				}
+				for (item in editorPane.items) {
+					if (key != UiEditorTabs.key(item)) continue;
+					host.activateEditorTab(key, paneId);
+					var targetKey = key;
 					showContextMenu([
-						new CommandMenuEntry("doc:save", "Save"),
-						new CommandMenuEntry("doc:save-as", "Save As…"),
-						new CommandMenuEntry("root:close", "Close Tab")
-					], event, function() return host.activeView() == view);
+						new CommandMenuEntry("root:close", "Close Tab"),
+						new CommandMenuEntry("root:close-to-right", "Close All to the Right")
+					], event, function() {
+						var active = host.activeTab();
+						return active != null && UiEditorTabs.key(active) == targetKey;
+					});
 					return;
 				}
 			});
@@ -3527,7 +3660,7 @@ private class ExosuitRoot implements View {
 	public function inputsEqual(previous:View):Bool
 		return previous is ExosuitRoot && (cast previous:ExosuitRoot).make == make;
 
-	public function body(context:haxeon.ui.core.BuildContext):ViewRoot
+	public function build(context:haxeon.ui.core.BuildContext):ViewRoot
 		return make().build(context);
 }
 
@@ -3554,7 +3687,7 @@ private class SidebarHoverRebuild implements View {
 		this.rebuild = rebuild;
 	}
 
-	public function body(context:haxeon.ui.core.BuildContext):ViewRoot {
+	public function build(context:haxeon.ui.core.BuildContext):ViewRoot {
 		var pointer = context.state(context.id("sidebar-header-pointer"), new SidebarPointerState()).value;
 		var visible = function() return sidebar.activeId == "workbench" || pointer.hovered || pointer.focused;
 		var shown = visible();
@@ -3591,7 +3724,7 @@ private class SidebarHeaderActions implements View {
 		this.shown = shown;
 	}
 
-	public function body(context:haxeon.ui.core.BuildContext):ViewRoot {
+	public function build(context:haxeon.ui.core.BuildContext):ViewRoot {
 		var modifier = new haxeon.ui.core.RootModifier();
 		modifier.visible = shown;
 		return context.build(content, modifier);

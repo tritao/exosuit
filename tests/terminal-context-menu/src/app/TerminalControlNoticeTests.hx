@@ -165,6 +165,6 @@ private class StubTerminal implements ui.TerminalPanel {
  public function workspaceName():Null<String> return null;
  public function columns():Int return 80;
  public function rows():Int return 24;
- public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot
+ public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot
   return new haxeon.ui.widgets.text.Text("stub terminal").build(context);
 }

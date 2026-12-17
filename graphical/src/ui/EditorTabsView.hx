@@ -58,7 +58,7 @@ class EditorTabsView implements View {
 		this.decorationRevision = decorationRevision;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(new Key("editor-tab-icons"), function() {
 			var visibleTooltip = context.resourceState(context.id("tab-tooltip-visible"),
 				function():Null<String> return null, function(_) {});
@@ -74,7 +74,9 @@ class EditorTabsView implements View {
 			var labelViewport = context.state(context.id("tab-label-viewport-width"), -1.0);
 			var labelViewportWidth = labelViewport.value;
 			var memo = context.state(context.id("tab-labels"), new Map<String, String>()).value;
-			var typography = context.resolveTextRole(TextRole.Button, new TextStyleOverride(null, context.theme.tokens.tabHeaderFontSize, null, TextWrap.None));
+			var computed = context.resolveStyle(Text.roleTarget(TextRole.Button), null);
+			var tabOverride = new TextStyleOverride(null, context.theme.tokens.tabHeaderFontSize, null, TextWrap.None);
+			var typography = {textStyle: tabOverride.applyText(computed.textStyle()), paragraphStyle: tabOverride.applyParagraph(computed.paragraphStyle())};
 			var widths = context.state(context.id("tab-natural-widths"), new Map<String, Float>()).value;
 			var naturalWidths:Array<Float> = [];
 			var chrome = Math.max(0, tabs.items.length - 1) * 4.0;
@@ -210,7 +212,7 @@ private class TabRailState {
 /** The box a tab's tooltip hangs from: the header's whole area, drawn over it and never hit. */
 private class TabTooltipAnchor implements View {
 	public function new() {}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow();
 		style.height = LayoutAxis.grow();

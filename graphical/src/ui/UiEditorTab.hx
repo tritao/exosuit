@@ -6,6 +6,7 @@ enum UiEditorTab {
 	SmartLog(smartLog:UiSmartLogTab);
 	Document(view:UiDocumentView);
 	Image(image:UiImageTab);
+	MarkdownPreview(preview:UiMarkdownPreviewTab);
 	UnsupportedFile(file:UiUnsupportedFileTab);
 	Terminal(terminal:UiTerminalTab);
  Agent(agent:UiAgentTab);

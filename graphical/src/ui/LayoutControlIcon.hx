@@ -15,7 +15,7 @@ class LayoutControlIcon implements View {
 	final region:String;
 	final color:Color;
 	public function new(region:String, color:Color) { this.region = region; this.color = color; }
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle(); style.width = LayoutAxis.fixed(18); style.height = LayoutAxis.fixed(18);
 		var node = new RenderNode(context.id("layout-icon-" + region), LayoutVisualKind.Custom, style);
 		node.hitTestSelf = false;

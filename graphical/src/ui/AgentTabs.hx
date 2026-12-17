@@ -257,7 +257,13 @@ class AgentTabs {
    new haxeon.ui.widgets.overlays.Menu.MenuItem("agent-copy-guid", "Copy Session Guid",
     function() { if (guid != null) app.workbenchActions.copySessionGuid(guid); }, guid != null),
    new haxeon.ui.widgets.overlays.Menu.MenuItem("agent-close", "Close Tab",
-    function() { agent.panel.cancelPendingPaste(); app.host.closeTab(item, paneId, true); app.requestFrame(); }, true, null, true)
+    function() { agent.panel.cancelPendingPaste(); app.host.closeTab(item, paneId, true); app.requestFrame(); }, true, null, true),
+   new haxeon.ui.widgets.overlays.Menu.MenuItem("agent-close-to-right", "Close All to the Right",
+    function() {
+     app.application.files.requestCloseTab(
+      app.host.documentsLostByClosingTabsToRightOf(item, paneId),
+      function() return app.host.closeTabsToRightOf(item, paneId, true));
+    }, app.host.canCloseTabsToRightOf(item, paneId))
   ];
   app.workbenchActions.showWorkbenchMenu(items, event, function() return app.host.allAgentTabs().indexOf(agent) >= 0);
  }

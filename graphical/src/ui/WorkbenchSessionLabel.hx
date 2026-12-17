@@ -41,7 +41,7 @@ class WorkbenchSessionLabel implements View {
 		this.rollup = rollup;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.stretch();
 		style.height = LayoutAxis.fixed(ROW_HEIGHT);
@@ -103,7 +103,7 @@ private class MutedSessionText implements View {
 	public function new(key:String, value:String, shrink:Bool, size:Float) {
 		this.key = key; this.value = value; this.shrink = shrink; this.size = size;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var node = new MiddleEllipsisText(key, value, shrink, TextStyleOverride.text(size)).makeNode(context);
 		node.layout.textColor = context.theme.tokens.textSecondary;
 		return node;
@@ -116,7 +116,7 @@ private class RollupBadge implements View {
 	public function new(value:String, color:haxeon.ui.Color) {
 		this.value = value; this.color = color;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var node = new Text(value, null, null, TextStyleOverride.text(ExosuitPalette.WORKBENCH_TEXT_SIZE - 1)).makeNode(context);
 		node.layout.textColor = color;
 		return node;

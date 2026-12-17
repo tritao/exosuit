@@ -1915,7 +1915,7 @@ class TerminalPane implements AgentTerminalPanel {
 		The pane's frame, its control strip and touch keys, and its input handlers: built by the enclosing build. The rows
 		are a scope inside it (see `rowsScope`); everything else changes through `requestFrame()`.
 	**/
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		// Resize before creating row painters; painting must not invalidate this frame.
 		resizeToViewport(resolvedWidth, resolvedHeight);
 		var fill = new LayoutStyle();
@@ -2282,7 +2282,7 @@ class TerminalPane implements AgentTerminalPanel {
 				selectionPointer = -1;
 				if (!selectionMoved) clearSelection();
 				else if (event.kind != UiEventKind.PointerCancel && (copyOnSelect || selectionCopiesOnRelease)) {
-					copySelection(context.clipboard);
+					if (copySelection(context.clipboard)) reportCopyNotice("Copied to clipboard");
 				}
 				selectionCopiesOnRelease = false;
 				event.releasePointer();
@@ -2302,6 +2302,12 @@ class TerminalPane implements AgentTerminalPanel {
 			if (event.target != node.id) return;
 			if (event.text != null && event.text.length > 0) {
 				if (!canSendInput()) { event.preventDefault(); return; }
+				// Windows emits WM_CHAR for control chords like Ctrl+Backspace (0x7f) and Shift+Enter (0x0d);
+				// KeyDown already encoded those keys, so ignore single C0/DEL control bytes here.
+				if (event.text.length == 1) {
+					var code = event.text.charCodeAt(0);
+					if (code < 32 || code == 127) { event.preventDefault(); return; }
+				}
 				suppressedCommit = null;
 				prepareInput();
 				sendTyped(event.text);
@@ -2358,7 +2364,7 @@ class TerminalPane implements AgentTerminalPanel {
 			if (event.key == UiKey.C &&
 				(event.modifiers & (UiModifier.Control | UiModifier.Shift)) ==
 				(UiModifier.Control | UiModifier.Shift)) {
-				copySelection(context.clipboard);
+				if (copySelection(context.clipboard)) reportCopyNotice("Copied to clipboard");
 				event.preventDefault();
 				return;
 			}
@@ -2368,11 +2374,12 @@ class TerminalPane implements AgentTerminalPanel {
 			// (a subsequent Ctrl+C with no selection sends ^C as usual).
 			if (event.key == UiKey.C && chord == UiModifier.Control) {
 				if (!canSendInput() || session.status != "running") {
-					copySelection(context.clipboard);
+					if (copySelection(context.clipboard)) reportCopyNotice("Copied to clipboard");
 					event.preventDefault();
 					return;
 				}
 				if (hasSelection && copySelection(context.clipboard)) {
+					reportCopyNotice("Copied to clipboard");
 					clearSelection();
 					event.preventDefault();
 					return;
@@ -2526,12 +2533,30 @@ class TerminalPane implements AgentTerminalPanel {
 	public var onNotice:Null<String->Void> = null;
 	/** Pending non-fatal input notice when `onNotice` is not set, drained by the host on poll. */
 	var inputNotice:Null<String> = null;
+	/** Optional immediate callback for informational copy notices (e.g. auto-copy on selection). */
+	public var onCopyNotice:Null<String->Void> = null;
+	/** Pending informational copy notice when `onCopyNotice` is not set, drained by the host on poll. */
+	var copyNotice:Null<String> = null;
 
 	/** Returns and clears any pending non-fatal input notice (such as an oversized paste refusal). */
 	public function takeInputNotice():Null<String> {
 		var notice = inputNotice;
 		inputNotice = null;
 		return notice;
+	}
+
+	/** Returns and clears any pending informational copy notice (such as auto-copy on selection). */
+	public function takeCopyNotice():Null<String> {
+		var notice = copyNotice;
+		copyNotice = null;
+		return notice;
+	}
+
+	function reportCopyNotice(message:String):Void {
+		var notify = onCopyNotice;
+		if (notify != null) notify(message);
+		else copyNotice = message;
+		requestFrame();
 	}
 
 	function recordInputError(error:Dynamic):Void {
@@ -2629,6 +2654,66 @@ class TerminalPane implements AgentTerminalPanel {
 		return "\x1b[" + number + (parameter > 1 ? ";" + parameter : "") + "~";
 	}
 
+	/**
+		Win32 input-mode key record (`DECSET 9001`, `ESC [ Vk ; Sc ; Uc ; Kd ; Cs ; Rc _`) matching Windows Terminal, or
+		null when legacy / Kitty encoding should be used. Used when ConPTY requests Win32 key events so console apps
+		reading `ReadConsoleInputW` (like `agy` / Bubbletea / PowerShell) receive exact Shift+Enter, Ctrl+Backspace,
+		Ctrl+Arrow, and Escape events while VT apps still receive standard sequences via ConPTY.
+	**/
+	static function encodeWin32Key(key:UiKey, modifiers:UiModifier):Null<String> {
+		var chord = modifiers & (UiModifier.Control | UiModifier.Shift | UiModifier.Alt | UiModifier.Super);
+		if (chord.contains(UiModifier.Super)) return null;
+		var cs = (chord.contains(UiModifier.Shift) ? 16 : 0)
+			| (chord.contains(UiModifier.Alt) ? 2 : 0)
+			| (chord.contains(UiModifier.Control) ? 8 : 0);
+		inline function record(vk:Int, sc:Int, uc:Int, state:Int):String
+			return '\x1b[$vk;$sc;$uc;1;$state;1_\x1b[$vk;$sc;$uc;0;$state;1_';
+		if (key == UiKey.Escape && cs == 0)
+			return record(27, 1, 27, 0);
+		if (key == UiKey.Enter && cs != 0)
+			return record(13, 28, 13, cs);
+		if (key == UiKey.Backspace && cs != 0) {
+			// Windows translates Ctrl+Backspace to DEL (0x7f) and Alt/Shift+Backspace to BS (0x08).
+			var uc = chord.contains(UiModifier.Control) ? 127 : 8;
+			return record(8, 14, uc, cs);
+		}
+		if (cs != 0) {
+			// ENHANCED_KEY (0x0100 = 256) matches Windows Terminal for extended navigation/editing keys.
+			var enhanced = cs | 256;
+			return switch key {
+				case UiKey.Left: record(37, 75, 0, enhanced);
+				case UiKey.Up: record(38, 72, 0, enhanced);
+				case UiKey.Right: record(39, 77, 0, enhanced);
+				case UiKey.Down: record(40, 80, 0, enhanced);
+				case UiKey.Home: record(36, 71, 0, enhanced);
+				case UiKey.End: record(35, 79, 0, enhanced);
+				case UiKey.Delete: record(46, 83, 0, enhanced);
+				case UiKey.Insert: record(45, 82, 0, enhanced);
+				case UiKey.PageUp: record(33, 73, 0, enhanced);
+				case UiKey.PageDown: record(34, 81, 0, enhanced);
+				default: null;
+			};
+		}
+		return null;
+	}
+
+	/** Modified Enter / Backspace fallback when DECSET 9001 is inactive (POSIX / non-ConPTY terminals). */
+	static function encodeModifiedControlKey(key:UiKey, modifiers:UiModifier):Null<String> {
+		var chord = modifiers & (UiModifier.Control | UiModifier.Shift | UiModifier.Alt | UiModifier.Super);
+		if (chord.isEmpty() || chord.contains(UiModifier.Super)) return null;
+		if (key == UiKey.Enter) {
+			if (chord == UiModifier.Alt) return "\x1b\r";
+			var parameter = 1 + (chord.contains(UiModifier.Shift) ? 1 : 0) + (chord.contains(UiModifier.Alt) ? 2 : 0)
+				+ (chord.contains(UiModifier.Control) ? 4 : 0);
+			return "\x1b[13;" + parameter + "u";
+		}
+		if (key == UiKey.Backspace) {
+			if (chord == UiModifier.Control) return "\x08";
+			if (chord == UiModifier.Alt) return "\x1b\x7f";
+		}
+		return null;
+	}
+
 	/** A to Z, which NativeKit numbers as their capital letters. */
 	static inline function isLetter(key:UiKey):Bool
 		return key.rawValue >= UiKey.A.rawValue && key.rawValue <= UiKey.Z.rawValue;
@@ -2636,27 +2721,23 @@ class TerminalPane implements AgentTerminalPanel {
 	function handleKey(event:UiEvent, clearSuppressed:Bool = true):Void {
 		if (clearSuppressed) suppressedCommit = null;
 		if (!canSendInput()) { event.preventDefault(); return; }
-		// Ctrl+Backspace deletes a word. Plain Backspace is DEL (0x7f), so it must differ: as Windows Terminal does, a
-		// Win32 key record with Ctrl held while ConPTY asked for those (DECSET 9001), else BS (0x08), as xterm sends it.
-		if (event.key == UiKey.Backspace
-				&& (event.modifiers & (UiModifier.Control | UiModifier.Shift | UiModifier.Alt | UiModifier.Super)) == UiModifier.Control) {
-			prepareInput();
-			// ESC [ Vk ; Sc ; Uc ; Kd ; Cs ; Rc _ : VK_BACK, scan code 14, char 0x7f, down then up, LEFT_CTRL_PRESSED.
-			writeInput(Bytes.ofString(session.emulator.win32InputMode() ? "\x1b[8;14;127;1;8;1_\x1b[8;14;127;0;8;1_" : "\x08"));
-			event.preventDefault();
-			return;
-		}
-		// Escape under DECSET 9001 goes as a Win32 key record, as Windows Terminal sends it. A bare ESC byte can be
-		// held as the start of a sequence, and a kitty CSI 27 u (when the program asked for disambiguated keys) is
-		// not input ConPTY parses; either way the program, e.g. a Claude Code dialog, never saw Escape. Num Lock and
-		// Caps Lock arrive as modifiers too, so only Ctrl, Shift, Alt and Super make it a different key.
-		if (event.key == UiKey.Escape && (event.modifiers & (UiModifier.Control | UiModifier.Shift | UiModifier.Alt | UiModifier.Super)).isEmpty()
-				&& session.emulator.win32InputMode()) {
-			prepareInput();
-			// VK_ESCAPE, scan code 1, char 0x1b, down then up, no modifiers.
-			writeInput(Bytes.ofString("\x1b[27;1;27;1;0;1_\x1b[27;1;27;0;0;1_"));
-			event.preventDefault();
-			return;
+		if (session.emulator.win32InputMode()) {
+			var win32 = encodeWin32Key(event.key, event.modifiers);
+			if (win32 != null) {
+				prepareInput();
+				writeInput(Bytes.ofString(win32));
+				event.preventDefault();
+				return;
+			}
+		} else {
+			// Ctrl+Backspace deletes a word; Shift+Enter inserts a newline in prompts (CSI 13;2u).
+			var modified = encodeModifiedControlKey(event.key, event.modifiers);
+			if (modified != null) {
+				prepareInput();
+				writeInput(Bytes.ofString(modified));
+				event.preventDefault();
+				return;
+			}
 		}
 		if ((event.key == UiKey.V || event.key == UiKey.C) &&
 			(event.modifiers & (UiModifier.Control | UiModifier.Shift)) ==
@@ -2801,6 +2882,7 @@ class TerminalPane implements AgentTerminalPanel {
 		pasteContext = null;
 		inputFailure = null;
 		inputNotice = null;
+		copyNotice = null;
 		for (row in renderedRows) row.layout.dispose();
 		renderedRows.truncate(0);
 		if (bottomPeekRow != null) {
@@ -2830,7 +2912,7 @@ private class TerminalRowsBody implements View {
 	public function new(pane:TerminalPane)
 		this.pane = pane;
 
-	public function body(context:BuildContext):ViewRoot
+	public function build(context:BuildContext):ViewRoot
 		return pane.buildRows(context);
 }
 
@@ -2842,7 +2924,7 @@ private class TerminalTouchKeysBody implements View {
 	public function new(pane:TerminalPane)
 		this.pane = pane;
 
-	public function body(context:BuildContext):ViewRoot
+	public function build(context:BuildContext):ViewRoot
 		return pane.buildTouchKeys(context);
 }
 
@@ -3073,7 +3155,7 @@ private class TerminalGridView implements View {
 		this.skipBottom = skipBottom;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(new haxeon.ui.core.Key("terminal-grid"), () -> {
 			var style = new LayoutStyle();
 			style.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
@@ -3116,7 +3198,7 @@ private class TerminalBandView implements View {
 		this.cacheKey = cacheKey;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(new haxeon.ui.core.Key("terminal-band"), () -> {
 			var style = new LayoutStyle();
 			style.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
@@ -3147,7 +3229,7 @@ private class TerminalScrollbarView implements View {
 	public function new(pane:TerminalPane)
 		this.pane = pane;
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(new haxeon.ui.core.Key("terminal-scrollbar"), () -> {
 			var style = new LayoutStyle();
 			style.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
@@ -3278,7 +3360,7 @@ private class NonFocusableView implements View {
 
 	public function new(content:View) this.content = content;
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var modifier = new haxeon.ui.core.RootModifier();
 		modifier.focusable = false;
 		return context.build(content, modifier);

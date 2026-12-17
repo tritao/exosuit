@@ -63,6 +63,11 @@ class FileController {
 	public function requestCloseActiveTab():Bool
 		return requestCloseTab(root.documentsLostByClosingActiveTab(), root.captureCloseActiveTab(true));
 
+	public function requestCloseTabsToRight():Bool {
+		if (!root.canCloseTabsToRight()) return false;
+		return beginClose(root.documentsLostByClosingTabsToRight(), root.captureCloseTabsToRight(true));
+	}
+
 	/** Confirm losses before closing a stable tab target supplied by a UI host. */
 	public function requestCloseTab(documentsLost:Array<Document>, close:Void->Bool):Bool
 		return beginClose(documentsLost, close);
@@ -213,6 +218,8 @@ class FileController {
 		});
 		commands.add("doc:save-as", context -> openSaveAs(context.requireDocument()), context -> activeDocument() != null);
 		commands.add("root:close", context -> requestCloseActiveTab(), context -> root.canCloseActiveTab());
+		commands.add("root:close-to-right", context -> requestCloseTabsToRight(),
+			context -> root.canCloseTabsToRight(), "Close All to the Right");
 		commands.add("root:close-pane", context -> requestCloseActivePane());
 		commands.add("folder:new", context -> openCreateFolder());
 		commands.add("file:rename", context -> openRenameFile(), context -> selectedFileOperationPath() != null);

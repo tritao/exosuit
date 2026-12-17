@@ -48,7 +48,7 @@ class RemoteMachinesPanel implements View {
 		requestFrame();
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var tokens = context.theme.tokens;
 		var rows:Array<KeyedView> = [new KeyedView("heading", new Text(remote.machines.length == 0 ? "Remote machines" : "Remote machines (" + remote.machines.length + ")"))];
 		for (machine in remote.machines) machineRows(rows, machine, context);

@@ -51,10 +51,11 @@ class CodexMarkdownView implements View {
   final previewArtifact:Null<(String, String)->Void>;
   final loadImage:Null<(String, (Null<haxe.io.Bytes>, Null<String>)->Void)->Void>;
   final touch:Bool;
+  final documentMode:Bool;
 
   public function new(value:String, palette:style.Theme, syntaxes:SyntaxRegistry, ?openLink:String->Void,
       ?resolveImage:String->Null<String>, ?frame:Void->Void, ?previewArtifact:(String, String)->Void,
-      ?loadImage:(String, (Null<haxe.io.Bytes>, Null<String>)->Void)->Void, touch:Bool = false) {
+      ?loadImage:(String, (Null<haxe.io.Bytes>, Null<String>)->Void)->Void, touch:Bool = false, documentMode:Bool = false) {
     this.value = value;
     this.palette = palette;
     this.syntaxes = syntaxes;
@@ -63,6 +64,7 @@ class CodexMarkdownView implements View {
     this.previewArtifact = previewArtifact;
     this.loadImage = loadImage;
     this.touch = touch;
+    this.documentMode = documentMode;
     this.openLink = openLink == null ? function(destination) {
       if (workspace.client.SessionLinkTarget.external(destination) && NativeKit.nk_shell_open_url(destination) != Result.Ok)
         throw "Unable to open link: " + NativeKit.nk_last_error();
@@ -88,7 +90,7 @@ class CodexMarkdownView implements View {
     return true;
   }
 
-  public function body(context:BuildContext):ViewRoot {
+  public function build(context:BuildContext):ViewRoot {
     var faces = context.resourceState(context.id("markdown-emphasis-faces"), MarkdownEmphasis.acquire, function(value) value.dispose()).value;
     var emphasisRuns = 0;
     function emphasisFace(value:String, bold:Bool, italic:Bool):Null<haxeon.ui.FontCollection> {
@@ -105,6 +107,19 @@ class CodexMarkdownView implements View {
     if (parsedValue != value) { parsedBlocks = CodexMarkdown.parse(value); parsedValue = value; }
     for (block in parsedBlocks) {
       var key = "block-" + index++;
+      if (block.kind == "rule") {
+        var ruleWrap = new LayoutStyle();
+        ruleWrap.width = LayoutAxis.grow();
+        ruleWrap.padding = new Insets(0, 6, 0, 6);
+        var line = new LayoutStyle();
+        line.width = LayoutAxis.grow();
+        line.height = LayoutAxis.fixed(1.0);
+        line.background = WorkbenchBoundary.color(context);
+        rows.push(new KeyedView(key, new Column(key + "-rule-wrap", [
+          new KeyedView("line", new Column(key + "-rule", [], line))
+        ], ruleWrap)));
+        continue;
+      }
       if (block.kind == "code" && (block.language == "diff" || block.language == "patch")) {
         var diff = diffs.get(key);
         if (diff == null) { diff = new SessionDiffView(block.text, openLink, null, block.source, isTouch); diffs.set(key, diff); }
@@ -113,7 +128,7 @@ class CodexMarkdownView implements View {
       } else if (block.kind == "image") {
         rows.push(new KeyedView(key, new SessionImageView(key, block.text, block.language, resolveImage, openLink, frame, loadImage)));
       } else if (block.kind == "code") {
-        var artifact = workspace.client.SessionArtifact.label(block.language, block.text, block.closed == true);
+        var artifact = documentMode ? null : workspace.client.SessionArtifact.label(block.language, block.text, block.closed == true);
         var shown = context.state(context.id(key + "-artifact-open"), false);
         var copiedState = context.state(context.id(key + "-copied"), false);
         var copyTimer = context.resourceState(context.id(key + "-copy-timer"), function() return new OneShotUiTimer(), function(t) t.cancel()).value;
@@ -177,7 +192,7 @@ class CodexMarkdownView implements View {
           copiedState.update(true);
           copyTimer.schedule(context.animations, 2.0, function() copiedState.update(false));
         }, key + "-copy", null, ButtonVariant.Navigation,
-          null, ["viewport-tool"], isCopied ? IconName.Check : IconName.Copy, null, null, null, null, null, 16, isCopied ? "Copied code" : "Copy code");
+          null, [ExosuitPalette.ViewportToolClass], isCopied ? IconName.Check : IconName.Copy, null, null, null, null, null, 16, isCopied ? "Copied code" : "Copy code");
         var header = new LayoutStyle(); header.width = LayoutAxis.fit(); header.childGap = 8;
         header.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
         var label = new LayoutStyle(); label.width = LayoutAxis.fit();
@@ -232,17 +247,34 @@ class CodexMarkdownView implements View {
         for (line in text.split("\n")) if (!quote.match(line)) quoted = false;
         if (quoted) text = ~/^\s*> ?/gm.replace(text, "");
         var heading = ~/^ {0,3}(#{1,6}) +/;
+        var headingLevel = 0;
         var size = 16.0;
-        if (heading.match(text)) { size = 24 - heading.matched(1).length; text = heading.replace(text, ""); }
+        if (heading.match(text)) {
+          headingLevel = heading.matched(1).length;
+          size = documentMode ? (switch headingLevel {
+            case 1: 28.0;
+            case 2: 23.0;
+            case 3: 19.0;
+            case 4: 17.0;
+            case 5: 15.0;
+            default: 14.0;
+          }) : (24.0 - headingLevel);
+          text = heading.replace(text, "");
+        }
         var prose = new LayoutStyle(); prose.width = LayoutAxis.grow();
         if (quoted) {
           prose.padding = new Insets(14, 8, 14, 8);
           prose.background = context.theme.tokens.surfaceRaised;
           prose.radiusTopLeft = prose.radiusTopRight = prose.radiusBottomLeft = prose.radiusBottomRight = 6;
         }
+        text = ~/^[-*+] \[ \] /gm.replace(text, "☐ ");
+        text = ~/^[-*+] \[[xX]\] /gm.replace(text, "☑ ");
         text = ~/^[-*+] /gm.replace(text, "• ");
-        if (text.indexOf("`") < 0 && text.indexOf("](") < 0 && text.indexOf("*") < 0 && text.indexOf("_") < 0) rows.push(new KeyedView(key, new Text(text, prose, null, TextStyleOverride.text(size))));
-        else {
+        var headingBold = documentMode && headingLevel > 0;
+        var blockView:View;
+        if (!headingBold && text.indexOf("`") < 0 && text.indexOf("](") < 0 && text.indexOf("*") < 0 && text.indexOf("_") < 0) {
+          blockView = new Text(text, prose, null, TextStyleOverride.text(size));
+        } else {
           var lines:Array<KeyedView> = [], lineIndex = 0;
           for (line in text.split("\n")) {
             var lineKey = key + "-line-" + lineIndex++;
@@ -262,9 +294,9 @@ class CodexMarkdownView implements View {
                 offset = position.pos + position.len;
                 if (~/^\s/.match(token)) flushWord();
                 else {
-                  var face = emphasisFace(token, bold, italic);
+                  var face = emphasisFace(token, bold || headingBold, italic);
                   var run:View = face == null ? new Text(token, null, null, TextStyleOverride.text(size)) :
-                    new ui.MarkdownEmphasis.MarkdownEmphasisText(token, size, context.theme.tokens.textPrimary, face, (bold ? "b" : "") + (italic ? "i" : ""));
+                    new ui.MarkdownEmphasis.MarkdownEmphasisText(token, size, context.theme.tokens.textPrimary, face, ((bold || headingBold) ? "b" : "") + (italic ? "i" : ""));
                   word.push(new KeyedView("text-" + part++, run));
                 }
               }
@@ -273,8 +305,8 @@ class CodexMarkdownView implements View {
               if (span.kind == "text") appendText(span.text, span.bold == true, span.italic == true);
               else if (span.destination != null) word.push(new KeyedView("link-" + part++,
                 new CodexMarkdownLink(span.text, span.destination, size, openLink,
-                  span.kind == "code" ? null : emphasisFace(span.text, span.bold == true, span.italic == true), span.kind == "code",
-                  (span.bold == true ? "b" : "") + (span.italic == true ? "i" : ""))));
+                  span.kind == "code" ? null : emphasisFace(span.text, span.bold == true || headingBold, span.italic == true), span.kind == "code",
+                  ((span.bold == true || headingBold) ? "b" : "") + (span.italic == true ? "i" : ""))));
               else {
                 var chip = new LayoutStyle(); chip.padding = new Insets(4, 1, 4, 1); chip.background = context.theme.tokens.surfaceSunken;
                 word.push(new KeyedView("inline-" + part++, new Text(span.text, chip, null,
@@ -287,8 +319,10 @@ class CodexMarkdownView implements View {
             if (spaceWidth == null) {
               spaceWidth = size / 3;
               if (context.fonts != null) {
-                var typography = context.resolveTextRole(TextRole.Body, TextStyleOverride.text(size));
-                var probe = TextLayout.create(context.fonts, "x x", 1000, typography.textStyle, typography.paragraphStyle);
+                var computed = context.resolveStyle(Text.roleTarget(TextRole.Body), null);
+                var overrideStyle = TextStyleOverride.text(size);
+                var probe = TextLayout.create(context.fonts, "x x", 1000,
+                  overrideStyle.applyText(computed.textStyle()), overrideStyle.applyParagraph(computed.paragraphStyle()));
                 spaceWidth = probe.caret(new TextPosition(2, 0)).x - probe.caret(new TextPosition(1, 0)).x;
                 probe.dispose();
               }
@@ -301,7 +335,36 @@ class CodexMarkdownView implements View {
             lines.push(new KeyedView(lineKey, new Row(lineKey + "-inline", pieces, lineStyle)));
           }
           prose.childGap = 3;
-          rows.push(new KeyedView(key, new Column(key + "-lines", lines, prose)));
+          blockView = new Column(key + "-lines", lines, prose);
+        }
+        if (documentMode && quoted) {
+          var barStyle = new LayoutStyle();
+          barStyle.width = LayoutAxis.fixed(3.0);
+          barStyle.height = LayoutAxis.stretch();
+          barStyle.background = context.theme.tokens.accent;
+          barStyle.radiusTopLeft = barStyle.radiusBottomLeft = 3.0;
+          var quoteRow = new LayoutStyle();
+          quoteRow.width = LayoutAxis.grow();
+          quoteRow.childGap = 0;
+          rows.push(new KeyedView(key, new Row(key + "-quote", [
+            new KeyedView("bar", new Column(key + "-quote-bar", [], barStyle)),
+            new KeyedView("body", blockView)
+          ], quoteRow)));
+        } else if (documentMode && (headingLevel == 1 || headingLevel == 2)) {
+          var dividerStyle = new LayoutStyle();
+          dividerStyle.width = LayoutAxis.grow();
+          dividerStyle.height = LayoutAxis.fixed(1.0);
+          dividerStyle.background = WorkbenchBoundary.color(context);
+          var headWrap = new LayoutStyle();
+          headWrap.width = LayoutAxis.grow();
+          headWrap.childGap = 6.0;
+          headWrap.padding = new Insets(0, headingLevel == 1 ? 4 : 8, 0, 2);
+          rows.push(new KeyedView(key, new Column(key + "-heading", [
+            new KeyedView("text", blockView),
+            new KeyedView("divider", new Column(key + "-heading-rule", [], dividerStyle))
+          ], headWrap)));
+        } else {
+          rows.push(new KeyedView(key, blockView));
         }
       }
     }
@@ -330,7 +393,7 @@ private class CodexMarkdownLink implements View {
     this.label = label; this.destination = destination; this.size = size; this.openLink = openLink; this.face = face; this.code = code; this.variant = variant;
   }
 
-  public function body(context:BuildContext):ViewRoot {
+  public function build(context:BuildContext):ViewRoot {
     var layout = new LayoutStyle(); layout.width = LayoutAxis.fit();
     var view:View = face == null || code ? new Text(label, layout, context.theme.tokens.accent,
       TextStyleOverride.text(size, null, null, code ? FontFamily.Monospace : FontFamily.Default)) :

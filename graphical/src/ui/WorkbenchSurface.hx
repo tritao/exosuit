@@ -16,7 +16,7 @@ class WorkbenchSurface implements View {
 	public static inline final INSET:Float = 5;
 	final child:View;
 	public function new(child:View) this.child = child;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow(); style.height = LayoutAxis.grow();
 		style.padding = new Insets(INSET, INSET, INSET, INSET);

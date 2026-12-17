@@ -27,7 +27,7 @@ class SessionChangeSummaryView implements View {
   public function new(files:Array<AgentFileChange>, detail:String, ?openLink:String->Void) {
     this.files = files; this.detail = detail; this.openLink = openLink;
   }
-  public function body(context:BuildContext):ViewRoot {
+  public function build(context:BuildContext):ViewRoot {
     var rows:Array<KeyedView> = [], tokens = context.theme.tokens;
     for (index in 0...files.length) {
       var file = files[index], path = file.path;
@@ -47,7 +47,7 @@ class SessionChangeSummaryView implements View {
         buttonStyle.padding = new Insets(6, 4, 6, 4);
         var navigate:String->Void = cast openLink;
         pathView = new Button(path, buttonStyle, function() navigate(path), "change-file-" + index, null, ButtonVariant.Navigation, null,
-          ["viewport-tool"], null, null, null, null, null, true);
+          [ExosuitPalette.ViewportToolClass], null, null, null, null, null, true);
       } else pathView = new MiddleEllipsisText("change-file-" + index, path, true, TextStyleOverride.text(13));
       var rowStyle = new LayoutStyle(); rowStyle.width = LayoutAxis.grow(); rowStyle.childGap = 8;
       rows.push(new KeyedView("file-" + index, new Row("change-summary-" + index, [

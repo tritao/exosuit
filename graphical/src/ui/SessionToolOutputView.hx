@@ -30,7 +30,7 @@ class SessionToolOutputView implements View {
  public function new(key:String,source:String,partial:Bool,?copy:String->Void,touch:Bool=false) {
   this.key=key;this.source=source;this.partial=partial;this.copy=copy;this.touch=touch;
  }
- public function body(context:BuildContext):ViewRoot return context.withScope(new Key(key),function() {
+ public function build(context:BuildContext):ViewRoot return context.withScope(new Key(key),function() {
   var tokens=context.theme.tokens, copied=context.state(context.id("copied"),"");
   var isTouch = touch || context.environment.pointer == EnvironmentPointer.Coarse;
   var actionStyle=new LayoutStyle();
@@ -40,7 +40,7 @@ class SessionToolOutputView implements View {
   var action=new Button("",actionStyle,function() {
    if (copy == null) context.clipboard.writeText(source); else {var send:String->Void=cast copy;send(source);}
    copied.update(source);
-  },key+"-copy",null,ButtonVariant.Navigation,null,["viewport-tool"],copied.value==source ? IconName.Check : IconName.Copy,null,null,null,null,null,16,
+  },key+"-copy",null,ButtonVariant.Navigation,null,[ExosuitPalette.ViewportToolClass],copied.value==source ? IconName.Check : IconName.Copy,null,null,null,null,null,16,
    copied.value==source ? "Copied output" : partial ? "Copy output preview" : "Copy output");
   var heading=new LayoutStyle();heading.width=LayoutAxis.grow();heading.childGap=8;heading.childAlignY=LayoutAlignmentY.Center;
   var label=new LayoutStyle();label.width=LayoutAxis.grow();

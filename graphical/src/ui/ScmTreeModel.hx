@@ -386,7 +386,7 @@ private class ScmSyncCount implements View {
     this.description = description;
     this.color = color;
   }
-  public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
+  public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
     var style = new LayoutStyle();
     style.width = LayoutAxis.fit();
     style.height = LayoutAxis.fixed(22.0);
@@ -408,7 +408,7 @@ private class ScmSyncCount implements View {
 private class UnlabeledText implements haxeon.ui.core.View {
   final text:Text;
   public function new(text:Text) this.text = text;
-  public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
+  public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
     var node = text.makeNode(context);
     node.semantics = null;
     return node;

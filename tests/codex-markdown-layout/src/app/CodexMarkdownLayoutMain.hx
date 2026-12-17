@@ -378,6 +378,18 @@ class CodexMarkdownLayoutMain {
       outputRoot=outputContext.submit(outputView,new LayoutFrame(width,500));find(outputRoot,"Copied output");
       outputContext.dispose();
     }
+    // Horizontal rules, task lists, and documentMode (no artifact collapsing for large code blocks).
+    var docMd = "# Title\n\n---\n\n- [x] Ship preview\n- [ ] Polish\n\n> Quoted note\n\n```haxe\n"
+      + [for (i in 0...55) "var line" + i + " = " + i + ";"].join("\n") + "\n```";
+    var parsedDoc = workspace.client.CodexMarkdown.parse(docMd);
+    var hasRule = false;
+    for (b in parsedDoc) if (b.kind == "rule") hasRule = true;
+    require(hasRule, "CodexMarkdown.parse did not recognize horizontal rule ---");
+    var docView = new ui.CodexMarkdownView(docMd, palette, syntaxes, null, null, null, null, null, false, true);
+    var docRoot = context.submit(docView, new LayoutFrame(800, 1200));
+    var collapsedBtn:RenderNode = null;
+    docRoot.walk(function(n) { if (n.semantics != null && n.semantics.label == "Show source") collapsedBtn = n; });
+    require(collapsedBtn == null, "documentMode should not collapse code blocks into chat artifact cards");
     context.dispose(); session.dispose(); fonts.dispose();
     require(ui.MarkdownEmphasis.leases == initialFaceLeases, "Unmounted Markdown retained emphasis font collections");
     trace("PASS: Markdown spacing, punctuation, wrapping, line breaks, link labels, destinations and activation");

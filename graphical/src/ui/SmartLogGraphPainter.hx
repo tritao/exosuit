@@ -97,7 +97,7 @@ class SmartLogGraphGutter implements View {
 		};
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var width = SmartLogGraphPainter.gutterWidth(maxColumns, compact);
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(width);

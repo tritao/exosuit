@@ -34,7 +34,7 @@ class BuildOutputPanel implements View {
 		this.roots = roots;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var output = host.currentBuildOutput;
 		if (output != null && roots != null) {
 			var included = false;

@@ -52,6 +52,8 @@ class EditorCommands {
 		registry.add("root:switch-to-previous-tab", context -> context.host.switchActiveTab(-1), context -> context.host.canCloseActiveTab());
 		registry.add("root:close", context -> context.host.closeActiveTab(false),
 			context -> context.host.canCloseActiveTab());
+		registry.add("root:close-to-right", context -> context.host.closeTabsToRight(false),
+			context -> context.host.canCloseTabsToRight(), "Close All to the Right");
 		registry.add("root:split-left", context -> context.host.splitActive(LayoutKind.Horizontal, true), hasDocument);
 		registry.add("root:split-right", context -> context.host.splitActive(LayoutKind.Horizontal), hasDocument);
 		registry.add("root:split-up", context -> context.host.splitActive(LayoutKind.Vertical, true), hasDocument);

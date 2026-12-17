@@ -104,7 +104,7 @@ class SourceControlPanel implements View {
 
 	public function refresh():Void model.refresh();
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var tokens = context.theme.tokens;
 		var rows:Array<KeyedView> = [];
 		var headerStyle = new LayoutStyle();

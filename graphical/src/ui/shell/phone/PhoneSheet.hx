@@ -135,7 +135,7 @@ class PhoneSheet implements View {
 		return mod;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var drag = context.lazyState(context.id("sheet-drag"), () -> new PhoneSheetDrag()).value;
 		var available = safeHeight > 0 ? safeHeight : context.viewportHeight;
 		var maxHeight = Math.max(160.0, available * MAX_HEIGHT_FRACTION);
@@ -334,7 +334,7 @@ class PhoneChoiceList implements View {
 		onChange(next);
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var searchable = searchPlaceholder != null && searchPlaceholder.length > 0;
 		var query = context.lazyState(context.id("query"), () -> new Signal<String>("")).value;
 		var needle = searchable ? query.value.toLowerCase() : "";
@@ -493,7 +493,7 @@ class PhoneChip implements View {
 
 	public function scopeKey():Null<String> return "phone-chip-" + key;
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var fg = active ? PhoneUi.CHIP_ACTIVE_TEXT : PhoneUi.TEXT;
 		var parts:Array<KeyedView> = [PhoneUi.kv("label", PhoneUi.text(label, 13.5, fg))];
 		var clearAction = onClear;

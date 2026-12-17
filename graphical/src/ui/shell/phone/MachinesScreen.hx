@@ -87,7 +87,7 @@ class MachinesScreen extends PhoneUi implements View {
 		return changed;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var cards:Array<KeyedView> = [];
 		var devices = remote();
 		var pairedList:Null<Array<PairedMachineCard>> = devices == null ? null : devices.pairedMachines();

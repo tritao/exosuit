@@ -140,7 +140,7 @@ class ScopedSearchPanel implements View {
 		return false;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var current = directories();
 		// A new scope reruns the query there instead of showing another folder's results.
 		if (query.length > 0 && (current.join("
@@ -194,7 +194,7 @@ private class QueryField implements View {
 	final field:SearchField;
 	final built:haxeon.ui.core.WidgetId->Void;
 	public function new(field:SearchField, built:haxeon.ui.core.WidgetId->Void) { this.field = field; this.built = built; }
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var node = field.build(context);
 		var input = ViewRoots.firstWithRole(node, haxeon.ui.semantics.Semantics.AccessibilityRole.TextField);
 		if (input != null) built(input);

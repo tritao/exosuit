@@ -21,6 +21,7 @@ typedef CodexMarkdownInline = {
 class CodexMarkdown {
   static final WEB_IMAGE_RE = ~/^https?:\/\/[^\s<>]+$/i;
   static final HEADING_RE = ~/^#{1,6} +/;
+  static final RULE_RE = ~/^(?:-{3,}|\*{3,}|_{3,}|(?:-\s+){2,}-|(?:\*\s+){2,}\*|(?:_\s+){2,}_)$/;
   static final QUOTE_RE = ~/^> ?/;
   static final LIST_RE = ~/^(?:[-*+] |[0-9]+[.)] )/;
 
@@ -254,7 +255,10 @@ class CodexMarkdown {
         fence = trimmed.substr(0, length);
         language = StringTools.trim(trimmed.substr(length)).split(" ")[0].toLowerCase();
       } else if (StringTools.trim(line) == "") flush();
-      else {
+      else if (indent <= 3 && RULE_RE.match(StringTools.trim(line))) {
+        flush();
+        blocks.push({kind: "rule", text: "", language: ""});
+      } else {
         var heading = indent <= 3 && HEADING_RE.match(trimmed);
         var kind = heading ? "heading" : indent <= 3 && QUOTE_RE.match(trimmed) ? "quote"
           : LIST_RE.match(trimmed) ? "list" : "paragraph";

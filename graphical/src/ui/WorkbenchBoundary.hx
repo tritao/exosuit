@@ -13,7 +13,7 @@ import haxeon.ui.core.View;
 class WorkbenchBoundary implements View {
 	final child:View;
 	public function new(child:View) this.child = child;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var boundary = new haxeon.ui.core.RootModifier();
 		boundary.add(bottomLine(context));
 		return context.build(child, boundary);

@@ -302,7 +302,7 @@ class RemoteAccessPanel implements View {
 		}
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var rows:Array<KeyedView> = [];
 		addMachineRows(machine, rows, context);
 		var failure = actionError == null ? machine.error() : actionError;

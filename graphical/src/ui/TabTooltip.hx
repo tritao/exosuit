@@ -28,5 +28,5 @@ class TabTooltip implements View {
 			fillAnchor: fillAnchor, showWhen: showWhen, requirePointerMovement: requirePointerMovement);
 	}
 
-	public function body(context:BuildContext):ViewRoot return tooltip.body(context);
+	public function build(context:BuildContext):ViewRoot return tooltip.build(context);
 }

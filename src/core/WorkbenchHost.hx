@@ -43,6 +43,7 @@ interface WorkbenchHost {
 	function reorderActiveTab(delta:Int):Bool;
 	function switchActiveTab(delta:Int):Bool;
 	function canCloseActiveTab():Bool;
+	function canCloseTabsToRight():Bool;
 	function toggleSidebar():Bool;
 	function showProjectSidebar():Void;
 	function searchMove(delta:Int):Bool;
@@ -60,6 +61,7 @@ interface WorkbenchHost {
 	function revealDocument(document:Document):Bool;
 	/** Capture close targets before asynchronous prompts can change the active view. */
 	function captureCloseActiveTab(force:Bool):Void->Bool;
+	function captureCloseTabsToRight(force:Bool):Void->Bool;
 	function captureCloseActivePane(force:Bool):Void->Bool;
 	function documentRenamed(document:Document):Void;
 	/** Closes all views of a clean document, without changing the active pane. Refuses dirty documents. */
@@ -76,6 +78,8 @@ interface WorkbenchHost {
 	function setWorkspaceSearchStatus(complete:Bool, capped:Bool, errorCount:Int):Void;
 	function documentsLostByClosingActiveTab():Array<Document>;
 	function closeActiveTab(force:Bool):Bool;
+	function documentsLostByClosingTabsToRight():Array<Document>;
+	function closeTabsToRight(force:Bool):Bool;
 	function documentsLostByClosingActivePane():Array<Document>;
 	function closeActivePane(force:Bool):Bool;
 	/** Serializes/restores the open tabs and pane layout for `session.WorkspaceSession`/`recovery.RecoveryStore`. */

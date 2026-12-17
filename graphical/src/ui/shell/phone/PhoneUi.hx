@@ -406,10 +406,10 @@ private class PhoneBorderedBox implements View {
 		this.borderWidth = borderWidth;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(new Key(key), () -> {
 			var node = context.styled(context.rootId("phone-bordered"), LayoutVisualKind.Box,
-				new StyleIdentity("phone-bordered", key, key, null, ["phone-bordered"]), style);
+				new StyleIdentity(new haxeon.ui.style.StyleType("phone-bordered"), key, key, [new haxeon.ui.style.StyleClass("phone-bordered")]), style);
 			var computed = node.computedStyle;
 			for (child in children) node.add(context.withStyleParent(computed, () -> child.build(context)));
 			var overlayStyle = new LayoutStyle();
@@ -422,7 +422,7 @@ private class PhoneBorderedBox implements View {
 			overlayStyle.radiusBottomLeft = style.radiusBottomLeft;
 			overlayStyle.radiusBottomRight = style.radiusBottomRight;
 			var borderNode = context.styled(context.id("border-overlay"), LayoutVisualKind.Custom,
-				new StyleIdentity("border-overlay", key + "-border", key + "-border", null, ["border-overlay"]), overlayStyle);
+				new StyleIdentity(new haxeon.ui.style.StyleType("border-overlay"), key + "-border", key + "-border", [new haxeon.ui.style.StyleClass("border-overlay")]), overlayStyle);
 			borderNode.hitTestSelf = false;
 			borderNode.addDecoration(new BorderDecoration(borderColor, borderWidth),
 				'b:${borderColor.red}:${borderColor.green}:${borderColor.blue}:${borderColor.alpha}:${borderWidth}:${style.radiusTopLeft}:${style.radiusTopRight}:${style.radiusBottomLeft}:${style.radiusBottomRight}');
@@ -465,7 +465,7 @@ private class PhonePressable implements View {
 
 	public function scopeKey():Null<String> return "press-" + key;
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var state = context.lazyState(context.id("press"), () -> new PressState()).value;
 		var isPressed = state.pressed.value;
 		var boxStyle = new LayoutStyle();

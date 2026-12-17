@@ -63,7 +63,7 @@ class SessionQuestionForm implements View {
   if (haxe.io.Bytes.ofString(encoded).length > 8192) { oversized=true; return null; }
   return encoded;
  }
- public function body(context:BuildContext):ViewRoot {
+ public function build(context:BuildContext):ViewRoot {
   var tokens=context.theme.tokens, rows:Array<KeyedView> = [];
   var isTouch = touch || context.environment.pointer == EnvironmentPointer.Coarse;
   var optionStyle:Null<LayoutStyle> = null;

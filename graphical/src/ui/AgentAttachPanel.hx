@@ -52,7 +52,7 @@ class AgentAttachPanel implements View {
 		requestFrame();
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var service = client.agentService();
 		var found = service.discoveredAgents();
 		if (found != null && found != last) {

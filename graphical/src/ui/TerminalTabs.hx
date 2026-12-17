@@ -376,7 +376,7 @@ class TerminalTabs {
 		}
 		app.requestFrame();
 	}
-	function showTerminalContextMenu(terminal:UiTerminalTab, event:UiEvent):Void {
+	function showTerminalContextMenu(terminal:UiTerminalTab, event:UiEvent, ?tabItem:UiEditorTab, ?tabPaneId:String):Void {
 		var client = terminalClient(terminal);
 		if (terminal.remote && client != null) client.refreshTerminals(false);
 		var record:Null<workspace.service.WorkspaceTerminalProtocol.TerminalRecord> = null;
@@ -407,6 +407,14 @@ class TerminalTabs {
 				terminal.retainOnClose=false;closeTerminalView(terminal);
 			} catch (failure:Dynamic) app.application.reportError("terminal",Std.string(failure));
 		},true,null,true));
+		if (tabItem != null && tabPaneId != null) {
+			var targetItem = tabItem, targetPane = tabPaneId;
+			items.push(new MenuItem("tab-close-to-right", "Close All to the Right", function() {
+				app.application.files.requestCloseTab(
+					app.host.documentsLostByClosingTabsToRightOf(targetItem, targetPane),
+					function() return app.host.closeTabsToRightOf(targetItem, targetPane, true));
+			}, app.host.canCloseTabsToRightOf(targetItem, targetPane), null, terminal.remote));
+		}
 		var pane = terminalPaneOf(terminal);
 		if (pane != null && pane.selectedText() != null) {
 			var clipboard = app.ui.buildContext.clipboard;
@@ -503,6 +511,12 @@ class TerminalTabs {
 						if (notice != null) {
 							app.statusMessage = "Terminal: " + notice;
 							app.host.getNotifications().publish(terminal.title + ": " + notice, feedback.NotificationKind.Warning, "terminal");
+							app.requestFrame();
+						}
+						var copied = pane.takeCopyNotice();
+						if (copied != null) {
+							app.statusMessage = copied;
+							app.host.getNotifications().publish(copied, feedback.NotificationKind.Information, "terminal");
 							app.requestFrame();
 						}
 					}

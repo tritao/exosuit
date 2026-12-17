@@ -99,11 +99,28 @@ class TerminalKeyTests {
 		backend.replies = "";
 		fixture.key(UiKey.Backspace, control);
 		require(backend.replies == "\x08", "Ctrl+Backspace reached the PTY as " + show(backend.replies) + ", expected BS");
+		// Shift+Enter inserts a newline instead of submitting (CSI 13;2u outside win32-input-mode, Win32 key record under DECSET 9001).
+		backend.replies = "";
+		fixture.key(UiKey.Enter, shift);
+		require(backend.replies == "\x1b[13;2u", "Shift+Enter reached the PTY as " + show(backend.replies) + ", expected CSI 13;2u");
 		emulator.feedString("\x1b[?9001h");
 		backend.replies = "";
 		fixture.key(UiKey.Backspace, control);
 		require(backend.replies == "\x1b[8;14;127;1;8;1_\x1b[8;14;127;0;8;1_",
 			"Ctrl+Backspace in win32-input-mode reached the PTY as " + show(backend.replies));
+		backend.replies = "";
+		fixture.key(UiKey.Enter, shift);
+		require(backend.replies == "\x1b[13;28;13;1;16;1_\x1b[13;28;13;0;16;1_",
+			"Shift+Enter in win32-input-mode reached the PTY as " + show(backend.replies));
+		backend.replies = "";
+		fixture.key(UiKey.Left, control);
+		fixture.key(UiKey.Right, control);
+		require(backend.replies == "\x1b[37;75;0;1;264;1_\x1b[37;75;0;0;264;1_\x1b[39;77;0;1;264;1_\x1b[39;77;0;0;264;1_",
+			"Ctrl+Left/Right in win32-input-mode reached the PTY as " + show(backend.replies));
+		// Windows WM_CHAR(0x7f) emitted after Ctrl+Backspace must not leak a trailing DEL byte.
+		backend.replies = "";
+		fixture.context.text(UiEventKind.TextInput, "\x7f");
+		require(backend.replies == "", "Control TextInput leaked bytes to PTY: " + show(backend.replies));
 		backend.replies = "";
 		fixture.key(UiKey.Backspace, control | shift);
 		require(backend.replies.indexOf("\x1b[8;14;127;1;8;1_") < 0, "Ctrl+Shift+Backspace was taken for Ctrl+Backspace");
@@ -179,6 +196,9 @@ class TerminalKeyTests {
 		fix.drag(x0, y0, x1, y0);
 		require(copied.length == 1 && copied[0] == "hello",
 			"Highlight drag did not auto-copy 'hello': " + Std.string(copied));
+		require(pane.takeCopyNotice() == "Copied to clipboard",
+			"Highlight drag auto-copy did not emit copy notification");
+		require(pane.takeCopyNotice() == null, "Copy notification was not cleared after take");
 
 		// 2. Ctrl+C while selection is active copies and clears selection without sending ^C (0x03).
 		backend.replies = "";

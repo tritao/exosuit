@@ -51,7 +51,7 @@ class TouchKeyButton implements View {
 		this.enabled = enabled;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var needsHold = repeatable || onLongPress != null;
 		var state:Null<TouchKeyHoldState> = needsHold
 			? context.resourceState(context.id("touch-key-hold-" + key), function() return new TouchKeyHoldState(),

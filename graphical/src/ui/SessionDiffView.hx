@@ -48,11 +48,11 @@ class SessionDiffView implements View {
     style.padding = new Insets(touch ? 10 : 8, 4, touch ? 10 : 8, 4);
     if (width != null) style.width = width;
     else if (touch && label == "") style.width = LayoutAxis.fixed(44);
-    return new Button(label, style, handler, key, null, ButtonVariant.Navigation, null, ["viewport-tool"], leadingIcon, null, null, null, null,
+    return new Button(label, style, handler, key, null, ButtonVariant.Navigation, null, [ExosuitPalette.ViewportToolClass], leadingIcon, null, null, null, null,
       ellipsizeLabel, iconSize, accessibilityLabel);
   }
 
-  public function body(context:BuildContext):ViewRoot {
+  public function build(context:BuildContext):ViewRoot {
     var tokens = context.theme.tokens, rows:Array<KeyedView> = [];
     var isTouch = touch || context.environment.pointer == EnvironmentPointer.Coarse;
     var copiedState = context.state(context.id("diff-copied"), false);

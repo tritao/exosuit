@@ -20,12 +20,12 @@ class WorkbenchInsertionLine implements View {
 		this.row = row; this.after = after;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.stretch(); style.height = LayoutAxis.fixed(WorkbenchSessionLabel.ROW_HEIGHT);
 		style.childAlignY = LayoutAlignmentY.Center;
 		var node = new RenderNode(context.id("workbench-insertion-line"), LayoutVisualKind.Custom, style);
-		node.setStyleIdentity(new haxeon.ui.style.StyleIdentity("workbench-insertion-line", "workbench-insertion-line"));
+		node.setStyleIdentity(new haxeon.ui.style.StyleIdentity(new haxeon.ui.style.StyleType("workbench-insertion-line"), "workbench-insertion-line"));
 		var color = context.theme.tokens.accent, below = after;
 		node.onPaint(function(canvas, geometry) {
 			canvas.fillRectIfPositive(new Rect(0, below ? geometry.height - THICKNESS : 0, geometry.width, THICKNESS), color);

@@ -27,7 +27,7 @@ class TerminalTabView implements View {
 		this.commandFilter = commandFilter;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		// The filter belongs on the pane's focused root, which the pane builds and sets it on.
 		var pane = Std.downcast(terminal.panel, TerminalPane);
 		if (commandFilter != null && pane != null) pane.commandFilter = commandFilter;

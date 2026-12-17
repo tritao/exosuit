@@ -55,7 +55,7 @@ class SmartLogDiffInspector implements View {
 		this.onOpenFile = onOpenFile;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var tokens = context.theme.tokens;
 		var copiedState = context.state(context.id("sl-diff-copied"), false);
 		var copyTimer = context.resourceState(context.id("sl-diff-copy-timer"),

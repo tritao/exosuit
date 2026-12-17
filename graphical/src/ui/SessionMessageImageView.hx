@@ -23,7 +23,7 @@ class SessionMessageImageView implements View {
  public function new(key:String,identity:String,load:((Null<Bytes>,Null<String>)->Void)->Void,open:Null<Bytes->Void>,frame:Void->Void) {
   this.key=key;this.identity=identity;this.load=load;this.open=open;this.frame=frame;
  }
- public function body(context:BuildContext):ViewRoot return context.withScope(new Key(key),function() {
+ public function build(context:BuildContext):ViewRoot return context.withScope(new Key(key),function() {
   var state=context.resourceState(context.id("sent-image"),function() return new SentImageState(),function(value) value.dispose()).value;
   state.target(identity);
   function request(forOpen:Bool):Void {
@@ -88,5 +88,5 @@ private class SentImageState {
 private class SentRaster implements View {
  final node:RenderNode;
  public function new(node:RenderNode) this.node=node;
- public function body(context:BuildContext):ViewRoot return node;
+ public function build(context:BuildContext):ViewRoot return node;
 }

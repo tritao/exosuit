@@ -28,7 +28,7 @@ class WorkbenchGroupLabel implements View {
 	public function new(name:String, directory:Null<String>, root:Null<String>, ?workspaceName:String, anotherWindow:Bool = false, archived:Bool = false) {
 		this.name = name; this.directory = directory; this.root = root; this.workspaceName = workspaceName; this.anotherWindow = anotherWindow; this.archived = archived;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle(); style.width = LayoutAxis.stretch(); style.childGap = 6;
 		style.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center; style.clipHorizontal = true;
 		var nameView:View = archived ? new MutedName(name)
@@ -76,7 +76,7 @@ class WorkbenchGroupLabel implements View {
 private class MutedDirectory implements View {
 	final value:String;
 	public function new(value:String) this.value = value;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var node = new MiddleEllipsisText("group-directory", value, true,
 			new haxeon.ui.core.TextStyleOverride(null, 12)).makeNode(context);
 		node.layout.textColor = context.theme.tokens.textSecondary;
@@ -87,7 +87,7 @@ private class MutedDirectory implements View {
 private class MutedName implements View {
 	final value:String;
 	public function new(value:String) this.value = value;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var node = new MiddleEllipsisText("group-name-archived", value, false,
 			haxeon.ui.core.TextStyleOverride.text(ExosuitPalette.WORKBENCH_TEXT_SIZE)).makeNode(context);
 		node.layout.textColor = context.theme.tokens.textSecondary;

@@ -21,7 +21,7 @@ class ExplorerTreeInput implements View {
 		this.onFocus = onFocus;
 		this.runCommand = runCommand;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var input = new RootModifier();
 		var built:Null<ViewRoot> = null;
 		input.onRoot(function(root) built = root);

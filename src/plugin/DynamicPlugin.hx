@@ -1,6 +1,6 @@
 package plugin;
 
-import build.HaxeonSdk;
+import build.Sdk;
 import command.CommandContext;
 import compiler.Compiler;
 import compiler.Compiler.CompileResult;
@@ -396,13 +396,13 @@ class DynamicPlugin implements Plugin {
 		Throws, naming what it tried, when none is there.
 	**/
 	static function standardLibrary():String {
-		var sdk = HaxeonSdk.current();
+		var sdk = Sdk.current();
 		if (sdk != null)
-			return HaxeonSdk.stdlib(sdk);
+			return Sdk.stdlib(sdk);
 		var program = config.ApplicationPaths.installRoot();
 		for (home in [haxe.io.Path.directory(program), program])
-			if (home.length > 0 && FileSystem.exists(haxe.io.Path.join([home, HaxeonSdk.MANIFEST])))
-				return HaxeonSdk.stdlib(home);
+			if (home.length > 0 && FileSystem.exists(haxe.io.Path.join([home, Sdk.MANIFEST])))
+				return Sdk.stdlib(home);
 		var beside = haxe.io.Path.join([program, "stdlib"]);
 		if (FileSystem.exists(beside) && FileSystem.isDirectory(beside))
 			return beside;

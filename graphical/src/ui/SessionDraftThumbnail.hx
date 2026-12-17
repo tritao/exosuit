@@ -18,7 +18,7 @@ import haxeon.ui.widgets.ImageView.ImageFit;
 class SessionDraftThumbnail implements View {
  final key:String; final name:String; final bytes:Bytes;
  public function new(key:String, name:String, bytes:Bytes) { this.key=key; this.name=name; this.bytes=bytes; }
- public function body(context:BuildContext):ViewRoot {
+ public function build(context:BuildContext):ViewRoot {
   return context.withScope(new Key(key), function() {
    var state = context.resourceState(context.id("draft-thumbnail"), function() return new SessionDraftThumbnailState(bytes), function(value) value.dispose()).value;
    var style = new LayoutStyle(); style.width = LayoutAxis.fixed(48); style.height = LayoutAxis.fixed(48);

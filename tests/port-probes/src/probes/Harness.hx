@@ -146,7 +146,7 @@ private class RootView implements View {
 
 	public function new(harness:Harness) this.harness = harness;
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		harness.built();
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(harness.frame.width);
@@ -181,6 +181,6 @@ private class KeyedRoot implements View {
 	public function inputsEqual(previous:View):Bool
 		return previous is KeyedRoot && (cast previous:KeyedRoot).key == key;
 
-	public function body(context:BuildContext):ViewRoot
+	public function build(context:BuildContext):ViewRoot
 		return make().build(context);
 }

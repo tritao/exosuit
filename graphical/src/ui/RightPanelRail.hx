@@ -46,7 +46,7 @@ class RightPanelRail implements View {
 		this.onSelectTab = onSelectTab;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var visibleTooltip = context.resourceState(context.id("right-rail-tooltip-visible"),
 			function():Null<String> return null, function(_) {});
 		var hover = context.resourceState(context.id("right-rail-tooltip-hover"),
@@ -60,7 +60,7 @@ class RightPanelRail implements View {
 			buttonStyle.height = LayoutAxis.fixed(BUTTON_SIZE);
 			buttonStyle.padding = new Insets(6, 6, 6, 6);
 			var button = new Button("", buttonStyle, function() { hover.cancel(); action(); }, key, true,
-				ButtonVariant.Navigation, selected, ["chrome-action"], icon, null, null, null, null, null, 16, label);
+				ButtonVariant.Navigation, selected, [ExosuitPalette.ChromeActionClass], icon, null, null, null, null, null, 16, label);
 			var tooltipKey = "right-rail-tooltip:" + key;
 			var tipped = new TabTooltip(tooltipKey, button,
 				new Text(label, null, null, TextStyleOverride.paragraph(TextWrap.None)),
@@ -109,7 +109,7 @@ private class RightRailSlot implements View {
 		this.selected = selected;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(RightPanelRail.WIDTH);
 		style.height = LayoutAxis.fixed(28);
@@ -135,7 +135,7 @@ private class RightRailSlot implements View {
 private class RightRailDivider implements View {
 	public function new() {}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var containerStyle = new LayoutStyle();
 		containerStyle.width = LayoutAxis.fixed(RightPanelRail.WIDTH);
 		containerStyle.height = LayoutAxis.fixed(5);

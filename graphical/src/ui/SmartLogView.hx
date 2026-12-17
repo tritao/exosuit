@@ -129,7 +129,7 @@ class SmartLogView implements View {
 		this.callbacks = callbacks;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var tokens = context.theme.tokens;
 		if (isRemoteWorkspace) {
 			var remoteStyle = new LayoutStyle();

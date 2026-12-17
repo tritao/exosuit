@@ -76,7 +76,7 @@ class EditorMinimap implements View {
 			viewportGeometry.minimapGeometry(height, applicationZoom, lineMap);
 	}
 
-	public function body(context:BuildContext):ViewRoot return makeNode(context);
+	public function build(context:BuildContext):ViewRoot return makeNode(context);
 
 	/** The minimap's node itself, for the editor pane, which places it over the text. */
 	public function makeNode(context:BuildContext):RenderNode {
@@ -88,7 +88,7 @@ class EditorMinimap implements View {
 		layoutStyle.clipHorizontal = true;
 		layoutStyle.clipVertical = true;
 		var built = new RenderNode(context.id("editor-minimap:" + document.id), LayoutVisualKind.Custom, layoutStyle);
-		built.setStyleIdentity(new haxeon.ui.style.StyleIdentity("editor-minimap", "editor-minimap:" + document.id));
+		built.setStyleIdentity(new haxeon.ui.style.StyleIdentity(new haxeon.ui.style.StyleType("editor-minimap"), "editor-minimap:" + document.id));
 		node = built;
 		built.focusable = true;
 		// The overlay and the preview tile are painted from the scroll offset and the overlay's opacity, read when the node

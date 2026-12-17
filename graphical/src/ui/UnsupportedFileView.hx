@@ -19,7 +19,7 @@ class UnsupportedFileView implements View {
 	public function new(tab:UiUnsupportedFileTab, changed:Void->Void) {
 		this.tab = tab; this.changed = changed;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var outer = new LayoutStyle();
 		outer.width = LayoutAxis.grow(); outer.height = LayoutAxis.grow();
 		outer.background = context.theme.tokens.surface;

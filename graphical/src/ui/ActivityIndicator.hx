@@ -117,7 +117,7 @@ class ActivityIndicator implements View {
 		};
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(size);
 		style.height = LayoutAxis.fixed(size);

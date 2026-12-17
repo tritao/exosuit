@@ -1,7 +1,7 @@
 package config;
 
 import build.HashLinkPath;
-import build.HaxeonSdk;
+import build.Sdk;
 import sys.FileSystem;
 
 /** Resolves argv without shell parsing; environment overrides denote one executable. */
@@ -58,7 +58,7 @@ class LanguageServerCommand {
 		// The language server is `haxeon lsp` (Haxeon removed its scripts/haxeon-lsp alias). Windows cannot execute the Bash
 		// launcher, so it runs the checkout's own haxeon command from its staged SDK, or the one on PATH outside a checkout.
 		if (windows) {
-			var command = HashLinkPath.executable(HaxeonSdk.ofCheckout(compilerRoot), "haxeon");
+			var command = HashLinkPath.executable(Sdk.ofCheckout(compilerRoot), "haxeon");
 			return [FileSystem.exists(command) ? command : "haxeon", "lsp"];
 		}
 		return [compilerRoot + "/scripts/haxeon", "lsp"];

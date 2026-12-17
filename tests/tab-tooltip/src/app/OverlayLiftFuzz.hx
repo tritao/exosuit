@@ -98,7 +98,7 @@ private class FuzzRoot implements View {
 	public function scopeKey():Null<String> return "fuzz-root";
 	public function inputsEqual(previous:View):Bool
 		return previous is FuzzRoot && (cast previous : FuzzRoot).revision == revision;
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var rows:Array<KeyedView> = [];
 		for (index in 0...state.panels.length) rows.push(new KeyedView("panel-" + index, new FuzzPanel(state.panels[index], index)));
 		var main = new Column("fuzz-main", rows);
@@ -117,7 +117,7 @@ private class FuzzPanel implements View {
 		this.state = state;
 		this.index = index;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var state = this.state, index = this.index;
 		return new TrackedScope("fuzz-panel-scope", function():View return new FuzzPanelBody(state, index)).build(context);
 	}
@@ -130,7 +130,7 @@ private class FuzzPanelBody implements View {
 		this.state = state;
 		this.index = index;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		state.revision.value;
 		var count = state.count.value, shown = state.shown.value, message = state.message.value;
 		var hover = context.resourceState(context.id("hover"),

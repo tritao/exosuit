@@ -36,7 +36,7 @@ class StatusBarView implements View {
 	final data:StatusBarData;
 	public function new(data:StatusBarData) this.data = data;
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(new Key("exosuit-status"), function() {
 			var toast = data.notification;
 			var showToast = toast != null && !data.notificationsVisible;
@@ -72,7 +72,7 @@ class StatusBarView implements View {
 				connectionStyle.childGap = 6;
 				// Compact, the button is its icon alone.
 				var connection = new Button(sizes.compact ? "" : "Remote", connectionStyle, data.openRemote, "status-remote", null,
-					ButtonVariant.Navigation, null, ["status-remote"], null, null,
+					ButtonVariant.Navigation, null, [ExosuitPalette.StatusRemoteClass], null, null,
 					new Icon("remote-icon", IconName.Remote, 16, context.theme.tokens.accent), null,
 					sizes.compact ? null : new Text("Remote", null, null,
 						new TextStyleOverride(null, LABEL_SIZE, null, TextWrap.None, null, null, null, context.theme.tokens.textSecondary)),

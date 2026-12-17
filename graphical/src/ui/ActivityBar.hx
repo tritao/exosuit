@@ -53,7 +53,7 @@ class ActivityBar implements View {
 		this.manageOpen = manageOpen;
 		this.model = model; this.icons = icons; this.activate = activate; this.tooltipDelay = tooltipDelay;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var visibleTooltip = context.resourceState(context.id("activity-tooltip-visible"),
 			function():Null<String> return null, function(_) {});
 		var hover = context.resourceState(context.id("activity-tooltip-hover"),
@@ -84,7 +84,7 @@ class ActivityBar implements View {
 			buttonStyle.height = LayoutAxis.fixed(40);
 			var icon = icons.get(id);
 			var button = new Button("", buttonStyle, function() activate(id), BUTTON_KEY_PREFIX + id, true, ButtonVariant.Navigation,
-				model.visible && model.activeId == id, ["chrome-action"], icon == null ? IconName.FolderOpen : icon,
+				model.visible && model.activeId == id, [ExosuitPalette.ChromeActionClass], icon == null ? IconName.FolderOpen : icon,
 				null, null, null, null, null, 20, mode.label);
 			items.push(new KeyedView(id, new ActivityBarItem(new TabTooltip("activity-tooltip:" + id, button,
 				new Text(mode.label, null, null, TextStyleOverride.paragraph(TextWrap.None)),
@@ -96,7 +96,7 @@ class ActivityBar implements View {
 		var manageStyle = new LayoutStyle();
 		manageStyle.width = LayoutAxis.fixed(40);
 		manageStyle.height = LayoutAxis.fixed(40);
-		var gear = new Button("", manageStyle, null, "activity-manage", true, ButtonVariant.Navigation, manageOpen, ["chrome-action"],
+		var gear = new Button("", manageStyle, null, "activity-manage", true, ButtonVariant.Navigation, manageOpen, [ExosuitPalette.ChromeActionClass],
 			IconName.Settings, null, null, null, null, null, 22, "Manage", function(event) { hover.cancel(); manage(event); });
 		items.push(new KeyedView("manage", new ActivityBarItem(new TabTooltip("activity-tooltip:manage", gear,
 			new Text("Manage"),
@@ -128,7 +128,7 @@ private class ActivityBarItem implements View {
 	public function new(child:View, selected:Bool, marker:DropMarker, built:Null<ViewRoot->Void>) {
 		this.child = child; this.selected = selected; this.marker = marker; this.built = built;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(ActivityBar.WIDTH);
 		style.height = LayoutAxis.fixed(40);

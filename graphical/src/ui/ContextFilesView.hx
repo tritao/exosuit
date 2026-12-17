@@ -45,7 +45,7 @@ class ContextFilesView implements View {
 		if (now >= nextRefresh) { current.refresh(); nextRefresh = now + 0.5; }
 		if (current.revision() != before) changed();
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(new Key("context-files"), function() {
 			var paths = roots(), next = identity() + ":" + paths.join("\n");
 			if (key != next) { dispose(); key = next; }

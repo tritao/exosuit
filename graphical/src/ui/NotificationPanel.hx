@@ -70,7 +70,7 @@ class NotificationPanel implements View {
 			null, 14, accessibilityLabel);
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var headerStyle = new LayoutStyle();
 		headerStyle.width = LayoutAxis.grow();
 		headerStyle.childAlignY = LayoutAlignmentY.Center;

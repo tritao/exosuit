@@ -18,7 +18,7 @@ private class TerminalFixture implements ui.TerminalPanel {
 	public function workspaceName():Null<String> return null;
 	public function columns():Int return 80;
 	public function rows():Int return 24;
-	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot
+	public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot
 		return new haxeon.ui.widgets.text.Text("fixture terminal").build(context);
 }
 
@@ -154,10 +154,64 @@ class TerminalContextMenuTestMain {
 			"closing a view affected a different terminal");
 		TerminalCloseTests.run(app);
 		CopySessionGuidTests.run(app);
+		testCloseToRightAndMarkdownPreview(app);
 		app.dispose();
 		fonts.dispose();
 		Sys.println("PASS: terminal action permissions, lifecycle states, clicked targets, rename, placement, stop and close");
 		removeState(isolatedState);
 		return 0;
+	}
+
+	static function testCloseToRightAndMarkdownPreview(app:ui.ExosuitApp):Void {
+		// Create 3 documents in the active pane: A, B (Markdown), C.
+		var docA = app.application.documents.createUntitled("alpha");
+		var docB = app.application.documents.createUntitled("# Heading\n\n---\n\n- [x] Done\n- [ ] Todo");
+		docB.rename(haxe.io.Path.join([Sys.getCwd(), "README.md"]), false);
+		var docC = app.application.documents.createUntitled("gamma");
+		app.host.openDocument(docA);
+		app.host.openDocument(docB);
+		app.host.openDocument(docC);
+		var pane = app.host.activePane;
+		var baseCount = pane.items.length;
+		require(baseCount >= 3, "expected at least 3 open tabs");
+
+		// Activate docB (middle tab): "Close All to the Right" must be valid and close docC only.
+		app.host.activateTab(docB, pane.id);
+		require(app.application.commands.isValid("root:close-to-right", app.application.context),
+			"root:close-to-right should be valid when a tab exists to the right");
+		// Command palette exposes Close All to the Right and Markdown preview commands.
+		var paletteNames = [for (entry in app.paletteEntries()) entry.label];
+		require(paletteNames.indexOf("Close All to the Right") >= 0, "Close All to the Right missing from command palette");
+		require(paletteNames.indexOf("Markdown: Open Preview") >= 0, "Markdown: Open Preview missing from command palette");
+		require(paletteNames.indexOf("Markdown: Open Preview to the Side") >= 0, "Markdown: Open Preview to the Side missing from command palette");
+
+		// Execute Close All to the Right via command registry: docC closes, docA and docB remain.
+		require(app.application.commands.perform("root:close-to-right", app.application.context),
+			"root:close-to-right command failed");
+		require(pane.items.length == baseCount - 1, "Close All to the Right did not close the rightmost tab");
+		require(!app.application.commands.isValid("root:close-to-right", app.application.context),
+			"root:close-to-right should be disabled on the rightmost tab");
+
+		// Open Markdown Preview in the current pane via command palette command.
+		require(app.application.commands.perform("markdown:open-preview", app.application.context),
+			"markdown:open-preview command failed");
+		var previewTab = app.activeMarkdownPreview();
+		require(previewTab != null && previewTab.document == docB, "Markdown preview tab did not activate for docB");
+		var revBefore = previewTab.revision.value;
+		docB.buffer.insert(docB.buffer.endPosition(), "\n\nLive edit!");
+		require(previewTab.revision.value > revBefore && previewTab.markdownText().indexOf("Live edit!") >= 0,
+			"Markdown preview did not observe live buffer edit");
+		app.submit(new haxeon.ui.LayoutFrame(900, 600));
+
+		// Open Source jumps back to docB, and Open Preview to the Side splits into a second pane.
+		require(app.application.commands.perform("markdown:open-source", app.application.context),
+			"markdown:open-source command failed");
+		require(app.host.activeDocument() == docB, "markdown:open-source did not focus source document");
+		require(app.application.commands.perform("markdown:open-preview-to-side", app.application.context),
+			"markdown:open-preview-to-side command failed");
+		require(app.host.panes.length >= 2 && app.activeMarkdownPreview() != null,
+			"markdown:open-preview-to-side did not open preview in a side pane");
+		app.submit(new haxeon.ui.LayoutFrame(900, 600));
+		Sys.println("PASS: Close All to the Right and Markdown Preview commands/live updates");
 	}
 }

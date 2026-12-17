@@ -60,7 +60,7 @@ class WorkspaceFilePreviewView implements View {
 	static function packedColor(value:Int):Color
 		return Color.fromBytes((value >>> 24) & 255, (value >>> 16) & 255, (value >>> 8) & 255, value & 255);
 
-	public function body(context:BuildContext):haxeon.ui.core.ViewRoot {
+	public function build(context:BuildContext):haxeon.ui.core.ViewRoot {
 		var isTouch = context.environment.pointer == EnvironmentPointer.Coarse
 			|| context.environment.platform == "android" || context.environment.platform == "ios";
 		var wrappedAdopted = showHeader ? context.adopted("workspace-preview-wrap:" + file.id, wrapLines) : null;

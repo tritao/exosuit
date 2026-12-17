@@ -24,7 +24,7 @@ class LiftedTooltipHost implements View {
 
 	public function new(content:View) this.content = content;
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var lifted = context.lazyState(context.id("lifted-tooltips"), () -> new Array<LiftedTooltip>()).value;
 		// Retained anchors must recover their tooltip before being reused.
 		for (entry in lifted) entry.anchor.add(entry.tip.detach());

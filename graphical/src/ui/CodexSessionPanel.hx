@@ -431,7 +431,7 @@ class CodexSessionPanel implements View {
     if (width != null) compact.width = width;
     else if (touch && label == "") compact.width = LayoutAxis.fixed(44);
     if (childGap != null) compact.childGap = childGap;
-    return new Button(label, compact, action, key, enabled, ButtonVariant.Navigation, null, ["viewport-tool"], leadingIcon, null,
+    return new Button(label, compact, action, key, enabled, ButtonVariant.Navigation, null, [ExosuitPalette.ViewportToolClass], leadingIcon, null,
       leadingView, null, null, ellipsizeLabel, iconSize, accessibilityLabel, onClickEvent);
   }
 
@@ -649,7 +649,7 @@ class CodexSessionPanel implements View {
     which the scope reads but does not track, change only with a window build (ExosuitApp asks for one when the client's
     agent revision moves). Between window builds `invalidate` re-runs the scope alone.
   **/
-  public function body(context:BuildContext):ViewRoot {
+  public function build(context:BuildContext):ViewRoot {
     context.resourceState(context.id("session-panel-lifecycle-" + resource), function() return this, function(panel) panel.cancelPendingPaste());
     var sessionBody = this.sessionBody, changes = this.changes;
     return new TrackedScope("codex-session", function():View {
@@ -811,7 +811,7 @@ class CodexSessionPanel implements View {
     var permissionsEnabled = control && connectionState != "reconnecting"
       && view.record.state != "creating" && view.record.state != "reconnect-failed";
     var permissions = new Button((touch ? "" : "Permissions · ") + permissionLabel + "  ▾", headerButtonStyle, null, "codex-permissions", permissionsEnabled,
-      ButtonVariant.Navigation, null, ["chrome-action"], null, null, new SessionLineIcon("lock", tokens.textSecondary), null, null, null, null,
+      ButtonVariant.Navigation, null, [ExosuitPalette.ChromeActionClass], null, null, new SessionLineIcon("lock", tokens.textSecondary), null, null, null, null,
       "Permissions · " + permissionLabel + "  ▾", function(event) {
         if (permissionsEnabled) openPermissionsMenu(client, id, view.record.thread, event);
       });
@@ -2018,7 +2018,7 @@ class CodexSessionPanel implements View {
 private class SessionBody implements View {
   final panel:CodexSessionPanel;
   public function new(panel:CodexSessionPanel) this.panel = panel;
-  public function body(context:BuildContext):ViewRoot return panel.buildSession(context);
+  public function build(context:BuildContext):ViewRoot return panel.buildSession(context);
 }
 
 /**
@@ -2045,7 +2045,7 @@ private class SessionDirectoryTooltip implements View {
   final button:Button;
   final path:String;
   public function new(button:Button, path:String) { this.button = button; this.path = path; }
-  public function body(context:BuildContext):ViewRoot {
+  public function build(context:BuildContext):ViewRoot {
     var tip = new TabTooltip("session-directory-tooltip", new SettingMenuButton(button, path), new Text(path),
       function() return new haxeon.ui.Rect(0, 0, context.viewportWidth, context.viewportHeight),
       config.Settings.DEFAULT_TOOLTIP_DELAY, haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement.Above, fillAnchor: true);
@@ -2060,7 +2060,7 @@ private class SettingMenuButton implements View {
   final button:Button;
   final value:String;
   public function new(button:Button, value:String) { this.button = button; this.value = value; }
-  public function body(context:BuildContext):ViewRoot {
+  public function build(context:BuildContext):ViewRoot {
     // The button's own description (Button: its accessible label, Activate, Selected when selected), with the value and
     // the popup it opens.
     var semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Button,
@@ -2083,7 +2083,7 @@ private class RequestAnchor implements View {
   public function new(child:View, capture:Null<ViewRoot->Void>, ?modifier:RootModifier) {
     this.child = child; this.capture = capture; this.modifier = modifier;
   }
-  public function body(context:BuildContext):ViewRoot {
+  public function build(context:BuildContext):ViewRoot {
     var node = context.build(child, modifier);
     if (capture != null) capture(node);
     return node;
@@ -2104,7 +2104,7 @@ private class AgentTranscript implements View {
   /** Asks the next build to follow the bottom again, after the history grew past it. */
   final followAgain:Void->Void;
   public function new(content:View, style:LayoutStyle, controller:ScrollController, invalidate:Void->Void, capture:ViewRoot->Void, preserveAnchor:Bool, forceFollow:Bool, followed:Void->Void, followAgain:Void->Void) {this.content = content;this.style = style;this.controller = controller;this.invalidate = invalidate;this.capture = capture;this.preserveAnchor = preserveAnchor;this.forceFollow = forceFollow;this.followed = followed;this.followAgain = followAgain;}
-  public function body(context:BuildContext):ViewRoot {
+  public function build(context:BuildContext):ViewRoot {
     // Follow new output only while the reader is already at the bottom.
     var follow = forceFollow || (!preserveAnchor && controller.maxScrollY - controller.offsetY <= 2);
     // Set while building, so this build's layout places the content there (the bottom the last layout measured).

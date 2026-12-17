@@ -42,7 +42,7 @@ class CommandMenu implements View {
 
 	public function isCurrent():Bool return targetIsCurrent();
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var items:Array<MenuItem> = customItems == null ? [] : customItems.copy();
 		var targetValid = isCurrent();
 		for (entry in entries) {

@@ -27,7 +27,7 @@ class SessionSvgView implements View {
   if (cachedDigest == null) cachedDigest = Sha256.encode(source);
   return cachedDigest;
  }
- public function body(context:BuildContext):ViewRoot {
+ public function build(context:BuildContext):ViewRoot {
   return context.withScope(new Key(key), function() {
    var digest = sourceDigest();
    var state = context.resourceState(context.id("svg:" + digest), function() return new SvgState(), function(v) v.dispose()).value;
@@ -88,5 +88,5 @@ private class SvgState {
 }
 private class SvgNode implements View {
  final node:RenderNode; public function new(node:RenderNode) this.node=node;
- public function body(context:BuildContext):ViewRoot return node;
+ public function build(context:BuildContext):ViewRoot return node;
 }

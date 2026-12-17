@@ -166,6 +166,25 @@ class ModelWorkbenchHost implements WorkbenchHost {
 		};
 	}
 
+	public function canCloseTabsToRight():Bool {
+		var view = tabs.activeView;
+		if (view == null) return false;
+		var index = tabs.views.indexOf(view);
+		return index >= 0 && index < tabs.views.length - 1;
+	}
+
+	public function captureCloseTabsToRight(force:Bool):Void->Bool {
+		var view = tabs.activeView;
+		return function() {
+			if (view == null) return false;
+			var leaf = leafForView(node, view);
+			if (leaf == null) return false;
+			activateLeaf(leaf);
+			tabs.setActive(view);
+			return closeTabsToRight(force);
+		};
+	}
+
 	public function captureCloseActivePane(force:Bool):Void->Bool {
 		var leaf = activeLeaf;
 		return function() {
@@ -270,6 +289,41 @@ class ModelWorkbenchHost implements WorkbenchHost {
 			if (document != null && result.indexOf(document) < 0 && !containsDocumentExcept(node, document, excluded)) result.push(document);
 		}
 		return result;
+	}
+
+	public function documentsLostByClosingTabsToRight():Array<Document> {
+		var view = tabs.activeView;
+		if (view == null) return [];
+		var index = tabs.views.indexOf(view);
+		if (index < 0 || index >= tabs.views.length - 1) return [];
+		var targets = tabs.views.slice(index + 1);
+		var result:Array<Document> = [];
+		for (target in targets) {
+			var document = target.getDocument();
+			if (document != null && result.indexOf(document) < 0 && !containsDocumentExcept(node, document, targets)) result.push(document);
+		}
+		return result;
+	}
+
+	public function closeTabsToRight(force:Bool):Bool {
+		var view = tabs.activeView;
+		if (view == null) return false;
+		var index = tabs.views.indexOf(view);
+		if (index < 0 || index >= tabs.views.length - 1) return false;
+		var targets = tabs.views.slice(index + 1);
+		if (!force) for (target in targets) if (target.isDirty()) return false;
+		var documentsToCheck:Array<Document> = [];
+		var cursor = targets.length - 1;
+		while (cursor >= 0) {
+			var target = targets[cursor--];
+			var document = target.getDocument();
+			if (document != null && documentsToCheck.indexOf(document) < 0) documentsToCheck.push(document);
+			tabs.close(target);
+		}
+		for (document in documentsToCheck)
+			if (!node.containsDocument(document)) documents.close(document, true);
+		focus.activate(tabs.activeView);
+		return true;
 	}
 
 	function containsDocumentExcept(current:testing.model.ModelLayoutNode, document:Document, excluded:Array<View>):Bool {

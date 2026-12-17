@@ -91,9 +91,9 @@ class ExosuitSettingsPanel extends SettingsPanel {
 		yet, and the font preview on the editor fonts page. A modifier adds each to the root the panel's body builds, in a
 		slot of its own size (a modifier adds nodes, and a column builds a root of its own).
 	**/
-	override public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
+	override public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
 		var unsaved = hasUnsavedChanges(), fonts = selectedCategory == "editor/fonts";
-		if (!unsaved && !fonts) return super.body(context);
+		if (!unsaved && !fonts) return super.build(context);
 		var extras = new haxeon.ui.core.RootModifier();
 		var style = new haxeon.ui.LayoutStyle();
 		style.width = haxeon.ui.LayoutAxis.grow(); style.height = haxeon.ui.LayoutAxis.fit();
@@ -117,7 +117,7 @@ class ExosuitSettingsPanel extends SettingsPanel {
 	}
 
 	/** The settings panel's own body, which the extras are added to. */
-	function panelBody(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot return super.body(context);
+	function panelBody(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot return super.build(context);
 
 	function trackDrafts(editor:haxeon.ui.properties.StructuredPropertyEditor):Void {
 		editor.retainDrafts = true;
@@ -223,5 +223,5 @@ class ExosuitSettingsPanel extends SettingsPanel {
 private class SettingsPanelBody implements haxeon.ui.core.View {
 	final panel:ExosuitSettingsPanel;
 	public function new(panel:ExosuitSettingsPanel) this.panel = panel;
-	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot return panel.panelBody(context);
+	public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot return panel.panelBody(context);
 }

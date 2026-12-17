@@ -35,7 +35,7 @@ class KeyCaptureView implements View {
 		this.onPreedit = onPreedit;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var capture = new RootModifier();
 		capture.focusable = true;
 		var handleKey = function(event:UiEvent) {

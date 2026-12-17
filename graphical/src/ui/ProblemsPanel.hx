@@ -47,7 +47,7 @@ class ProblemsPanel implements View {
 		return best;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var values = [for (problem in host.getProblems().values()) if (includes(problem)) problem];
 		var atlas = context.resourceState(context.id("problem-file-icons"), function() return new SetiIconAtlas(), function(value) value.dispose()).value;
 		var dark = context.environment.colorScheme == haxeon.ui.style.StyleEnvironment.EnvironmentColorScheme.Dark;
@@ -107,7 +107,7 @@ class ProblemsPanel implements View {
 			], iconsStyle);
 			var header = new Button(label, headerStyle, function() {
 				var next = collapsed.value.copy(); next.set(key, !hidden); collapsed.update(next);
-			}, "problem-group:" + key, null, ButtonVariant.Navigation, null, ["problem-row"], null, null, groupIcons, groupMetadata, null, null,
+			}, "problem-group:" + key, null, ButtonVariant.Navigation, null, [ExosuitPalette.ProblemRowClass], null, null, groupIcons, groupMetadata, null, null,
 				null, problems[0].scopeLabel() + ", " + problems.length + " problems");
 			rows.push(new KeyedView("group:" + key, header));
 			if (hidden) continue;
@@ -128,7 +128,7 @@ class ProblemsPanel implements View {
 					problem.severity <= 1 ? context.theme.tokens.danger : problem.severity == 2 ? context.theme.tokens.warning : context.theme.tokens.info);
 				var button = new Button(problem.message, buttonStyle, function() {
 					selected.update(problem.key()); host.activateProblem(problem);
-				}, "problem:" + problem.key(), null, ButtonVariant.Navigation, selectedKey == problem.key(), ["problem-row"], null, null,
+				}, "problem:" + problem.key(), null, ButtonVariant.Navigation, selectedKey == problem.key(), [ExosuitPalette.ProblemRowClass], null, null,
 					severityIcon, null, new MiddleEllipsisText("message-summary", summary, false), null, null, severity + ": " + problem.message);
 				var metadata = problem.source + (problem.code == "" ? "" : " (" + problem.code + ")");
 				if (problem.location != null) metadata += "  [" + (problem.line + 1) + ", " + (problem.column + 1) + "]";

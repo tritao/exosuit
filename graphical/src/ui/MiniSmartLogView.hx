@@ -53,7 +53,7 @@ class MiniSmartLogView implements View {
 		this.onOpenWorkingCopy = onOpenWorkingCopy;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var tokens = context.theme.tokens;
 		var collapsed = context.state(context.id("mini-sl-collapsed"), false);
 		var isCollapsed = collapsed.value == true;

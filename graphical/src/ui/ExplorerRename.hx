@@ -55,7 +55,7 @@ class ExplorerRename implements View {
 		if (rename(destination)) done(destination);
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		return context.withScope(new Key("explorer-rename:" + path), function() {
 			var style = new LayoutStyle();
 			style.width = LayoutAxis.grow();

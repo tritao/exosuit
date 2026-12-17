@@ -64,7 +64,7 @@ class MarkdownEmphasisText implements View {
  public function new(text:String, size:Float, color:Color, fonts:FontCollection, variant:String) {
   this.text=text; this.size=size; this.color=color; this.fonts=fonts; this.variant=variant;
  }
- public function body(context:BuildContext):ViewRoot {
+ public function build(context:BuildContext):ViewRoot {
   var state = context.resourceState(context.id("emphasis-run"), function() return new MarkdownRunState(), function(value) value.dispose()).value;
   var signature = variant + ":" + text + "\x01" + size + ":" + color.red + ":" + color.green + ":" + color.blue + ":" + color.alpha;
   if (state.signature != signature || state.fonts != fonts) {
@@ -85,7 +85,7 @@ class MarkdownEmphasisText implements View {
   var offset = state.offset;
   var style=new LayoutStyle(); style.width=LayoutAxis.fixed(state.width); style.height=LayoutAxis.fixed(metrics.height);
   var node=new RenderNode(context.id("emphasis-text"),LayoutVisualKind.Custom,style);
-  node.setStyleIdentity(new haxeon.ui.style.StyleIdentity("markdown-emphasis",null,null,null,["markdown-emphasis"]));
+  node.setStyleIdentity(new haxeon.ui.style.StyleIdentity(new haxeon.ui.style.StyleType("markdown-emphasis"),null,null,[new haxeon.ui.style.StyleClass("markdown-emphasis")]));
   node.semantics=new Semantics(AccessibilityRole.Text,text);
   node.onPaint(function(canvas,_) canvas.drawText(layout,-offset,0),"markdown-emphasis:" + signature);
   return node;

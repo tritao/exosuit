@@ -399,7 +399,7 @@ class EditorPane implements View {
 			Math.abs(style.padding.right - viewportGeometry.rightPadding()) > 0.01 || Math.abs(style.padding.bottom - viewportGeometry.trailingSpace()) > 0.01;
 	}
 
-	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
+	public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
 		sourceGeometry.value;
 		var viewportNode:Null<haxeon.ui.core.ViewRoot> = null;
 		var editorNode:Null<haxeon.ui.core.RenderNode> = null;
@@ -514,7 +514,7 @@ class EditorPane implements View {
 		containerStyle.clipHorizontal = true;
 		containerStyle.clipVertical = true;
 		var container = new haxeon.ui.core.RenderNode(context.id("editor-container:" + document.id), LayoutVisualKind.Box, containerStyle);
-		container.setStyleIdentity(new haxeon.ui.style.StyleIdentity("editor-container", "editor-container:" + document.id));
+		container.setStyleIdentity(new haxeon.ui.style.StyleIdentity(new haxeon.ui.style.StyleType("editor-container"), "editor-container:" + document.id));
 		var viewport = new ScrollView("editor-scroll:" + document.id, area, scrollStyle, editSettings.wordWrap ? ScrollAxis.Vertical : ScrollAxis.Both, scrollController,
 			fillViewport: true, contentExtentProvider: function(width, height) {
 				viewportGeometry.setViewport(width, height);

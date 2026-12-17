@@ -73,7 +73,7 @@ class EditorGutter implements View {
 		this.onMarkerClick = onMarkerClick;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var fonts = context.fonts;
 		if (fonts == null || fonts.isDisposed()) throw "Editor gutters require fonts";
 		var id = context.id(key);

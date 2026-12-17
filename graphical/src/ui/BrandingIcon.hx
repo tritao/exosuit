@@ -13,16 +13,17 @@ import haxeon.ui.core.View;
 
 /** Decorative brand mark; the adjacent EXOSUIT label owns the accessible name. */
 class BrandingIcon implements View {
+	static final WidgetType = new haxeon.ui.style.StyleType("brand-icon");
 	final background:Color;
 	public function new(background:Color) { this.background = background; }
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var resources = context.resourceState(context.id("branding-paths:" + background.red + ":" + background.green + ":" + background.blue),
 			function() return new BrandingPaths(background), function(value:BrandingPaths) value.dispose()).value;
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(22);
 		style.height = LayoutAxis.fixed(22);
 		var node = new RenderNode(context.id("exosuit-brand-icon"), LayoutVisualKind.Custom, style);
-		node.setStyleIdentity(new haxeon.ui.style.StyleIdentity("brand-icon", "exosuit-brand-icon"));
+		node.setStyleIdentity(new haxeon.ui.style.StyleIdentity(WidgetType, "exosuit-brand-icon"));
 		node.hitTestSelf = false;
 		node.onPaint(function(canvas, geometry) {
 			canvas.withState(function(target) {

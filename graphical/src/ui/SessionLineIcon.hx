@@ -17,7 +17,7 @@ class SessionLineIcon implements View {
   final name:String;
   final color:Color;
   public function new(name:String, color:Color) { this.name = name; this.color = color; }
-  public function body(context:BuildContext):ViewRoot {
+  public function build(context:BuildContext):ViewRoot {
     var style = new LayoutStyle(); style.width = LayoutAxis.fixed(16); style.height = LayoutAxis.fixed(16);
     var node = new RenderNode(context.id("session-icon-" + name), LayoutVisualKind.Custom, style);
     node.hitTestSelf = false;

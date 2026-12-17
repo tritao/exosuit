@@ -40,7 +40,7 @@ class EditorBreadcrumbs implements View {
 		this.onNavigate = onNavigate;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var atlas = context.resourceState(context.id("breadcrumb-icons"), function() return new SetiIconAtlas(),
 			function(value) value.dispose()).value;
 		var path = document.path == null ? "" : document.path;
@@ -97,7 +97,7 @@ private class BreadcrumbLabel implements View {
 	public function new(label:String, color:Color, onClick:Null<UiEvent->Void>) {
 		this.label = label; this.color = color; this.onClick = onClick;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var text = new Text(label, null, color, new TextStyleOverride(null, 14, null, TextWrap.None));
 		var activate = onClick;
 		if (activate == null) return text.build(context);

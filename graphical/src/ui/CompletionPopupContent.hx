@@ -40,7 +40,7 @@ class CompletionPopupContent implements View {
 		this.select = select; this.accept = accept;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var tokens = context.theme.tokens;
 		var width = Math.max(1.0, Math.min(440.0, context.viewportWidth - 16.0));
 		var rows:Array<KeyedView> = [];
@@ -106,7 +106,7 @@ private class CompletionRow implements View {
 		this.child = child; this.item = item; this.index = index; this.count = count;
 		this.selected = selected; this.select = select; this.accept = accept;
 	}
-	public function body(context:BuildContext):ViewRoot {
+	public function build(context:BuildContext):ViewRoot {
 		var row = new RootModifier();
 		var semantics = new Semantics(AccessibilityRole.ListItem, item.label + " " + item.kindLabel() + " " + item.displayDetail());
 		semantics.positionInSet = index + 1; semantics.setSize = count;
