@@ -1,1 +1,1 @@
-For Haxeon work in this workspace, read [the Haxeon skill](haxeon/skills/haxeon/SKILL.md) before writing, reviewing, optimizing, debugging or migrating `.hx` code, manifests, HXI, wire/RPC or live reload.
+For Haxeon work, read [the Haxeon skill](haxeon/skills/haxeon/SKILL.md) first.
