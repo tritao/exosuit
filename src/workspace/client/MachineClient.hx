@@ -136,6 +136,20 @@ class MachineClient {
 	public function rename(id:String, name:String, ?done:(Null<MachineWorkspace>, Null<String>) -> Void):Void
 		change("workspace-rename", {workspace: id, name: name}, workspaceReply(done, false));
 
+	public function archive(id:String, archived:Bool, ?done:(Null<MachineWorkspace>, Null<String>) -> Void):Void
+		change("workspace-archive", {workspace: id, archived: archived}, workspaceReply(function(workspace, failure) {
+			if (failure == "unknown request")
+				failure = "Restart exohost to support archiving workspaces";
+			if (done != null) done(workspace, failure);
+		}, false));
+
+	public function reorder(ids:Array<String>, ?done:Null<String> -> Void):Void
+		change("workspace-reorder", {workspaces: ids.copy()}, function(_, failure) {
+			if (failure == "unknown request")
+				failure = "Restart exohost to support reordering workspaces";
+			if (done != null) done(failure);
+		});
+
 	public function delete(id:String, ?done:(Null<MachineWorkspace>, Null<String>) -> Void):Void
 		change("workspace-delete", {workspace: id}, workspaceReply(done, true));
 
@@ -237,15 +251,17 @@ class MachineClient {
 			for (workspace in workspaces)
 				if (workspace.id == preferred)
 					return workspace;
+		var archivedMatch:Null<MachineWorkspace> = null;
 		for (workspace in workspaces) {
 			var scratch = scratchOf(workspace);
-			if (scratch != null && PathKey.same(scratch, folder))
-				return workspace;
-			for (attached in workspace.folders)
-				if (PathKey.same(attached, folder))
-					return workspace;
+			var matched = scratch != null && PathKey.same(scratch, folder);
+			if (!matched) for (attached in workspace.folders)
+				if (PathKey.same(attached, folder)) { matched = true; break; }
+			if (!matched) continue;
+			if (workspace.archived != true) return workspace;
+			if (archivedMatch == null) archivedMatch = workspace;
 		}
-		return null;
+		return archivedMatch;
 	}
 
 	/** The workspace's scratch folder if exohost already made one, as a push or a scratch request reported it. */

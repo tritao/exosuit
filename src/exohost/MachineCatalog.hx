@@ -18,6 +18,8 @@ typedef MachineWorkspace = {
 	var scratch:Null<String>;
 	/** Counts this workspace's changes; 0 for one read from a version 1 file or a reply without it. */
 	var revision:Int;
+	/** True while the workspace is archived (hidden by default in Workbench; reversible). */
+	@:optional var archived:Null<Bool>;
 }
 
 /** The service that holds a workspace's groups, sessions and terminals, as a `machine` reply reports it. */
@@ -84,9 +86,12 @@ class MachineCatalog {
 	public function json(?services:MachineWorkspace->Null<MachineService>):Dynamic {
 		var lookup:Null<MachineWorkspace->Null<MachineService>> = services;
 		var workspaces:Array<Dynamic> = [];
-		for (workspace in state.workspaces)
-			workspaces.push({id: workspace.id, name: workspace.name, folders: workspace.folders.copy(), scratch: workspace.scratch,
-				revision: workspace.revision, service: lookup == null ? null : lookup(workspace)});
+		for (workspace in state.workspaces) {
+			var item:Dynamic = {id: workspace.id, name: workspace.name, folders: workspace.folders.copy(), scratch: workspace.scratch,
+				revision: workspace.revision, service: lookup == null ? null : lookup(workspace)};
+			if (workspace.archived == true) item.archived = true;
+			workspaces.push(item);
+		}
 		return {version: REPLY_VERSION, id: state.id, name: state.name, workspaces: workspaces};
 	}
 
@@ -183,6 +188,43 @@ class MachineCatalog {
 		return copy(workspace);
 	}
 
+	/** Marks workspace `id` archived (`true`) or active (`false`); reversible, leaves folders and data intact. */
+	public function setArchived(id:String, archived:Bool):MachineWorkspace {
+		var workspace = require(id);
+		var next:Null<Bool> = archived ? true : null;
+		if ((workspace.archived == true) != archived) {
+			workspace.archived = next;
+			workspace.revision++;
+			save();
+		}
+		return copy(workspace);
+	}
+
+	/** Reorders the machine's workspaces to follow `ids`, preserving any unlisted workspaces in their current order. */
+	public function reorder(ids:Array<String>):Void {
+		if (ids == null)
+			throw "workspaces must be a list of workspace ids";
+		var byId:Map<String, MachineWorkspace> = [];
+		for (workspace in state.workspaces) byId.set(workspace.id, workspace);
+		var ordered:Array<MachineWorkspace> = [];
+		var seen:Map<String, Bool> = [];
+		for (id in ids) {
+			if (id == null || seen.exists(id)) continue;
+			var workspace = byId.get(id);
+			if (workspace != null) {
+				seen.set(id, true);
+				ordered.push(workspace);
+			}
+		}
+		for (workspace in state.workspaces)
+			if (!seen.exists(workspace.id)) ordered.push(workspace);
+		var changed = ordered.length != state.workspaces.length;
+		if (!changed) for (i in 0...ordered.length) if (ordered[i] != state.workspaces[i]) { changed = true; break; }
+		if (!changed) return;
+		state.workspaces = ordered;
+		save();
+	}
+
 	/** Names this machine, as other machines' and devices' lists will show it. */
 	public function renameMachine(name:String):Void {
 		state.name = validName(name);
@@ -267,7 +309,14 @@ class MachineCatalog {
 
 	function save():Void {
 		createDirectories(Path.directory(path));
-		var content = Json.stringify({version: VERSION, id: state.id, name: state.name, workspaces: state.workspaces}, null, "\t") + "\n";
+		var stored:Array<Dynamic> = [];
+		for (workspace in state.workspaces) {
+			var item:Dynamic = {id: workspace.id, name: workspace.name, folders: workspace.folders, scratch: workspace.scratch,
+				revision: workspace.revision};
+			if (workspace.archived == true) item.archived = true;
+			stored.push(item);
+		}
+		var content = Json.stringify({version: VERSION, id: state.id, name: state.name, workspaces: stored}, null, "\t") + "\n";
 		if (FileSystem.exists(path)) core.LocalFiles.writeAtomic(path, content) else core.LocalFiles.create(path, content);
 		revision++;
 	}
@@ -281,9 +330,12 @@ class MachineCatalog {
 			throw 'Could not create $directory';
 	}
 
-	public static function copy(workspace:MachineWorkspace):MachineWorkspace
-		return {id: workspace.id, name: workspace.name, folders: workspace.folders.copy(), scratch: workspace.scratch,
+	public static function copy(workspace:MachineWorkspace):MachineWorkspace {
+		var copied:MachineWorkspace = {id: workspace.id, name: workspace.name, folders: workspace.folders.copy(), scratch: workspace.scratch,
 			revision: workspace.revision};
+		if (workspace.archived == true) copied.archived = true;
+		return copied;
+	}
 
 	/** Validates a stored catalog; a corrupt one is an error, never silently replaced. */
 	public static function decode(text:String):MachineState {
@@ -316,8 +368,13 @@ class MachineCatalog {
 		var count = revision == null ? 0 : ExohostRecord.ExohostRecords.intField(entry, "revision");
 		if (count == null || count < 0)
 			throw "Invalid workspace revision";
-		return {id: workspaceId, name: workspaceName, folders: list, scratch: ExohostRecord.ExohostRecords.stringField(entry, "scratch"),
+		var archived:Dynamic = Reflect.field(entry, "archived");
+		if (archived != null && !Std.isOfType(archived, Bool))
+			throw "Invalid workspace archived flag";
+		var decoded:MachineWorkspace = {id: workspaceId, name: workspaceName, folders: list, scratch: ExohostRecord.ExohostRecords.stringField(entry, "scratch"),
 			revision: count};
+		if (archived == true) decoded.archived = true;
+		return decoded;
 	}
 
 	/** A workspace's `service` from a `machine` reply: null when absent, an error when malformed. */

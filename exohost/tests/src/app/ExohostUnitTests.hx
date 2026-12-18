@@ -287,6 +287,23 @@ class ExohostUnitTests {
 			reloaded.delete(created.id);
 			check(new MachineCatalog(file).state.workspaces.length == 3, "a deleted workspace is gone after reload");
 
+			// Reorder and archive workspaces persist across reload and bump catalog revision.
+			var beforeReorder = reloaded.revision;
+			var idsBefore = [for (w in reloaded.state.workspaces) w.id];
+			reloaded.reorder([idsBefore[2], idsBefore[0]]);
+			check(reloaded.revision > beforeReorder, "reorder bumps catalog revision");
+			var afterReorder = [for (w in new MachineCatalog(file).state.workspaces) w.id];
+			check(afterReorder.join(",") == [idsBefore[2], idsBefore[0], idsBefore[1]].join(","),
+				"reordered workspaces persist and keep unlisted workspaces: " + afterReorder.join(","));
+			var archived = reloaded.setArchived(idsBefore[1], true);
+			check(archived.archived == true && new MachineCatalog(file).state.workspaces[2].archived == true,
+				"archived workspace persists across reload");
+			var unarchived = reloaded.setArchived(idsBefore[1], false);
+			check(unarchived.archived != true && new MachineCatalog(file).state.workspaces[2].archived != true,
+				"unarchived workspace clears archived flag after reload");
+			check(fails(function() MachineCatalog.decodeWorkspace(haxe.Json.parse('{"id":"x","name":"x","folders":[],"archived":"yes"}'))),
+				"a non-boolean archived flag is rejected");
+
 			var twoInJson = StringTools.replace(MachineCatalog.folderPath(two), "\\", "\\\\");
 			sys.io.File.saveContent(file, '{"version":1,"id":"m","name":"x","workspaces":[{"id":"w","name":"n","folders":["$twoInJson"]}]}');
 			var old = new MachineCatalog(file);

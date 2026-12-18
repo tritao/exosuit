@@ -263,7 +263,8 @@ class ExohostMain {
 				}
 				var lines = ['${reply.machine.name} · this machine'];
 				for (workspace in (reply.machine.workspaces : Array<Dynamic>)) {
-					lines.push('  ${workspace.name}  (${workspace.id})');
+					var suffix = Reflect.field(workspace, "archived") == true ? "  [archived]" : "";
+					lines.push('  ${workspace.name}  (${workspace.id})$suffix');
 					var folders:Array<String> = workspace.folders;
 					for (folder in folders)
 						lines.push('    $folder');
@@ -283,6 +284,9 @@ class ExohostMain {
 					case "new": newWorkspace(rest.slice(1));
 					case "scratch" if (rest.length == 2): {op: "workspace-scratch", workspace: rest[1]};
 					case "rename" if (rest.length == 3): {op: "workspace-rename", workspace: rest[1], name: rest[2]};
+					case "archive" if (rest.length == 2): {op: "workspace-archive", workspace: rest[1], archived: true};
+					case "unarchive" if (rest.length == 2): {op: "workspace-archive", workspace: rest[1], archived: false};
+					case "reorder" if (rest.length >= 2): {op: "workspace-reorder", workspaces: rest.slice(1)};
 					case "delete" if (rest.length == 2): {op: "workspace-delete", workspace: rest[1]};
 					case "add-folder" if (rest.length == 3): {op: "workspace-add-folder", workspace: rest[1], folder: rest[2]};
 					case "remove-folder" if (rest.length == 3): {op: "workspace-remove-folder", workspace: rest[1], folder: rest[2]};

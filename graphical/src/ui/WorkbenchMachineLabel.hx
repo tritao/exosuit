@@ -43,19 +43,20 @@ class WorkbenchMachineLabel implements View {
 		accessibility label names its folders, or that it has none.
 	**/
 	public static function workspace(entry:MachineWorkspace, open:Bool, ?state:WorkbenchWorkspaceState, anotherWindow:Bool = false):WorkbenchMachineLabel {
+		var archived = entry.archived == true;
 		var folders = entry.folders.length == 0 ? "no folders attached" : entry.folders.join(", ");
-		var marker = open ? "this window" : stateMarker(state);
+		var marker = archived ? "archived" : open ? "this window" : stateMarker(state);
 		var catalog = state == null ? null : state.catalog;
-		// A stopped workspace shows the attention it had when its service last ran, which is no longer true.
-		var attention = catalog == null || open || state == null || !state.running ? 0 : catalog.attention;
+		// A stopped or archived workspace shows no live attention count.
+		var attention = archived || catalog == null || open || state == null || !state.running ? 0 : catalog.attention;
 		var shown = attention > 0 && marker != null ? marker + " · " + attention : marker;
 		if (anotherWindow) shown = shown == null ? OTHER_WINDOW : shown + " · " + OTHER_WINDOW;
-		var said = open ? ", open in this window" : marker == null ? "" : ", " + marker + (attention > 0 ? ", " + attention + " need attention" : "");
+		var said = archived ? ", archived" : open ? ", open in this window" : marker == null ? "" : ", " + marker + (attention > 0 ? ", " + attention + " need attention" : "");
 		if (anotherWindow) said += ", " + OTHER_WINDOW_TIP.toLowerCase();
 		var directory = folder(entry);
 		var description = "Workspace " + entry.name + said + " · " + folders;
 		if (entry.folders.length == 0 && directory != null) description += " · " + directory;
-		return new WorkbenchMachineLabel(open ? IconName.FolderOpen : IconName.FolderClosed, entry.name, shown, description, false, false, directory);
+		return new WorkbenchMachineLabel(open && !archived ? IconName.FolderOpen : IconName.FolderClosed, entry.name, shown, description, archived, false, directory);
 	}
 
 	/** The folder a workspace row shows: its first attached folder, else its scratch folder (the one its work runs in). */
@@ -85,7 +86,8 @@ class WorkbenchMachineLabel implements View {
 		style.childGap = 6; style.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center; style.clipHorizontal = true;
 		var children:Array<KeyedView> = [];
 		var glyph = icon;
-		if (glyph != null) children.push(new KeyedView("icon", new Icon("machine-row-icon", glyph, 14, warning ? tokens.warning : null)));
+		if (glyph != null) children.push(new KeyedView("icon", new Icon("machine-row-icon", glyph, 14,
+			warning ? tokens.warning : muted ? tokens.textSecondary : null)));
 		var label = new MiddleEllipsisText("machine-row-text", text, false, TextStyleOverride.text(ExosuitPalette.WORKBENCH_TEXT_SIZE));
 		children.push(new KeyedView("text", muted ? new Muted(label.makeNode) : label));
 		// The marker ("this window", "running") comes before the folder: a narrow side bar cuts the folder, which the

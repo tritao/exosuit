@@ -104,16 +104,24 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 	function projectMachine(view:WorkbenchMachineView, sources:Map<String, WorkbenchRowSource>, draft:Null<WorkspaceGroup>, draftWorkspace:Null<String>,
 			showArchived:Bool):Void {
 		var state = view.machine;
+		var shownWorkspaces:Array<MachineWorkspace> = [];
+		var hasArchivedWorkspaces = false;
 		if (state != null)
 			for (entry in state.workspaces) {
 				var key = WorkbenchRowKey.machineWorkspace(entry.id);
 				workspaces.set(entry.id, entry);
+				var isArchived = entry.archived == true;
+				if (isArchived) hasArchivedWorkspaces = true;
+				if (isArchived && !showArchived && key != openRow) continue;
+				shownWorkspaces.push(entry);
 				roots.push(key);
 				children.set(key, []);
 				if (!startsExpanded.exists(key)) startsExpanded.set(key, key == openRow);
 			}
 		if (state != null && state.workspaces.length == 0)
 			roots.push(WorkbenchRowKey.status("empty"));
+		else if (state != null && shownWorkspaces.length == 0 && hasArchivedWorkspaces && !showArchived)
+			roots.push(WorkbenchRowKey.status("all-workspaces-archived"));
 		else if (state == null && view.error == null)
 			roots.push(WorkbenchRowKey.status("loading"));
 		if (view.error != null)
@@ -121,7 +129,7 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 		if (view.manages) { roots.push(WorkbenchRowKey.NEW_WORKSPACE); roots.push(WorkbenchRowKey.FOLDER_WORKSPACE); }
 		if (state == null) return;
 		var expanded = expandedRows;
-		for (entry in state.workspaces) {
+		for (entry in shownWorkspaces) {
 			var key = WorkbenchRowKey.machineWorkspace(entry.id);
 			if (key != openRow && expanded != null && !expanded.exists(key)) continue;
 			var rows = project(entry.id, sources, draft, draftWorkspace, showArchived);
@@ -132,6 +140,12 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 			var watched = view.watched, status = watched == null ? null : watched.get(entry.id);
 			children.get(key).push(WorkbenchRowKey.note(noteKind(key, rows, status), entry.id));
 		}
+	}
+
+	/** Whether workspace `id` is currently marked archived. */
+	public function isWorkspaceArchived(id:Null<String>):Bool {
+		var entry = id == null ? null : workspaces.get(id);
+		return entry != null && entry.archived == true;
 	}
 
 	/**
@@ -346,7 +360,14 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 
 	public function buildItem(key:String):View {
 		observe();
-		if (WorkbenchRowKey.isMachineRow(key)) return machineItem(key);
+		if (WorkbenchRowKey.isMachineRow(key)) {
+			var item = machineItem(key);
+			if (WorkbenchRowKey.workspaceId(key) != null) {
+				var probed = new WorkbenchRowProbe(item, function(node) { nodes.set(key, new ProbedRow(key, node, ++probes)); layout++; });
+				return key == insertion ? new WorkbenchInsertionLine(probed, insertionAfter) : probed;
+			}
+			return item;
+		}
 		var row = WorkbenchRowKey.parse(key), rows = rowsOf(key);
 		if (row == null || rows == null) return new Text("");
 		var editing:Null<View> = null;
@@ -408,6 +429,7 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 		return switch kind {
 			case "empty": WorkbenchMachineLabel.status(view.manages ? "No workspaces yet. Make one to hold groups, sessions and terminals."
 				: "No workspaces are shared with this device yet.");
+			case "all-workspaces-archived": WorkbenchMachineLabel.status("All workspaces archived");
 			case "loading": WorkbenchMachineLabel.status("Looking for this machine's workspaces…");
 			// Without a machine at all the error is why exohost cannot be reached, and clicking the row tries again.
 			case "error": WorkbenchMachineLabel.status(error == null ? "" : view.machine == null ? error + " · click to retry" : error, true);

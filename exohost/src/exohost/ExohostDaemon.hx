@@ -708,6 +708,25 @@ class ExohostDaemon {
 			case "workspace-rename":
 				var renamed = machine().rename(ExohostRecords.stringField(request, "workspace"), ExohostRecords.stringField(request, "name"));
 				return {ok: true, workspace: renamed, machine: machine().json(serviceOf)};
+			case "workspace-archive":
+				var archivedFlag:Dynamic = Reflect.field(request, "archived");
+				if (archivedFlag != null && !Std.isOfType(archivedFlag, Bool))
+					return {ok: false, error: "archived must be a boolean"};
+				var archived = archivedFlag == null ? true : (archivedFlag == true);
+				var updated = machine().setArchived(ExohostRecords.stringField(request, "workspace"), archived);
+				return {ok: true, workspace: updated, machine: machine().json(serviceOf)};
+			case "workspace-reorder":
+				var rawIds:Dynamic = Reflect.field(request, "workspaces");
+				if (!Std.isOfType(rawIds, Array))
+					return {ok: false, error: "workspaces must be a list of workspace ids"};
+				var ids:Array<String> = [];
+				for (entry in (rawIds : Array<Dynamic>)) {
+					if (!Std.isOfType(entry, String))
+						return {ok: false, error: "workspaces must be a list of workspace ids"};
+					ids.push((entry : String));
+				}
+				machine().reorder(ids);
+				return {ok: true, machine: machine().json(serviceOf)};
 			case "workspace-delete":
 				machine().delete(ExohostRecords.stringField(request, "workspace"));
 				// Its terminals have nothing to come back to: end their hosts, with or without a running service.

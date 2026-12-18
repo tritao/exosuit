@@ -2671,11 +2671,18 @@ class TerminalPane implements AgentTerminalPanel {
 			return '\x1b[$vk;$sc;$uc;1;$state;1_\x1b[$vk;$sc;$uc;0;$state;1_';
 		if (key == UiKey.Escape && cs == 0)
 			return record(27, 1, 27, 0);
-		if (key == UiKey.Enter && cs != 0)
-			return record(13, 28, 13, cs);
+		if (key == UiKey.Enter && cs != 0) {
+			// Match Windows ToUnicodeEx: Ctrl+Enter -> LF (10), Ctrl+Shift/Alt+Enter -> 0, Shift/Alt+Enter -> CR (13).
+			var uc = chord.contains(UiModifier.Control)
+				? (chord == UiModifier.Control ? 10 : 0)
+				: 13;
+			return record(13, 28, uc, cs);
+		}
 		if (key == UiKey.Backspace && cs != 0) {
-			// Windows translates Ctrl+Backspace to DEL (0x7f) and Alt/Shift+Backspace to BS (0x08).
-			var uc = chord.contains(UiModifier.Control) ? 127 : 8;
+			// Match Windows ToUnicodeEx: Ctrl+Backspace -> DEL (127), Ctrl+Shift/Alt+Backspace -> 0, Shift/Alt+Backspace -> BS (8).
+			var uc = chord.contains(UiModifier.Control)
+				? (chord == UiModifier.Control ? 127 : 0)
+				: 8;
 			return record(8, 14, uc, cs);
 		}
 		if (cs != 0) {

@@ -103,6 +103,12 @@ class TerminalKeyTests {
 		backend.replies = "";
 		fixture.key(UiKey.Enter, shift);
 		require(backend.replies == "\x1b[13;2u", "Shift+Enter reached the PTY as " + show(backend.replies) + ", expected CSI 13;2u");
+		backend.replies = "";
+		fixture.key(UiKey.Enter, control);
+		require(backend.replies == "\x1b[13;5u", "Ctrl+Enter reached the PTY as " + show(backend.replies) + ", expected CSI 13;5u");
+		backend.replies = "";
+		fixture.key(UiKey.Enter, control | shift);
+		require(backend.replies == "\x1b[13;6u", "Ctrl+Shift+Enter reached the PTY as " + show(backend.replies) + ", expected CSI 13;6u");
 		emulator.feedString("\x1b[?9001h");
 		backend.replies = "";
 		fixture.key(UiKey.Backspace, control);
@@ -112,6 +118,14 @@ class TerminalKeyTests {
 		fixture.key(UiKey.Enter, shift);
 		require(backend.replies == "\x1b[13;28;13;1;16;1_\x1b[13;28;13;0;16;1_",
 			"Shift+Enter in win32-input-mode reached the PTY as " + show(backend.replies));
+		backend.replies = "";
+		fixture.key(UiKey.Enter, control);
+		require(backend.replies == "\x1b[13;28;10;1;8;1_\x1b[13;28;10;0;8;1_",
+			"Ctrl+Enter in win32-input-mode reached the PTY as " + show(backend.replies));
+		backend.replies = "";
+		fixture.key(UiKey.Enter, control | shift);
+		require(backend.replies == "\x1b[13;28;0;1;24;1_\x1b[13;28;0;0;24;1_",
+			"Ctrl+Shift+Enter in win32-input-mode reached the PTY as " + show(backend.replies));
 		backend.replies = "";
 		fixture.key(UiKey.Left, control);
 		fixture.key(UiKey.Right, control);
@@ -123,7 +137,16 @@ class TerminalKeyTests {
 		require(backend.replies == "", "Control TextInput leaked bytes to PTY: " + show(backend.replies));
 		backend.replies = "";
 		fixture.key(UiKey.Backspace, control | shift);
-		require(backend.replies.indexOf("\x1b[8;14;127;1;8;1_") < 0, "Ctrl+Shift+Backspace was taken for Ctrl+Backspace");
+		require(backend.replies == "\x1b[8;14;0;1;24;1_\x1b[8;14;0;0;24;1_",
+			"Ctrl+Shift+Backspace in win32-input-mode reached the PTY as " + show(backend.replies));
+		// Editor shortcut doc:insert-line-above (Ctrl+Shift+Enter) must not steal Ctrl+Shift+Enter from the terminal.
+		var stolen = false;
+		fixture.context.commands.register(new haxeon.ui.core.Command("exosuit.doc:insert-line-above", "Insert Line Above",
+			function() stolen = true, new haxeon.ui.core.Shortcut(UiKey.Enter, control | shift)));
+		backend.replies = "";
+		fixture.key(UiKey.Enter, control | shift);
+		require(!stolen && backend.replies == "\x1b[13;28;0;1;24;1_\x1b[13;28;0;0;24;1_",
+			"doc:insert-line-above stole Ctrl+Shift+Enter or mangled PTY output: stolen=" + stolen + " replies=" + show(backend.replies));
 		// Escape under DECSET 9001 is a Win32 key record even in kitty's disambiguate mode (Claude Code turns it on),
 		// whose CSI 27 u ConPTY cannot parse: Claude Code's dialogs never closed.
 		emulator.feedString("\x1b[>1u");
@@ -463,6 +486,20 @@ class TerminalKeyTests {
 			for (index in 0...expected.length)
 				require(seen.length > index && StringTools.startsWith(seen[index], "KEY " + expected[index]),
 					"Console key event " + index + " was " + (seen.length > index ? seen[index] : "missing") + ", expected " + expected[index]);
+			var enterKeys = [
+				{key: UiKey.Enter, modifiers: shift},
+				{key: UiKey.Enter, modifiers: control},
+				{key: UiKey.Enter, modifiers: control | shift},
+			];
+			var seenEnter = child(fonts, python, fixtures + "/console_keys.py", enterKeys);
+			var expectedEnter = [
+				"vk=13 ctrl=0 shift=1 alt=0 ch=13",
+				"vk=13 ctrl=1 shift=0 alt=0 ch=10",
+				"vk=13 ctrl=1 shift=1 alt=0 ch=0",
+			];
+			for (index in 0...expectedEnter.length)
+				require(seenEnter.length > index && seenEnter[index] == "KEY " + expectedEnter[index],
+					"Console Enter key event " + index + " was " + (seenEnter.length > index ? seenEnter[index] : "missing") + ", expected KEY " + expectedEnter[index]);
 		} else Sys.println("SKIP: console key events need Windows and python on PATH");
 	}
 }
@@ -470,7 +507,7 @@ class TerminalKeyTests {
 /** A focused terminal pane in a dispatcher, as in the editor. */
 @:access(ui.TerminalPane)
 private class Fixture {
-	final context:UiContext;
+	public final context:UiContext;
 	final tab:ui.UiTerminalTab;
 	final view:ui.TerminalTabView;
 	public final pane:ui.TerminalPane;

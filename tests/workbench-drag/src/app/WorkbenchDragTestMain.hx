@@ -25,6 +25,7 @@ class WorkbenchDragTestMain {
   OrderPlanTest.run();
   ReorderTest.run();
   ArchiveUiTest.run();
+  WorkspaceReorderArchiveTest.run();
   WorkbenchFeedbackTest.run();
   var catalog:TerminalCatalog = {instance:"owner",workspaceRoot:"/workspace",next:null,
    groups:[{id:"one",name:"One",parent:null,cwd:null,revision:1},

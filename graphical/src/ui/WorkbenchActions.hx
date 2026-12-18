@@ -313,6 +313,36 @@ class WorkbenchActions {
 		});
 	}
 
+	/** Archives or unarchives a workspace on this machine; archiving the open workspace switches away or closes it. */
+	public function archiveWorkspace(entry:MachineWorkspace, archived:Bool):Void {
+		var known = exohost;
+		if (known == null || known.busy()) return;
+		known.archive(entry.id, archived, function(_, failure) {
+			if (report(failure)) return;
+			if (archived && currentWorkspace() == entry.id) {
+				var next:Null<MachineWorkspace> = null;
+				var state = known.machine;
+				if (state != null) {
+					for (candidate in state.workspaces)
+						if (candidate.id != entry.id && candidate.archived != true) { next = candidate; break; }
+				}
+				if (next != null) open(next);
+				else app.application.savedWorkspaces.close();
+			}
+			app.requestFrame();
+		});
+	}
+
+	/** Persists a new ordering of this machine's workspaces in exohost. */
+	public function reorderWorkspaces(ids:Array<String>):Void {
+		var known = exohost;
+		if (known == null || known.busy() || ids.length == 0) return;
+		known.reorder(ids, function(failure) {
+			report(failure);
+			app.requestFrame();
+		});
+	}
+
 	/** Starts another editor window on the workspace, or on its group `group` (null for the workspace itself). */
 	public function openInNewWindow(entry:MachineWorkspace, group:Null<String>):Void
 		app.contexts.openContextInNewWindow(entry.id, group);
