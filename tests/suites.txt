@@ -82,6 +82,7 @@ file-deletion             all      haxeon   300      file-deletion      tests/fi
 active-context            all      haxeon   300      state-and-roots    tests/active-context/haxeon.json
 layout-controls           all      haxeon   300      -                  tests/layout-controls/haxeon.json
 layout-modes              all      haxeon   300      -                  tests/layout-modes/haxeon.json
+layout-mux                all      haxeon   300      -                  tests/layout-mux/haxeon.json
 agent-scope               all      haxeon   300      -                  tests/agent-scope/haxeon.json
 session-links             all      haxeon   300      -                  tests/session-links/haxeon.json
 # session-chat-ui also runs ButtonThemeTestMain, SidebarLayoutTestMain, StatusBarTestMain, CodexMarkdownLayoutMain and SessionProjectionTestMain.

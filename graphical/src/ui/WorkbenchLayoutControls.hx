@@ -113,10 +113,13 @@ class WorkbenchLayoutControls {
 		rightMinimized = false;
 	}
 	public function withRight(root:DockNode):DockNode {
-		var hasSidebar = root.contains("explorer");
-		var leftRatio = switch root { case Split(Horizontal, ratio, Panel("explorer"), _): ratio; case _: 0.22; };
-		var main = DockNode.Split(Horizontal, rightRatio, root.remove("explorer"), Panel("context-panel"));
-		return hasSidebar ? Split(Horizontal, leftRatio, Panel("explorer"), main) : main;
+		return switch root {
+			case Split(Horizontal, leftRatio, Panel("explorer"), rest):
+				Split(Horizontal, leftRatio, Panel("explorer"),
+					DockNode.Split(Horizontal, rightRatio, rest.clone(), Panel("context-panel")));
+			case _:
+				DockNode.Split(Horizontal, rightRatio, root.clone(), Panel("context-panel"));
+		};
 	}
 	public function capture():String {
 		remember(model.root);

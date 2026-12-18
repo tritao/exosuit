@@ -50,7 +50,7 @@ Every MCP tool has a 1:1 CLI command (available on `PATH` in every Exosuit termi
 ```bash
 exosuitctl dispatch rename "New Name"              # rename this terminal or chat session
 exosuitctl dispatch rename t:<id> "Build watcher"  # rename another terminal or chat session
-exosuitctl dispatch spawn --provider codex --model gpt-6.3-astra --name "Worker"
+exosuitctl dispatch spawn --provider codex --model gpt-6.3-astra --name "Worker" --split right
 exosuitctl dispatch wait --timeout 60s
 exosuitctl dispatch read t:<id>
 exosuitctl dispatch send t:<id> "Apply the fix and run tests"
@@ -59,7 +59,24 @@ exosuitctl dispatch list --recursive
 exosuitctl dispatch stop t:<id>
 ```
 
-Pass `--json` for machine-readable output, and `--mode terminal` or `--mode chat` to cross between modes.
+Pass `--json` for machine-readable output, `--mode terminal` or `--mode chat` to cross between modes, and `--split right|down|left|up|tile|grid` on `dispatch spawn` to automatically open and split/tile the child in the active Exosuit window.
+
+## Window Layout & Tiling (`exosuitctl layout`)
+
+Arrange splits, tool panels, and child sessions directly from any terminal:
+
+```bash
+exosuitctl layout get
+exosuitctl layout split right [--move] [--outer]
+exosuitctl layout move-tab right [--new-split] [--outer]
+exosuitctl layout focus left|right|up|down|next|prev
+exosuitctl layout swap right
+exosuitctl layout zoom [on|off|toggle]
+exosuitctl layout equalize
+exosuitctl layout close-pane
+exosuitctl layout dock files|search|changes|workbench|problems|build|terminal left|right|bottom|top
+exosuitctl layout tile-children [--mode stack|grid] [--max 4] [--parent t:<id>|a:<id>]
+```
 
 ## Operating Practices
 

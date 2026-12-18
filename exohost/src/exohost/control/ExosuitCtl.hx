@@ -35,6 +35,7 @@ class ExosuitCtl {
 		"  devices                      remote access: paired and pending devices, as JSON",
 		"  approve --code NNNNNN [DEVICE] [WORKSPACE...]  approve the one pending device that shows this code (spaces are ignored: --code 760823 or --code \"760 823\"), granting the workspaces",
 		"  dispatch spawn|rename|send|read|list|wait|watch|approve|stop ...  orchestrate & manage Exosuit sessions & terminals directly via exohost",
+		"  layout get|split|move-tab|focus|swap|zoom|equalize|close-pane|dock|tile-children ...  drive splits, docking, and child tiling in the active window",
 		"  mcp                          run the exosuit-dispatch JSON-RPC 2.0 MCP stdio server",
 		"options: --instance ID, --new-window, --line N, --column N, --timeout N[s|ms] (default 5 s), --output text|json",
 		"exit codes: 0 ok, 2 usage, 3 no such window, 4 connection or timeout, 5 the window refused, 6 protocol, 7 internal"
@@ -52,6 +53,25 @@ class ExosuitCtl {
 			return ExosuitMcpServer.run();
 		if (arguments.length > 0 && arguments[0] == "dispatch")
 			return runDispatch(arguments.slice(1));
+		if (arguments.length > 0 && arguments[0] == "layout")
+			return runLayout(arguments.slice(1));
+		// Also support global flags (--json, --instance, --timeout, --output) placed before `layout`.
+		var preJson = false;
+		var preTimeout:Null<Float> = null;
+		var preInstance:Null<String> = null;
+		var scan = 0;
+		while (scan < arguments.length) {
+			var a = arguments[scan];
+			if (a == "--json") { preJson = true; scan++; }
+			else if (a == "--output" && scan + 1 < arguments.length) { preJson = arguments[scan + 1] == "json"; scan += 2; }
+			else if (a == "--instance" && scan + 1 < arguments.length) { preInstance = arguments[scan + 1]; scan += 2; }
+			else if (a == "--timeout" && scan + 1 < arguments.length) {
+				try preTimeout = seconds(arguments[scan + 1]) catch (_:Usage) break;
+				scan += 2;
+			}
+			else if (a == "layout") return runLayout(arguments.slice(scan + 1), preJson, preTimeout, preInstance);
+			else break;
+		}
 		var words:Array<String> = [];
 		var line:Null<Int> = null, column:Null<Int> = null, newWindow = false, mode = "prompt", code:Null<String> = null;
 		var index = 0;
@@ -393,7 +413,7 @@ class ExosuitCtl {
 
 	static final DISPATCH_USAGE:String = [
 		"usage: exosuitctl dispatch <subcommand> [options]",
-		"  spawn [--workspace ID] [--parent REF] [--mode chat|terminal] [--provider NAME] [--prompt TEXT] [--cwd PATH] [--model ID] [--effort LEVEL] [--permissions TIER] [--name NAME] [--notify-parent]",
+		"  spawn [--workspace ID] [--parent REF] [--mode chat|terminal] [--provider NAME] [--prompt TEXT] [--cwd PATH] [--model ID] [--effort LEVEL] [--permissions TIER] [--name NAME] [--split right|down|left|up|tile|grid] [--notify-parent]",
 		"  rename [--workspace ID] [--target REF] [a:<id>|t:<id>] <name...>",
 		"  send [--workspace ID] [--mode prompt|steer|queue|input] [--no-submit] [--enter] <target> [text...]",
 		"  read [--workspace ID] [--limit N] [--after CURSOR] [--no-scrollback] <target>",
@@ -420,7 +440,7 @@ class ExosuitCtl {
 			var parent:Null<String> = ExosuitMcpServer.envParent();
 			var mode:Null<String> = null, provider:Null<String> = null, prompt:Null<String> = null;
 			var cwd:Null<String> = null, model:Null<String> = null, effort:Null<String> = null;
-			var permissions:Null<String> = null, name:Null<String> = null, after:Null<String> = null, resume:Null<String> = null;
+			var permissions:Null<String> = null, name:Null<String> = null, after:Null<String> = null, resume:Null<String> = null, split:Null<String> = null;
 			var requestId:Null<String> = null, decision = "approve", answerText:Null<String> = null;
 			var limit:Null<Int> = null, since:Null<Int> = null, idleAfterMs:Null<Int> = null;
 			var recursive = false, notifyParent = false, noSubmit = false, enterOnly = false, noScrollback = false, noCascade = false, deleteFlag = false;
@@ -446,6 +466,7 @@ class ExosuitCtl {
 					case "--permissions": permissions = nextVal();
 					case "--name": name = nextVal();
 					case "--resume": resume = nextVal();
+					case "--split": split = nextVal();
 					case "--after": after = nextVal();
 					case "--request": requestId = nextVal();
 					case "--decision": decision = nextVal();
@@ -497,7 +518,29 @@ class ExosuitCtl {
 					if (name != null) Reflect.setField(params, "name", name);
 					if (resume != null) Reflect.setField(params, "resume", resume);
 					if (notifyParent) Reflect.setField(params, "notifyParent", true);
-					report(call("exosuit.dispatch.spawn", params, null));
+					var spawned = call("exosuit.dispatch.spawn", params, null);
+					if (split != null && split != "") {
+						var splitLower = StringTools.trim(split).toLowerCase();
+						var spawnedRef:Null<String> = Reflect.field(spawned, "ref");
+						try {
+							if (splitLower == "tile" || splitLower == "stack" || splitLower == "grid") {
+								var tileParams:Dynamic = {mode: splitLower == "grid" ? "grid" : "stack"};
+								if (parent != null && parent != "") Reflect.setField(tileParams, "parent", parent);
+								if (spawnedRef != null && spawnedRef != "") Reflect.setField(tileParams, "ref", spawnedRef);
+								call("exosuit.layout.tile_children", tileParams, null);
+							} else {
+								var splitParams:Dynamic = {direction: splitLower};
+								if (spawnedRef != null && spawnedRef != "") Reflect.setField(splitParams, "ref", spawnedRef);
+								if (parent != null && parent != "") Reflect.setField(splitParams, "parent", parent);
+								call("exosuit.layout.split", splitParams, null);
+							}
+						} catch (failure:Failed) {
+							Reflect.setField(spawned, "layout_warning", failure.error.code + ": " + failure.error.message);
+						} catch (layoutErr:Dynamic) {
+							Reflect.setField(spawned, "layout_warning", Std.string(layoutErr));
+						}
+					}
+					report(spawned);
 				case "rename":
 					if (targets.length > 1) throw new Usage("dispatch rename accepts at most one --target");
 					var renameTarget:Null<String> = targets.length == 1 ? targets[0] : null;
@@ -591,6 +634,142 @@ class ExosuitCtl {
 				print(Json.stringify({error: failure.error.json()}));
 			else
 				Sys.stderr().writeString("exosuitctl dispatch: " + failure.error.code + ": " + failure.error.message + "\n");
+			return failure.exit;
+		}
+	}
+
+	static final LAYOUT_USAGE:String = [
+		"usage: exosuitctl layout <subcommand> [options]",
+		"  get                                            inspect open panes, tabs, zoom, and dock tree",
+		"  split <left|right|up|down> [--move] [--outer] [--ref t:...|a:...] [--parent t:...|a:...]",
+		"  move-tab <left|right|up|down> [--new-split] [--outer] [--key K --source P --target P]",
+		"  focus <left|right|up|down|next|prev | --pane ID>",
+		"  swap <left|right|up|down>",
+		"  zoom [on|off|toggle]",
+		"  equalize                                       rebalance editor split ratios",
+		"  close-pane                                     close the active split pane without losing its tabs",
+		"  dock <files|search|changes|workbench|problems|build|terminal> <left|right|bottom|top|center> [--target ID] [--inner]",
+		"  tile-children [--mode stack|grid] [--max N] [--parent t:...|a:...]",
+		"  common: --instance ID, --json, --output text|json, --timeout N[s|ms]"
+	].join("\n");
+
+	static function runLayout(arguments:Array<String>, initJson:Bool = false, ?initTimeout:Float, ?initInstance:String):Int {
+		json = initJson;
+		timeout = initTimeout != null ? initTimeout : 10.0;
+		instance = initInstance;
+		try {
+			if (arguments.length == 0 || arguments[0] == "-h" || arguments[0] == "--help" || arguments[0] == "help") {
+				print(LAYOUT_USAGE);
+				return 0;
+			}
+			var sub = arguments[0];
+			var rest = arguments.slice(1);
+			var mode:Null<String> = null, parent:Null<String> = null, ref:Null<String> = null;
+			var key:Null<String> = null, source:Null<String> = null, targetPane:Null<String> = null, paneId:Null<String> = null;
+			var maxSplits:Null<Int> = null;
+			var moveFlag = false, newSplitFlag = false, outerFlag = false, innerFlag = false;
+			var positional:Array<String> = [];
+			var i = 0;
+			while (i < rest.length) {
+				var arg = rest[i++];
+				function nextVal():String {
+					if (i >= rest.length) throw new Usage(arg + " needs a value");
+					return rest[i++];
+				}
+				switch arg {
+					case "--instance": instance = nextVal();
+					case "--timeout": timeout = seconds(nextVal());
+					case "--mode": mode = nextVal();
+					case "--parent": parent = nextVal();
+					case "--ref": ref = nextVal();
+					case "--key": key = nextVal();
+					case "--source": source = nextVal();
+					case "--target": targetPane = nextVal();
+					case "--pane": paneId = nextVal();
+					case "--max": maxSplits = number(nextVal());
+					case "--move": moveFlag = true;
+					case "--new-split": newSplitFlag = true;
+					case "--outer": outerFlag = true;
+					case "--inner": innerFlag = true;
+					case "--json": json = true;
+					case "--output":
+						var output = nextVal();
+						if (output != "text" && output != "json") throw new Usage("--output is text or json");
+						json = output == "json";
+					case "-h" | "--help":
+						print(LAYOUT_USAGE);
+						return 0;
+					default:
+						if (StringTools.startsWith(arg, "-")) throw new Usage("unknown option " + arg);
+						positional.push(arg);
+				}
+			}
+			switch sub {
+				case "get":
+					report(call("exosuit.layout.get", {}, null));
+				case "split":
+					if (positional.length < 1) throw new Usage("layout split needs direction (left|right|up|down)");
+					var params:Dynamic = {direction: positional[0]};
+					if (moveFlag) Reflect.setField(params, "move", true);
+					if (outerFlag) Reflect.setField(params, "outer", true);
+					if (ref != null) Reflect.setField(params, "ref", ref);
+					if (parent != null) Reflect.setField(params, "parent", parent);
+					report(call("exosuit.layout.split", params, null));
+				case "move-tab":
+					var params:Dynamic = {};
+					if (positional.length > 0) Reflect.setField(params, "direction", positional[0]);
+					if (newSplitFlag) Reflect.setField(params, "new_split", true);
+					if (outerFlag) Reflect.setField(params, "outer", true);
+					if (key != null) Reflect.setField(params, "key", key);
+					if (source != null) Reflect.setField(params, "source", source);
+					if (targetPane != null) Reflect.setField(params, "target", targetPane);
+					report(call("exosuit.layout.move_tab", params, null));
+				case "focus":
+					var params:Dynamic = {};
+					if (paneId != null) Reflect.setField(params, "pane", paneId);
+					else if (positional.length > 0) Reflect.setField(params, "direction", positional[0]);
+					else throw new Usage("layout focus needs direction or --pane ID");
+					report(call("exosuit.layout.focus", params, null));
+				case "swap":
+					if (positional.length < 1) throw new Usage("layout swap needs direction (left|right|up|down)");
+					report(call("exosuit.layout.swap", {direction: positional[0]}, null));
+				case "zoom":
+					var params:Dynamic = {};
+					if (positional.length > 0) {
+						var v = StringTools.trim(positional[0]).toLowerCase();
+						if (v == "on" || v == "true" || v == "1") Reflect.setField(params, "enabled", true);
+						else if (v == "off" || v == "false" || v == "0") Reflect.setField(params, "enabled", false);
+						else if (v != "toggle") throw new Usage("layout zoom expects on, off, or toggle");
+					}
+					report(call("exosuit.layout.zoom", params, null));
+				case "equalize":
+					report(call("exosuit.layout.equalize", {}, null));
+				case "close-pane":
+					report(call("exosuit.layout.close_pane", {}, null));
+				case "dock":
+					if (positional.length < 2) throw new Usage("layout dock needs <panel> <left|right|bottom|top|center>");
+					var params:Dynamic = {panel: positional[0], zone: positional[1], outer: targetPane == null && !innerFlag};
+					if (targetPane != null) Reflect.setField(params, "target", targetPane);
+					report(call("exosuit.layout.dock", params, null));
+				case "tile-children":
+					var params:Dynamic = {};
+					if (mode != null) Reflect.setField(params, "mode", mode);
+					if (maxSplits != null) Reflect.setField(params, "max", maxSplits);
+					var effectiveParent = parent != null ? parent : ExosuitMcpServer.envParent();
+					if (effectiveParent != null && effectiveParent != "") Reflect.setField(params, "parent", effectiveParent);
+					report(call("exosuit.layout.tile_children", params, null));
+				default:
+					throw new Usage("unknown layout subcommand " + sub);
+			}
+			return 0;
+		} catch (usage:Usage) {
+			Sys.stderr().writeString("exosuitctl layout: " + usage.message + "\n" + LAYOUT_USAGE + "\n");
+			return 2;
+		} catch (failure:Failed) {
+			if (json)
+				print(Json.stringify({error: failure.error.json()}));
+			else
+				Sys.stderr().writeString("exosuitctl layout: " + failure.error.code + ": " + failure.error.message + "\n");
 			return failure.exit;
 		}
 	}

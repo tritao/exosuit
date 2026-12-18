@@ -3,6 +3,7 @@ package ui.control;
 import editor.Document;
 import haxeon.platform.event.EventSubscription;
 import haxeon.ui.core.UiContext;
+import haxeon.ui.docking.DockNode.DockDropZone;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
 import exohost.ExohostLink;
@@ -384,6 +385,33 @@ class EditorControl {
 				var to = target(Reflect.field(params, "to"), answer);
 				if (to == null) return;
 				input.drag(from.x, from.y, to.x, to.y, answer);
+			case "exosuit.layout.get":
+				answer(app.host.paneLayoutSummary(), null);
+			case "exosuit.layout.split":
+				handleLayoutSplit(params, answer);
+			case "exosuit.layout.move_tab":
+				handleLayoutMoveTab(params, answer);
+			case "exosuit.layout.focus":
+				handleLayoutFocus(params, answer);
+			case "exosuit.layout.swap":
+				handleLayoutSwap(params, answer);
+			case "exosuit.layout.zoom":
+				var explicit:Dynamic = Reflect.field(params, "enabled");
+				var changed = explicit == null ? app.host.toggleZoomPane() : app.host.setZoomPane(explicit == true);
+				app.requestFrame();
+				answer({changed: changed, zoomedPaneId: app.host.zoomedPaneId, layout: app.host.paneLayoutSummary()}, null);
+			case "exosuit.layout.equalize":
+				var equalized = app.host.equalizeSplits();
+				app.requestFrame();
+				answer({equalized: equalized, layout: app.host.paneLayoutSummary()}, null);
+			case "exosuit.layout.close_pane":
+				var closed = app.host.collapseActivePane();
+				app.requestFrame();
+				answer({closed: closed, layout: app.host.paneLayoutSummary()}, null);
+			case "exosuit.layout.dock":
+				handleLayoutDock(params, answer);
+			case "exosuit.layout.tile_children":
+				handleLayoutTileChildren(params, answer);
 			default:
 				answer(null, new ControlError("unsupported", method + " is not a method of an Exosuit window"));
 		}
@@ -685,6 +713,197 @@ class EditorControl {
 			return null;
 		}
 		return {x: x, y: y};
+	}
+
+	static function parseDirectionZone(direction:Null<String>):Null<DockDropZone> {
+		if (direction == null) return null;
+		return switch (StringTools.trim(direction).toLowerCase()) {
+			case "left": DockDropZone.Left;
+			case "right": DockDropZone.Right;
+			case "up" | "top": DockDropZone.Top;
+			case "down" | "bottom": DockDropZone.Bottom;
+			case "center": DockDropZone.Center;
+			default: null;
+		};
+	}
+
+	function handleLayoutSplit(params:Dynamic, answer:Answer):Void {
+		var dir = text(params, "direction", "right");
+		var dirLower = StringTools.trim(dir).toLowerCase();
+		var ref = text(params, "ref", null);
+		var parent = text(params, "parent", null);
+		if (ref != null && ref != "") {
+			if (workspace.service.SessionLineage.parseRef(ref) == null) {
+				answer(null, new ControlError("invalid_argument", "ref must be t:<id> or a:<id>"));
+				return;
+			}
+			var validSplitDir = dirLower == "left" || dirLower == "right" || dirLower == "up" || dirLower == "top"
+				|| dirLower == "down" || dirLower == "bottom" || dirLower == "tile" || dirLower == "stack" || dirLower == "grid";
+			if (!validSplitDir) {
+				answer(null, new ControlError("invalid_argument", "direction must be left, right, up, down, tile, stack, or grid"));
+				return;
+			}
+			if (app.hasSessionInCatalog(ref)) {
+				var ok = app.openAndSplitSession(ref, dirLower, parent);
+				app.requestFrame();
+				answer({split: ok, layout: app.host.paneLayoutSummary()}, null);
+				return;
+			}
+			// Freshly dispatched sessions may take one catalog poll (~50 ms) to appear in the window.
+			app.refreshSessionCatalogs();
+			wait("split session " + ref, answer, function() {
+				if (!app.hasSessionInCatalog(ref)) return null;
+				var ok = app.openAndSplitSession(ref, dirLower, parent);
+				app.requestFrame();
+				return {split: ok, layout: app.host.paneLayoutSummary()};
+			});
+			return;
+		}
+		var zone = parseDirectionZone(dirLower);
+		if (zone == null || zone == DockDropZone.Center) {
+			answer(null, new ControlError("invalid_argument", "direction must be left, right, up, or down"));
+			return;
+		}
+		var move = Reflect.field(params, "move") == true;
+		var outer = Reflect.field(params, "outer") == true;
+		var ok = (move || outer)
+			? app.host.moveActiveTabToNewSplit(zone, outer)
+			: switch (zone) {
+				case Left: app.host.splitActive(view.LayoutKind.Horizontal, true);
+				case Right: app.host.splitActive(view.LayoutKind.Horizontal, false);
+				case Top: app.host.splitActive(view.LayoutKind.Vertical, true);
+				case Bottom: app.host.splitActive(view.LayoutKind.Vertical, false);
+				default: false;
+			};
+		app.requestFrame();
+		answer({split: ok, layout: app.host.paneLayoutSummary()}, null);
+	}
+
+	function handleLayoutMoveTab(params:Dynamic, answer:Answer):Void {
+		var key = text(params, "key", null);
+		var source = text(params, "source", null);
+		var targetPane = text(params, "target", null);
+		var direction = text(params, "direction", null);
+		var newSplit = Reflect.field(params, "new_split") == true;
+		var outer = Reflect.field(params, "outer") == true;
+		var ok = false;
+		if (newSplit || outer) {
+			var zone = parseDirectionZone(direction);
+			if (zone == null || zone == DockDropZone.Center) {
+				answer(null, new ControlError("invalid_argument", "move_tab with new_split/outer needs direction left, right, up, or down"));
+				return;
+			}
+			ok = (key != null && source != null)
+				? app.host.moveTabToNewSplit(source, key, targetPane == null ? source : targetPane, zone, outer)
+				: app.host.moveActiveTabToNewSplit(zone, outer);
+		} else if (key != null && source != null && targetPane != null) {
+			ok = app.host.moveTabToPane(source, key, targetPane);
+		} else if (direction != null) {
+			ok = switch (StringTools.trim(direction).toLowerCase()) {
+				case "left": app.host.moveActiveTab(-1, 0);
+				case "right": app.host.moveActiveTab(1, 0);
+				case "up" | "top": app.host.moveActiveTab(0, -1);
+				case "down" | "bottom": app.host.moveActiveTab(0, 1);
+				default:
+					answer(null, new ControlError("invalid_argument", "direction must be left, right, up, or down"));
+					return;
+			};
+		} else {
+			answer(null, new ControlError("invalid_argument", "move_tab needs direction or source/target/key"));
+			return;
+		}
+		app.requestFrame();
+		answer({moved: ok, layout: app.host.paneLayoutSummary()}, null);
+	}
+
+	function handleLayoutFocus(params:Dynamic, answer:Answer):Void {
+		var paneId = text(params, "pane", null);
+		var dir = text(params, "direction", null);
+		var ok = false;
+		if (paneId != null && paneId != "") {
+			ok = app.host.focusPaneById(paneId);
+		} else if (dir != null) {
+			ok = switch (StringTools.trim(dir).toLowerCase()) {
+				case "left": app.host.focusPane(-1, 0);
+				case "right": app.host.focusPane(1, 0);
+				case "up" | "top": app.host.focusPane(0, -1);
+				case "down" | "bottom": app.host.focusPane(0, 1);
+				case "next": app.host.focusNextPane(1);
+				case "prev" | "previous": app.host.focusNextPane(-1);
+				default:
+					answer(null, new ControlError("invalid_argument", "direction must be left, right, up, down, next, or prev"));
+					return;
+			};
+		} else {
+			answer(null, new ControlError("invalid_argument", "focus needs direction or pane"));
+			return;
+		}
+		app.requestFrame();
+		answer({focused: ok, activePaneId: app.host.activePane.id}, null);
+	}
+
+	function handleLayoutSwap(params:Dynamic, answer:Answer):Void {
+		var dir = text(params, "direction", null);
+		if (dir == null) {
+			answer(null, new ControlError("invalid_argument", "swap needs direction"));
+			return;
+		}
+		var ok = switch (StringTools.trim(dir).toLowerCase()) {
+			case "left": app.host.swapPane(-1, 0);
+			case "right": app.host.swapPane(1, 0);
+			case "up" | "top": app.host.swapPane(0, -1);
+			case "down" | "bottom": app.host.swapPane(0, 1);
+			default:
+				answer(null, new ControlError("invalid_argument", "direction must be left, right, up, or down"));
+				return;
+		};
+		app.requestFrame();
+		answer({swapped: ok, layout: app.host.paneLayoutSummary()}, null);
+	}
+
+	function handleLayoutDock(params:Dynamic, answer:Answer):Void {
+		var panel = text(params, "panel", null);
+		var zoneName = text(params, "zone", null);
+		if (panel == null || zoneName == null) {
+			answer(null, new ControlError("invalid_argument", "dock needs panel and zone"));
+			return;
+		}
+		var zone = parseDirectionZone(zoneName);
+		if (zone == null) {
+			answer(null, new ControlError("invalid_argument", "zone must be left, right, top, bottom, or center"));
+			return;
+		}
+		var targetPanel = text(params, "target", null);
+		var rawOuter:Dynamic = params == null ? null : Reflect.field(params, "outer");
+		var outer = rawOuter == null ? targetPanel == null : rawOuter != false;
+		var ok = app.dockToolPanel(panel, targetPanel, zone, outer);
+		app.requestFrame();
+		answer({docked: ok, layout: app.host.paneLayoutSummary()}, null);
+	}
+
+	function handleLayoutTileChildren(params:Dynamic, answer:Answer):Void {
+		var mode = text(params, "mode", "stack");
+		var maxSplits = integer(params, "max");
+		if (maxSplits == null) maxSplits = 4;
+		var parent = text(params, "parent", null);
+		var awaitRef = text(params, "ref", null);
+		if (awaitRef != null && awaitRef != "" && workspace.service.SessionLineage.parseRef(awaitRef) == null) {
+			answer(null, new ControlError("invalid_argument", "ref must be t:<id> or a:<id>"));
+			return;
+		}
+		if (awaitRef != null && awaitRef != "" && !app.hasSessionInCatalog(awaitRef)) {
+			app.refreshSessionCatalogs();
+			wait("tile children including " + awaitRef, answer, function() {
+				if (!app.hasSessionInCatalog(awaitRef)) return null;
+				var ok = app.tileSessionChildren(mode, maxSplits, parent);
+				app.requestFrame();
+				return {tiled: ok, layout: app.host.paneLayoutSummary()};
+			});
+			return;
+		}
+		var ok = app.tileSessionChildren(mode, maxSplits, parent);
+		app.requestFrame();
+		answer({tiled: ok, layout: app.host.paneLayoutSummary()}, null);
 	}
 
 	function wait(what:String, answer:Answer, ready:Void->Null<Dynamic>):Void

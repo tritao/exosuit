@@ -10,6 +10,7 @@ import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.overlays.Menu.MenuItem;
 import ui.ActivityBar;
 import ui.CommandMenu;
+import ui.EditorTabDrag.WorkspaceOuterDropOverlay;
 import ui.ExosuitApp;
 import ui.UiEditorTab;
 import ui.UiEditorTabs;
@@ -141,10 +142,11 @@ class DesktopShell implements Shell {
 
 	/** The window's layout followed to its width, once per frame before the build (this was ExosuitApp.submit's). */
 	public function fitWindow(widthChanged:Bool):Void {
+		app.syncEditorDockContents();
 		app.layoutModes.suspend();
 		app.responsive.syncResponsiveDockLayout();
 		app.keepSidebarFullHeight();
-		if (widthChanged && !app.phoneLayoutActive && app.dock.isOpen("explorer")) {
+		if (widthChanged && !app.phoneLayoutActive && !app.sidebarCustomDocked && app.dock.isOpen("explorer")) {
 			var mode = app.sidebar.selected();
 			if (mode != null) app.dock.setPanelWidth("explorer", app.sidebar.width, app.workbenchAvailableWidth(),
 				DockWorkspace.DividerExtent, DockWorkspace.MinimumHorizontalExtent);
@@ -164,23 +166,21 @@ class DesktopShell implements Shell {
 				}
 			}
 		}
-		for (pane in app.host.panes) {
-			var found = false;
-			for (content in app.dockPanelContents) if (content.panelId == pane.id) { found = true; break; }
-			if (!found) {
-				var paneId = pane.id;
-				app.dockPanelContents.push(new DockPanelContent(paneId, function(_) return app.editorPanel(paneId)));
-			}
-		}
 		var surfaceInset = app.phoneLayoutActive ? 0.0 : WorkbenchSurface.INSET * 2;
 		// DockWorkspace's settings are final: given to its constructor by name.
-		var workspaceView = new DockWorkspace("exosuit-workspace", app.dock, app.dockPanelContents,
+		var workspaceView:View = new DockWorkspace("exosuit-workspace", app.dock, app.dockPanelContents,
 			availableHeight: Math.max(0.0, app.viewportHeight - ExosuitApp.TOOLBAR_HEIGHT - ExosuitApp.STATUS_HEIGHT - surfaceInset),
 			availableWidth: app.workbenchAvailableWidth(),
-			headerActions: function(ids, _) return app.layoutControls.isToolGroup(ids) ? app.bottomPanelActions() : null,
+			headerActions: function(ids, _) {
+				if (app.layoutControls.isToolGroup(ids)) return app.bottomPanelActions();
+				if (app.isContextToolGroup(ids)) return app.contextToolGroupActions(ids);
+				return null;
+			},
 			headerActionsRevision: Std.string(app.layoutControls.bottomMaximized),
 			expandedGroup: app.layoutControls.expandedPanels(),
-			hiddenPanels: app.responsiveRightHidden ? ["context-panel"] : []);
+			hiddenPanels: app.responsiveRightHidden ? ["context-panel"] : [],
+			zoomedPanel: app.host.zoomedPaneId);
+		workspaceView = new WorkspaceOuterDropOverlay(workspaceView, app.editorTabDrag);
 		var activityBar = new ActivityBar(app.sidebar, app.activityIcons, app.activateSidebarDestination,
 			app.application.settings.current.tabTooltipDelay, app.showManageMenu,
 			app.manageMenu != null && app.contextMenu == app.manageMenu);

@@ -256,6 +256,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 	var languageSignature:Null<SignatureHelp>;
 	final languageCapture:KeyCaptureView;
 
+	public var zoomedPaneId(default, null):Null<String> = null;
 	public var activateSearch:Void->Void = function() {};
 	public var captureSidebar:Null<Void->String>;
 	public var captureDockLayout:Null<Void->String>;
@@ -334,20 +335,40 @@ class UiWorkbenchHost implements WorkbenchHost {
 		}
 	}
 
+	function createRegisteredEditorPane():UiEditorPane {
+		var created = new UiEditorPane("editor-pane-" + nextPaneId++);
+		dockActions.model.register(new DockPanelDescriptor(created.id, "Editor", false, true, null,
+			haxeon.ui.docking.DockNode.DockPanelHeaderMode.Content,
+			new haxeon.ui.docking.DockNode.DockPanelGrouping("editors", false)));
+		return created;
+	}
+
 	public function splitActive(kind:LayoutKind, ?newFirst:Bool):Bool {
 		if (kind == LayoutKind.Leaf) return false;
+		clearZoom();
 		var first = newFirst == true;
+		var sourcePane = activePane;
 		var source = activeView();
-		var created = new UiEditorPane("editor-pane-" + nextPaneId++);
-		dockActions.model.register(new DockPanelDescriptor(created.id, "Editor", false, true, null, haxeon.ui.docking.DockNode.DockPanelHeaderMode.Content, new haxeon.ui.docking.DockNode.DockPanelGrouping("editors", false)));
+		var sourceTab = activeTab();
+		var created = createRegisteredEditorPane();
 		var zone = kind == LayoutKind.Horizontal ?
 			(first ? DockDropZone.Left : DockDropZone.Right) :
 			(first ? DockDropZone.Top : DockDropZone.Bottom);
-		if (!dockActions.model.dock(created.id, activePane.id, zone)) return false;
+		if (!dockActions.model.dock(created.id, sourcePane.id, zone)) {
+			dockActions.model.unregister(created.id);
+			return false;
+		}
 		if (source != null) {
 			var selection = new BufferSelection();
 			selection.restoreSnapshot(source.document.buffer, source.selection.snapshot(), false);
 			created.items.push(UiEditorTab.Document(new UiDocumentView(source.document, selection, scrollSettings)));
+			created.activeIndex = 0;
+		} else if (sourceTab != null && sourcePane.items.length > 1) {
+			clearPreviewFlag(sourceTab);
+			sourcePane.items.splice(sourcePane.activeIndex, 1);
+			sourcePane.activeIndex = sourcePane.items.length == 0 ? -1 : Std.int(Math.min(sourcePane.activeIndex, sourcePane.items.length - 1));
+			sourcePane.focusTarget = null;
+			created.items.push(sourceTab);
 			created.activeIndex = 0;
 		}
 		panes.push(created);
@@ -704,7 +725,14 @@ class UiWorkbenchHost implements WorkbenchHost {
 		}
 	}
 
+	/** Updates a pane's outer layout bounds without disturbing its inner focus target (covers Agent, SmartLog, Welcome, etc.). */
+	public function paneBoundsResolved(paneId:String, bounds:Rect):Void {
+		var pane = paneById(paneId);
+		if (pane != null) pane.bounds = bounds;
+	}
+
 	function activatePane(pane:UiEditorPane):Void {
+		if (zoomedPaneId != null && zoomedPaneId != pane.id) zoomedPaneId = null;
 		activePane = pane;
 		dockActions.model.activate(pane.id);
 		focus.activate(activeView());
@@ -712,6 +740,91 @@ class UiWorkbenchHost implements WorkbenchHost {
 		pendingEditorFocus = true;
 		if (pane.focusTarget != null) dockActions.focusEditor(pane.focusTarget);
 		requestFrame();
+	}
+
+	/** Focuses an editor pane by id without disturbing an already-active pane's inner widget focus. */
+	public function focusPaneById(paneId:String):Bool {
+		var pane = paneById(paneId);
+		if (pane == null) return false;
+		if (pane == activePane) {
+			if (dockActions.model.activePanelId != pane.id) dockActions.model.activate(pane.id);
+			return true;
+		}
+		activatePane(pane);
+		return true;
+	}
+
+	/** Cycles focus across open editor split panes. */
+	public function focusNextPane(delta:Int = 1):Bool {
+		if (panes.length <= 1) return false;
+		var idx = panes.indexOf(activePane);
+		if (idx < 0) idx = 0;
+		var next = ((idx + delta) % panes.length + panes.length) % panes.length;
+		activatePane(panes[next]);
+		return true;
+	}
+
+	/** Swaps the active editor pane with its spatial neighbor in `(horizontal, vertical)`. */
+	public function swapPane(horizontal:Int, vertical:Int):Bool {
+		var target = neighboringPane(horizontal, vertical);
+		if (target == null) return false;
+		clearZoom();
+		if (!dockActions.model.swap(activePane.id, target.id)) return false;
+		requestFrame();
+		return true;
+	}
+
+	/** Rebalances split ratios among editor panes without resizing sidebars or tool panels. */
+	public function equalizeSplits():Bool {
+		if (!dockActions.model.equalize(function(id) return paneById(id) != null)) return false;
+		requestFrame();
+		return true;
+	}
+
+	/** Toggles maximizing the active editor pane across the dock workspace (tmux zoom). */
+	public function toggleZoomPane():Bool {
+		return setZoomPane(zoomedPaneId == null);
+	}
+
+	/** Explicitly sets or clears pane zoom for the active editor pane. */
+	public function setZoomPane(zoomed:Bool):Bool {
+		if (!zoomed) {
+			if (zoomedPaneId == null) return false;
+			zoomedPaneId = null;
+			requestFrame();
+			return true;
+		}
+		if (!dockActions.model.isOpen(activePane.id)) return false;
+		if (zoomedPaneId == activePane.id) return false;
+		zoomedPaneId = activePane.id;
+		requestFrame();
+		return true;
+	}
+
+	public function clearZoom():Void {
+		zoomedPaneId = null;
+	}
+
+	/** Safely closes the active split pane by moving its remaining tabs into a surviving pane first. */
+	public function collapseActivePane():Bool {
+		if (panes.length <= 1) return false;
+		var source = activePane;
+		var target = neighboringPane(-1, 0);
+		if (target == null) target = neighboringPane(1, 0);
+		if (target == null) target = neighboringPane(0, -1);
+		if (target == null) target = neighboringPane(0, 1);
+		if (target == null) for (pane in panes) if (pane != source) { target = pane; break; }
+		if (target == null) return false;
+		clearZoom();
+		var moving = source.items.copy();
+		source.items.truncate(0);
+		source.activeIndex = -1;
+		for (item in moving) insertTransferredTab(item, target, null, true);
+		panes.remove(source);
+		dockActions.model.unregister(source.id);
+		target.focusTarget = null;
+		activatePane(target);
+		return true;
 	}
 
 	function neighboringPane(horizontal:Int, vertical:Int):Null<UiEditorPane> {
@@ -740,56 +853,275 @@ class UiWorkbenchHost implements WorkbenchHost {
 		return true;
 	}
 
-	public function moveActiveTab(horizontal:Int, vertical:Int):Bool {
-		var target = neighboringPane(horizontal, vertical), moving = activeTab();
-		if (target == null || moving == null) return false;
-		var source = activePane;
-		var movingUnsupported = UiEditorTabs.unsupportedFile(moving);
+	static function clearPreviewFlag(item:UiEditorTab):Void {
+		var movingUnsupported = UiEditorTabs.unsupportedFile(item);
 		if (movingUnsupported != null) movingUnsupported.preview = false;
-		var movingImage = UiEditorTabs.image(moving);
+		var movingImage = UiEditorTabs.image(item);
 		if (movingImage != null) movingImage.preview = false;
-		var movingDocument = UiEditorTabs.document(moving);
+		var movingDocument = UiEditorTabs.document(item);
 		if (movingDocument != null) movingDocument.preview = false;
-		var movingWorkspaceFile = UiEditorTabs.workspaceFile(moving);
+		var movingWorkspaceFile = UiEditorTabs.workspaceFile(item);
 		if (movingWorkspaceFile != null) movingWorkspaceFile.preview = false;
-		source.items.splice(source.activeIndex, 1);
-		source.activeIndex = source.items.length == 0 ? -1 : Std.int(Math.min(source.activeIndex, source.items.length - 1));
+	}
+
+	static function insertTransferredTab(moving:UiEditorTab, target:UiEditorPane, ?targetTabKey:String, after:Bool = true):Void {
+		clearPreviewFlag(moving);
 		var duplicate = -1;
 		var documentView = UiEditorTabs.document(moving);
 		if (documentView != null) for (index in 0...target.items.length) {
 			var candidate = UiEditorTabs.document(target.items[index]);
-			if (candidate != null && candidate.document == documentView.document) { candidate.preview = false; duplicate = index; break; }
-		}
-		if (movingImage != null) for (index in 0...target.items.length) {
-			var candidate = UiEditorTabs.image(target.items[index]);
-			if (candidate != null && candidate.id == movingImage.id) {
-				candidate.preview = false;
-				duplicate = index;
-				break;
-			}
-		}
-		if (movingUnsupported != null) for (index in 0...target.items.length) {
-			var candidate = UiEditorTabs.unsupportedFile(target.items[index]);
-			if (candidate != null && candidate.file.path == movingUnsupported.file.path) {
+			if (candidate != null && candidate.document == documentView.document && candidate.diffDocument == documentView.diffDocument) {
 				candidate.preview = false; duplicate = index; break;
 			}
 		}
+		var movingImage = UiEditorTabs.image(moving);
+		if (duplicate < 0 && movingImage != null) for (index in 0...target.items.length) {
+			var candidate = UiEditorTabs.image(target.items[index]);
+			if (candidate != null && candidate.id == movingImage.id) { candidate.preview = false; duplicate = index; break; }
+		}
+		var movingUnsupported = UiEditorTabs.unsupportedFile(moving);
+		if (duplicate < 0 && movingUnsupported != null) for (index in 0...target.items.length) {
+			var candidate = UiEditorTabs.unsupportedFile(target.items[index]);
+			if (candidate != null && candidate.file.path == movingUnsupported.file.path) { candidate.preview = false; duplicate = index; break; }
+		}
 		var movingMarkdown = UiEditorTabs.markdownPreview(moving);
-		if (movingMarkdown != null) for (index in 0...target.items.length) {
+		if (duplicate < 0 && movingMarkdown != null) for (index in 0...target.items.length) {
 			var candidate = UiEditorTabs.markdownPreview(target.items[index]);
-			if (candidate != null && candidate.id == movingMarkdown.id) {
-				duplicate = index; break;
+			if (candidate != null && candidate.id == movingMarkdown.id) { duplicate = index; break; }
+		}
+		var movingSettings = UiEditorTabs.settings(moving);
+		if (duplicate < 0 && movingSettings != null) for (index in 0...target.items.length) {
+			if (UiEditorTabs.settings(target.items[index]) != null) { duplicate = index; break; }
+		}
+		var movingSmartLog = UiEditorTabs.smartLog(moving);
+		if (duplicate < 0 && movingSmartLog != null) for (index in 0...target.items.length) {
+			if (UiEditorTabs.smartLog(target.items[index]) != null) { duplicate = index; break; }
+		}
+		if (duplicate >= 0) {
+			UiEditorTabs.dispose(moving);
+			target.activeIndex = duplicate;
+			return;
+		}
+		var insertAt = target.items.length;
+		if (targetTabKey != null) {
+			for (index in 0...target.items.length) {
+				if (UiEditorTabs.key(target.items[index]) == targetTabKey) {
+					insertAt = after ? index + 1 : index;
+					break;
+				}
 			}
 		}
-		if (duplicate >= 0) { UiEditorTabs.dispose(moving); target.activeIndex = duplicate; }
-		else { target.items.push(moving); target.activeIndex = target.items.length - 1; }
+		target.items.insert(insertAt, moving);
+		target.activeIndex = insertAt;
+	}
+
+	/** Moves any tab (document, terminal, agent chat, markdown, SmartLog, image, etc.) from `sourcePaneId` into `targetPaneId`, auto-collapsing empty secondary panes. */
+	public function moveTabToPane(sourcePaneId:String, key:String, targetPaneId:String, ?targetTabKey:String, after:Bool = true):Bool {
+		var source = paneById(sourcePaneId), target = paneById(targetPaneId);
+		if (source == null || target == null || source == target) return false;
+		var from = -1;
+		for (index in 0...source.items.length) if (UiEditorTabs.key(source.items[index]) == key) { from = index; break; }
+		if (from < 0) return false;
+		var moving = source.items.splice(from, 1)[0];
+		if (from < source.activeIndex) source.activeIndex--;
+		else if (from == source.activeIndex) {
+			source.activeIndex = source.items.length == 0 ? -1 : Std.int(Math.min(from, source.items.length - 1));
+			source.focusTarget = null;
+		}
+		insertTransferredTab(moving, target, targetTabKey, after);
 		target.focusTarget = null;
+		if (source.items.length == 0 && panes.length > 1) closePane(source.id, true);
 		activatePane(target);
 		return true;
 	}
 
+	/** Moves a tab into a newly created split pane docked onto `targetPaneId` (or the outer workspace edge when `outer` is true). */
+	public function moveTabToNewSplit(sourcePaneId:String, key:String, targetPaneId:String, zone:DockDropZone, outer:Bool = false):Bool {
+		if (zone == null) return false;
+		switch (zone) {
+			case null: return false;
+			case Left | Right | Top | Bottom:
+			case Center | TabBefore | TabAfter: return false;
+		}
+		var source = paneById(sourcePaneId);
+		if (source == null) return false;
+		var from = -1;
+		for (index in 0...source.items.length) if (UiEditorTabs.key(source.items[index]) == key) { from = index; break; }
+		if (from < 0) return false;
+		if (outer) {
+			if (panes.length <= 1 && source.items.length <= 1) return false;
+		} else {
+			if (!dockActions.model.isOpen(targetPaneId)) return false;
+			if (source.id == targetPaneId && source.items.length <= 1) return false;
+		}
+		clearZoom();
+		var created = createRegisteredEditorPane();
+		var docked = outer ? dockActions.model.dockOuter(created.id, zone) : dockActions.model.dock(created.id, targetPaneId, zone);
+		if (!docked) {
+			dockActions.model.unregister(created.id);
+			return false;
+		}
+		panes.push(created);
+		return moveTabToPane(source.id, key, created.id);
+	}
+
+	/** Moves the active tab into a newly created split in `zone` (or along the outer edge). */
+	public function moveActiveTabToNewSplit(zone:DockDropZone, outer:Bool = false):Bool {
+		var tab = activeTab();
+		if (tab == null) return false;
+		return moveTabToNewSplit(activePane.id, UiEditorTabs.key(tab), activePane.id, zone, outer);
+	}
+
+	public function moveActiveTab(horizontal:Int, vertical:Int):Bool {
+		var target = neighboringPane(horizontal, vertical), moving = activeTab();
+		if (target == null || moving == null) return false;
+		return moveTabToPane(activePane.id, UiEditorTabs.key(moving), target.id);
+	}
+
+	/** Finds any open editor/terminal/agent tab by its stable key across all panes. */
+	public function findTabByKey(key:String):Null<{pane:UiEditorPane, index:Int, item:UiEditorTab}> {
+		for (pane in panes) for (index in 0...pane.items.length) {
+			if (UiEditorTabs.key(pane.items[index]) == key) return {pane: pane, index: index, item: pane.items[index]};
+		}
+		return null;
+	}
+
+	/**
+		Tiles `tabKeys` across split panes:
+		- `"stack"` (default): `tabKeys[0]` on the left, up to `maxSplits - 1` children stacked vertically on the right;
+		  any remaining children tab into the bottom-right pane.
+		- `"grid"`: balanced 2x2 grid up to `maxSplits` splits; overflow children tab into the last pane.
+	**/
+	public function tileTabs(tabKeys:Array<String>, mode:String = "stack", maxSplits:Int = 4):Bool {
+		var unique:Array<String> = [];
+		for (key in tabKeys) if (unique.indexOf(key) < 0 && findTabByKey(key) != null) unique.push(key);
+		if (unique.length < 2) return false;
+		var cap = maxSplits < 2 ? 2 : (maxSplits > 8 ? 8 : maxSplits);
+		clearZoom();
+		var mainFound = findTabByKey(unique[0]);
+		if (mainFound == null) return false;
+		var mainPane = mainFound.pane;
+		mainPane.activeIndex = mainFound.index;
+		var children = unique.slice(1);
+		// Respect cap across existing non-tiled panes that will survive.
+		var survivingOtherPanes = 0;
+		for (pane in panes) {
+			if (pane == mainPane) continue;
+			var hasUnrelated = false;
+			for (item in pane.items) if (unique.indexOf(UiEditorTabs.key(item)) < 0) { hasUnrelated = true; break; }
+			if (hasUnrelated) survivingOtherPanes++;
+		}
+		var effectiveCap = Std.int(Math.max(2, cap - survivingOtherPanes));
+		var targetPanes:Array<UiEditorPane> = [];
+		if (mode == "grid" && children.length >= 2 && effectiveCap >= 3) {
+			var slots = Std.int(Math.min(unique.length, effectiveCap));
+			var rightTop = createRegisteredEditorPane();
+			if (!dockActions.model.dock(rightTop.id, mainPane.id, DockDropZone.Right)) {
+				dockActions.model.unregister(rightTop.id);
+				return false;
+			}
+			panes.push(rightTop);
+			targetPanes.push(rightTop);
+			if (slots >= 3) {
+				var leftBottom = createRegisteredEditorPane();
+				if (dockActions.model.dock(leftBottom.id, mainPane.id, DockDropZone.Bottom)) {
+					panes.push(leftBottom);
+					targetPanes.push(leftBottom);
+				} else dockActions.model.unregister(leftBottom.id);
+			}
+			if (slots >= 4) {
+				var rightBottom = createRegisteredEditorPane();
+				if (dockActions.model.dock(rightBottom.id, rightTop.id, DockDropZone.Bottom)) {
+					panes.push(rightBottom);
+					targetPanes.push(rightBottom);
+				} else dockActions.model.unregister(rightBottom.id);
+			}
+			var extra = slots - 4;
+			var anchor = targetPanes[targetPanes.length - 1];
+			while (extra-- > 0) {
+				var nextPane = createRegisteredEditorPane();
+				if (dockActions.model.dock(nextPane.id, anchor.id, DockDropZone.Bottom)) {
+					panes.push(nextPane);
+					targetPanes.push(nextPane);
+					anchor = nextPane;
+				} else {
+					dockActions.model.unregister(nextPane.id);
+					break;
+				}
+			}
+		} else {
+			var rightCount = Std.int(Math.min(children.length, effectiveCap - 1));
+			var anchor = mainPane;
+			for (i in 0...rightCount) {
+				var created = createRegisteredEditorPane();
+				var zone = i == 0 ? DockDropZone.Right : DockDropZone.Bottom;
+				if (!dockActions.model.dock(created.id, anchor.id, zone)) {
+					dockActions.model.unregister(created.id);
+					if (i == 0) return false;
+					break;
+				}
+				panes.push(created);
+				targetPanes.push(created);
+				anchor = created;
+			}
+		}
+		if (targetPanes.length == 0) return false;
+		for (i in 0...children.length) {
+			var childKey = children[i];
+			var dest = targetPanes[i < targetPanes.length ? i : targetPanes.length - 1];
+			var located = findTabByKey(childKey);
+			if (located == null) continue;
+			if (located.pane != dest) {
+				var src = located.pane;
+				var moving = src.items.splice(located.index, 1)[0];
+				if (located.index < src.activeIndex) src.activeIndex--;
+				else if (located.index == src.activeIndex) {
+					src.activeIndex = src.items.length == 0 ? -1 : Std.int(Math.min(located.index, src.items.length - 1));
+					src.focusTarget = null;
+				}
+				insertTransferredTab(moving, dest, null, true);
+				if (src.items.length == 0 && src != mainPane && targetPanes.indexOf(src) < 0 && panes.length > 1)
+					closePane(src.id, true);
+			}
+		}
+		// Ensure main tab is active in mainPane, and each child pane shows its first assigned child.
+		var refreshedMain = findTabByKey(unique[0]);
+		if (refreshedMain != null) refreshedMain.pane.activeIndex = refreshedMain.index;
+		for (pane in targetPanes) if (pane.items.length > 0 && pane.activeIndex < 0) pane.activeIndex = 0;
+		dockActions.model.equalize(function(id) return paneById(id) != null);
+		activatePane(mainPane);
+		return true;
+	}
+
+	/** Structured layout summary for `exosuit.layout.get` control RPCs. */
+	public function paneLayoutSummary():Dynamic {
+		var paneList:Array<Dynamic> = [];
+		for (pane in panes) {
+			var tabList:Array<Dynamic> = [];
+			for (index in 0...pane.items.length) {
+				var item = pane.items[index];
+				tabList.push({
+					key: UiEditorTabs.key(item),
+					active: index == pane.activeIndex
+				});
+			}
+			paneList.push({
+				id: pane.id,
+				active: pane == activePane,
+				tabs: tabList
+			});
+		}
+		return {
+			activePaneId: activePane.id,
+			zoomedPaneId: zoomedPaneId,
+			openPanels: dockActions.model.root.panelIds(),
+			panes: paneList,
+			dock: dockActions.model.snapshotJson()
+		};
+	}
+
 	/** A tab dragged onto another tab of its pane takes that tab's place; the others keep their order. */
-	public function moveEditorTab(paneId:String, key:String, targetKey:String):Bool {
+	public function moveEditorTab(paneId:String, key:String, targetKey:String, ?after:Bool):Bool {
 		var pane = paneById(paneId);
 		if (pane == null || key == targetKey) return false;
 		var from = -1, to = -1;
@@ -801,7 +1133,13 @@ class UiWorkbenchHost implements WorkbenchHost {
 		if (from < 0 || to < 0) return false;
 		var active = pane.activeIndex < 0 ? null : pane.items[pane.activeIndex];
 		var moving = pane.items.splice(from, 1)[0];
-		pane.items.insert(to, moving);
+		var insertAt = to;
+		if (after != null) {
+			var updatedTarget = -1;
+			for (index in 0...pane.items.length) if (UiEditorTabs.key(pane.items[index]) == targetKey) { updatedTarget = index; break; }
+			if (updatedTarget >= 0) insertAt = after ? updatedTarget + 1 : updatedTarget;
+		}
+		pane.items.insert(insertAt, moving);
 		if (active != null) {
 			pane.activeIndex = tabIndex(pane.items, active);
 			if (pane == activePane) activeIndex = pane.activeIndex;
@@ -1551,6 +1889,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 		var lost = documentsLostByClosingPane(removed);
 		if (!force) for (document in lost) if (document.dirty) return false;
 		panes.remove(removed);
+		if (zoomedPaneId == removed.id) zoomedPaneId = null;
 		dockActions.model.unregister(removed.id);
 		for (item in removed.items) {
 			var terminal = UiEditorTabs.terminal(item);
@@ -1986,6 +2325,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 	}
 
 	function restoreChrome(lines:Array<String>):Void {
+		clearZoom();
 		dockActions.model.setDefaultLayout(fallbackDockLayout(defaultDockLayout, panes[0].id));
 		for (line in lines) {
 			var fields = line.split("\t");
@@ -2015,6 +2355,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 		contextLayouts.set(contextKey, new UiContextLayout(panes, activePane, panelTerminals, hiddenTerminals,
 			activePanelTerminalIndex, leaving));
 		beforeContextDetach();
+		clearZoom();
 		focus.activate(null);
 		dismissLanguagePopup();
 		closeCommandView();

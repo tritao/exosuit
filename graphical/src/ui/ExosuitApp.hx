@@ -57,6 +57,8 @@ import haxeon.ui.widgets.controls.Tabs.TabsSelectionMode;
 import haxeon.ui.widgets.collections.TreeView;
 // TreeView.hx also declares an internal PointerClickSequence; the editor tabs use Exosuit's.
 import ui.PointerClickSequence;
+import ui.EditorTabDrag;
+import ui.EditorTabDrag.EditorPaneDropWrapper;
 import haxeon.ui.docking.DockWorkspace.DockPanelContent;
 import haxeon.ui.docking.DockWorkspace;
 import haxeon.ui.widgets.layout.AppShell;
@@ -202,6 +204,9 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	var scmDirectoryWatch:Null<ScmDirectoryWatch>;
 	var scmFocusSubscription:Null<EventSubscription>;
 	final dock:DockWorkspaceModel;
+	final editorTabDrag = new EditorTabDrag();
+	var sidebarCustomDocked:Bool = false;
+	var releaseDockZoomListener:Null<Void->Void> = null;
 	final layoutControls:WorkbenchLayoutControls;
 	final layoutModes:WorkbenchLayoutModes;
 	final activityMenu:ActivityBarMenu;
@@ -547,7 +552,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		};
 		host.captureDockLayout = responsive.captureDockLayout;
 		host.captureExtraLayout = function() return [layoutControls.capture(), layoutModes.captureContext()];
-		host.restoreExtraLayout = function(lines) { layoutControls.restore(lines); layoutModes.restoreContext(lines); };
+		host.restoreExtraLayout = function(lines) { layoutControls.restore(lines); layoutModes.restoreContext(lines); syncSidebarCustomDocked(); };
 		host.captureWindowLayout = function() return [layoutModes.captureWindow()];
 		host.restoreWindowLayout = layoutModes.restoreWindow;
 		host.beforeContextDetach = layoutModes.suspend;
@@ -662,6 +667,27 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		}
 		application.session.start();
 		contextLayoutsReady = true;
+		syncSidebarCustomDocked();
+		releaseDockZoomListener = dock.listen(function() {
+			if (host.zoomedPaneId != null && dock.activePanelId != null && dock.activePanelId != host.zoomedPaneId) {
+				host.clearZoom();
+			}
+		});
+		editorTabDrag.onPreviewChanged = scheduleFrame;
+		editorTabDrag.onReorderTab = function(paneId, key, targetKey, after) {
+			host.moveEditorTab(paneId, key, targetKey, after);
+		};
+		editorTabDrag.onMoveTabToPane = function(sourcePaneId, key, targetPaneId, targetTabKey, after) {
+			host.moveTabToPane(sourcePaneId, key, targetPaneId, targetTabKey, after);
+		};
+		editorTabDrag.onMoveTabToNewSplit = function(sourcePaneId, key, targetPaneId, zone, outer) {
+			if (outer && (zone == DockDropZone.Top || zone == DockDropZone.Bottom) && dock.isOpen("explorer"))
+				sidebarCustomDocked = true;
+			host.moveTabToNewSplit(sourcePaneId, key, targetPaneId, zone, outer);
+		};
+		editorTabDrag.onDockToolTab = function(toolKey, targetPaneId, zone, outer) {
+			dockToolPanel(toolKey, outer ? null : targetPaneId, zone, outer);
+		};
 		if (openPath != null) openArgument(openPath);
 		if (dock.isOpen("terminal") && host.panelTerminals.length == 0) terminalTabs.openTerminal();
 		layoutModes.start(application.settings.current.layoutMode);
@@ -671,8 +697,13 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var model = new DockWorkspaceModel();
 		var terminalUiAvailable = capabilities.supports(Processes) || createWorkspaceTerminal != null;
 		model.register(new DockPanelDescriptor("explorer", "Sidebar", true, true, IconName.FolderOpen, haxeon.ui.docking.DockNode.DockPanelHeaderMode.Content, new haxeon.ui.docking.DockNode.DockPanelGrouping("sidebar")));
-		if (capabilities.supports(HostCapability.Filesystem))
+		if (capabilities.supports(HostCapability.Filesystem)) {
 			model.register(new DockPanelDescriptor("context-panel", "Context", true, true, IconName.FolderOpen, haxeon.ui.docking.DockNode.DockPanelHeaderMode.Content, new haxeon.ui.docking.DockNode.DockPanelGrouping("context", false)));
+			model.register(new DockPanelDescriptor("tool-files", "Files", true, true, IconName.FolderOpen, haxeon.ui.docking.DockNode.DockPanelHeaderMode.Dock, new haxeon.ui.docking.DockNode.DockPanelGrouping("context-tools")));
+			model.register(new DockPanelDescriptor("tool-search", "Search", true, true, IconName.Search, haxeon.ui.docking.DockNode.DockPanelHeaderMode.Dock, new haxeon.ui.docking.DockNode.DockPanelGrouping("context-tools")));
+			if (capabilities.supports(HostCapability.SourceControl))
+				model.register(new DockPanelDescriptor("tool-changes", "Changes", true, true, IconName.Hierarchy, haxeon.ui.docking.DockNode.DockPanelHeaderMode.Dock, new haxeon.ui.docking.DockNode.DockPanelGrouping("context-tools")));
+		}
 		model.register(new DockPanelDescriptor("editor", "Editor", false, true, IconName.NewFile, haxeon.ui.docking.DockNode.DockPanelHeaderMode.Content, new haxeon.ui.docking.DockNode.DockPanelGrouping("editors", false)));
 		model.register(new DockPanelDescriptor("problems", "Problems", true, true, IconName.AlertTriangle, haxeon.ui.docking.DockNode.DockPanelHeaderMode.Dock, new haxeon.ui.docking.DockNode.DockPanelGrouping("tools")));
 		if (capabilities.supports(Processes))
@@ -695,8 +726,13 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				return new ProblemsPanel(host, application.activeContext.roots, application.activeContext.kind == workspace.ContextKind.Group);
 			})
 		];
-		if (capabilities.supports(HostCapability.Filesystem))
+		if (capabilities.supports(HostCapability.Filesystem)) {
 			dockPanelContents.push(new DockPanelContent("context-panel", function(_) return contextPanel()));
+			dockPanelContents.push(new DockPanelContent("tool-files", function(_) return toolFilesPanel()));
+			dockPanelContents.push(new DockPanelContent("tool-search", function(_) return toolSearchPanel()));
+			if (capabilities.supports(HostCapability.SourceControl))
+				dockPanelContents.push(new DockPanelContent("tool-changes", function(_) return toolChangesPanel()));
+		}
 		if (capabilities.supports(Processes))
 			dockPanelContents.push(new DockPanelContent("build", function(_) return new BuildOutputPanel(host, application.activeContext.kind == workspace.ContextKind.Group ? application.activeContext.roots : null)));
 		if (terminalUiAvailable)
@@ -984,6 +1020,64 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		application.commands.add("markdown:open-source", function(_) openActiveMarkdownSource(),
 			function(_) return activeMarkdownPreview() != null, "Markdown: Open Source");
 		application.keymap.add(platform.Platform.KEY_V, platform.Platform.MOD_CTRL | platform.Platform.MOD_SHIFT, ["markdown:open-preview"]);
+		application.commands.add("layout:move-tab-new-split-left", function(_) host.moveActiveTabToNewSplit(DockDropZone.Left),
+			function(_) return host.activePane.items.length > 1, "Layout: Move Tab to New Split Left");
+		application.commands.add("layout:move-tab-new-split-right", function(_) host.moveActiveTabToNewSplit(DockDropZone.Right),
+			function(_) return host.activePane.items.length > 1, "Layout: Move Tab to New Split Right");
+		application.commands.add("layout:move-tab-new-split-up", function(_) host.moveActiveTabToNewSplit(DockDropZone.Top),
+			function(_) return host.activePane.items.length > 1, "Layout: Move Tab to New Split Up");
+		application.commands.add("layout:move-tab-new-split-down", function(_) host.moveActiveTabToNewSplit(DockDropZone.Bottom),
+			function(_) return host.activePane.items.length > 1, "Layout: Move Tab to New Split Down");
+		application.commands.add("layout:focus-next-pane", function(_) host.focusNextPane(1),
+			function(_) return host.panes.length > 1, "Layout: Focus Next Split Pane");
+		application.commands.add("layout:swap-left", function(_) host.swapPane(-1, 0),
+			function(_) return host.panes.length > 1, "Layout: Swap Pane Left");
+		application.commands.add("layout:swap-right", function(_) host.swapPane(1, 0),
+			function(_) return host.panes.length > 1, "Layout: Swap Pane Right");
+		application.commands.add("layout:swap-up", function(_) host.swapPane(0, -1),
+			function(_) return host.panes.length > 1, "Layout: Swap Pane Up");
+		application.commands.add("layout:swap-down", function(_) host.swapPane(0, 1),
+			function(_) return host.panes.length > 1, "Layout: Swap Pane Down");
+		application.commands.add("layout:toggle-zoom-pane", function(_) host.toggleZoomPane(),
+			null, "Layout: Toggle Maximize Split Pane");
+		application.commands.add("layout:equalize-splits", function(_) host.equalizeSplits(),
+			function(_) return host.panes.length > 1, "Layout: Equalize Split Panes");
+		application.commands.add("layout:close-pane", function(_) host.collapseActivePane(),
+			function(_) return host.panes.length > 1, "Layout: Close Split Pane (Keep Tabs)");
+		application.commands.add("layout:return-context-panels", function(_) returnContextToolPanels(),
+			function(_) return dock.isOpen("tool-files") || dock.isOpen("tool-search") || dock.isOpen("tool-changes"),
+			"Layout: Return Files, Search, and Changes to Right Panel");
+		application.commands.add("layout:tile-children-right", function(_) tileSessionChildren("stack", 4),
+			function(_) return hasSessionChildren(), "Layout: Tile Session Children (Main Left + Stacked Right)");
+		application.commands.add("layout:tile-children-grid", function(_) tileSessionChildren("grid", 4),
+			function(_) return hasSessionChildren(), "Layout: Tile Session Children (Grid)");
+		var dockableTools:Array<{key:String, label:String}> = [
+			{key: "files", label: "Files"},
+			{key: "search", label: "Search"},
+			{key: "changes", label: "Changes"},
+			{key: "workbench", label: "Workbench"},
+			{key: "problems", label: "Problems"},
+			{key: "build", label: "Build Output"},
+			{key: "terminal", label: "Terminal"}
+		];
+		var dockZones:Array<{key:String, label:String, zone:DockDropZone}> = [
+			{key: "left", label: "Left", zone: DockDropZone.Left},
+			{key: "right", label: "Right", zone: DockDropZone.Right},
+			{key: "bottom", label: "Bottom", zone: DockDropZone.Bottom},
+			{key: "top", label: "Top", zone: DockDropZone.Top}
+		];
+		for (tool in dockableTools) {
+			var toolKey = tool.key;
+			for (dz in dockZones) {
+				var zone = dz.zone;
+				application.commands.add("layout:dock-" + toolKey + "-" + dz.key,
+					function(_) dockToolPanel(toolKey, null, zone, true),
+					function(_) return resolveDockToolPanelId(toolKey) != null,
+					"Layout: Dock " + tool.label + " Panel " + dz.label);
+			}
+		}
+		application.keymap.add(platform.Platform.KEY_Z, platform.Platform.MOD_CTRL | platform.Platform.MOD_ALT, ["layout:toggle-zoom-pane"]);
+		application.keymap.add(platform.Platform.KEY_TAB, platform.Platform.MOD_CTRL | platform.Platform.MOD_ALT, ["layout:focus-next-pane"]);
 		application.commands.add("settings:open", function(_) settingsTab.openSettings());
 		ui.commands.register(new Command("preferences.open", "Settings", settingsTab.openSettings,
 			new Shortcut(UiKey.Comma, UiModifier.Control)));
@@ -1029,7 +1123,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	}
 
 	function keepSidebarFullHeight():Void {
-		if (!dock.isOpen("explorer")) return;
+		if (sidebarCustomDocked || !dock.isOpen("explorer")) return;
 		switch dock.root {
 			case Split(Horizontal, _, Panel("explorer"), _): return;
 			case Panel("explorer"): return;
@@ -2045,7 +2139,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			}
 			if (host.syncSideBySidePanes()) requestFrame();
 			pruneShellViews();
-			if (contextFiles != null && dock.isOpen("context-panel")) contextFiles.poll(now);
+			if (contextFiles != null && (dock.isOpen("context-panel") || dock.isOpen("tool-files"))) contextFiles.poll(now);
 			if (scopedSearch != null) scopedSearch.update(now);
 			pumpApplication();
 			sourceControl.syncScmDocumentMarkers(now);
@@ -2298,6 +2392,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	public function dispose():Void {
 		if (shell != null) shell.dispose();
 		shell = null;
+		if (releaseDockZoomListener != null) { releaseDockZoomListener(); releaseDockZoomListener = null; }
 		layoutModes.dispose();
 		layoutControls.dispose();
 		if (contextFiles != null) contextFiles.dispose();
@@ -2324,8 +2419,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		ui.dispose();
 	}
 
-	function contextPanel():View {
-		if (remoteAgentsLayout()) return unscopedRemoteContextPanel();
+	function ensureContextPanelViews():Void {
 		if (contextFiles == null) contextFiles = new ContextFilesView(contextRoots,
 			function() return workspaceAttachment == null ? "local" : workspaceAttachment.fileWorkspace() + ":" + workspaceAttachment.fileScope(),
 			function(roots) {
@@ -2353,6 +2447,347 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		if (scopedSearch == null) scopedSearch = new ScopedSearchPanel(application.workspace, function() {
 			return contextScope() == null ? [] : contextRoots();
 		}, openScopedSearchResult, requestFrame, function() return application.settings.current.searchMaxResults);
+	}
+
+	function toolFilesPanel():View {
+		ensureContextPanelViews();
+		return contextFiles;
+	}
+
+	function toolSearchPanel():View {
+		ensureContextPanelViews();
+		var scope = contextScope();
+		return scope != null ? scopedSearch : sidebar.visible && sidebar.activeId == "search"
+			? new Text("Search is open in the sidebar.", null, theme.tokens.textSecondary, TextStyleOverride.text(12)) : searchPanel;
+	}
+
+	function toolChangesPanel():View {
+		return sourceControl.sourceControlPanel();
+	}
+
+	function syncSidebarCustomDocked():Void {
+		if (!dock.isOpen("explorer")) {
+			sidebarCustomDocked = false;
+			return;
+		}
+		sidebarCustomDocked = switch (dock.root) {
+			case Split(Horizontal, _, Panel("explorer"), _): false;
+			case Panel("explorer"): false;
+			default: true;
+		};
+	}
+
+	/** Keeps `dockPanelContents` and `editorTabDrag` aligned with live editor panes (adds new panes and prunes closed ones). */
+	public function syncEditorDockContents():Void {
+		var liveIds:Array<String> = [];
+		for (pane in host.panes) {
+			liveIds.push(pane.id);
+			var found = false;
+			for (content in dockPanelContents) if (content.panelId == pane.id) { found = true; break; }
+			if (!found) {
+				var paneId = pane.id;
+				dockPanelContents.push(new DockPanelContent(paneId, function(_) return editorPanel(paneId)));
+			}
+		}
+		var i = dockPanelContents.length;
+		while (i-- > 0) {
+			var id = dockPanelContents[i].panelId;
+			if (StringTools.startsWith(id, "editor-pane-") && liveIds.indexOf(id) < 0)
+				dockPanelContents.splice(i, 1);
+		}
+		editorTabDrag.prunePanes(liveIds);
+	}
+
+	public function isContextToolGroup(ids:Array<String>):Bool {
+		if (ids.length == 0) return false;
+		for (id in ids) if (id != "tool-files" && id != "tool-search" && id != "tool-changes") return false;
+		return true;
+	}
+
+	public function contextToolGroupActions(ids:Array<String>):View {
+		var closeIds = ids.copy();
+		var style = new LayoutStyle();
+		style.childAlignY = LayoutAlignmentY.Center;
+		style.childGap = 2;
+		return new Row("context-tool-actions:" + closeIds.join(","), [
+			new KeyedView("close", bottomPanelButton("context-tool-close:" + closeIds.join(","),
+				"Return to Right Panel", IconName.Close, function() {
+					for (id in closeIds) dock.close(id);
+					if (dock.get("context-panel") != null && !dock.isOpen("context-panel")) layoutControls.restoreRight();
+					requestFrame();
+				}))
+		], style);
+	}
+
+	public function returnContextToolPanels():Bool {
+		var closedAny = false;
+		for (id in ["tool-files", "tool-search", "tool-changes"]) {
+			if (dock.isOpen(id)) { dock.close(id); closedAny = true; }
+		}
+		if (closedAny && dock.get("context-panel") != null && !dock.isOpen("context-panel")) layoutControls.restoreRight();
+		if (closedAny) requestFrame();
+		return closedAny;
+	}
+
+	/** Appends shared Split / Tile Children actions for terminal and agent editor tab context menus. */
+	public function appendSessionLayoutMenuItems(items:Array<MenuItem>, paneId:String, tabKey:String, sessionRef:Null<String>):Void {
+		var paneObj = host.paneById(paneId);
+		var canMoveNewSplit = paneObj != null && paneObj.items.length > 1;
+		items.push(new MenuItem("tab-split-right", "Split Right", function() {
+			if (canMoveNewSplit) host.moveTabToNewSplit(paneId, tabKey, paneId, DockDropZone.Right);
+			else host.splitActive(view.LayoutKind.Horizontal);
+		}, true, null, true));
+		items.push(new MenuItem("tab-split-down", "Split Down", function() {
+			if (canMoveNewSplit) host.moveTabToNewSplit(paneId, tabKey, paneId, DockDropZone.Bottom);
+			else host.splitActive(view.LayoutKind.Vertical);
+		}));
+		if (sessionRef != null && hasSessionChildren(sessionRef)) {
+			items.push(new MenuItem("tab-tile-children-right", "Tile Children: Main Left + Stacked Right",
+				function() tileSessionChildren("stack", 4, sessionRef)));
+			items.push(new MenuItem("tab-tile-children-grid", "Tile Children: Grid",
+				function() tileSessionChildren("grid", 4, sessionRef)));
+		}
+	}
+
+	function resolveDockToolPanelId(tool:String):Null<String> {
+		if (tool == null) return null;
+		var id = switch (tool.toLowerCase()) {
+			case "files" | "tool-files": "tool-files";
+			case "search" | "tool-search": "tool-search";
+			case "changes" | "scm" | "tool-changes": "tool-changes";
+			case "workbench" | "sidebar" | "explorer": "explorer";
+			case "problems": "problems";
+			case "build" | "build-output": "build";
+			case "terminal": "terminal";
+			default: tool;
+		};
+		return dock.get(id) != null ? id : null;
+	}
+
+	/** Docks any tool or sidebar panel (Files, Search, Changes, Workbench, Problems, Build Output, Terminal) to a target edge or pane. */
+	public function dockToolPanel(tool:String, targetPanelId:Null<String>, zone:DockDropZone, outer:Bool = true):Bool {
+		if (zone == null) return false;
+		var panelId = resolveDockToolPanelId(tool);
+		if (panelId == null) return false;
+		host.clearZoom();
+		if (panelId == "explorer") {
+			sidebarCustomDocked = !(outer && zone == DockDropZone.Left);
+			sidebar.setVisible(true);
+		} else if (outer && (zone == DockDropZone.Top || zone == DockDropZone.Bottom) && dock.isOpen("explorer")) {
+			sidebarCustomDocked = true;
+		}
+		if (panelId == "terminal" && host.panelTerminals.length == 0) terminalTabs.openTerminal();
+		var effectiveZone = switch (zone) {
+			case null: return false;
+			case Left | Right | Top | Bottom: zone;
+			case Center | TabBefore | TabAfter: outer ? DockDropZone.Bottom : DockDropZone.Center;
+		};
+		var ok = false;
+		if (outer || targetPanelId == null || !dock.isOpen(targetPanelId)) {
+			ok = dock.dockOuter(panelId, effectiveZone);
+		} else {
+			ok = dock.dock(panelId, targetPanelId, effectiveZone);
+			if (!ok && effectiveZone == DockDropZone.Center)
+				ok = dock.dock(panelId, targetPanelId, DockDropZone.Right);
+			if (!ok) ok = dock.dockOuter(panelId, effectiveZone == DockDropZone.Center ? DockDropZone.Right : effectiveZone);
+		}
+		if (!ok) return false;
+		if (panelId == "tool-files" || panelId == "tool-search" || panelId == "tool-changes") {
+			var allUndocked = dock.isOpen("tool-files") && dock.isOpen("tool-search")
+				&& (dock.get("tool-changes") == null || dock.isOpen("tool-changes"));
+			if (allUndocked && dock.isOpen("context-panel")) dock.close("context-panel");
+		}
+		requestFrame();
+		return true;
+	}
+
+	function allWorkbenchClients():Array<workspace.client.WorkspaceWorkbenchClient> {
+		var result:Array<workspace.client.WorkspaceWorkbenchClient> = [];
+		if (links != null) {
+			for (id in links.ids()) {
+				var link = links.get(id);
+				if (link != null && result.indexOf(link) < 0) result.push(link);
+			}
+		}
+		if (workbenchClient != null && result.indexOf(workbenchClient) < 0) result.push(workbenchClient);
+		return result;
+	}
+
+	function resolveActiveSessionRef():Null<{client:workspace.client.WorkspaceWorkbenchClient, ref:String, tabKey:String}> {
+		var active = host.activeTab();
+		if (active == null) return null;
+		var term = UiEditorTabs.terminal(active);
+		if (term != null && term.remote && term.resourceId != null) {
+			var client = terminalTabs.terminalClient(term);
+			if (client != null) return {
+				client: client,
+				ref: workspace.service.SessionLineage.terminalRef(term.resourceId),
+				tabKey: UiEditorTabs.key(active)
+			};
+		}
+		var agent = UiEditorTabs.agent(active);
+		if (agent != null) {
+			var client = agentTabs.resolveClient(agent.workspaceRoot);
+			if (client != null) return {
+				client: client,
+				ref: workspace.service.SessionLineage.agentRef(agent.resource),
+				tabKey: UiEditorTabs.key(active)
+			};
+		}
+		return null;
+	}
+
+	/** Whether session `ref` (`t:<id>` or `a:<id>`) is currently present in any connected workspace catalog. */
+	public function hasSessionInCatalog(ref:String):Bool {
+		var parsed = workspace.service.SessionLineage.parseRef(ref);
+		if (parsed == null) return false;
+		for (client in allWorkbenchClients()) {
+			if (parsed.kind == "terminal") {
+				var cat = client.terminalCatalog();
+				if (cat != null) for (t in cat.terminals) if (t.id == parsed.id) return true;
+			} else if (parsed.kind == "agent") {
+				var ag = client.agentService().agents();
+				if (ag != null) for (a in ag.records) if (a.id == parsed.id) return true;
+			}
+		}
+		return false;
+	}
+
+	/** Triggers a non-blocking catalog refresh across connected workspaces (used when waiting for freshly dispatched sessions). */
+	public function refreshSessionCatalogs():Void {
+		for (client in allWorkbenchClients()) {
+			client.refreshTerminals(false);
+			client.agentService().refreshAgents();
+		}
+	}
+
+	function openSessionRefInEditor(ref:String, skipArchiveCheck:Bool = false):Null<{client:workspace.client.WorkspaceWorkbenchClient, tabKey:String}> {
+		var parsed = workspace.service.SessionLineage.parseRef(ref);
+		if (parsed == null) return null;
+		for (client in allWorkbenchClients()) {
+			if (parsed.kind == "terminal") {
+				var cat = client.terminalCatalog();
+				if (cat != null) for (t in cat.terminals) if (t.id == parsed.id) {
+					var key = terminalTabs.openCatalogTerminalInEditor(client, t, skipArchiveCheck);
+					return key == null ? null : {client: client, tabKey: key};
+				}
+			} else if (parsed.kind == "agent") {
+				var ag = client.agentService().agents();
+				if (ag != null) for (a in ag.records) if (a.id == parsed.id) {
+					var key = agentTabs.openAgentInEditor(a, client, skipArchiveCheck);
+					return key == null ? null : {client: client, tabKey: key};
+				}
+			}
+		}
+		return null;
+	}
+
+	function resolveSessionRefContext(?explicitParentRef:String):Null<{client:workspace.client.WorkspaceWorkbenchClient, parentRef:String, mainKey:String}> {
+		if (explicitParentRef != null) {
+			var opened = openSessionRefInEditor(explicitParentRef);
+			return opened == null ? null : {client: opened.client, parentRef: explicitParentRef, mainKey: opened.tabKey};
+		}
+		var active = resolveActiveSessionRef();
+		return active == null ? null : {client: active.client, parentRef: active.ref, mainKey: active.tabKey};
+	}
+
+	/** Whether the active (or specified) terminal/agent session currently has live non-archived child sessions. */
+	public function hasSessionChildren(?explicitParentRef:String):Bool {
+		var parentRef:Null<String> = explicitParentRef;
+		var client:Null<workspace.client.WorkspaceWorkbenchClient> = null;
+		if (parentRef == null) {
+			var active = resolveActiveSessionRef();
+			if (active == null) return false;
+			client = active.client;
+			parentRef = active.ref;
+		}
+		var clients = client != null ? [client] : allWorkbenchClients();
+		for (c in clients) {
+			if (WorkbenchActions.isItemArchivedWithLineage(c, parentRef)) continue;
+			var tcat = c.terminalCatalog();
+			var groupMap = workspace.service.GroupFolders.byId(tcat == null ? [] : tcat.groups);
+			if (tcat != null) for (t in tcat.terminals) {
+				if (t.parentRef == parentRef && t.available
+					&& !workspace.service.WorkspaceArchive.isItemArchivedInMap(t.archived, t.group, groupMap))
+					return true;
+			}
+			var acat = c.agentService().agents();
+			if (acat != null) for (a in acat.records) {
+				if (a.parentRef == parentRef
+					&& !workspace.service.WorkspaceArchive.isItemArchivedInMap(a.archived, a.group, groupMap))
+					return true;
+			}
+		}
+		return false;
+	}
+
+	/** Opens any closed non-archived children of the active (or specified) session and tiles them into splits (`stack` or `grid`). */
+	public function tileSessionChildren(mode:String = "stack", maxSplits:Int = 4, ?explicitParentRef:String):Bool {
+		var resolved = resolveSessionRefContext(explicitParentRef);
+		if (resolved == null) return false;
+		var client = resolved.client;
+		var parentRef = resolved.parentRef;
+		if (WorkbenchActions.isItemArchivedWithLineage(client, parentRef)) return false;
+		var keys:Array<String> = [resolved.mainKey];
+		var tcat = client.terminalCatalog();
+		var groupMap = workspace.service.GroupFolders.byId(tcat == null ? [] : tcat.groups);
+		if (tcat != null) for (t in tcat.terminals) {
+			if (t.parentRef != parentRef || !t.available) continue;
+			if (workspace.service.WorkspaceArchive.isItemArchivedInMap(t.archived, t.group, groupMap)) continue;
+			var childKey = terminalTabs.openCatalogTerminalInEditor(client, t, true);
+			if (childKey != null && keys.indexOf(childKey) < 0) keys.push(childKey);
+		}
+		var acat = client.agentService().agents();
+		if (acat != null) for (a in acat.records) {
+			if (a.parentRef != parentRef) continue;
+			if (workspace.service.WorkspaceArchive.isItemArchivedInMap(a.archived, a.group, groupMap)) continue;
+			var childKey = agentTabs.openAgentInEditor(a, client, true);
+			if (childKey != null && keys.indexOf(childKey) < 0) keys.push(childKey);
+		}
+		return host.tileTabs(keys, mode, maxSplits);
+	}
+
+	/** Opens a spawned terminal/agent session (`t:<id>` or `a:<id>`) and splits or tiles it next to its parent. */
+	public function openAndSplitSession(ref:String, split:String, ?parentRef:String):Bool {
+		var mode = split == null ? "" : StringTools.trim(split).toLowerCase();
+		if (mode == "tile" || mode == "stack" || mode == "grid") {
+			return tileSessionChildren(mode == "grid" ? "grid" : "stack", 4, parentRef);
+		}
+		var zone = switch (mode) {
+			case "left": DockDropZone.Left;
+			case "right": DockDropZone.Right;
+			case "up" | "top": DockDropZone.Top;
+			case "down" | "bottom": DockDropZone.Bottom;
+			default: return false;
+		};
+		if (parentRef != null && parentRef != "") openSessionRefInEditor(parentRef);
+		var opened = openSessionRefInEditor(ref);
+		if (opened == null) return false;
+		var childKey = opened.tabKey;
+		var located = host.findTabByKey(childKey);
+		if (located == null) return false;
+		var targetPaneId = host.activePane.id;
+		if (parentRef != null) {
+			var parentParsed = workspace.service.SessionLineage.parseRef(parentRef);
+			if (parentParsed != null) {
+				for (pane in host.panes) for (item in pane.items) {
+					var term = UiEditorTabs.terminal(item);
+					if (parentParsed.kind == "terminal" && term != null && term.resourceId == parentParsed.id) {
+						targetPaneId = pane.id; break;
+					}
+					var ag = UiEditorTabs.agent(item);
+					if (parentParsed.kind == "agent" && ag != null && ag.resource == parentParsed.id) {
+						targetPaneId = pane.id; break;
+					}
+				}
+			}
+		}
+		return host.moveTabToNewSplit(located.pane.id, childKey, targetPaneId, zone, false);
+	}
+
+	function contextPanel():View {
+		if (remoteAgentsLayout()) return unscopedRemoteContextPanel();
+		ensureContextPanelViews();
 		var scope = contextScope();
 		var style = fillStyle(); style.childGap = 4;
 		var folders = scope != null && scope.isWorkspace() ? contextRoots() : [];
@@ -2367,14 +2802,34 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var compact = tabsWidth < 200, withIcons = tabsWidth >= 258;
 		var tab = function(key:ContextPanelTab, label:String, icon:IconName, content:View):TabItem
 			return new TabItem(key, label, content, true, compact || withIcons ? icon : null, compact ? "" : null);
-		var tabs = new Tabs("context-panel-tabs", [tab(ContextPanelTab.Files, "Files", IconName.FolderOpen, contextFiles),
-			tab(ContextPanelTab.Search, "Search", IconName.Search, searchContent),
-			tab(ContextPanelTab.Changes, "Changes", IconName.Hierarchy, sourceControl.sourceControlPanel())], contextTab,
+		var items:Array<TabItem> = [];
+		if (!dock.isOpen("tool-files")) items.push(tab(ContextPanelTab.Files, "Files", IconName.FolderOpen, contextFiles));
+		if (!dock.isOpen("tool-search")) items.push(tab(ContextPanelTab.Search, "Search", IconName.Search, searchContent));
+		if (!dock.isOpen("tool-changes")) items.push(tab(ContextPanelTab.Changes, "Changes", IconName.Hierarchy, sourceControl.sourceControlPanel()));
+		if (items.length == 0) {
+			return new Column("context-panel-content", [
+				new KeyedView("scope", contextCaption(caption, true)),
+				new KeyedView("empty", new Text("Files, Search, and Changes are docked as standalone panels.", null,
+					theme.tokens.textSecondary, TextStyleOverride.text(12))),
+				new KeyedView("return", new Button("Return All to Right Panel", null, function() returnContextToolPanels(),
+					"return-context-panels", null, ButtonVariant.Secondary))
+			], style);
+		}
+		var selectedKey:String = contextTab;
+		var hasSelected = false;
+		for (item in items) if (item.key == selectedKey) { hasSelected = true; break; }
+		if (!hasSelected) selectedKey = items[0].key;
+		var tabs = new Tabs("context-panel-tabs", items, selectedKey,
 			function(next) {
 				var selected = ContextPanelTabs.fromKey(next);
 				if (selected != null) contextTab = selected;
 				requestFrame();
-			}, fillStyle(), null, null, null, null, TabsSelectionMode.Controlled, null, null, rightPanelHeaderActions());
+			}, fillStyle(),
+			function(key, event) editorTabDrag.begin("context-panel", key, event.pointerId, event.globalX, event.globalY, true),
+			function(key, event) editorTabDrag.move("context-panel", key, event.pointerId, event.globalX, event.globalY),
+			function(key, event) editorTabDrag.end("context-panel", key, event.pointerId, event.globalX, event.globalY),
+			function(key, event) editorTabDrag.cancel("context-panel", key, event.pointerId),
+			TabsSelectionMode.Controlled, null, null, rightPanelHeaderActions());
 		return new Column("context-panel-content", [
 			new KeyedView("scope", contextCaption(caption)),
 			new KeyedView("tabs", tabs)
@@ -2951,7 +3406,12 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		if (editorPane == null) return welcomePanel();
 		var tabs = editorPane.tabs;
 		pruneStaleEditorPanes(host.allViews());
-		if (editorPane.items.length == 0) return welcomePanel();
+		if (editorPane.items.length == 0) {
+			editorTabDrag.beginPaneHeaders(paneId);
+			return new EditorPaneDropWrapper(paneId, welcomePanel(), editorTabDrag, 0,
+				host.panes.length > 1, host.activePane.id == paneId, function() host.focusPaneById(paneId),
+				function(bounds) host.paneBoundsResolved(paneId, bounds));
+		}
 		var items:Array<TabItem> = [];
 		var filenames:Map<String, String> = new Map();
 		var tooltips:Map<String, String> = new Map();
@@ -3114,21 +3574,24 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		tabsStyle.direction = LayoutDirection.TopToBottom;
 		tabsStyle.childGap = 0.0;
 		var active = editorPane.activeTab();
-		// A tab dragged along the strip and dropped on another tab takes that tab's place.
-		var headers:Map<String, RenderNode> = new Map();
+		// Tabs can be reordered along their strip, dragged across panes, or dragged onto any edge to split.
+		editorTabDrag.beginPaneHeaders(paneId);
 		var widget = new Tabs("exosuit-editor-tabs:" + paneId, items, active == null ? "" : UiEditorTabs.key(active),
-			function(key) host.activateEditorTab(key, paneId), tabsStyle, onTabDragEnd: function(key, event) {
-				for (target => node in headers) {
-					if (target == key) continue;
-					var bounds = node.globalBounds();
-					if (event.globalX >= bounds.x && event.globalX < bounds.x + bounds.width
-						&& event.globalY >= bounds.y - 12 && event.globalY < bounds.y + bounds.height + 12) {
-						host.moveEditorTab(paneId, key, target);
-						return;
-					}
-				}
-			}, selectionMode: TabsSelectionMode.Controlled, onTabHeaderBuilt: function(key, node) {
-				headers.set(key, node);
+			function(key) host.activateEditorTab(key, paneId), tabsStyle,
+			onTabDragStart: function(key, event) {
+				editorTabDrag.begin(paneId, key, event.pointerId, event.globalX, event.globalY, false);
+			},
+			onTabDragMove: function(key, event) {
+				editorTabDrag.move(paneId, key, event.pointerId, event.globalX, event.globalY);
+			},
+			onTabDragEnd: function(key, event) {
+				editorTabDrag.end(paneId, key, event.pointerId, event.globalX, event.globalY);
+			},
+			onTabDragCancel: function(key, event) {
+				editorTabDrag.cancel(paneId, key, event.pointerId);
+			},
+			selectionMode: TabsSelectionMode.Controlled, onTabHeaderBuilt: function(key, node) {
+				editorTabDrag.registerTabHeader(paneId, key, node);
 				node.on(haxeon.ui.core.UiEvent.UiEventKind.Click, function(event) {
 					if (event.button != 0 || tabClicks.register(paneId + ":" + key, event) != 2) return;
 					for (view in tabs) if (key == "doc:" + view.document.id) host.keepDocument(view.document, paneId);
@@ -3165,6 +3628,12 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 						entries.push(new CommandMenuEntry("markdown:open-preview", "Open Preview"));
 						entries.push(new CommandMenuEntry("markdown:open-preview-to-side", "Open Preview to the Side"));
 					}
+					entries.push(new CommandMenuEntry("root:split-right", "Split Right"));
+					entries.push(new CommandMenuEntry("root:split-down", "Split Down"));
+					if (editorPane.items.length > 1) {
+						entries.push(new CommandMenuEntry("layout:move-tab-new-split-right", "Move Tab to New Split Right"));
+						entries.push(new CommandMenuEntry("layout:move-tab-new-split-down", "Move Tab to New Split Down"));
+					}
 					entries.push(new CommandMenuEntry("doc:save", "Save"));
 					entries.push(new CommandMenuEntry("doc:save-as", "Save As…"));
 					entries.push(new CommandMenuEntry("root:close", "Close Tab"));
@@ -3176,18 +3645,28 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 					if (key != UiEditorTabs.key(item)) continue;
 					host.activateEditorTab(key, paneId);
 					var targetKey = key;
-					showContextMenu([
-						new CommandMenuEntry("root:close", "Close Tab"),
-						new CommandMenuEntry("root:close-to-right", "Close All to the Right")
-					], event, function() {
+					var entries:Array<CommandMenuEntry> = [
+						new CommandMenuEntry("root:split-right", "Split Right"),
+						new CommandMenuEntry("root:split-down", "Split Down")
+					];
+					if (editorPane.items.length > 1) {
+						entries.push(new CommandMenuEntry("layout:move-tab-new-split-right", "Move Tab to New Split Right"));
+						entries.push(new CommandMenuEntry("layout:move-tab-new-split-down", "Move Tab to New Split Down"));
+					}
+					entries.push(new CommandMenuEntry("root:close", "Close Tab"));
+					entries.push(new CommandMenuEntry("root:close-to-right", "Close All to the Right"));
+					showContextMenu(entries, event, function() {
 						var active = host.activeTab();
 						return active != null && UiEditorTabs.key(active) == targetKey;
 					});
 					return;
 				}
 			});
-		return new EditorTabsView(widget, filenames, darkPalette, application.settings.current.tabTooltipDelay,
+		var tabsView = new EditorTabsView(widget, filenames, darkPalette, application.settings.current.tabTooltipDelay,
 			tabColors, host.getResourceDecorations().revision, tooltips);
+		return new EditorPaneDropWrapper(paneId, tabsView, editorTabDrag, editorPane.items.length,
+			host.panes.length > 1, host.activePane.id == paneId, function() host.focusPaneById(paneId),
+			function(bounds) host.paneBoundsResolved(paneId, bounds));
 	}
 
 	/**

@@ -308,6 +308,27 @@ class TerminalTabs {
 		if (app.workbenchClient != null) app.workbenchClient.refreshTerminals(true);
 		app.requestFrame();
 	}
+	/** Ensures catalog terminal `record` is open as an editor tab (regardless of active sidebar tab) and returns its tab key. */
+	public function openCatalogTerminalInEditor(client:workspace.client.WorkspaceWorkbenchClient,
+			record:workspace.service.WorkspaceTerminalProtocol.TerminalRecord, skipArchiveCheck:Bool = false):Null<String> {
+		if (!client.canReadTerminals() || !record.available) return null;
+		if (!skipArchiveCheck) {
+			var catalog = client.terminalCatalog();
+			if (catalog != null && WorkbenchActions.isItemArchivedWithLineage(client, workspace.service.SessionLineage.terminalRef(record.id))) return null;
+		}
+		for (tab in app.host.allTerminalTabs()) if (tab.resourceId == record.id && tab.workspaceRoot == record.workspaceRoot && tab.remote && !tab.disposed) {
+			tab.updateWorkspaceName(record.name);
+			showTerminalInEditor(tab);
+			return "terminal:" + tab.id;
+		}
+		var terminal = createTerminalTab(ResourceViewIdentity.view(record.workspaceRoot == null ? record.cwd : record.workspaceRoot, record.id),
+			record.name, record.cwd, true, true, record.id, record.workspaceRoot, null, null, null,
+			Std.isOfType(client, workspace.client.WorkspaceLink) ? (cast client : workspace.client.WorkspaceLink).servedWorkspace() : null);
+		if (terminal == null) return null;
+		showTerminalInEditor(terminal);
+		return "terminal:" + terminal.id;
+	}
+
 	/** Opens catalog terminal `record` of the workspace `client` is the link of in a tab here, or shows its tab. */
 	public function openCatalogTerminal(client:workspace.client.WorkspaceWorkbenchClient, record:workspace.service.WorkspaceTerminalProtocol.TerminalRecord):Bool {
 		if (!client.canReadTerminals() || !record.available) return false;
@@ -409,11 +430,13 @@ class TerminalTabs {
 		},true,null,true));
 		if (tabItem != null && tabPaneId != null) {
 			var targetItem = tabItem, targetPane = tabPaneId;
+			var ref = terminal.remote && terminal.resourceId != null ? workspace.service.SessionLineage.terminalRef(terminal.resourceId) : null;
+			app.appendSessionLayoutMenuItems(items, targetPane, UiEditorTabs.key(targetItem), ref);
 			items.push(new MenuItem("tab-close-to-right", "Close All to the Right", function() {
 				app.application.files.requestCloseTab(
 					app.host.documentsLostByClosingTabsToRightOf(targetItem, targetPane),
 					function() return app.host.closeTabsToRightOf(targetItem, targetPane, true));
-			}, app.host.canCloseTabsToRightOf(targetItem, targetPane), null, terminal.remote));
+			}, app.host.canCloseTabsToRightOf(targetItem, targetPane), null, true));
 		}
 		var pane = terminalPaneOf(terminal);
 		if (pane != null && pane.selectedText() != null) {
@@ -427,7 +450,7 @@ class TerminalTabs {
 			(selectedRecord == null || currentCatalogTerminal(client, selectedRecord, owner)));
 	}
 	/** The client of a terminal tab's workspace: the link of the workspace whose service holds its root, else the window's. */
-	function terminalClient(terminal:UiTerminalTab):Null<workspace.client.WorkspaceWorkbenchClient> {
+	public function terminalClient(terminal:UiTerminalTab):Null<workspace.client.WorkspaceWorkbenchClient> {
 		var target = terminal.workspaceRoot == null ? null : app.terminalServiceTarget(terminal.workspaceRoot, app.terminalWorkspaces.get(terminal.resourceId));
 		var link = target == null ? null : app.linkOf(target.workspace);
 		return link != null ? link : app.workbenchClient;

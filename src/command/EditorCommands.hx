@@ -54,10 +54,10 @@ class EditorCommands {
 			context -> context.host.canCloseActiveTab());
 		registry.add("root:close-to-right", context -> context.host.closeTabsToRight(false),
 			context -> context.host.canCloseTabsToRight(), "Close All to the Right");
-		registry.add("root:split-left", context -> context.host.splitActive(LayoutKind.Horizontal, true), hasDocument);
-		registry.add("root:split-right", context -> context.host.splitActive(LayoutKind.Horizontal), hasDocument);
-		registry.add("root:split-up", context -> context.host.splitActive(LayoutKind.Vertical, true), hasDocument);
-		registry.add("root:split-down", context -> context.host.splitActive(LayoutKind.Vertical), hasDocument);
+		registry.add("root:split-left", context -> context.host.splitActive(LayoutKind.Horizontal, true), hasActiveTab);
+		registry.add("root:split-right", context -> context.host.splitActive(LayoutKind.Horizontal), hasActiveTab);
+		registry.add("root:split-up", context -> context.host.splitActive(LayoutKind.Vertical, true), hasActiveTab);
+		registry.add("root:split-down", context -> context.host.splitActive(LayoutKind.Vertical), hasActiveTab);
 		registry.add("root:close-pane", context -> context.host.closeActivePane(false), hasRoot);
 		registry.add("project:sidebar-next", context -> context.host.sidebarMove(1), hasRoot);
 		registry.add("project:sidebar-previous", context -> context.host.sidebarMove(-1), hasRoot);
@@ -111,6 +111,9 @@ class EditorCommands {
 
 	static function hasDocument(context:CommandContext):Bool
 		return context.focus.activeView != null && context.focus.activeView.getDocument() != null;
+
+	static function hasActiveTab(context:CommandContext):Bool
+		return context.host.canCloseActiveTab() || hasDocument(context);
 
 	static function hasRoot(context:CommandContext):Bool
 		return true;

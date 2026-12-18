@@ -27,7 +27,7 @@ class AgentTabs {
 	final githubOriginsCheckedAt:Map<String, Float> = [];
 	/** Last creation error message for PhoneCore to surface immediately (P0-9). */
 	public var lastCreateError:Null<String> = null;
- function resolveClient(root:String, ?explicitClient:workspace.client.WorkspaceWorkbenchClient):Null<workspace.client.WorkspaceWorkbenchClient> {
+ public function resolveClient(root:String, ?explicitClient:workspace.client.WorkspaceWorkbenchClient):Null<workspace.client.WorkspaceWorkbenchClient> {
   if (explicitClient != null) {
    var cat = explicitClient.agentService().agents();
    if (cat != null && cat.root == root) return explicitClient;
@@ -253,18 +253,20 @@ class AgentTabs {
  public function showAgentContextMenu(agent:UiAgentTab, item:UiEditorTab, paneId:String, event:haxeon.ui.core.UiEvent):Void {
   var record = agentRecord(agent.resource, agent.workspaceRoot);
   var guid = workspace.client.SessionGuid.fromAgent(record);
+  var ref = workspace.service.SessionLineage.agentRef(agent.resource);
   var items:Array<haxeon.ui.widgets.overlays.Menu.MenuItem> = [
    new haxeon.ui.widgets.overlays.Menu.MenuItem("agent-copy-guid", "Copy Session Guid",
-    function() { if (guid != null) app.workbenchActions.copySessionGuid(guid); }, guid != null),
-   new haxeon.ui.widgets.overlays.Menu.MenuItem("agent-close", "Close Tab",
-    function() { agent.panel.cancelPendingPaste(); app.host.closeTab(item, paneId, true); app.requestFrame(); }, true, null, true),
-   new haxeon.ui.widgets.overlays.Menu.MenuItem("agent-close-to-right", "Close All to the Right",
-    function() {
-     app.application.files.requestCloseTab(
-      app.host.documentsLostByClosingTabsToRightOf(item, paneId),
-      function() return app.host.closeTabsToRightOf(item, paneId, true));
-    }, app.host.canCloseTabsToRightOf(item, paneId))
+    function() { if (guid != null) app.workbenchActions.copySessionGuid(guid); }, guid != null)
   ];
+  app.appendSessionLayoutMenuItems(items, paneId, UiEditorTabs.key(item), ref);
+  items.push(new haxeon.ui.widgets.overlays.Menu.MenuItem("agent-close", "Close Tab",
+   function() { agent.panel.cancelPendingPaste(); app.host.closeTab(item, paneId, true); app.requestFrame(); }, true, null, true));
+  items.push(new haxeon.ui.widgets.overlays.Menu.MenuItem("agent-close-to-right", "Close All to the Right",
+   function() {
+    app.application.files.requestCloseTab(
+     app.host.documentsLostByClosingTabsToRightOf(item, paneId),
+     function() return app.host.closeTabsToRightOf(item, paneId, true));
+   }, app.host.canCloseTabsToRightOf(item, paneId)));
   app.workbenchActions.showWorkbenchMenu(items, event, function() return app.host.allAgentTabs().indexOf(agent) >= 0);
  }
  function sessionWorkspaceLabel(resource:String, root:String, ?explicitClient:workspace.client.WorkspaceWorkbenchClient):String {
@@ -779,6 +781,17 @@ class AgentTabs {
   if(agent != null) panel.syncActiveSession(WorkbenchRowKey.agent(shown == null ? "" : shown,agent.resource));
   else if(terminal != null && terminal.remote) panel.syncActiveSession(app.terminalTabs.terminalRow(terminal));
   else panel.syncActiveSession(null);
+ }
+ /** Opens agent `record` in an editor tab and returns its tab key, or null if unavailable/archived/mismatched. */
+ public function openAgentInEditor(record:workspace.service.WorkspaceAgentProtocol.AgentRecord, ?explicitClient:workspace.client.WorkspaceWorkbenchClient, skipArchiveCheck:Bool = false):Null<String> {
+  var client = explicitClient != null ? explicitClient : app.workbenchClient;
+  if (client == null) return null;
+  var groups = client.terminalCatalog();
+  if (groups != null && groups.workspaceRoot != record.workspaceRoot) return null;
+  if (!skipArchiveCheck && groups != null && WorkbenchActions.isItemArchivedWithLineage(client, workspace.service.SessionLineage.agentRef(record.id))) return null;
+  openCreatedAgent(record, client);
+  var key = "agent:" + ResourceViewIdentity.view(record.workspaceRoot, record.id, "agent");
+  return app.host.findTabByKey(key) != null ? key : null;
  }
  function openCreatedAgent(record:workspace.service.WorkspaceAgentProtocol.AgentRecord, ?explicitClient:workspace.client.WorkspaceWorkbenchClient):Void {
   var client = explicitClient != null ? explicitClient : app.workbenchClient;
