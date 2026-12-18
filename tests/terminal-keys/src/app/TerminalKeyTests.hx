@@ -114,22 +114,24 @@ class TerminalKeyTests {
 		fixture.key(UiKey.Backspace, control);
 		require(backend.replies == "\x1b[8;14;127;1;8;1_\x1b[8;14;127;0;8;1_",
 			"Ctrl+Backspace in win32-input-mode reached the PTY as " + show(backend.replies));
+		// Modified Enter uses CSI u (and ESC CR for Alt+Enter) even under DECSET 9001 because Windows inbox ConPTY
+		// flattens Win32 modified-Enter records to plain CR in VT input mode (breaking Shift+Enter in agy / Claude Code).
 		backend.replies = "";
 		fixture.key(UiKey.Enter, shift);
-		require(backend.replies == "\x1b[13;28;13;1;16;1_\x1b[13;28;13;0;16;1_",
+		require(backend.replies == "\x1b[13;2u",
 			"Shift+Enter in win32-input-mode reached the PTY as " + show(backend.replies));
 		backend.replies = "";
 		fixture.key(UiKey.Enter, control);
-		require(backend.replies == "\x1b[13;28;10;1;8;1_\x1b[13;28;10;0;8;1_",
+		require(backend.replies == "\x1b[13;5u",
 			"Ctrl+Enter in win32-input-mode reached the PTY as " + show(backend.replies));
 		backend.replies = "";
 		fixture.key(UiKey.Enter, control | shift);
-		require(backend.replies == "\x1b[13;28;0;1;24;1_\x1b[13;28;0;0;24;1_",
+		require(backend.replies == "\x1b[13;6u",
 			"Ctrl+Shift+Enter in win32-input-mode reached the PTY as " + show(backend.replies));
 		backend.replies = "";
-		fixture.key(UiKey.Enter, control | alt);
-		require(backend.replies == "\x1b[13;28;0;1;10;1_\x1b[13;28;0;0;10;1_",
-			"Ctrl+Alt+Enter in win32-input-mode reached the PTY as " + show(backend.replies));
+		fixture.key(UiKey.Enter, alt);
+		require(backend.replies == "\x1b\r",
+			"Alt+Enter in win32-input-mode reached the PTY as " + show(backend.replies));
 		backend.replies = "";
 		fixture.key(UiKey.Left, control);
 		fixture.key(UiKey.Right, control);
@@ -153,7 +155,7 @@ class TerminalKeyTests {
 			function() stolen = true, new haxeon.ui.core.Shortcut(UiKey.Enter, control | shift)));
 		backend.replies = "";
 		fixture.key(UiKey.Enter, control | shift);
-		require(!stolen && backend.replies == "\x1b[13;28;0;1;24;1_\x1b[13;28;0;0;24;1_",
+		require(!stolen && backend.replies == "\x1b[13;6u",
 			"doc:insert-line-above stole Ctrl+Shift+Enter or mangled PTY output: stolen=" + stolen + " replies=" + show(backend.replies));
 		// Escape under DECSET 9001 is a Win32 key record even in kitty's disambiguate mode (Claude Code turns it on),
 		// whose CSI 27 u ConPTY cannot parse: Claude Code's dialogs never closed.
@@ -485,6 +487,17 @@ class TerminalKeyTests {
 			for (index in 0...expected.length)
 				require(seen.length > index && seen[index] == "DATA " + expected[index],
 					"Node child key " + index + " arrived as " + (seen.length > index ? seen[index] : "nothing") + ", expected " + expected[index]);
+			var enterKeys = [
+				{key: UiKey.Enter, modifiers: shift},
+				{key: UiKey.Enter, modifiers: control},
+				{key: UiKey.Enter, modifiers: control | shift},
+				{key: UiKey.Enter, modifiers: alt},
+			];
+			var seenEnter = child(fonts, node, fixtures + "/raw_keys.js", enterKeys);
+			var expectedEnter = ["1b5b31333b3275", "1b5b31333b3575", "1b5b31333b3675", "1b0d"];
+			for (index in 0...expectedEnter.length)
+				require(seenEnter.length > index && seenEnter[index] == "DATA " + expectedEnter[index],
+					"Node Enter key " + index + " arrived as " + (seenEnter.length > index ? seenEnter[index] : "nothing") + ", expected " + expectedEnter[index]);
 		} else Sys.println("SKIP: node is not on PATH");
 		var python = find("python");
 		if (Sys.systemName() == "Windows" && python != null) {
@@ -494,20 +507,6 @@ class TerminalKeyTests {
 			for (index in 0...expected.length)
 				require(seen.length > index && StringTools.startsWith(seen[index], "KEY " + expected[index]),
 					"Console key event " + index + " was " + (seen.length > index ? seen[index] : "missing") + ", expected " + expected[index]);
-			var enterKeys = [
-				{key: UiKey.Enter, modifiers: shift},
-				{key: UiKey.Enter, modifiers: control},
-				{key: UiKey.Enter, modifiers: control | shift},
-			];
-			var seenEnter = child(fonts, python, fixtures + "/console_keys.py", enterKeys);
-			var expectedEnter = [
-				"vk=13 ctrl=0 shift=1 alt=0 ch=13",
-				"vk=13 ctrl=1 shift=0 alt=0 ch=10",
-				"vk=13 ctrl=1 shift=1 alt=0 ch=0",
-			];
-			for (index in 0...expectedEnter.length)
-				require(seenEnter.length > index && seenEnter[index] == "KEY " + expectedEnter[index],
-					"Console Enter key event " + index + " was " + (seenEnter.length > index ? seenEnter[index] : "missing") + ", expected KEY " + expectedEnter[index]);
 		} else Sys.println("SKIP: console key events need Windows and python on PATH");
 	}
 }

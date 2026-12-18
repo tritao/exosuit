@@ -2671,13 +2671,6 @@ class TerminalPane implements AgentTerminalPanel {
 			return '\x1b[$vk;$sc;$uc;1;$state;1_\x1b[$vk;$sc;$uc;0;$state;1_';
 		if (key == UiKey.Escape && cs == 0)
 			return record(27, 1, 27, 0);
-		if (key == UiKey.Enter && cs != 0) {
-			// Match Windows ToUnicodeEx: Ctrl+Enter -> LF (10), Ctrl+Shift/Alt+Enter -> 0, Shift/Alt+Enter -> CR (13).
-			var uc = chord.contains(UiModifier.Control)
-				? (chord == UiModifier.Control ? 10 : 0)
-				: 13;
-			return record(13, 28, uc, cs);
-		}
 		if (key == UiKey.Backspace && cs != 0) {
 			// Match Windows ToUnicodeEx: Ctrl+Backspace -> DEL (127), Ctrl+Shift/Alt+Backspace -> 0, Shift/Alt+Backspace -> BS (8).
 			var uc = chord.contains(UiModifier.Control)
@@ -2729,6 +2722,18 @@ class TerminalPane implements AgentTerminalPanel {
 	function handleKey(event:UiEvent, clearSuppressed:Bool = true):Void {
 		if (clearSuppressed) suppressedCommit = null;
 		if (!canSendInput()) { event.preventDefault(); return; }
+		if (event.key == UiKey.Enter) {
+			// Windows inbox ConPTY flattens Win32 modified-Enter records to plain CR in VT input mode
+			// (breaking Shift+Enter in agy, Claude Code, Codex, etc.), whereas CSI u (ESC[13;2u) and
+			// Alt+Enter (ESC CR) pass through ConPTY intact.
+			var modified = encodeModifiedControlKey(event.key, event.modifiers);
+			if (modified != null) {
+				prepareInput();
+				writeInput(Bytes.ofString(modified));
+				event.preventDefault();
+				return;
+			}
+		}
 		if (session.emulator.win32InputMode()) {
 			var win32 = encodeWin32Key(event.key, event.modifiers);
 			if (win32 != null) {
@@ -2738,7 +2743,7 @@ class TerminalPane implements AgentTerminalPanel {
 				return;
 			}
 		} else {
-			// Ctrl+Backspace deletes a word; Shift+Enter inserts a newline in prompts (CSI 13;2u).
+			// Ctrl+Backspace deletes a word (BS) outside win32-input-mode.
 			var modified = encodeModifiedControlKey(event.key, event.modifiers);
 			if (modified != null) {
 				prepareInput();
