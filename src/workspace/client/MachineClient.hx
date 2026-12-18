@@ -253,6 +253,7 @@ class MachineClient {
 					return workspace;
 		var archivedMatch:Null<MachineWorkspace> = null;
 		for (workspace in workspaces) {
+			if (archivedMatch != null && workspace.archived == true) continue;
 			var scratch = scratchOf(workspace);
 			var matched = scratch != null && PathKey.same(scratch, folder);
 			if (!matched) for (attached in workspace.folders)
@@ -304,7 +305,7 @@ class MachineClient {
 			var entry:Dynamic = reply == null ? null : Reflect.field(reply, "workspace");
 			if (entry != null)
 				try workspace = MachineCatalog.decodeWorkspace(entry) catch (error:Dynamic) failure = "exohost sent an invalid workspace: " + Std.string(error);
-			if (workspace != null && failure == null)
+			if (workspace != null && failure == null && (reply == null || !Reflect.hasField(reply, "machine")))
 				know(workspace, removed);
 			if (done != null)
 				done(workspace, failure);

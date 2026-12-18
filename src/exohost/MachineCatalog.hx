@@ -52,7 +52,7 @@ class MachineCatalog {
 
 	final path:String;
 	public var state(default, null):MachineState;
-	/** Monotonic counter bumped on every persisted catalog mutation (create, rename, delete, folder/scratch change, machine rename). */
+	/** Monotonic counter bumped on every persisted catalog mutation (create, rename, archive, reorder, delete, folder/scratch change, machine rename). */
 	public var revision(default, null):Int = 0;
 
 	/**
@@ -85,14 +85,19 @@ class MachineCatalog {
 	**/
 	public function json(?services:MachineWorkspace->Null<MachineService>):Dynamic {
 		var lookup:Null<MachineWorkspace->Null<MachineService>> = services;
-		var workspaces:Array<Dynamic> = [];
-		for (workspace in state.workspaces) {
-			var item:Dynamic = {id: workspace.id, name: workspace.name, folders: workspace.folders.copy(), scratch: workspace.scratch,
-				revision: workspace.revision, service: lookup == null ? null : lookup(workspace)};
-			if (workspace.archived == true) item.archived = true;
-			workspaces.push(item);
-		}
+		var workspaces:Array<Dynamic> = [for (workspace in state.workspaces)
+			workspaceJson(workspace, true, true, lookup == null ? null : lookup(workspace))];
 		return {version: REPLY_VERSION, id: state.id, name: state.name, workspaces: workspaces};
+	}
+
+	static function workspaceJson(workspace:MachineWorkspace, copyFolders:Bool, includeService:Bool, ?service:MachineService):Dynamic {
+		var item:Dynamic = includeService
+			? {id: workspace.id, name: workspace.name, folders: copyFolders ? workspace.folders.copy() : workspace.folders,
+				scratch: workspace.scratch, revision: workspace.revision, service: service}
+			: {id: workspace.id, name: workspace.name, folders: copyFolders ? workspace.folders.copy() : workspace.folders,
+				scratch: workspace.scratch, revision: workspace.revision};
+		if (workspace.archived == true) item.archived = true;
+		return item;
 	}
 
 	/** Adds a workspace with these folders, which may be none; its name defaults to the first folder's. */
@@ -189,7 +194,7 @@ class MachineCatalog {
 	}
 
 	/** Marks workspace `id` archived (`true`) or active (`false`); reversible, leaves folders and data intact. */
-	public function setArchived(id:String, archived:Bool):MachineWorkspace {
+	public function setArchived(id:Null<String>, archived:Bool):MachineWorkspace {
 		var workspace = require(id);
 		var next:Null<Bool> = archived ? true : null;
 		if ((workspace.archived == true) != archived) {
@@ -219,7 +224,7 @@ class MachineCatalog {
 		for (workspace in state.workspaces)
 			if (!seen.exists(workspace.id)) ordered.push(workspace);
 		var changed = ordered.length != state.workspaces.length;
-		if (!changed) for (i in 0...ordered.length) if (ordered[i] != state.workspaces[i]) { changed = true; break; }
+		if (!changed) for (i in 0...ordered.length) if (ordered[i].id != state.workspaces[i].id) { changed = true; break; }
 		if (!changed) return;
 		state.workspaces = ordered;
 		save();
@@ -309,13 +314,7 @@ class MachineCatalog {
 
 	function save():Void {
 		createDirectories(Path.directory(path));
-		var stored:Array<Dynamic> = [];
-		for (workspace in state.workspaces) {
-			var item:Dynamic = {id: workspace.id, name: workspace.name, folders: workspace.folders, scratch: workspace.scratch,
-				revision: workspace.revision};
-			if (workspace.archived == true) item.archived = true;
-			stored.push(item);
-		}
+		var stored:Array<Dynamic> = [for (workspace in state.workspaces) workspaceJson(workspace, false, false)];
 		var content = Json.stringify({version: VERSION, id: state.id, name: state.name, workspaces: stored}, null, "\t") + "\n";
 		if (FileSystem.exists(path)) core.LocalFiles.writeAtomic(path, content) else core.LocalFiles.create(path, content);
 		revision++;

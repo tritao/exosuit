@@ -29,9 +29,13 @@ class WorkbenchRowKey {
 	public static function machineWorkspace(id:String):String return "w:" + id;
 	public static function status(kind:String):String return "s:" + kind;
 
+	/** Zero-alloc check for a `w:<id>` workspace row key. */
+	public static inline function isWorkspaceRow(key:Null<String>):Bool
+		return key != null && key.length > 2 && key.charAt(0) == "w" && key.charAt(1) == ":";
+
 	/** The workspace id of a `w:` row, else null. */
 	public static function workspaceId(key:Null<String>):Null<String>
-		return key != null && StringTools.startsWith(key, "w:") && key.length > 2 ? key.substring(2) : null;
+		return isWorkspaceRow(key) ? key.substring(2) : null;
 
 	/** The kind of an `s:` status row (a workspace's note included), else null. */
 	public static function statusKind(key:Null<String>):Null<String> {

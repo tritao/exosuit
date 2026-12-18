@@ -81,10 +81,12 @@ class WorkspaceReorderArchiveTest {
 		panel.actions = actions;
 
 		var fonts = haxeon.ui.FontCollection.create();
+		defer fonts.dispose();
 		fonts.add(testing.TestFonts.sans());
 		var context = new UiContext(null, fonts);
+		defer context.dispose();
 		var frame = new haxeon.ui.LayoutFrame(320, 600);
-		var root:RenderNode = null;
+		var root:Null<RenderNode> = null;
 		function submit():Void {
 			for (_ in 0...3) {
 				panel.prepareBuild();
@@ -92,19 +94,19 @@ class WorkspaceReorderArchiveTest {
 			}
 		}
 		function row(key:String):haxeon.ui.Rect {
-			var result:RenderNode = null;
-			root.walk(function(node) { if (node.semantics != null && node.semantics.label == key) result = node; });
+			var result:Null<RenderNode> = null;
+			if (root != null) root.walk(function(node) { if (node.semantics != null && node.semantics.label == key) result = node; });
 			require(result != null, "missing workbench row " + key);
 			return result.globalBounds();
 		}
 		function hasRow(key:String):Bool {
 			var found = false;
-			root.walk(function(node) { if (node.semantics != null && node.semantics.label == key) found = true; });
+			if (root != null) root.walk(function(node) { if (node.semantics != null && node.semantics.label == key) found = true; });
 			return found;
 		}
 		function lines():Int {
 			var count = 0;
-			root.walk(function(node) { if (node.styleKey == "workbench-insertion-line") count++; });
+			if (root != null) root.walk(function(node) { if (node.styleKey == "workbench-insertion-line") count++; });
 			return count;
 		}
 		function wsOrder():String {
@@ -136,12 +138,40 @@ class WorkspaceReorderArchiveTest {
 		submit();
 		require(wsOrder() == "alpha,beta,gamma", "drag-reordering Gamma below Beta failed: " + wsOrder());
 
-		// 3. Alt+Up nudges selected Beta above Alpha -> beta,alpha,gamma.
+		// 2b. Dragging Gamma over Alpha's expanded child row targets the boundary after Alpha -> alpha,gamma,beta.
+		var alphaChild = row("g:alpha|g1");
+		from = row("w:gamma");
+		context.pointerDown(120, from.y + from.height / 2, 0);
+		context.pointerMove(120, alphaChild.y + alphaChild.height / 2);
+		submit();
+		require(lines() == 1, "dragging workspace over expanded child row did not show insertion line");
+		context.pointerUp(120, alphaChild.y + alphaChild.height / 2, 0);
+		submit();
+		require(wsOrder() == "alpha,gamma,beta", "dragging Gamma over Alpha child failed: " + wsOrder());
+
+		// 3. Alt+Up / Alt+Down nudge selected workspace and respect boundaries.
+		panel.treeController.select("w:gamma");
+		submit();
+		context.key(UiEventKind.KeyDown, UiKey.Down, UiModifier.Alt);
+		submit();
+		require(wsOrder() == "alpha,beta,gamma", "Alt+Down did not nudge workspace downward: " + wsOrder());
+		// Boundary no-op: Alt+Down on last workspace Gamma stays put.
+		context.key(UiEventKind.KeyDown, UiKey.Down, UiModifier.Alt);
+		submit();
+		require(wsOrder() == "alpha,beta,gamma", "Alt+Down at bottom boundary changed order: " + wsOrder());
 		panel.treeController.select("w:beta");
 		submit();
 		context.key(UiEventKind.KeyDown, UiKey.Up, UiModifier.Alt);
 		submit();
 		require(wsOrder() == "beta,alpha,gamma", "Alt+Up did not nudge workspace upward: " + wsOrder());
+		// Boundary no-op: Alt+Up on first workspace Beta stays put.
+		context.key(UiEventKind.KeyDown, UiKey.Up, UiModifier.Alt);
+		submit();
+		require(wsOrder() == "beta,alpha,gamma", "Alt+Up at top boundary changed order: " + wsOrder());
+		// Move Beta back to middle (alpha,beta,gamma) before archiving it to test slot preservation.
+		context.key(UiEventKind.KeyDown, UiKey.Down, UiModifier.Alt);
+		submit();
+		require(wsOrder() == "alpha,beta,gamma", "Alt+Down did not restore alpha,beta,gamma: " + wsOrder());
 
 		// 4. Right-click Beta -> "Archive Workspace" hides Beta from tree when showArchived is false.
 		var betaBounds = row("w:beta");
@@ -151,10 +181,20 @@ class WorkspaceReorderArchiveTest {
 		submit();
 		var archiveItem:Null<MenuItem> = null;
 		for (item in lastMenu) if (item.key == "machine-workspace-archive") archiveItem = item;
-		require(archiveItem != null && archiveItem.enabled, "active workspace menu missing Archive Workspace");
+		require(archiveItem != null && archiveItem.enabled && archiveItem.onSelect != null, "active workspace menu missing Archive Workspace");
 		archiveItem.onSelect();
 		submit();
 		require(!hasRow("w:beta"), "archived workspace stayed visible while Show archived is off");
+		require(!panel.model.expandable("w:beta"), "archived workspace must not be expandable");
+
+		// 4b. Reordering active workspaces preserves archived Beta's slot at index 1!
+		var gammaRow = row("w:gamma");
+		context.pointerDown(120, gammaRow.y + gammaRow.height / 2, 0);
+		context.pointerUp(120, gammaRow.y + gammaRow.height / 2, 0);
+		submit();
+		context.key(UiEventKind.KeyDown, UiKey.Up, UiModifier.Alt);
+		submit();
+		require(wsOrder() == "gamma,beta,alpha", "reordering active workspaces relocated archived Beta: " + wsOrder());
 
 		// 5. Toggling Show archived reveals Beta; clicking Beta selects it and emits notice without opening; dragging is refused.
 		panel.setShowArchived(true);
@@ -170,14 +210,14 @@ class WorkspaceReorderArchiveTest {
 		require(notices.length > noticesBefore && notices[notices.length - 1].indexOf("archived") >= 0,
 			"clicking an archived workspace did not emit an archive notice");
 
-		// Dragging archived Beta over Alpha must not reorder.
-		var alphaBounds = row("w:alpha");
+		// Dragging archived Beta over Gamma must not reorder.
+		var gammaBounds = row("w:gamma");
 		var orderBefore = wsOrder();
 		context.pointerDown(120, betaBounds.y + betaBounds.height / 2, 0);
-		context.pointerMove(120, alphaBounds.y + 2);
+		context.pointerMove(120, gammaBounds.y + 2);
 		submit();
 		require(lines() == 0, "archived workspace was allowed to drag");
-		context.pointerUp(120, alphaBounds.y + 2, 0);
+		context.pointerUp(120, gammaBounds.y + 2, 0);
 		submit();
 		require(wsOrder() == orderBefore, "dragging archived workspace changed order");
 
@@ -192,14 +232,15 @@ class WorkspaceReorderArchiveTest {
 			if (item.key == "machine-workspace-unarchive") unarchiveItem = item;
 			if (item.key == "new-terminal" || item.key == "new-agent") hasCreate = true;
 		}
-		require(unarchiveItem != null && unarchiveItem.enabled && !hasCreate,
+		require(unarchiveItem != null && unarchiveItem.enabled && unarchiveItem.onSelect != null && !hasCreate,
 			"archived workspace menu must offer Unarchive Workspace without create actions");
 		unarchiveItem.onSelect();
 		panel.setShowArchived(false);
 		submit();
 		require(hasRow("w:beta"), "unarchived workspace did not return when Show archived is off");
 
-		// 7. Archiving the currently open workspace ("alpha") switches away cleanly.
+		// 7. Archiving the currently open workspace ("alpha") switches away cleanly and removes it from expandedWorkspaces.
+		require(panel.expandedWorkspaceIds().indexOf("alpha") >= 0, "expected open workspace alpha in expandedWorkspaceIds");
 		var alphaRect = row("w:alpha");
 		lastMenu = [];
 		context.pointerDown(120, alphaRect.y + alphaRect.height / 2, 1);
@@ -207,14 +248,20 @@ class WorkspaceReorderArchiveTest {
 		submit();
 		var archiveOpen:Null<MenuItem> = null;
 		for (item in lastMenu) if (item.key == "machine-workspace-archive") archiveOpen = item;
-		require(archiveOpen != null, "open workspace menu missing Archive Workspace");
+		require(archiveOpen != null && archiveOpen.onSelect != null, "open workspace menu missing Archive Workspace");
 		archiveOpen.onSelect();
 		submit();
 		require(view.openWorkspace != "alpha" && !hasRow("w:alpha"),
 			"archiving the open workspace did not switch away and hide it");
+		require(panel.expandedWorkspaceIds().indexOf("alpha") < 0,
+			"archived workspace alpha leaked in expandedWorkspaceIds");
 
-		context.dispose();
-		fonts.dispose();
+		// 8. Archiving the remaining workspaces shows the "All workspaces archived" status row.
+		var machine = view.machine;
+		if (machine != null) for (ws in machine.workspaces.copy()) if (ws.archived != true) actions.archiveWorkspace(ws, true);
+		submit();
+		require(hasRow("s:all-workspaces-archived"), "archiving all workspaces did not show s:all-workspaces-archived status row");
+
 		Sys.println("PASS: Workbench workspace drag-reorder, Alt+Up/Down nudge, and archive/unarchive");
 	}
 }

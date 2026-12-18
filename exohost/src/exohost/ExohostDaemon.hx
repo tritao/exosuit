@@ -52,8 +52,6 @@ class ExohostDaemon {
 	final services:ExohostServices;
 	final router:ControlRouter;
 	final pragtical:PragticalPipes;
-	/** Bumped by every request that changes the machine's workspaces. */
-	var catalogRevision:Int = 0;
 	/** What the windows were last pushed: the catalog's, the services' and the directory's revisions. */
 	var pushed:String = "";
 	final jobs:Array<ExohostTerminator> = [];
@@ -179,8 +177,7 @@ class ExohostDaemon {
 					return entry;
 			return null;
 		}, function(id) {
-			// A scratch folder made now changes the machine: the windows are pushed it.
-			catalogRevision++;
+			// A scratch folder made now bumps catalog.revision; pushMachine() pushes the update to windows.
 			return machine().scratch(id);
 		});
 		remote = new MachineRemote(runtime.events, hub, machine, services);
@@ -320,7 +317,8 @@ class ExohostDaemon {
 
 	/** Tells every window what changed: the machine's workspaces with their services, and where each window is focused. */
 	function pushMachine():Void {
-		var key = catalogRevision + ":" + services.revision + ":" + directory.revision;
+		var catRev = catalog == null ? 0 : catalog.revision;
+		var key = catRev + ":" + services.revision + ":" + directory.revision;
 		if (key == pushed)
 			return;
 		pushed = key;
@@ -636,8 +634,6 @@ class ExohostDaemon {
 	/** One request of exohost's main pipe or of a window's link; `peer` is the process that sent it (0 for a window's). */
 	function handle(request:Dynamic, peer:Int):Dynamic {
 		var op = ExohostRecords.stringField(request, "op");
-		if (op != null && (StringTools.startsWith(op, "workspace-") || op == "machine-rename"))
-			catalogRevision++; // the windows are pushed the machine once this request is done
 		switch op {
 			case "status":
 				refresh();
@@ -709,22 +705,16 @@ class ExohostDaemon {
 				var renamed = machine().rename(ExohostRecords.stringField(request, "workspace"), ExohostRecords.stringField(request, "name"));
 				return {ok: true, workspace: renamed, machine: machine().json(serviceOf)};
 			case "workspace-archive":
-				var archivedFlag:Dynamic = Reflect.field(request, "archived");
+				var archivedFlag:Dynamic = request != null && Reflect.isObject(request) ? Reflect.field(request, "archived") : null;
 				if (archivedFlag != null && !Std.isOfType(archivedFlag, Bool))
 					return {ok: false, error: "archived must be a boolean"};
 				var archived = archivedFlag == null ? true : (archivedFlag == true);
 				var updated = machine().setArchived(ExohostRecords.stringField(request, "workspace"), archived);
 				return {ok: true, workspace: updated, machine: machine().json(serviceOf)};
 			case "workspace-reorder":
-				var rawIds:Dynamic = Reflect.field(request, "workspaces");
-				if (!Std.isOfType(rawIds, Array))
+				var ids = ExohostRecords.stringArrayField(request, "workspaces");
+				if (ids == null)
 					return {ok: false, error: "workspaces must be a list of workspace ids"};
-				var ids:Array<String> = [];
-				for (entry in (rawIds : Array<Dynamic>)) {
-					if (!Std.isOfType(entry, String))
-						return {ok: false, error: "workspaces must be a list of workspace ids"};
-					ids.push((entry : String));
-				}
 				machine().reorder(ids);
 				return {ok: true, machine: machine().json(serviceOf)};
 			case "workspace-delete":

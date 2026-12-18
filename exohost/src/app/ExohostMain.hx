@@ -44,6 +44,8 @@ class ExohostMain {
 		"  workspace new [--name <name>] [<folder>...]  add a workspace; a name is needed when no folder is given",
 		"  workspace scratch <id> [--json]              the workspace's scratch folder (~/Exosuit/<name>), created if needed",
 		"  workspace rename <id> <name> | delete <id>   rename or remove a workspace (its folders are untouched)",
+		"  workspace archive|unarchive <id>             archive or restore a workspace (reversible; folders untouched)",
+		"  workspace reorder <id>...                    set workspace display order (unlisted workspaces keep their order)",
 		"  workspace add-folder|remove-folder <id> <folder>  change a workspace's folders",
 		"  login [on|off|status]     start exohost at login (off by default; Windows Run key, XDG autostart elsewhere)",
 		"  quit                      quit Exosuit and end everything it started, terminals included (editors asked to close first)",

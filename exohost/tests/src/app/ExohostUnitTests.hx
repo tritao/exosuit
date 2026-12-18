@@ -287,17 +287,38 @@ class ExohostUnitTests {
 			reloaded.delete(created.id);
 			check(new MachineCatalog(file).state.workspaces.length == 3, "a deleted workspace is gone after reload");
 
-			// Reorder and archive workspaces persist across reload and bump catalog revision.
+			// Reorder and archive workspaces persist across reload and bump catalog revision only on real changes.
 			var beforeReorder = reloaded.revision;
 			var idsBefore = [for (w in reloaded.state.workspaces) w.id];
 			reloaded.reorder([idsBefore[2], idsBefore[0]]);
 			check(reloaded.revision > beforeReorder, "reorder bumps catalog revision");
+			var revAfterReorder = reloaded.revision;
+			reloaded.reorder([idsBefore[2], idsBefore[0], idsBefore[1]]);
+			check(reloaded.revision == revAfterReorder, "no-op reorder does not bump catalog revision");
 			var afterReorder = [for (w in new MachineCatalog(file).state.workspaces) w.id];
 			check(afterReorder.join(",") == [idsBefore[2], idsBefore[0], idsBefore[1]].join(","),
 				"reordered workspaces persist and keep unlisted workspaces: " + afterReorder.join(","));
 			var archived = reloaded.setArchived(idsBefore[1], true);
 			check(archived.archived == true && new MachineCatalog(file).state.workspaces[2].archived == true,
 				"archived workspace persists across reload");
+			var revAfterArchive = reloaded.revision;
+			var archivedAgain = reloaded.setArchived(idsBefore[1], true);
+			check(reloaded.revision == revAfterArchive && archivedAgain.revision == archived.revision,
+				"idempotent setArchived does not bump catalog or workspace revision");
+			var jsonWorkspaces:Array<Dynamic> = reloaded.json().workspaces;
+			check(Reflect.field(jsonWorkspaces[2], "archived") == true && !Reflect.hasField(jsonWorkspaces[0], "archived"),
+				"catalog json includes archived only when true");
+			// holdingIn prefers active workspace over archived workspace for the same folder.
+			var sharedFolder = MachineCatalog.folderPath(one);
+			var held = workspace.client.MachineClient.holdingIn([
+				{id: "arch", name: "Arch", folders: [sharedFolder], scratch: null, revision: 1, archived: true},
+				{id: "live", name: "Live", folders: [sharedFolder], scratch: null, revision: 1}
+			], sharedFolder, function(_) return null);
+			check(held != null && held.id == "live", "holdingIn prefers active workspace over archived workspace");
+			var heldArchived = workspace.client.MachineClient.holdingIn([
+				{id: "arch", name: "Arch", folders: [sharedFolder], scratch: null, revision: 1, archived: true}
+			], sharedFolder, function(_) return null);
+			check(heldArchived != null && heldArchived.id == "arch", "holdingIn falls back to archived workspace when no active one matches");
 			var unarchived = reloaded.setArchived(idsBefore[1], false);
 			check(unarchived.archived != true && new MachineCatalog(file).state.workspaces[2].archived != true,
 				"unarchived workspace clears archived flag after reload");

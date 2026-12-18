@@ -1,5 +1,6 @@
 package ui;
 
+import exohost.MachineCatalog.MachineWorkspace;
 import workspace.service.WorkspaceAgentProtocol.AgentCatalog;
 import workspace.service.WorkspaceArchive;
 import workspace.service.WorkspaceProtocol;
@@ -24,6 +25,14 @@ typedef Placement = {
 	var refusal:Null<String>;
 }
 
+/** Where a workspace drag would land between active workspaces (resolved cheaply on PointerMove). */
+typedef WorkspaceDrop = {
+	var anchor:String;
+	var after:Bool;
+	var targetId:String;
+	var insertAfter:Bool;
+}
+
 /**
 	Re-ordering policy: pure functions of one workspace's rows and its current catalogs, evaluated at release as well as while
 	dragging. Positions are spaced `STEP` apart, so a move writes only the moved rows, at the middle between their new
@@ -34,6 +43,49 @@ typedef Placement = {
 class WorkbenchOrder {
 	/** The distance between neighbouring positions after a renumbering, and the room appended rows are given. */
 	public static inline final STEP = 1024;
+
+	/** O(W) zero-alloc check: whether moving active `sourceId` before/after active `targetId` leaves active order unchanged. */
+	public static function isWorkspaceReorderNoOp(workspaces:Array<MachineWorkspace>, sourceId:String, targetId:String, after:Bool):Bool {
+		if (sourceId == targetId) return true;
+		var sourceIdx = -1, targetIdx = -1, activeIdx = 0;
+		for (w in workspaces) {
+			if (w.archived == true) continue;
+			if (w.id == sourceId) sourceIdx = activeIdx;
+			else if (w.id == targetId) targetIdx = activeIdx;
+			activeIdx++;
+		}
+		if (activeIdx < 2 || sourceIdx < 0 || targetIdx < 0) return true;
+		return (!after && targetIdx == sourceIdx + 1) || (after && targetIdx == sourceIdx - 1);
+	}
+
+	/** Splices `nextActive` back into the active slots of `workspaces`, keeping archived workspaces at their exact indices. */
+	public static function mergeActiveWorkspaceOrder(workspaces:Array<MachineWorkspace>, nextActive:Array<String>):Array<String> {
+		var result:Array<String> = [];
+		var activePos = 0;
+		for (w in workspaces) {
+			if (w.archived == true) result.push(w.id);
+			else if (activePos < nextActive.length) result.push(nextActive[activePos++]);
+		}
+		while (activePos < nextActive.length) result.push(nextActive[activePos++]);
+		return result;
+	}
+
+	/** Computes the full ordered workspace IDs for moving active `sourceId` before/after active `targetId`, or null if no-op. */
+	public static function reorderWorkspaces(workspaces:Array<MachineWorkspace>, sourceId:String, targetId:String, after:Bool):Null<Array<String>> {
+		if (isWorkspaceReorderNoOp(workspaces, sourceId, targetId, after)) return null;
+		var activeIds = [for (w in workspaces) if (w.archived != true) w.id];
+		var nextActive = sequence(activeIds, [sourceId], targetId, after);
+		return mergeActiveWorkspaceOrder(workspaces, nextActive);
+	}
+
+	/** Computes the full ordered workspace IDs for nudging active `sourceId` by `delta` (-1/+1), or null at boundary. */
+	public static function nudgeWorkspaceOrder(workspaces:Array<MachineWorkspace>, sourceId:String, delta:Int):Null<Array<String>> {
+		var activeIds = [for (w in workspaces) if (w.archived != true) w.id];
+		var at = activeIds.indexOf(sourceId), to = at + delta;
+		if (at < 0 || to < 0 || to >= activeIds.length) return null;
+		var nextActive = sequence(activeIds, [sourceId], activeIds[to], delta > 0);
+		return mergeActiveWorkspaceOrder(workspaces, nextActive);
+	}
 
 	/** `siblings` with `moving` (in the order given) taken out and put before or after `anchor`, which is not among them. */
 	public static function sequence(siblings:Array<String>, moving:Array<String>, anchor:String, after:Bool):Array<String> {

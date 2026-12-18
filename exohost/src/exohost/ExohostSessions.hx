@@ -78,6 +78,8 @@ class ExohostSessions {
 		var probes:Array<Probe> = [];
 		var failed:Array<String> = [];
 		for (workspace in machine.workspaces) {
+			if (workspace.archived == true && wanted == null)
+				continue;
 			if (wanted != null && wanted.indexOf(workspace.id) < 0)
 				continue;
 			var service = services.serviceOf(workspace.id);

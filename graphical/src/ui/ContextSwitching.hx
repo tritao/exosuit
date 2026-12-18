@@ -112,8 +112,10 @@ class ContextSwitching {
 		var target = previousContext();
 		if (target != null) switchToContext(target);
 	}
-	/** Whether `info` refers to a group that is currently archived in its workspace's catalog. */
+	/** Whether `info` refers to an archived workspace or a group that is currently archived in its workspace's catalog. */
 	function isArchivedContext(info:workspace.ContextInfo):Bool {
+		var ws = app.machineClient == null ? null : app.machineClient.workspaceById(info.workspace);
+		if (ws != null && ws.archived == true) return true;
 		if (info.isRoot()) return false;
 		var client = info.workspace == app.application.activeContext.contextWorkspaceId ? app.workbenchClient : app.workbenchActions.linked(info.workspace);
 		var catalog = client == null ? null : client.terminalCatalog();
@@ -155,7 +157,8 @@ class ContextSwitching {
 		}
 		var machine = app.machineClient == null ? null : app.machineClient.machine;
 		if (machine != null) for (entry in machine.workspaces)
-			entries.push(new commandview.CommandViewEntry(entry.name, "workspace", "ws:" + entry.id, null, null, "Workspaces"));
+			if (entry.archived != true)
+				entries.push(new commandview.CommandViewEntry(entry.name, "workspace", "ws:" + entry.id, null, null, "Workspaces"));
 		for (key in app.host.recoveredContextKeys())
 			entries.push(new commandview.CommandViewEntry("Recovered: " + key.split("#")[0], app.host.recoveredSummary(key), "rec:" + key, null, null, "Recovered"));
 		var client = app.workbenchClient, catalog = client == null ? null : client.terminalCatalog();

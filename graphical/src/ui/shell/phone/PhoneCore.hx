@@ -66,7 +66,7 @@ class PhoneCore {
 
 	public function workspaces():Array<MachineWorkspace> {
 		var view = machineView();
-		return view == null || view.machine == null ? [] : view.machine.workspaces;
+		return view == null || view.machine == null ? [] : [for (w in view.machine.workspaces) if (w.archived != true) w];
 	}
 
 	public function workspaceName(id:Null<String>):String {

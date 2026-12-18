@@ -17,12 +17,15 @@ class WorkbenchSessions {
 		if (state == null)
 			return source.index;
 		var watched = view.watched;
+		var activeWorkspaces:Array<{id:String, name:String}> = [];
 		for (entry in state.workspaces) {
+			if (entry.archived == true) continue;
+			activeWorkspaces.push({id: entry.id, name: entry.name});
 			var known = watched == null ? null : watched.get(entry.id);
 			if (known != null && known.running)
 				machine.readLink(entry);
 		}
-		return source.refresh(state.id, [for (entry in state.workspaces) {id: entry.id, name: entry.name}], function(id) {
+		return source.refresh(state.id, activeWorkspaces, function(id) {
 			var link = machine.linkOf(id);
 			var mirror = link == null ? null : link.catalogMirror();
 			if (mirror != null)

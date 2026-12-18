@@ -314,6 +314,13 @@ class WorkbenchPanel implements View {
 		var row = WorkbenchRowKey.parse(key);
 		if (row == null) return false;
 		var shownRows = model.rows(row.workspace);
+		if (model.isWorkspaceArchived(row.workspace)) {
+			WorkbenchTreeSafe.select(treeController, key);
+			var wsEntry = model.workspaces.get(row.workspace);
+			reportNotice((wsEntry == null ? row.workspace : wsEntry.name) + " is archived — unarchive it to open");
+			requestFrame();
+			return true;
+		}
 		if (shownRows != null && shownRows.isArchived(key)) {
 			WorkbenchTreeSafe.select(treeController, key);
 			reportNotice(archivedRowName(key, row, shownRows) + " is archived — unarchive it to run");
@@ -494,7 +501,7 @@ class WorkbenchPanel implements View {
 		// is locked) would leave the model without its open workspace: the control plane's create would do nothing.
 		syncState();
 		var workspace = id == null ? model.openWorkspace : id;
-		if (workspace == null) return;
+		if (workspace == null || model.isWorkspaceArchived(workspace)) return;
 		if (terminal) inWorkspace(workspace, function(_) { reveal(workspace); createTerminal(workspace, group); });
 		else goThere(workspace, function() { reveal(workspace); createProvider(provider == null ? defaultProvider() : provider, group); });
 	}
@@ -512,7 +519,7 @@ class WorkbenchPanel implements View {
 	public function makeChat(id:Null<String>, group:String, provider:String):Void {
 		syncState();
 		var workspace = id == null ? model.openWorkspace : id, act = actions;
-		if (workspace == null || act == null) return;
+		if (workspace == null || act == null || model.isWorkspaceArchived(workspace)) return;
 		goThere(workspace, function() { reveal(workspace); act.createChat(provider, group); });
 	}
 
@@ -520,7 +527,7 @@ class WorkbenchPanel implements View {
 	public function resumeById(id:Null<String>, group:String):Void {
 		syncState();
 		var workspace = id == null ? model.openWorkspace : id, act = actions;
-		if (workspace == null || act == null) return;
+		if (workspace == null || act == null || model.isWorkspaceArchived(workspace)) return;
 		goThere(workspace, function() { reveal(workspace); act.resumeSessionById(group); });
 	}
 
@@ -638,7 +645,7 @@ class WorkbenchPanel implements View {
 	function canDragRow(key:String):Bool {
 		if (canDragWorkspace(key)) return true;
 		var row = WorkbenchRowKey.parse(key);
-		if (row == null || draft != null || agentDraft != null || pending) return false;
+		if (row == null || draft != null || agentDraft != null || pending || model.isWorkspaceArchived(row.workspace)) return false;
 		var rows = liveRows(row.workspace), known = clientOf(row.workspace);
 		if (rows == null || known == null || known.terminalCatalogBusy() || rows.isArchived(key)) return false;
 		return switch row.kind {
@@ -650,7 +657,7 @@ class WorkbenchPanel implements View {
 
 	/** Whether the pointer is over the middle of `target` now; only that moves a row into it, the edges place it between rows. */
 	function canDropNode(source:String, target:String):Bool {
-		if (WorkbenchRowKey.workspaceId(source) != null) return false;
+		if (WorkbenchRowKey.isWorkspaceRow(source)) return false;
 		return rowZone(target) == WorkbenchDropZone.Into && canMoveInto(source, target);
 	}
 
@@ -700,52 +707,58 @@ class WorkbenchPanel implements View {
 	function dragKeys(source:String):Array<String>
 		return treeController.isSelected(source) ? outermost(WorkbenchTreeSafe.selectedKeys(treeController)) : [source];
 
-	/** Where dragging workspace row `source` to height `y` would reorder it among active workspaces, or null if unchanged. */
-	function workspacePlacementAt(source:String, y:Float):Null<{anchor:String, after:Bool, ids:Array<String>}> {
+	/** Cheaply resolves where dragging workspace row `source` to height `y` would land, or null if unchanged. */
+	function workspaceDropAt(source:String, y:Float):Null<WorkspaceDrop> {
 		var sourceId = WorkbenchRowKey.workspaceId(source);
-		if (sourceId == null || !canDragWorkspace(source)) return null;
+		if (sourceId == null || draft != null || agentDraft != null || pending) return null;
+		var act = actions;
+		if (act == null || !act.manages() || act.busy() || model.isWorkspaceArchived(sourceId)) return null;
 		var view = model.machine, state = view == null ? null : view.machine;
 		var hit = model.rowAt(y);
 		if (state == null || hit == null) return null;
-		var activeIds:Array<String> = [for (w in state.workspaces) if (w.archived != true) w.id];
-		if (activeIds.length < 2 || activeIds.indexOf(sourceId) < 0) return null;
 		var hitWs = WorkbenchRowKey.workspaceId(hit.key);
 		var targetId:Null<String> = null;
 		var after = false;
-		var visualAnchor = hit.key;
-		var visualAfter = false;
 		if (hitWs != null) {
 			if (model.isWorkspaceArchived(hitWs)) return null;
 			targetId = hitWs;
-			var zone = WorkbenchDropRules.zone(y - hit.centre, WorkbenchSessionLabel.ROW_HEIGHT, false);
-			after = zone == WorkbenchDropZone.After;
-			visualAnchor = hit.key;
-			visualAfter = after;
+			after = WorkbenchDropRules.zone(y - hit.centre, WorkbenchSessionLabel.ROW_HEIGHT, false) == WorkbenchDropZone.After;
 		} else {
-			// Dragging a workspace over an expanded workspace's children targets the boundary after that workspace.
+			// Dragging a workspace over an expanded workspace's children or note targets the boundary after that workspace.
 			var owner = model.workspaceOfRow(hit.key);
 			if (owner == null || model.isWorkspaceArchived(owner)) return null;
 			targetId = owner;
 			after = true;
-			visualAnchor = WorkbenchRowKey.machineWorkspace(owner);
-			visualAfter = true;
 		}
-		if (targetId == null || targetId == sourceId) return null;
-		// When placing after an expanded workspace that has a following active workspace, draw the line on the next workspace's top edge.
+		if (targetId == null || WorkbenchOrder.isWorkspaceReorderNoOp(state.workspaces, sourceId, targetId, after)) return null;
+		var targetKey = WorkbenchRowKey.machineWorkspace(targetId);
+		var visualAnchor = targetKey;
+		var visualAfter = after;
 		if (after) {
-			var idx = activeIds.indexOf(targetId);
-			if (idx >= 0 && idx + 1 < activeIds.length) {
-				var nextId = activeIds[idx + 1];
-				if (nextId != sourceId) {
-					visualAnchor = WorkbenchRowKey.machineWorkspace(nextId);
-					visualAfter = false;
+			// If the immediately following root in the rendered tree is another active workspace, draw on its top edge;
+			// otherwise anchor on the bottom of `targetId`'s last visible descendant so expanded subtrees stay above the line.
+			var rootCount = model.rootCount();
+			var nextActiveRoot:Null<String> = null;
+			for (i in 0...rootCount) {
+				if (model.rootKeyAt(i) == targetKey) {
+					if (i + 1 < rootCount) {
+						var candidate = model.rootKeyAt(i + 1);
+						var candId = WorkbenchRowKey.workspaceId(candidate);
+						if (candId != null && candId != sourceId && !model.isWorkspaceArchived(candId)) nextActiveRoot = candidate;
+					}
+					break;
 				}
 			}
+			if (nextActiveRoot != null) {
+				visualAnchor = nextActiveRoot;
+				visualAfter = false;
+			} else {
+				var lastVisible = model.lastRowOfWorkspace(targetId);
+				if (lastVisible != null) visualAnchor = lastVisible;
+				visualAfter = true;
+			}
 		}
-		var nextActive = WorkbenchOrder.sequence(activeIds, [sourceId], targetId, after);
-		if (nextActive.join(",") == activeIds.join(",")) return null;
-		var fullIds = nextActive.concat([for (w in state.workspaces) if (w.archived == true) w.id]);
-		return {anchor: visualAnchor, after: visualAfter, ids: fullIds};
+		return {anchor: visualAnchor, after: visualAfter, targetId: targetId, insertAfter: after};
 	}
 
 	/** Where a drop at height `y` would put the dragged rows between siblings, or null for a position that places nothing. */
@@ -793,11 +806,8 @@ class WorkbenchPanel implements View {
 			if (!canDragWorkspace(key)) return false;
 			var view = model.machine, state = view == null ? null : view.machine, act = actions;
 			if (state == null || act == null) return false;
-			var activeIds = [for (w in state.workspaces) if (w.archived != true) w.id];
-			var at = activeIds.indexOf(wsId), to = at + delta;
-			if (at < 0 || to < 0 || to >= activeIds.length) return false;
-			var nextActive = WorkbenchOrder.sequence(activeIds, [wsId], activeIds[to], delta > 0);
-			var fullIds = nextActive.concat([for (w in state.workspaces) if (w.archived == true) w.id]);
+			var fullIds = WorkbenchOrder.nudgeWorkspaceOrder(state.workspaces, wsId, delta);
+			if (fullIds == null) return false;
 			act.reorderWorkspaces(fullIds);
 			return true;
 		}
@@ -871,17 +881,16 @@ class WorkbenchPanel implements View {
 	function dragMovedTo(y:Float):Void {
 		var source = dragSource;
 		if (source == null) return;
-		if (WorkbenchRowKey.workspaceId(source) != null) {
-			var wp = workspacePlacementAt(source, y);
-			if (wp == null) model.setInsertion(null);
-			else model.setInsertion(wp.anchor, wp.after);
-			requestFrame();
+		if (WorkbenchRowKey.isWorkspaceRow(source)) {
+			var drop = workspaceDropAt(source, y);
+			var changed = drop == null ? model.setInsertion(null) : model.setInsertion(drop.anchor, drop.after);
+			if (changed) requestFrame();
 			return;
 		}
 		var placement = placementAt(source, y);
-		if (placement == null || placement.refusal != null) model.setInsertion(null);
-		else model.setInsertion(placement.anchor, placement.after);
-		requestFrame();
+		var changed = placement == null || placement.refusal != null
+			? model.setInsertion(null) : model.setInsertion(placement.anchor, placement.after);
+		if (changed) requestFrame();
 	}
 
 	static function overPanel(node:ViewRoot, x:Float, y:Float):Bool {
@@ -1231,8 +1240,8 @@ class WorkbenchPanel implements View {
 		}
 		var groupArchived = group != null && rows.isGroupArchived(group.id);
 		var groupInherited = group != null && rows.isGroupInheritedArchived(group.id);
-		// Without a group (no row selected), they create at the workspace root. Archived groups cannot create items.
-		if (!groupArchived)
+		// Without a group (no row selected), they create at the workspace root. Archived workspaces and groups cannot create items.
+		if (!groupArchived && !model.isWorkspaceArchived(id))
 			for (item in createItems(id, group == null ? WorkspaceProtocol.ROOT_GROUP : group.id, event)) items.push(item);
 		if (known.canEditGroups()) {
 			if (group != null) {
@@ -1530,11 +1539,34 @@ class WorkbenchPanel implements View {
 		// A row the tree expanded by itself (the workspace the window started on, or one just made) is followed like one
 		// the chevron expanded: its rows stay shown after the window moves on.
 		var state = view.machine;
-		if (state != null)
+		if (state != null) {
 			for (entry in state.workspaces) {
 				var key = WorkbenchRowKey.machineWorkspace(entry.id);
-				if (!expandedWorkspaces.exists(key) && WorkbenchTreeSafe.isExpanded(treeController, key)) { expandedWorkspaces.set(key, true); expandRevision++; }
+				if (entry.archived == true) {
+					if (expandedWorkspaces.remove(key)) expandRevision++;
+					if (WorkbenchTreeSafe.isExpanded(treeController, key)) WorkbenchTreeSafe.setExpanded(treeController, key, false);
+				} else if (!expandedWorkspaces.exists(key) && WorkbenchTreeSafe.isExpanded(treeController, key)) {
+					expandedWorkspaces.set(key, true); expandRevision++;
+				}
 			}
+			var hasStale = false;
+			for (key in expandedWorkspaces.keys()) {
+				var wsId = WorkbenchRowKey.workspaceId(key);
+				var stillActive = false;
+				if (wsId != null) for (entry in state.workspaces)
+					if (entry.id == wsId && entry.archived != true) { stillActive = true; break; }
+				if (!stillActive) { hasStale = true; break; }
+			}
+			if (hasStale) {
+				for (key in [for (k in expandedWorkspaces.keys()) k]) {
+					var wsId = WorkbenchRowKey.workspaceId(key);
+					var stillActive = false;
+					if (wsId != null) for (entry in state.workspaces)
+						if (entry.id == wsId && entry.archived != true) { stillActive = true; break; }
+					if (!stillActive && expandedWorkspaces.remove(key)) expandRevision++;
+				}
+			}
+		}
 		model.openFailure = connectionFailure == null ? null : connectionFailure();
 		var sources = view.rows == null ? new Map<String, WorkbenchRowSource>() : view.rows;
 		// The open workspace's rows follow at once; the other workspaces' changes alone can wait a moment.
@@ -1576,12 +1608,13 @@ class WorkbenchPanel implements View {
 	public function buildHeaderActions(context:BuildContext, availableWidth:Float):ViewRoot {
 		var selectedKey = treeController.selectedKey, workspace = model.workspaceOfRow(selectedKey);
 		if (workspace == null) workspace = model.openWorkspace;
-		var id = workspace, here = workspace == model.openWorkspace, known = clientOf(workspace);
+		var id = workspace, here = id != null && id == model.openWorkspace, known = clientOf(workspace);
 		var selected = groupFor(selectedKey), into = createTarget(selectedKey);
 		var shownRows = model.rows(workspace);
-		var targetArchived = (id != null && model.isWorkspaceArchived(id))
-			|| (selectedKey != null && shownRows != null && shownRows.isArchived(selectedKey))
+		var workspaceArchived = id != null && model.isWorkspaceArchived(id);
+		var itemArchived = (selectedKey != null && shownRows != null && shownRows.isArchived(selectedKey))
 			|| (shownRows != null && shownRows.isGroupArchived(into));
+		var targetArchived = workspaceArchived || itemArchived;
 		var terminal = toolbarButton("New terminal", IconName.Terminal, function() make(id, into, true), "workbench-new-terminal",
 			!targetArchived && (known == null ? !here && id != null : known.canCreateGroupedTerminals() && !known.terminalCatalogBusy()));
 		var provider = defaultProvider(), agentLabel = "New " + WorkbenchActions.providerLabel(provider) + " session";
@@ -1622,13 +1655,16 @@ class WorkbenchPanel implements View {
 		function tip(key:String, anchor:View, label:String):View return new TabTooltip(key, anchor, new Text(label),
 			function() return new Rect(0, 0, context.viewportWidth, context.viewportHeight), delay, Below, hover, visibleTooltip.value == key);
 		var actions:Array<KeyedView> = [];
-		if (availableWidth >= 170) actions.push(new KeyedView("terminal", tip("new-terminal-tip", terminal, known == null ? "New terminal"
-				: targetArchived ? "Unarchive group or item before creating a terminal"
+		if (availableWidth >= 170) actions.push(new KeyedView("terminal", tip("new-terminal-tip", terminal,
+				workspaceArchived ? "Unarchive workspace before creating a terminal"
+				: itemArchived ? "Unarchive group or item before creating a terminal"
+				: known == null ? "New terminal"
 				: !known.canReadTerminals() ? "Connect to a workspace with terminal read permission"
 				: !known.canControlTerminals() ? "Terminal creation requires terminal control permission"
 				: !known.canCreateGroupedTerminals() ? "This workspace does not support grouped terminals" : "New terminal")));
 		if (availableWidth >= 210) actions.push(new KeyedView("agent", tip("new-agent-tip", agent,
-			targetArchived ? "Unarchive group or item before creating an agent session" : agentLabel)));
+			workspaceArchived ? "Unarchive workspace before creating an agent session"
+			: itemArchived ? "Unarchive group or item before creating an agent session" : agentLabel)));
 		if (availableWidth >= 260) actions.push(new KeyedView("delete-agent", tip("delete-agent-tip", deleteAgent, "Remove from Workbench")));
 		if (availableWidth >= 195) actions.push(new KeyedView("archived", tip("toggle-archived-tip", archivedToggle, archivedLabel)));
 		actions.push(new KeyedView("more", tip("workbench-actions-tip", more, "Actions")));
@@ -1691,10 +1727,15 @@ class WorkbenchPanel implements View {
 			pointerY = event.y;
 			var source = dragSource, moved = dragMoved, node = built;
 			if (event.button != 0 || source == null) return;
-			if (WorkbenchRowKey.workspaceId(source) != null) {
-				var wp = moved && node != null && overPanel(node, event.x, event.y) ? workspacePlacementAt(source, event.y) : null;
+			if (WorkbenchRowKey.isWorkspaceRow(source)) {
+				var drop = moved && node != null && overPanel(node, event.x, event.y) ? workspaceDropAt(source, event.y) : null;
+				var state = model.machine == null ? null : model.machine.machine;
+				var sourceId = WorkbenchRowKey.workspaceId(source);
+				var fullIds = drop != null && state != null && sourceId != null
+					? WorkbenchOrder.reorderWorkspaces(state.workspaces, sourceId, drop.targetId, drop.insertAfter) : null;
 				endDrag();
-				if (wp != null && actions != null) { actions.reorderWorkspaces(wp.ids); requestFrame(); }
+				var act = actions;
+				if (fullIds != null && act != null) { act.reorderWorkspaces(fullIds); requestFrame(); }
 				return;
 			}
 			var placement = moved && node != null && overPanel(node, event.x, event.y) ? placementAt(source, event.y) : null;
@@ -1715,8 +1756,11 @@ class WorkbenchPanel implements View {
 				endDrag(); treeController.cancelDrag(); event.cancelPointerCapture();
 			}
 			else if ((event.key == haxeon.ui.core.UiKey.Up || event.key == haxeon.ui.core.UiKey.Down) && event.modifiers.contains(haxeon.ui.core.UiEvent.UiModifier.Alt)
-				&& draft == null && agentDraft == null && nudge(event.key == haxeon.ui.core.UiKey.Up ? -1 : 1)) {
-				event.preventDefault(); event.stopPropagation();
+				&& draft == null && agentDraft == null) {
+				var sel = treeController.selectedKey;
+				if (nudge(event.key == haxeon.ui.core.UiKey.Up ? -1 : 1) || (sel != null && canDragRow(sel))) {
+					event.preventDefault(); event.stopPropagation();
+				}
 			}
 		}, UiEventPhase.Capture);
 		panel.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, function(event) {
@@ -1728,9 +1772,9 @@ class WorkbenchPanel implements View {
 				if (renamed != null && act != null && renamed.archived != true) {
 					event.preventDefault(); event.stopPropagation();
 					act.rename(renamed);
-				} else if (key != null && row != null && known != null && row.kind == WorkbenchRowKind.Agent) {
+				} else if (key != null && row != null && known != null && !model.isWorkspaceArchived(row.workspace) && row.kind == WorkbenchRowKind.Agent) {
 					event.preventDefault(); event.stopPropagation(); beginAgentRename(key, canRenameNative(known, row.id));
-				} else if (row != null && known != null && row.kind == WorkbenchRowKind.Group && known.canEditGroups()) {
+				} else if (row != null && known != null && !model.isWorkspaceArchived(row.workspace) && row.kind == WorkbenchRowKind.Group && known.canEditGroups()) {
 					var group = groupFor(key);
 					if (group != null) { event.preventDefault(); event.stopPropagation(); beginGroup(row.workspace, group, false); }
 				}

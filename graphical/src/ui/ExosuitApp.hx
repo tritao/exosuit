@@ -658,7 +658,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			clearExplorerModel(); filesScroll.jumpTo(0, 0);
 			if (roots.length > 0 && !contextLayoutsReady) openExplorer();
 			// A workspace without folders keeps the side bar: the Workbench is where its terminals, sessions and groups are made.
-			else if (roots.length == 0 && application.savedWorkspaces.current == null) { sidebar.setVisible(false); dock.close("explorer"); }
+			// Likewise, keep the Workbench side bar open when connected to exohost so archiving the last workspace leaves "Show archived" reachable.
+			else if (roots.length == 0 && application.savedWorkspaces.current == null && machineClient == null) { sidebar.setVisible(false); dock.close("explorer"); }
 			requestFrame();
 		};
 		if (desktop != null) {
@@ -1782,7 +1783,13 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		folderOpening = folder;
 		var found = machine.workspaceHolding(folder);
 		if (found != null) {
-			workbenchActions.open(found);
+			if (found.archived == true) {
+				machine.archive(found.id, false, function(restored, failure) {
+					if (failure != null) application.reportError("workspace", failure);
+					else workbenchActions.open(restored != null ? restored : found);
+					requestFrame();
+				});
+			} else workbenchActions.open(found);
 			return;
 		}
 		machine.create(null, [folder], function(created, failure) {

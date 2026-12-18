@@ -250,7 +250,14 @@ class WorkbenchActions {
 		if (known == null || known.busy()) return;
 		chooseFolder("Add Workspace from Folder", null, function(folder) {
 			var existing = known.workspaceHolding(folder);
-			if (existing != null && existing.folders.length == 1 && workspace.PathKey.same(existing.folders[0], folder)) { open(existing); return; }
+			if (existing != null && existing.folders.length == 1 && workspace.PathKey.same(existing.folders[0], folder)) {
+				if (existing.archived == true) {
+					known.archive(existing.id, false, function(restored, failure) {
+						if (!report(failure)) open(restored != null ? restored : existing);
+					});
+				} else open(existing);
+				return;
+			}
 			known.create(null, [folder], function(created, failure) {
 				if (!report(failure) && created != null) open(created);
 			});

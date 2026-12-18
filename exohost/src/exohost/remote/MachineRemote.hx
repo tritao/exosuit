@@ -467,6 +467,8 @@ class MachineRemote implements MachineSessionHost {
 		var machine = catalog().state;
 		var listed:Array<workspace.service.MachineDirectoryProtocol.MachineWorkspaceEntry> = [];
 		for (entry in machine.workspaces) {
+			if (entry.archived == true)
+				continue;
 			var grants = store.grantsFor(deviceId, entry.id);
 			if (grants != null)
 				listed.push({workspace: entry.id, name: entry.name, status: services.serviceOf(entry.id) == null ? MachineDirectoryProtocol.IDLE : MachineDirectoryProtocol.RUNNING,

@@ -102,9 +102,9 @@ class WorkbenchMachineLabel implements View {
 		var row = new Row("workbench-machine-row", children, style);
 		var tooltip = new haxeon.ui.widgets.overlays.Tooltip("machine-row-tooltip", row, new Text(description), 0, 28,
 			fillAnchor: true, requirePointerMovement: true);
-		var label = new haxeon.ui.core.RootModifier();
-		label.semantics = new Semantics(AccessibilityRole.Text, description);
-		return context.build(tooltip, label);
+		var modifier = new haxeon.ui.core.RootModifier();
+		modifier.semantics = new Semantics(AccessibilityRole.Text, description);
+		return context.build(tooltip, modifier);
 	}
 }
 

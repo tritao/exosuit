@@ -127,6 +127,10 @@ class TerminalKeyTests {
 		require(backend.replies == "\x1b[13;28;0;1;24;1_\x1b[13;28;0;0;24;1_",
 			"Ctrl+Shift+Enter in win32-input-mode reached the PTY as " + show(backend.replies));
 		backend.replies = "";
+		fixture.key(UiKey.Enter, control | alt);
+		require(backend.replies == "\x1b[13;28;0;1;10;1_\x1b[13;28;0;0;10;1_",
+			"Ctrl+Alt+Enter in win32-input-mode reached the PTY as " + show(backend.replies));
+		backend.replies = "";
 		fixture.key(UiKey.Left, control);
 		fixture.key(UiKey.Right, control);
 		require(backend.replies == "\x1b[37;75;0;1;264;1_\x1b[37;75;0;0;264;1_\x1b[39;77;0;1;264;1_\x1b[39;77;0;0;264;1_",
@@ -139,6 +143,10 @@ class TerminalKeyTests {
 		fixture.key(UiKey.Backspace, control | shift);
 		require(backend.replies == "\x1b[8;14;0;1;24;1_\x1b[8;14;0;0;24;1_",
 			"Ctrl+Shift+Backspace in win32-input-mode reached the PTY as " + show(backend.replies));
+		backend.replies = "";
+		fixture.key(UiKey.Backspace, control | alt);
+		require(backend.replies == "\x1b[8;14;0;1;10;1_\x1b[8;14;0;0;10;1_",
+			"Ctrl+Alt+Backspace in win32-input-mode reached the PTY as " + show(backend.replies));
 		// Editor shortcut doc:insert-line-above (Ctrl+Shift+Enter) must not steal Ctrl+Shift+Enter from the terminal.
 		var stolen = false;
 		fixture.context.commands.register(new haxeon.ui.core.Command("exosuit.doc:insert-line-above", "Insert Line Above",

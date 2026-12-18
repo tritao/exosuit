@@ -130,6 +130,7 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 		if (state == null) return;
 		var expanded = expandedRows;
 		for (entry in shownWorkspaces) {
+			if (entry.archived == true) continue;
 			var key = WorkbenchRowKey.machineWorkspace(entry.id);
 			if (key != openRow && expanded != null && !expanded.exists(key)) continue;
 			var rows = project(entry.id, sources, draft, draftWorkspace, showArchived);
@@ -222,12 +223,14 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 		return row == null ? null : rows(row.workspace);
 	}
 
-	/** Moves the insertion line to the upper (or lower) edge of `key`, or removes it; the rows rebuild only when it changes. */
-	public function setInsertion(key:Null<String>, after:Bool = false):Void {
-		if (key == insertion && (key == null || after == insertionAfter)) return;
+	/** Moves the insertion line to the upper (or lower) edge of `key`, or removes it; returns true only when it changed. */
+	public function setInsertion(key:Null<String>, after:Bool = false):Bool {
+		var nextAfter = key != null && after;
+		if (key == insertion && nextAfter == insertionAfter) return false;
 		insertion = key;
-		insertionAfter = key != null && after;
+		insertionAfter = nextAfter;
 		version++;
+		return true;
 	}
 
 	/** The rows were laid out again, so where they sit must be measured again. */
@@ -290,6 +293,17 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 		return probe == null ? null : probe.centre();
 	}
 
+	/** The bottom-most currently visible probed row belonging to workspace `wsId` (header or last visible descendant). */
+	public function lastRowOfWorkspace(wsId:String):Null<String> {
+		if (indexed != layout || moved()) reindex();
+		var i = index.length;
+		while (i-- > 0) {
+			var key = index[i].key;
+			if (workspaceOfRow(key) == wsId) return key;
+		}
+		return null;
+	}
+
 	/** Reads `version`, so a build that asks the tree's shape is invalidated by the next projection. */
 	function observe():Void {
 		var _ = version;
@@ -341,9 +355,12 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 		return row != null && row.kind == WorkbenchRowKind.Group && rows != null && rows.top.indexOf(key) >= 0;
 	}
 
-	/** True for a row the tree draws as expandable even without children: every workspace, open or not. */
-	public function expandable(key:String):Bool
-		return childCount(key) > 0 || WorkbenchRowKey.workspaceId(key) != null;
+	/** True for a row the tree draws as expandable even without children: every active workspace, open or not. */
+	public function expandable(key:String):Bool {
+		var wsId = WorkbenchRowKey.workspaceId(key);
+		if (wsId != null) return !isWorkspaceArchived(wsId);
+		return childCount(key) > 0;
+	}
 
 	public function estimatedExtent():Float
 		return WorkbenchSessionLabel.ROW_HEIGHT;
@@ -358,14 +375,17 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 	public function revision():Int
 		return version;
 
+	function wrapProbedRow(key:String, item:View):View {
+		var probed = new WorkbenchRowProbe(item, function(node) { nodes.set(key, new ProbedRow(key, node, ++probes)); layout++; });
+		return key == insertion ? new WorkbenchInsertionLine(probed, insertionAfter) : probed;
+	}
+
 	public function buildItem(key:String):View {
 		observe();
 		if (WorkbenchRowKey.isMachineRow(key)) {
 			var item = machineItem(key);
-			if (WorkbenchRowKey.workspaceId(key) != null) {
-				var probed = new WorkbenchRowProbe(item, function(node) { nodes.set(key, new ProbedRow(key, node, ++probes)); layout++; });
-				return key == insertion ? new WorkbenchInsertionLine(probed, insertionAfter) : probed;
-			}
+			if (WorkbenchRowKey.isWorkspaceRow(key) || WorkbenchRowKey.noteWorkspace(key) != null)
+				return wrapProbedRow(key, item);
 			return item;
 		}
 		var row = WorkbenchRowKey.parse(key), rows = rowsOf(key);
@@ -374,9 +394,7 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 		if (row.kind == WorkbenchRowKind.Group && groupEditor != null) editing = groupEditor(key);
 		if (row.kind == WorkbenchRowKind.Agent && agentEditor != null) editing = agentEditor(key);
 		if (editing != null) return editing;
-		var label = rowLabel(key, row, rows);
-		var probed = new WorkbenchRowProbe(label, function(node) { nodes.set(key, new ProbedRow(key, node, ++probes)); layout++; });
-		return key == insertion ? new WorkbenchInsertionLine(probed, insertionAfter) : probed;
+		return wrapProbedRow(key, rowLabel(key, row, rows));
 	}
 
 	/** A group, session or terminal row of any workspace: its name and state as its source says. */
