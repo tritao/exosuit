@@ -1054,6 +1054,16 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			function(_) return hasSessionChildren(), "Layout: Tile Session Children (Main Left + Stacked Right)");
 		application.commands.add("layout:tile-children-grid", function(_) tileSessionChildren("grid", 4),
 			function(_) return hasSessionChildren(), "Layout: Tile Session Children (Grid)");
+		application.commands.add("workbench:add-child-terminal", function(_) addChildSession(true, false),
+			function(_) return resolveChildParentTarget() != null, "Workbench: Add Child Terminal");
+		application.commands.add("workbench:add-child-agent", function(_) addChildSession(false, false),
+			function(_) return resolveChildParentTarget() != null, "Workbench: Add Child Agent");
+		application.commands.add("workbench:add-child-agent-with", function(_) promptAddChildProvider(false),
+			function(_) return resolveChildParentTarget() != null, "Workbench: Add Child Agent With…");
+		application.commands.add("workbench:add-child-chat", function(_) addChildSession(false, true),
+			function(_) return resolveChildParentTarget() != null, "Workbench: Add Child Chat");
+		application.commands.add("workbench:add-child-chat-with", function(_) promptAddChildProvider(true),
+			function(_) return resolveChildParentTarget() != null, "Workbench: Add Child Chat With…");
 		var dockableTools:Array<{key:String, label:String}> = [
 			{key: "files", label: "Files"},
 			{key: "search", label: "Search"},
@@ -1645,6 +1655,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			agentTabs.createProviderAgent, agentTabs.canCreateAgentSession, function() return application.settings.current.tabTooltipDelay);
 		workbenchPanel.defaultProvider = function() return application.settings.current.defaultAgentProvider;
 		workbenchPanel.chooseSessionFolder = agentTabs.chooseSessionFolder;
+		workbenchPanel.createChildTerminal = terminalTabs.newChildTerminal;
+		workbenchPanel.createChildProvider = agentTabs.createChildAgent;
 		workbenchPanel.onError = function(message) {
 			host.getNotifications().publish(message, feedback.NotificationKind.Error, "workbench");
 			requestFrame();
@@ -1674,6 +1686,63 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			registerSidebarDestination("workbench", IconName.Terminal, function() return workbenchPanel == null ? new Text("Workspace disconnected") : workbenchPanel,
 				new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions("Workbench", 20, true));
 		layoutModes.resume(); layoutModes.refreshSidebar(); syncLayoutService();
+	}
+
+	/** Resolves the active or selected non-archived terminal/agent to act as parent for Add Child commands. */
+	function resolveChildParentTarget():Null<{workspaceId:String, group:String, parentRef:String, directory:Null<String>, rowKey:String}> {
+		var panel = workbenchPanel;
+		if (panel == null) return null;
+		var tab = host.activeTab();
+		var activeTerm = tab == null ? terminalTabs.activeTerminal() : UiEditorTabs.terminal(tab);
+		if (activeTerm != null && activeTerm.remote && activeTerm.resourceId != null) {
+			var client = terminalTabs.terminalClient(activeTerm);
+			var wsId = client == null ? null : workbenchActions.workspaceIdOfClient(client);
+			var ref = workspace.service.SessionLineage.terminalRef(activeTerm.resourceId);
+			if (client != null && wsId != null && !panel.model.isWorkspaceArchived(wsId) && !WorkbenchActions.isItemArchivedWithLineage(client, ref)) {
+				var cat = client.terminalCatalog();
+				var group = workspace.service.WorkspaceProtocol.ROOT_GROUP;
+				var dir:Null<String> = activeTerm.cwd;
+				if (cat != null) for (rec in cat.terminals) if (rec.id == activeTerm.resourceId) {
+					group = rec.group;
+					dir = rec.cwd;
+					break;
+				}
+				return {workspaceId: wsId, group: group, parentRef: ref, directory: dir, rowKey: WorkbenchRowKey.terminal(wsId, activeTerm.resourceId)};
+			}
+		}
+		var activeAgent = tab == null ? null : UiEditorTabs.agent(tab);
+		if (activeAgent != null) {
+			var client = agentTabs.resolveClient(activeAgent.workspaceRoot);
+			var wsId = client == null ? null : workbenchActions.workspaceIdOfClient(client);
+			var ref = workspace.service.SessionLineage.agentRef(activeAgent.resource);
+			if (client != null && wsId != null && !panel.model.isWorkspaceArchived(wsId) && !WorkbenchActions.isItemArchivedWithLineage(client, ref)) {
+				var record = agentTabs.agentRecord(activeAgent.resource, activeAgent.workspaceRoot);
+				return {workspaceId: wsId, group: record != null ? record.group : workspace.service.WorkspaceProtocol.ROOT_GROUP,
+					parentRef: ref, directory: record != null ? record.cwd : null, rowKey: WorkbenchRowKey.agent(wsId, activeAgent.resource)};
+			}
+		}
+		return panel.selectedChildTarget();
+	}
+
+	function addChildSession(terminal:Bool, chat:Bool, ?provider:String):Void {
+		var panel = workbenchPanel, target = resolveChildParentTarget();
+		if (panel == null || target == null) return;
+		if (chat) panel.makeChildChat(target.workspaceId, target.group, target.parentRef, provider, target.directory, target.rowKey);
+		else panel.makeChild(target.workspaceId, target.group, target.parentRef, terminal, provider, target.directory, target.rowKey);
+	}
+
+	function promptAddChildProvider(chat:Bool):Void {
+		var target = resolveChildParentTarget();
+		if (target == null) return;
+		var preferred = application.settings.current.defaultAgentProvider;
+		var ordered = WorkbenchActions.PROVIDERS.copy();
+		if (ordered.remove(preferred)) ordered.unshift(preferred);
+		var entries = [for (p in ordered) new commandview.CommandViewEntry(WorkbenchActions.providerLabel(p), p == preferred ? "Default provider" : "", p)];
+		host.openCommandView(new commandview.CommandViewProvider(chat ? "Add Child Chat With: " : "Add Child Agent With: ", entries, function(_) {}, function(chosen, _, _) {
+			host.closeCommandView();
+			if (chosen != null) addChildSession(false, chat, chosen.value);
+			requestFrame();
+		}));
 	}
 
 	public function detachWorkbench(client:workspace.client.WorkspaceWorkbenchClient):Void {
@@ -1783,13 +1852,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		folderOpening = folder;
 		var found = machine.workspaceHolding(folder);
 		if (found != null) {
-			if (found.archived == true) {
-				machine.archive(found.id, false, function(restored, failure) {
-					if (failure != null) application.reportError("workspace", failure);
-					else workbenchActions.open(restored != null ? restored : found);
-					requestFrame();
-				});
-			} else workbenchActions.open(found);
+			workbenchActions.openOrRestore(found);
 			return;
 		}
 		machine.create(null, [folder], function(created, failure) {
@@ -2369,6 +2432,12 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				// Another window may have attached or detached a folder; its change reaches the service shortly after.
 				servedFolders.startServedRefresh();
 				contexts.pruneRecentContexts();
+				var currentWsId = workbenchActions.currentWorkspace();
+				if (currentWsId != null) {
+					var currentWs = workspaces.workspaceById(currentWsId);
+					if (currentWs != null && currentWs.archived == true)
+						workbenchActions.switchAwayFromArchivedWorkspace(currentWsId);
+				}
 				requestFrame();
 			}
 		}

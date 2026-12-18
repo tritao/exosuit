@@ -694,7 +694,8 @@ class ExohostUnitTests {
 		check(initRes != null && Reflect.field(Reflect.field(initRes, "result"), "protocolVersion") == exohost.control.ExosuitMcpServer.PROTOCOL_VERSION, "MCP initialize failed");
 		var listRes = mcp.handleJsonRpc({jsonrpc: "2.0", id: 2, method: "tools/list", params: {}});
 		var tools:Array<Dynamic> = Reflect.field(Reflect.field(listRes, "result"), "tools");
-		check(tools.length == 8, "MCP expected 8 dispatch tools, got " + tools.length);
+		check(tools.length == 9, "MCP expected 9 dispatch tools, got " + tools.length);
+		check(Lambda.exists(tools, function(t) return Reflect.field(t, "name") == "dispatch_archive"), "MCP tools/list missing dispatch_archive");
 		var renameSelfRes = mcp.handleJsonRpc({jsonrpc: "2.0", id: 21, method: "tools/call", params: {name: "dispatch_rename", arguments: {name: "Renamed Self"}}});
 		check(renameSelfRes != null && lastCallMethod == "exosuit.dispatch.rename"
 			&& Reflect.field(lastCallParams, "workspace") == "ws-unit"
@@ -710,6 +711,21 @@ class ExohostUnitTests {
 		check(lastCallMethod == "exosuit.dispatch.spawn" && Reflect.field(lastCallParams, "workspace") == "ws-unit"
 			&& Reflect.field(lastCallParams, "parent") == "a:parent-1" && mcp.cursorSeq == 5,
 			"MCP dispatch_spawn did not inject default workspace/parent or advance cursorSeq");
+		var cmdSpawnRes = mcp.handleJsonRpc({jsonrpc: "2.0", id: 31, method: "tools/call", params: {name: "dispatch_spawn", arguments: {command: "echo hi", name: "Runner"}}});
+		check(cmdSpawnRes != null && lastCallMethod == "exosuit.dispatch.spawn"
+			&& Reflect.field(lastCallParams, "command") == "echo hi"
+			&& Reflect.field(lastCallParams, "parent") == "a:parent-1",
+			"MCP dispatch_spawn did not forward command");
+		var archRes = mcp.handleJsonRpc({jsonrpc: "2.0", id: 32, method: "tools/call", params: {name: "dispatch_archive", arguments: {target: "t:child-2", archived: true}}});
+		check(archRes != null && lastCallMethod == "exosuit.dispatch.archive"
+			&& Reflect.field(lastCallParams, "workspace") == "ws-unit"
+			&& Reflect.field(lastCallParams, "target") == "t:child-2"
+			&& Reflect.field(lastCallParams, "archived") == true,
+			"MCP dispatch_archive did not forward target/archived");
+		var unarchRes = mcp.handleJsonRpc({jsonrpc: "2.0", id: 33, method: "tools/call", params: {name: "dispatch_archive", arguments: {target: "t:child-2", archived: false}}});
+		check(unarchRes != null && lastCallMethod == "exosuit.dispatch.archive"
+			&& Reflect.field(lastCallParams, "archived") == false,
+			"MCP dispatch_archive unarchive did not forward archived=false");
 		// Push a dispatch event between tool calls and verify dispatch_wait returns it from buffer without calling exohost!
 		lastCallMethod = "";
 		mcp.ingestEvent({

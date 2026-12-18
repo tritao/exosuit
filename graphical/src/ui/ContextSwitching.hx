@@ -62,11 +62,13 @@ class ContextSwitching {
 		app.workbenchActions.cancelWaiting();
 		var active = app.application.activeContext;
 		if (info.workspace == active.contextWorkspaceId) {
+			var known = app.workbenchActions.workspaceById(info.workspace);
+			if (known != null && known.archived == true) return;
 			if (info.isRoot()) active.useWorkspace();
-			else if (info.directory.length > 0) active.focusGroup(info.group, info.label, info.directory);
+			else if (info.directory.length > 0 && !isArchivedContext(info)) active.focusGroup(info.group, info.label, info.directory);
 		} else {
 			var known = app.workbenchActions.workspaceById(info.workspace);
-			if (known == null) return;
+			if (known == null || known.archived == true) return;
 			if (info.isRoot()) app.workbenchActions.open(known);
 			else app.workbenchActions.goTo(known, function() focusGroupIfKnown(info.group));
 		}
@@ -88,7 +90,9 @@ class ContextSwitching {
 		if (target == null || machine == null) return;
 		if (machine.machine == null) { if (machine.error != null) startContext = null; return; }
 		startContext = null;
-		if (machine.workspaceById(target.workspace) == null) { app.application.reportError("workspace", "This workspace is not on this machine."); return; }
+		var entry = machine.workspaceById(target.workspace);
+		if (entry == null) { app.application.reportError("workspace", "This workspace is not on this machine."); return; }
+		if (entry.archived == true) { app.application.reportError("workspace", "This workspace is archived — unarchive it to open it."); return; }
 		var active = app.application.activeContext;
 		if (active.contextWorkspaceId != target.workspace) switchToContext(target);
 		else if (target.isRoot()) active.useWorkspace();

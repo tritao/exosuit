@@ -30,10 +30,17 @@ typedef McpCommand = {
 	@:optional var libraryDirs:String;
 }
 
+/** One companion reference file inside a skill directory (e.g. `LAYOUT.md`). */
+typedef BundledSkillFile = {
+	var path:String;
+	var content:String;
+}
+
 /** One additional skill materialized alongside `exosuit-dispatch` into every harness bundle. */
 typedef BundledSkill = {
 	var name:String;
 	var content:String;
+	@:optional var files:Array<BundledSkillFile>;
 }
 
 /** Per-launch flags, environment, MCP servers, and instructions produced by `HarnessBundle`. */
@@ -60,13 +67,14 @@ class HarnessBundle {
 	static final FALLBACK_SKILL:String = [
 		"---",
 		"name: exosuit-dispatch",
-		"description: Manage this or child Exosuit sessions or terminals directly via exohost (rename, spawn, message, read, approve, wait, stop).",
+		"description: Manage this or child Exosuit sessions or terminals directly via exohost (launch shell commands, rename, spawn, message, read, approve, wait, archive/unarchive, stop).",
 		"---",
 		"",
 		"# Exosuit Dispatch",
 		"",
-		"Use the `exosuit-dispatch` MCP tools (`dispatch_rename`, `dispatch_spawn`, `dispatch_send`, `dispatch_read`, `dispatch_wait`, `dispatch_list`, `dispatch_approve`, `dispatch_stop`)",
-		"or CLI (`exosuitctl dispatch rename|spawn|send|read|wait|list|approve|stop`) to manage this session/terminal and orchestrate children.",
+		"Use the `exosuit-dispatch` MCP tools (`dispatch_rename`, `dispatch_spawn`, `dispatch_send`, `dispatch_read`, `dispatch_wait`, `dispatch_list`, `dispatch_approve`, `dispatch_archive`, `dispatch_stop`)",
+		"or CLI (`exosuitctl dispatch rename|spawn|send|read|wait|list|approve|archive|unarchive|stop`) to manage this session/terminal and orchestrate children.",
+		"Pass `command` (`--command`) on `dispatch_spawn` to run an arbitrary shell command in a child terminal.",
 		"Identity env vars (`EXOSUIT_WORKSPACE_ID`, `EXOSUIT_SESSION_ID` / `EXOSUIT_TERMINAL_ID`, `EXOSUIT_SESSION_KIND`, `EXOSUIT_EXOHOST_HOME`) default `workspace`, `parent`, and `rename` target automatically.",
 		"Use `dispatch_wait` (event-driven) instead of polling loops."
 	].join("\n") + "\n";
@@ -75,6 +83,7 @@ class HarnessBundle {
 	public final binDir:String;
 	public final workspaceStateDir:String;
 	public final skillContent:String;
+	public final skillFiles:Array<BundledSkillFile>;
 	public final extraSkills:Array<BundledSkill>;
 	public final codexInstructionsPath:String;
 	public final piSkillsDir:String;
@@ -82,14 +91,18 @@ class HarnessBundle {
 
 	public function new(stateBase:String, workspaceStateDir:String, ?skillSource:String, ?mcpCommand:McpCommand, ?extraSkills:Array<BundledSkill>) {
 		this.workspaceStateDir = workspaceStateDir;
-		this.skillContent = skillSource != null && skillSource.length > 0 ? skillSource : loadSkillSource();
-		this.extraSkills = extraSkills != null ? normalizeExtraSkills(extraSkills) : (skillSource != null && skillSource.length > 0 ? [] : loadExtraSkills());
+		var customPrimary = skillSource != null && skillSource.length > 0;
+		this.skillContent = customPrimary ? skillSource : loadSkillSource();
+		this.skillFiles = customPrimary ? [] : loadPrimarySkillFiles();
+		this.extraSkills = extraSkills != null ? normalizeExtraSkills(extraSkills) : (customPrimary ? [] : loadExtraSkills());
 		this.mcpCommand = mcpCommand != null ? mcpCommand : resolveMcpCommand();
 		var cmdKey = this.mcpCommand == null ? "" : this.mcpCommand.command + "\n" + this.mcpCommand.args.join("\n")
 			+ "\n" + (this.mcpCommand.libraryVar == null ? "" : this.mcpCommand.libraryVar)
 			+ "\n" + (this.mcpCommand.libraryDirs == null ? "" : this.mcpCommand.libraryDirs);
-		var extraKey = [for (s in this.extraSkills) s.name + "\n" + s.content].join("\n---\n");
-		var hash = Sha256.encode(this.skillContent + "\n" + extraKey + "\n" + PLUGIN_JSON + "\n" + cmdKey).substr(0, 16);
+		var primaryFilesKey = [for (f in this.skillFiles) f.path + "\n" + f.content].join("\n---\n");
+		var extraKey = [for (s in this.extraSkills) s.name + "\n" + s.content
+			+ (s.files != null && s.files.length > 0 ? "\n" + [for (f in s.files) f.path + "\n" + f.content].join("\n") : "")].join("\n---\n");
+		var hash = Sha256.encode(this.skillContent + "\n" + primaryFilesKey + "\n" + extraKey + "\n" + PLUGIN_JSON + "\n" + cmdKey).substr(0, 16);
 		this.bundleDir = normalizePath(Path.join([stateBase, "harness-bundle", hash]));
 		this.binDir = normalizePath(Path.join([bundleDir, "bin"]));
 		this.piSkillsDir = normalizePath(Path.join([bundleDir, "skills"]));
@@ -133,10 +146,18 @@ class HarnessBundle {
 		writeIfChanged(Path.join([bundleDir, ".claude-plugin", "plugin.json"]), PLUGIN_JSON);
 		// Shared `skills/<name>/SKILL.md` for Claude Code, Pi (`pi --skill <bundle>/skills`), and OpenCode (`OPENCODE_CONFIG_DIR`)
 		writeIfChanged(Path.join([bundleDir, "skills", SKILL_NAME, "SKILL.md"]), skillContent);
-		// Materialize any additional discovered skills (e.g. `haxeon/skills/haxeon/SKILL.md`) into every harness directory.
+		for (f in skillFiles) {
+			writeIfChanged(Path.join([bundleDir, ".agents", "skills", SKILL_NAME, f.path]), f.content);
+			writeIfChanged(Path.join([bundleDir, "skills", SKILL_NAME, f.path]), f.content);
+		}
+		// Materialize any additional discovered skills (e.g. `exosuit`, `haxeon`) and their companion docs into every harness directory.
 		for (extra in extraSkills) {
 			writeIfChanged(Path.join([bundleDir, ".agents", "skills", extra.name, "SKILL.md"]), extra.content);
 			writeIfChanged(Path.join([bundleDir, "skills", extra.name, "SKILL.md"]), extra.content);
+			if (extra.files != null) for (f in extra.files) {
+				writeIfChanged(Path.join([bundleDir, ".agents", "skills", extra.name, f.path]), f.content);
+				writeIfChanged(Path.join([bundleDir, "skills", extra.name, f.path]), f.content);
+			}
 		}
 		// Codex developer/model instructions file (`-c model_instructions_file='<path>'` or per-thread `developerInstructions`)
 		writeIfChanged(codexInstructionsPath, codexInstructions(null, null));
@@ -331,8 +352,14 @@ class HarnessBundle {
 	function writeOpenCodeConfigDir(sessionId:String, env:Map<String, String>):String {
 		var dir = normalizePath(Path.join([workspaceStateDir, "dispatch-mcp", "opencode-" + Sha256.encode(sessionId).substr(0, 16)]));
 		writeIfChanged(Path.join([dir, "skills", SKILL_NAME, "SKILL.md"]), skillContent);
+		for (f in skillFiles) {
+			writeIfChanged(Path.join([dir, "skills", SKILL_NAME, f.path]), f.content);
+		}
 		for (extra in extraSkills) {
 			writeIfChanged(Path.join([dir, "skills", extra.name, "SKILL.md"]), extra.content);
+			if (extra.files != null) for (f in extra.files) {
+				writeIfChanged(Path.join([dir, "skills", extra.name, f.path]), f.content);
+			}
 		}
 		var mc = mcpCommand;
 		if (mc != null) {
@@ -467,24 +494,56 @@ class HarnessBundle {
 		};
 	}
 
-	/** Finds `skills/exosuit-dispatch/SKILL.md` from env override, install layout, or repo root; falls back to embedded copy. */
-	public static function loadSkillSource():String {
+	/** Resolves the directory holding `skills/exosuit-dispatch/SKILL.md`, or null when falling back to embedded text. */
+	static function findPrimarySkillDir():Null<String> {
 		var configured = Sys.getEnv("EXOSUIT_SKILLS_DIR");
 		if (configured != null && configured.length > 0) {
 			var p = Path.join([configured, SKILL_NAME, "SKILL.md"]);
-			if (FileSystem.exists(p)) try return File.getContent(p) catch (_:Dynamic) {}
+			if (FileSystem.exists(p)) return Path.join([configured, SKILL_NAME]);
 		}
 		var dir = Path.directory(core.LocalFiles.fullPath(Sys.programPath()));
 		for (_ in 0...8) {
 			for (candidate in [
-				Path.join([dir, "skills", SKILL_NAME, "SKILL.md"]),
-				Path.join([dir, "resources", "skills", SKILL_NAME, "SKILL.md"])
+				Path.join([dir, "skills", SKILL_NAME]),
+				Path.join([dir, "resources", "skills", SKILL_NAME])
 			]) {
-				if (FileSystem.exists(candidate)) try return File.getContent(candidate) catch (_:Dynamic) {}
+				if (FileSystem.exists(Path.join([candidate, "SKILL.md"]))) return candidate;
 			}
 			var parent = Path.directory(dir);
 			if (parent == null || parent == "" || parent == dir) break;
 			dir = parent;
+		}
+		return null;
+	}
+
+	/** Reads sibling Markdown reference files (`*.md` other than `SKILL.md`) from a skill directory. */
+	static function loadCompanionMarkdown(skillDir:String):Array<BundledSkillFile> {
+		if (skillDir == null || skillDir == "" || !FileSystem.exists(skillDir) || !FileSystem.isDirectory(skillDir)) return [];
+		var entries:Null<Array<String>> = try FileSystem.readDirectory(skillDir) catch (_:Dynamic) null;
+		if (entries == null) return [];
+		entries.sort(function(a, b) return a < b ? -1 : a > b ? 1 : 0);
+		var out:Array<BundledSkillFile> = [];
+		for (entry in entries) {
+			if (entry == "SKILL.md" || !StringTools.endsWith(entry.toLowerCase(), ".md")) continue;
+			if (!~/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.match(entry)) continue;
+			var full = Path.join([skillDir, entry]);
+			if (!FileSystem.exists(full) || FileSystem.isDirectory(full)) continue;
+			var content = try File.getContent(full) catch (_:Dynamic) null;
+			if (content != null && content.length > 0) out.push({path: entry, content: content});
+		}
+		return out;
+	}
+
+	static function loadPrimarySkillFiles():Array<BundledSkillFile> {
+		var dir = findPrimarySkillDir();
+		return dir == null ? [] : loadCompanionMarkdown(dir);
+	}
+
+	/** Finds `skills/exosuit-dispatch/SKILL.md` from env override, install layout, or repo root; falls back to embedded copy. */
+	public static function loadSkillSource():String {
+		var dir = findPrimarySkillDir();
+		if (dir != null) {
+			try return File.getContent(Path.join([dir, "SKILL.md"])) catch (_:Dynamic) {}
 		}
 		return FALLBACK_SKILL;
 	}
@@ -499,7 +558,14 @@ class HarnessBundle {
 			if (s == null || !validSkillName(s.name) || s.content == null || s.content.length == 0) continue;
 			if (seen.exists(s.name)) continue;
 			seen.set(s.name, true);
-			out.push({name: s.name, content: s.content});
+			var files:Array<BundledSkillFile> = [];
+			if (s.files != null) for (f in s.files) {
+				if (f != null && f.path != null && f.path != "" && f.path != "SKILL.md"
+					&& ~/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.match(f.path) && f.content != null && f.content.length > 0)
+					files.push({path: f.path, content: f.content});
+			}
+			files.sort(function(a, b) return a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
+			out.push({name: s.name, content: s.content, files: files});
 		}
 		out.sort(function(a, b) return a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
 		return out;
@@ -532,12 +598,13 @@ class HarnessBundle {
 		entries.sort(function(a, b) return a < b ? -1 : a > b ? 1 : 0);
 		for (entry in entries) {
 			if (!validSkillName(entry) || seen.exists(entry)) continue;
-			var skillFile = Path.join([root, entry, "SKILL.md"]);
+			var skillDir = Path.join([root, entry]);
+			var skillFile = Path.join([skillDir, "SKILL.md"]);
 			if (!FileSystem.exists(skillFile) || FileSystem.isDirectory(skillFile)) continue;
 			var content = try File.getContent(skillFile) catch (_:Dynamic) null;
 			if (content != null && content.length > 0) {
 				seen.set(entry, true);
-				out.push({name: entry, content: content});
+				out.push({name: entry, content: content, files: loadCompanionMarkdown(skillDir)});
 			}
 		}
 	}

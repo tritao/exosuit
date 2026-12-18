@@ -50,12 +50,14 @@ class WorkspaceReorderArchiveTest {
 
 		var notices:Array<String> = [];
 		var lastMenu:Array<MenuItem> = [];
+		var childTerminals:Array<String> = [];
+		var childAgents:Array<String> = [];
 		var panel = new WorkbenchPanel(
 			function() return client,
 			function(_, _) return true,
 			function(_, _) {},
 			function(_, _, _) {},
-			function(_, _) return [],
+			function(_, _) return [new MenuItem("terminal-open", "Open Terminal", function() {}), new MenuItem("terminal-rename", "Rename Terminal…", function() {})],
 			function() {},
 			function(_) {},
 			function(items, _, _) lastMenu = items,
@@ -65,6 +67,8 @@ class WorkspaceReorderArchiveTest {
 			function() return true
 		);
 		panel.onNotice = function(msg) notices.push(msg);
+		panel.createChildTerminal = function(ws, grp, pref, _) childTerminals.push(ws + "|" + grp + "|" + pref);
+		panel.createChildProvider = function(prov, grp, pref, _) childAgents.push(prov + "|" + grp + "|" + pref);
 
 		var view:ui.WorkbenchMachineView = {
 			machine: {id: "m", name: "cube", workspaces: [
@@ -148,6 +152,45 @@ class WorkspaceReorderArchiveTest {
 		context.pointerUp(120, alphaChild.y + alphaChild.height / 2, 0);
 		submit();
 		require(wsOrder() == "alpha,gamma,beta", "dragging Gamma over Alpha child failed: " + wsOrder());
+
+		// 2c. Dragging Alpha past the bottom of the last active workspace (into empty space below Gamma) appends Alpha to the end.
+		from = row("w:alpha");
+		var lastWsRect = row("w:beta");
+		context.pointerDown(120, from.y + from.height / 2, 0);
+		context.pointerMove(120, lastWsRect.y + lastWsRect.height + 60);
+		submit();
+		require(lines() == 1, "dragging workspace past bottom of last workspace did not show insertion line");
+		context.pointerUp(120, lastWsRect.y + lastWsRect.height + 60, 0);
+		submit();
+		require(wsOrder() == "gamma,beta,alpha", "dropping Alpha past last workspace failed: " + wsOrder());
+		// Restore alpha,gamma,beta before Alt+Up/Down tests.
+		from = row("w:alpha"); to = row("w:gamma");
+		context.pointerDown(120, from.y + from.height / 2, 0);
+		context.pointerMove(120, to.y + to.height * 0.2);
+		context.pointerUp(120, to.y + to.height * 0.2, 0);
+		submit();
+		require(wsOrder() == "alpha,gamma,beta", "failed to restore alpha,gamma,beta: " + wsOrder());
+
+		// 2d. Right-clicking terminal T1 offers Add Child Terminal, Add Child Agent, and Add Child Chat with parentRef t:t1.
+		var t1Rect = row("t:alpha|t1");
+		lastMenu = [];
+		context.pointerDown(120, t1Rect.y + t1Rect.height / 2, 1);
+		context.pointerUp(120, t1Rect.y + t1Rect.height / 2, 1);
+		submit();
+		var addTerm:Null<MenuItem> = null, addAgent:Null<MenuItem> = null, addChat:Null<MenuItem> = null;
+		for (item in lastMenu) {
+			if (item.key == "add-child-terminal") addTerm = item;
+			else if (item.key == "add-child-agent") addAgent = item;
+			else if (item.key == "add-child-chat") addChat = item;
+		}
+		require(addTerm != null && addTerm.enabled && addAgent != null && addAgent.enabled && addChat != null && addChat.enabled,
+			"terminal context menu missing Add Child Terminal/Agent/Chat items");
+		addTerm.onSelect();
+		addAgent.onSelect();
+		addChat.onSelect();
+		require(childTerminals.length == 1 && childTerminals[0] == "alpha|g1|t:t1", "Add Child Terminal did not pass parentRef t:t1: " + childTerminals.join(","));
+		require(childAgents.length == 1 && childAgents[0] == "antigravity|g1|t:t1", "Add Child Agent did not pass parentRef t:t1: " + childAgents.join(","));
+		require(actions.childChats.length == 1 && actions.childChats[0] == "antigravity|g1|t:t1", "Add Child Chat did not pass parentRef t:t1: " + actions.childChats.join(","));
 
 		// 3. Alt+Up / Alt+Down nudge selected workspace and respect boundaries.
 		panel.treeController.select("w:gamma");
@@ -262,6 +305,21 @@ class WorkspaceReorderArchiveTest {
 		submit();
 		require(hasRow("s:all-workspaces-archived"), "archiving all workspaces did not show s:all-workspaces-archived status row");
 
-		Sys.println("PASS: Workbench workspace drag-reorder, Alt+Up/Down nudge, and archive/unarchive");
+		// 9. Narrow sidebar (< 195px) when all workspaces are archived (no live open workspace) must still open Show Archived from the Actions button.
+		var headerFrame = new haxeon.ui.LayoutFrame(160, 40);
+		var headerRoot = context.submit(panel.headerActions(160), headerFrame);
+		var actionsBtn:Null<RenderNode> = null;
+		headerRoot.walk(function(node) { if (node.semantics != null && node.semantics.label == "Workbench actions") actionsBtn = node; });
+		require(actionsBtn != null, "narrow header missing Workbench actions button");
+		lastMenu = [];
+		var ab = actionsBtn.globalBounds();
+		context.pointerDown(ab.x + ab.width / 2, ab.y + ab.height / 2, 0);
+		context.pointerUp(ab.x + ab.width / 2, ab.y + ab.height / 2, 0);
+		var showArchOverflow:Null<MenuItem> = null;
+		for (item in lastMenu) if (item.key == "toggle-show-archived") showArchOverflow = item;
+		require(showArchOverflow != null && showArchOverflow.enabled && showArchOverflow.onSelect != null,
+			"narrow header Actions button failed to show Show Archived when all workspaces are archived");
+
+		Sys.println("PASS: Workbench workspace drag-reorder, Alt+Up/Down nudge, archive/unarchive, and manual child creation");
 	}
 }

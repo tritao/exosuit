@@ -13,6 +13,7 @@ class FakeWorkbenchActions extends ui.WorkbenchActions {
  public final opened:Array<String>=[];
  public final reordered:Array<Array<String>>=[];
  public final archivedOps:Array<String>=[];
+ public final childChats:Array<String>=[];
  public var onOpen:Null<MachineWorkspace->Void>;
  public function new(machineView:ui.WorkbenchMachineView,client:WorkspaceWorkbenchClient) {super(null);this.machineView=machineView;this.client=client;}
  override public function view():ui.WorkbenchMachineView {
@@ -32,8 +33,14 @@ class FakeWorkbenchActions extends ui.WorkbenchActions {
   return null;
  }
  override public function linked(id:String):Null<WorkspaceWorkbenchClient> return id==machineView.openWorkspace ? client : null;
+ override public function createChildChat(provider:String, group:String, parentRef:String, ?directory:String):Void {
+  childChats.push(provider + "|" + group + "|" + parentRef);
+ }
  override public function open(entry:MachineWorkspace):Void {opened.push(entry.id);if(onOpen!=null) onOpen(entry);}
- override public function goTo(entry:MachineWorkspace,action:Void->Void,agents:Bool=false):Void opened.push(entry.id);
+ override public function goTo(entry:MachineWorkspace,action:Void->Void,agents:Bool=false):Void {
+  opened.push(entry.id);
+  if (entry.id == machineView.openWorkspace) action();
+ }
  override public function inWorkspace(entry:MachineWorkspace,action:WorkspaceWorkbenchClient->Void,agents:Bool=false):Void {
   if(entry.id==machineView.openWorkspace) action(client);
  }

@@ -413,7 +413,7 @@ class ExosuitCtl {
 
 	static final DISPATCH_USAGE:String = [
 		"usage: exosuitctl dispatch <subcommand> [options]",
-		"  spawn [--workspace ID] [--parent REF] [--mode chat|terminal] [--provider NAME] [--prompt TEXT] [--cwd PATH] [--model ID] [--effort LEVEL] [--permissions TIER] [--name NAME] [--split right|down|left|up|tile|grid] [--notify-parent]",
+		"  spawn [--workspace ID] [--parent REF] [--mode chat|terminal] [--provider NAME] [--command CMD] [--prompt TEXT] [--cwd PATH] [--model ID] [--effort LEVEL] [--permissions TIER] [--name NAME] [--split right|down|left|up|tile|grid] [--notify-parent]",
 		"  rename [--workspace ID] [--target REF] [a:<id>|t:<id>] <name...>",
 		"  send [--workspace ID] [--mode prompt|steer|queue|input] [--no-submit] [--enter] <target> [text...]",
 		"  read [--workspace ID] [--limit N] [--after CURSOR] [--no-scrollback] <target>",
@@ -422,6 +422,8 @@ class ExosuitCtl {
 		"  watch [--workspace ID] [--parent REF]",
 		"  approve [--workspace ID] [--request ID] [--decision approve|deny|answer] [--text TEXT] <target>",
 		"  stop [--workspace ID] [--no-cascade] [--delete] <target>",
+		"  archive [--workspace ID] <target>",
+		"  unarchive [--workspace ID] <target>",
 		"  common: --json, --timeout N[s|ms] (defaults --workspace/--parent from EXOSUIT_WORKSPACE_ID / EXOSUIT_SESSION_ID / EXOSUIT_TERMINAL_ID)"
 	].join("\n");
 
@@ -438,7 +440,7 @@ class ExosuitCtl {
 			var rest = arguments.slice(1);
 			var workspace:Null<String> = ExosuitMcpServer.envWorkspace();
 			var parent:Null<String> = ExosuitMcpServer.envParent();
-			var mode:Null<String> = null, provider:Null<String> = null, prompt:Null<String> = null;
+			var mode:Null<String> = null, provider:Null<String> = null, prompt:Null<String> = null, command:Null<String> = null;
 			var cwd:Null<String> = null, model:Null<String> = null, effort:Null<String> = null;
 			var permissions:Null<String> = null, name:Null<String> = null, after:Null<String> = null, resume:Null<String> = null, split:Null<String> = null;
 			var requestId:Null<String> = null, decision = "approve", answerText:Null<String> = null;
@@ -460,6 +462,7 @@ class ExosuitCtl {
 					case "--mode": mode = nextVal();
 					case "--provider": provider = nextVal();
 					case "--prompt": prompt = nextVal();
+					case "--command": command = nextVal();
 					case "--cwd": cwd = nextVal();
 					case "--model": model = nextVal();
 					case "--effort": effort = nextVal();
@@ -509,7 +512,8 @@ class ExosuitCtl {
 					if (parent != null && parent != "") Reflect.setField(params, "parent", parent);
 					if (mode != null) Reflect.setField(params, "mode", mode);
 					if (provider != null) Reflect.setField(params, "provider", provider);
-					if (prompt == null && positional.length > 0) prompt = positional.join(" ");
+					if (command != null) Reflect.setField(params, "command", command);
+					if (prompt == null && command == null && positional.length > 0) prompt = positional.join(" ");
 					if (prompt != null) Reflect.setField(params, "prompt", prompt);
 					if (cwd != null) Reflect.setField(params, "cwd", FileSystem.absolutePath(cwd));
 					if (model != null) Reflect.setField(params, "model", model);
@@ -595,7 +599,7 @@ class ExosuitCtl {
 						else for (it in items)
 							print(Reflect.field(it, "ref") + "  " + Reflect.field(it, "mode") + "  " + Reflect.field(it, "provider") + "  "
 								+ Reflect.field(it, "state") + "  " + (Reflect.field(it, "parentRef") == null ? "-" : Reflect.field(it, "parentRef"))
-								+ "  " + Reflect.field(it, "name"));
+								+ "  " + Reflect.field(it, "name") + (Reflect.field(it, "archived") == true ? "  [archived]" : ""));
 					}
 				case "wait":
 					if (parent != null && parent != "") Reflect.setField(params, "parent", parent);
@@ -622,6 +626,16 @@ class ExosuitCtl {
 					if (noCascade) Reflect.setField(params, "cascade", false);
 					if (deleteFlag) Reflect.setField(params, "delete", true);
 					report(call("exosuit.dispatch.stop", params, null));
+				case "archive":
+					if (positional.length != 1) throw new Usage("dispatch archive <target>");
+					Reflect.setField(params, "target", positional[0]);
+					Reflect.setField(params, "archived", true);
+					report(call("exosuit.dispatch.archive", params, null));
+				case "unarchive":
+					if (positional.length != 1) throw new Usage("dispatch unarchive <target>");
+					Reflect.setField(params, "target", positional[0]);
+					Reflect.setField(params, "archived", false);
+					report(call("exosuit.dispatch.archive", params, null));
 				default:
 					throw new Usage("unknown dispatch subcommand " + sub);
 			}

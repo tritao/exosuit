@@ -647,7 +647,8 @@ class RpcWorkspaceWorkbenchClient implements WorkspaceWorkbenchClient implements
       defaultModel:thread == null && defaults != null ? defaults.model : null,
       defaultEffort:thread == null && defaults != null ? defaults.effort : null,
       permissionProfile:thread == null && defaults != null ? defaults.permissionProfile : null,
-      directory:defaults == null ? null : defaults.directory};
+      directory:defaults == null ? null : defaults.directory,
+      parentRef:defaults == null ? null : defaults.parentRef};
     creation=new WorkspaceAgentCreation(query,connection,workspaceRoot,clock()+60000,created,failed);
     agentsRevision++;continueAgentCreate();
   }

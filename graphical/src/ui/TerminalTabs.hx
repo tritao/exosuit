@@ -118,7 +118,7 @@ class TerminalTabs {
 		A new terminal in a tab here, in `group`: of the workspace the window shows, or of workspace `workspaceId` (New
 		Terminal on its row), whose link the window holds and which keeps the terminal.
 	**/
-	function newTerminalTab(?group:String, ?agentProvider:String, ?directory:String, ?workspaceId:String, ?agentSession:String):Null<UiTerminalTab> {
+	function newTerminalTab(?group:String, ?agentProvider:String, ?directory:String, ?workspaceId:String, ?agentSession:String, ?parentRef:String):Null<UiTerminalTab> {
 		var here = workspaceId == null;
 		var client = here ? app.workbenchClient : app.linkOf(workspaceId);
 		if (!here && client == null) { app.application.reportError("terminal", "Workspace is not connected"); return null; }
@@ -135,6 +135,10 @@ class TerminalTabs {
 				app.application.reportError("terminal", "Group is archived — unarchive it to start a terminal");
 				return null;
 			}
+			if (parentRef != null && catalog != null && WorkbenchActions.isItemArchivedWithLineage(client, parentRef)) {
+				app.application.reportError("terminal", "Parent session is archived — unarchive it to start a child terminal");
+				return null;
+			}
 			// The service puts a terminal with no group at the workspace root,
 			// and resolves the group's inherited directory against the workspace root.
 			if (!client.canCreateGroupedTerminals()) group = null;
@@ -149,7 +153,7 @@ class TerminalTabs {
 			if (directory != null) cwd = directory;
 			var resource = workspace.client.WorkspaceIds.create("workspace-terminal");
 			return createTerminalTab(ResourceViewIdentity.view(root, resource), agentProvider == null ? "Terminal" : agentProvider,
-				cwd, false, true, resource, root, group, directory, agentProvider, id, agentSession);
+				cwd, false, true, resource, root, group, directory, agentProvider, id, agentSession, parentRef);
 		}
 		var number = allocateTerminalNumber(), title = "Terminal " + number;
 		var id = app.createWorkspaceTerminal != null && app.application.workspace.activeProject != null
@@ -170,7 +174,7 @@ class TerminalTabs {
             if (terminal != null && remote) terminal.retainOnClose = true;
             return terminal;
         }
-	function createTerminalTab(id:String, title:String, cwd:String, restored:Bool, ?remoteOwner:Bool, ?resource:String, ?workspaceRoot:String, ?group:String, ?directory:String, ?agentProvider:String, ?workspaceId:String, ?agentSession:String):Null<UiTerminalTab> {
+	function createTerminalTab(id:String, title:String, cwd:String, restored:Bool, ?remoteOwner:Bool, ?resource:String, ?workspaceRoot:String, ?group:String, ?directory:String, ?agentProvider:String, ?workspaceId:String, ?agentSession:String, ?parentRef:String):Null<UiTerminalTab> {
 		if (workspaceId != null && resource != null) app.terminalWorkspaces.set(resource, workspaceId);
 		var isRemote = remoteOwner == null ? StringTools.startsWith(id, "workspace-terminal-") : remoteOwner;
 		if (restored && !isRemote && ~/^Terminal [1-9][0-9]*$/.match(title)) {
@@ -206,10 +210,16 @@ class TerminalTabs {
 				panel = create(localDirectory, app.requestFrame, app.terminalPalette);
 			else
 				return null;
-			if (agentProvider != null) {
-				if (!Std.isOfType(panel, AgentTerminalPanel)) { panel.close(); throw "This terminal host cannot launch agent CLIs"; }
+			if (agentProvider != null || parentRef != null) {
+				if (!Std.isOfType(panel, AgentTerminalPanel)) {
+					panel.close();
+					throw agentProvider != null ? "This terminal host cannot launch agent CLIs" : "This terminal host cannot launch child terminals";
+				}
 				var agentPanel:AgentTerminalPanel = cast panel;
-				try agentPanel.configureAgent(agentProvider, agentSession) catch (failure:Dynamic) { panel.close(); throw failure; }
+				try {
+					if (agentProvider != null) agentPanel.configureAgent(agentProvider, agentSession);
+					if (parentRef != null) agentPanel.configureParent(parentRef);
+				} catch (failure:Dynamic) { panel.close(); throw failure; }
 			}
 			return new UiTerminalTab(id, title, cwd, panel,isRemote,resource,workspaceRoot);
 		} catch (error:Dynamic) {
@@ -301,6 +311,11 @@ class TerminalTabs {
 	/** New Terminal on a row of workspace `id`, in a tab here; a workspace the window does not show keeps the terminal. */
 	function newGroupedTerminal(id:String, group:String):Void {
 		var terminal = newTerminalTab(group, null, null, id == "" || id == app.workbenchActions.currentWorkspace() ? null : id);
+		if (terminal != null) showTerminalInEditor(terminal);
+	}
+	/** Add Child Terminal under `parentRef` (`t:<id>` or `a:<id>`) in workspace `id`, opening in an editor tab. */
+	function newChildTerminal(id:String, group:String, parentRef:String, ?directory:String):Void {
+		var terminal = newTerminalTab(group, null, directory, id == "" || id == app.workbenchActions.currentWorkspace() ? null : id, null, parentRef);
 		if (terminal != null) showTerminalInEditor(terminal);
 	}
 	public function openWorkspaceTerminals():Void {
@@ -405,9 +420,18 @@ class TerminalTabs {
 		if (catalog != null) for (candidate in catalog.terminals) if (matchesCatalogTerminal(terminal, candidate)) { record = candidate; break; }
 		var items:Array<MenuItem> = [];
 		var inEditor = app.host.terminalPaneFor(terminal) != null;
-		if (record != null && client != null) items = app.workbenchActions.catalogTerminalActions(client, record).filter(function(item)
-			return item.key != "terminal-open" && item.key != (inEditor ? "terminal-editor" : "terminal-panel"));
-		else {
+		if (record != null && client != null) {
+			items = app.workbenchActions.catalogTerminalActions(client, record).filter(function(item)
+				return item.key != "terminal-open" && item.key != (inEditor ? "terminal-editor" : "terminal-panel"));
+			var panel = app.workbenchPanel;
+			var termRef = workspace.service.SessionLineage.terminalRef(record.id);
+			var wsId = app.workbenchActions.workspaceIdOfClient(client);
+			if (panel != null && wsId != null && !panel.model.isWorkspaceArchived(wsId) && !WorkbenchActions.isItemArchivedWithLineage(client, termRef)) {
+				var rowKey = WorkbenchRowKey.terminal(wsId, record.id);
+				var childItems = panel.childCreateItems(wsId, record.group, termRef, record.cwd, rowKey, event, false);
+				WorkbenchPanel.insertChildMenuItems(items, "", childItems);
+			}
+		} else {
 			if (terminal.remote) items.push(new MenuItem("terminal-unavailable",
 				client == null ? "Workspace disconnected" : "Terminal details unavailable", null, false));
 			if (!terminal.remote) items.push(new MenuItem("terminal-rename", "Rename Terminal…", function() {

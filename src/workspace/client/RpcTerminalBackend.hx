@@ -20,6 +20,7 @@ class RpcTerminalBackend implements TerminalBackend {
   var create:Bool;
   var agentProvider:Null<String>;
   var agentSession:Null<String>;
+  var parentRef:Null<String>;
   var connection:Null<RpcConnection>;
   var instance:String = "";
   var attached:Bool = false;
@@ -235,6 +236,11 @@ class RpcTerminalBackend implements TerminalBackend {
       throw "Invalid conversation id";
     agentProvider = provider;
     agentSession = session;
+  }
+  public function configureParent(ref:String):Void {
+    if (!create || attached || pending || ref == null || !workspace.service.SessionLineage.validRef(ref))
+      throw "Parent lineage must be selected before creating the terminal";
+    parentRef = ref;
   }
   public function isAttached():Bool return attached;
   public function usesNotifications():Bool return eventDriven;
@@ -743,7 +749,7 @@ class RpcTerminalBackend implements TerminalBackend {
           columns: columns,
           rows: rows,
           group: group, directory: directory, watch: true, paced: true, theme: theme, agentProvider: agentProvider,
-          agentSession: agentSession,
+          agentSession: agentSession, parentRef: parentRef,
           clientKey: autoClaimControl ? clientKey() : null
         }, rpcTimeout(), function(info) {
           // The daemon owns the resource even if its view closed before the reply.

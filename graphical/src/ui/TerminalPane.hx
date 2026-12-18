@@ -335,6 +335,10 @@ class TerminalPane implements AgentTerminalPanel {
 		if (remoteBackend == null) throw "Agent CLIs require a workspace-owned terminal";
 		remoteBackend.configureAgent(provider, agentSession);
 	}
+	public function configureParent(parentRef:String):Void {
+		if (remoteBackend == null) throw "Child terminals require a workspace-owned terminal";
+		remoteBackend.configureParent(parentRef);
+	}
 	/** For a host on a slow link: see RpcTerminalBackend.recentHistoryBytes. Call right after opening. */
 	public function recentHistoryOnly(bytes:Int):Void if (remoteBackend != null) remoteBackend.recentHistoryBytes = bytes;
 	public function controlStatus():Null<String> return remoteBackend == null ? null : remoteBackend.controlStatus();
@@ -2657,9 +2661,9 @@ class TerminalPane implements AgentTerminalPanel {
 
 	/**
 		Win32 input-mode key record (`DECSET 9001`, `ESC [ Vk ; Sc ; Uc ; Kd ; Cs ; Rc _`) matching Windows Terminal, or
-		null when legacy / Kitty encoding should be used. Used when ConPTY requests Win32 key events so console apps
-		reading `ReadConsoleInputW` (like `agy` / Bubbletea / PowerShell) receive exact Shift+Enter, Ctrl+Backspace,
-		Ctrl+Arrow, and Escape events while VT apps still receive standard sequences via ConPTY.
+		null when legacy / CSI u encoding should be used. Handles Escape, modified Backspace, and modified navigation/
+		editing keys when ConPTY requests Win32 key events; modified Enter is handled via `encodeModifiedControlKey`
+		(CSI u / Alt+CR) because Windows inbox ConPTY flattens Win32 modified-Enter records to plain CR in VT input mode.
 	**/
 	static function encodeWin32Key(key:UiKey, modifiers:UiModifier):Null<String> {
 		var chord = modifiers & (UiModifier.Control | UiModifier.Shift | UiModifier.Alt | UiModifier.Super);
@@ -2722,35 +2726,23 @@ class TerminalPane implements AgentTerminalPanel {
 	function handleKey(event:UiEvent, clearSuppressed:Bool = true):Void {
 		if (clearSuppressed) suppressedCommit = null;
 		if (!canSendInput()) { event.preventDefault(); return; }
+		var special:Null<String> = null;
 		if (event.key == UiKey.Enter) {
 			// Windows inbox ConPTY flattens Win32 modified-Enter records to plain CR in VT input mode
 			// (breaking Shift+Enter in agy, Claude Code, Codex, etc.), whereas CSI u (ESC[13;2u) and
 			// Alt+Enter (ESC CR) pass through ConPTY intact.
-			var modified = encodeModifiedControlKey(event.key, event.modifiers);
-			if (modified != null) {
-				prepareInput();
-				writeInput(Bytes.ofString(modified));
-				event.preventDefault();
-				return;
-			}
-		}
-		if (session.emulator.win32InputMode()) {
-			var win32 = encodeWin32Key(event.key, event.modifiers);
-			if (win32 != null) {
-				prepareInput();
-				writeInput(Bytes.ofString(win32));
-				event.preventDefault();
-				return;
-			}
+			special = encodeModifiedControlKey(event.key, event.modifiers);
+		} else if (session.emulator.win32InputMode()) {
+			special = encodeWin32Key(event.key, event.modifiers);
 		} else {
 			// Ctrl+Backspace deletes a word (BS) outside win32-input-mode.
-			var modified = encodeModifiedControlKey(event.key, event.modifiers);
-			if (modified != null) {
-				prepareInput();
-				writeInput(Bytes.ofString(modified));
-				event.preventDefault();
-				return;
-			}
+			special = encodeModifiedControlKey(event.key, event.modifiers);
+		}
+		if (special != null) {
+			prepareInput();
+			writeInput(Bytes.ofString(special));
+			event.preventDefault();
+			return;
 		}
 		if ((event.key == UiKey.V || event.key == UiKey.C) &&
 			(event.modifiers & (UiModifier.Control | UiModifier.Shift)) ==

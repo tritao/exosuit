@@ -129,6 +129,7 @@ class ExosuitMcpServer {
 						mode: {type: "string", "enum": ["chat", "terminal"], description: "Child mode; defaults to matching parent's mode"},
 						provider: {type: "string", description: "Provider: codex, claude, pi, antigravity, opencode, or shell"},
 						prompt: {type: "string", description: "Initial prompt or command to send after spawn"},
+						command: {type: "string", description: "Shell command to run in a child shell terminal (defaults mode='terminal', provider='shell')"},
 						cwd: {type: "string", description: "Working directory (defaults to parent's cwd)"},
 						model: {type: "string", description: "Optional model id"},
 						effort: {type: "string", description: "Optional reasoning effort"},
@@ -238,6 +239,19 @@ class ExosuitMcpServer {
 						delete: {type: "boolean", description: "Also remove stopped records from the catalog (default false)"}
 					}
 				}
+			},
+			{
+				name: "dispatch_archive",
+				description: "Archive or unarchive a child session (a:<id>) or terminal (t:<id>). Archiving stops the live process and hides it from the default Workbench view while preserving its record and history.",
+				inputSchema: {
+					type: "object",
+					required: ["target"],
+					properties: {
+						workspace: {type: "string"},
+						target: {type: "string", description: "Target ref: a:<id> or t:<id>"},
+						archived: {type: "boolean", description: "True to archive (default), false to unarchive"}
+					}
+				}
 			}
 		];
 	}
@@ -300,6 +314,7 @@ class ExosuitMcpServer {
 			case "dispatch_wait": "exosuit.dispatch.wait";
 			case "dispatch_approve": "exosuit.dispatch.approve";
 			case "dispatch_stop": "exosuit.dispatch.stop";
+			case "dispatch_archive": "exosuit.dispatch.archive";
 			default: null;
 		};
 		if (dispatchMethod == null)

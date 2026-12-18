@@ -258,6 +258,15 @@ class AgentTabs {
    new haxeon.ui.widgets.overlays.Menu.MenuItem("agent-copy-guid", "Copy Session Guid",
     function() { if (guid != null) app.workbenchActions.copySessionGuid(guid); }, guid != null)
   ];
+  var panel = app.workbenchPanel;
+  var client = resolveClient(agent.workspaceRoot);
+  var wsId = client == null ? null : app.workbenchActions.workspaceIdOfClient(client);
+  if (record != null && panel != null && client != null && wsId != null && !panel.model.isWorkspaceArchived(wsId)
+    && !WorkbenchActions.isItemArchivedWithLineage(client, ref)) {
+   var rowKey = WorkbenchRowKey.agent(wsId, record.id);
+   var childItems = panel.childCreateItems(wsId, record.group, ref, record.cwd, rowKey, event, false);
+   WorkbenchPanel.insertChildMenuItems(items, "", childItems);
+  }
   app.appendSessionLayoutMenuItems(items, paneId, UiEditorTabs.key(item), ref);
   items.push(new haxeon.ui.widgets.overlays.Menu.MenuItem("agent-close", "Close Tab",
    function() { agent.panel.cancelPendingPaste(); app.host.closeTab(item, paneId, true); app.requestFrame(); }, true, null, true));
@@ -617,11 +626,17 @@ class AgentTabs {
  }
  /** New Chat With…: a `provider` session in `group` of the open workspace, in the chat view even in terminal session mode. */
  function createProviderChat(provider:String, group:String):Void createProviderAgentIn(provider, group, sessionDirectory(group), true);
+ /** Add Child Chat under `parentRef` (`a:<id>` or `t:<id>`), in the chat view even in terminal session mode. */
+ public function createChildChat(provider:String, group:String, parentRef:String, ?directory:String):Void
+  createProviderAgentIn(provider, group, directory != null ? directory : sessionDirectory(group), true, parentRef);
  /**
   New Agent Session: a `provider` session in `group` of the open workspace, at once and with no dialog (Workbench
   design Q7), in the folder the group gives it.
  **/
  public function createProviderAgent(provider:String, group:String):Void createProviderAgentIn(provider, group, sessionDirectory(group));
+ /** Add Child Agent under `parentRef` (`a:<id>` or `t:<id>`), inheriting the parent's group and working directory. */
+ public function createChildAgent(provider:String, group:String, parentRef:String, ?directory:String):Void
+  createProviderAgentIn(provider, group, directory != null ? directory : sessionDirectory(group), false, parentRef);
  /**
   The folder to send for a new session or terminal in `group`: null lets the service resolve it, as it does from the
   group's folder, else the workspace's first. A service keeps the folder it started in, so one started in the scratch
@@ -644,7 +659,7 @@ class AgentTabs {
   `directory` is the folder chosen with Change Folder…, or the one `sessionDirectory` gives; null lets the service
   resolve it. `chat` starts it in the chat view whatever the session mode setting says.
  **/
- function createProviderAgentIn(provider:String, group:String, directory:Null<String>, chat:Bool = false):Void {
+ function createProviderAgentIn(provider:String, group:String, directory:Null<String>, chat:Bool = false, ?parentRef:String):Void {
   lastCreateError = null;
   // New Agent Session in the connect timeline; a terminal session ends at terminal-attached (it accepts input).
   workspace.client.ConnectTimeline.mark("new-agent-session", app.currentWorkspaceName(), provider);
@@ -660,10 +675,15 @@ class AgentTabs {
    app.application.reportError("agent", lastCreateError);
    app.requestFrame(); return;
   }
-  if (terminal) { createAgentTerminal(provider, group, directory); return; }
-  createIntegratedAgent(provider, group, directory);
+  if (parentRef != null && app.workbenchClient != null && catalog != null && WorkbenchActions.isItemArchivedWithLineage(app.workbenchClient, parentRef)) {
+   lastCreateError = "Parent session is archived — unarchive it to start a child session.";
+   app.application.reportError("agent", lastCreateError);
+   app.requestFrame(); return;
+  }
+  if (terminal) { createAgentTerminal(provider, group, directory, null, parentRef); return; }
+  createIntegratedAgent(provider, group, directory, null, null, parentRef);
  }
- function createIntegratedAgent(provider:String, group:String, ?directory:String, ?explicitClient:workspace.client.WorkspaceWorkbenchClient, ?thread:String):Void {
+ function createIntegratedAgent(provider:String, group:String, ?directory:String, ?explicitClient:workspace.client.WorkspaceWorkbenchClient, ?thread:String, ?parentRef:String):Void {
   var client = explicitClient != null ? explicitClient : app.workbenchClient;
   if(client == null || !client.agentService().canControlAgents() || client.agentService().agentCreation() != null) {
    app.application.reportError("agent", "The worktree group is ready; connect to start an integrated session");
@@ -671,7 +691,8 @@ class AgentTabs {
    return;
   }
   var defaults:workspace.client.AgentSessionDefaults={provider:provider,model:null,effort:null,
-   permissionProfile:workspace.service.DispatchPermissions.forChatProvider(provider, workspace.service.DispatchPermissions.DEFAULT_TIER),directory:directory};
+   permissionProfile:workspace.service.DispatchPermissions.forChatProvider(provider, workspace.service.DispatchPermissions.DEFAULT_TIER),
+   directory:directory, parentRef:parentRef};
   if(provider == "codex") {
    var settings=app.application.settings.current,model=StringTools.trim(settings.codexDefaultModel);
    defaults.model=model == "" ? null : model;
@@ -762,13 +783,13 @@ class AgentTabs {
   return catalog == null ? "" : catalog.workspaceRoot;
  }
  static function providerLabel(provider:String):String return provider == "claude" ? "Claude" : provider == "pi" ? "Pi" : provider == "antigravity" ? "Antigravity" : provider == "opencode" ? "OpenCode" : "Codex";
- function createAgentTerminal(provider:String, group:String, ?directory:String, ?agentSession:String):Void {
+ function createAgentTerminal(provider:String, group:String, ?directory:String, ?agentSession:String, ?parentRef:String):Void {
   var client = app.workbenchClient, catalog = client == null ? null : client.terminalCatalog();
   if (catalog == null || catalog.agentProviders == null || catalog.agentProviders.indexOf(provider) < 0) {
    lastCreateError = "This workspace service cannot start " + provider + " agent terminals.";
    app.application.reportError("agent", "This workspace service cannot start " + provider + " agent terminals"); return;
   }
-  var terminal = app.terminalTabs.newTerminalTab(group, provider, directory, null, agentSession);
+  var terminal = app.terminalTabs.newTerminalTab(group, provider, directory, null, agentSession, parentRef);
   if (terminal != null) app.terminalTabs.showTerminalInEditor(terminal);
   else lastCreateError = "Could not start " + providerLabel(provider) + " terminal.";
  }

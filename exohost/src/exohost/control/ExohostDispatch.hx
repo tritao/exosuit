@@ -183,7 +183,7 @@ private typedef WorkspaceSession = {
 
 	Connects directly to each target workspace's service over its local pipe (waking idle workspaces
 	through `ExohostServices` without needing an open editor window or touching UI focus/busy locks),
-	exposes `exosuit.dispatch.{spawn,rename,send,read,list,approve,stop,wait}`, and drives `wait` purely from
+	exposes `exosuit.dispatch.{spawn,rename,send,read,list,approve,stop,archive,wait}`, and drives `wait` purely from
 	workspace service push notifications (`CATALOG_CHANGED`, `AGENT_CHANGED`, `TERMINAL_CHANGED`) plus
 	terminal output quiescence.
 **/
@@ -250,6 +250,7 @@ class ExohostDispatch {
 			case "exosuit.dispatch.list": handleList(params);
 			case "exosuit.dispatch.approve": handleApprove(params);
 			case "exosuit.dispatch.stop": handleStop(params);
+			case "exosuit.dispatch.archive": handleArchive(params);
 			case "exosuit.dispatch.wait": handleWait(params);
 			default: failPayload(new ControlError("unknown_method", "unknown dispatch method " + method));
 		};
@@ -707,6 +708,24 @@ class ExohostDispatch {
 				}
 			}
 			var reqPrompt = ExohostRecords.stringField(params, "prompt");
+			var reqCommand = ExohostRecords.stringField(params, "command");
+			if (reqCommand != null && StringTools.trim(reqCommand) != "") {
+				if (reqMode != null && reqMode != "terminal") {
+					reply.resolve(failPayload(new ControlError("invalid_request", "command is only supported for terminal mode")));
+					return;
+				}
+				if (reqProvider != null && reqProvider != "" && reqProvider != "shell") {
+					reply.resolve(failPayload(new ControlError("invalid_request", "command is only supported for shell terminals; use prompt for agent providers")));
+					return;
+				}
+				if (reqPrompt != null && StringTools.trim(reqPrompt) != "") {
+					reply.resolve(failPayload(new ControlError("invalid_request", "specify either command or prompt, not both")));
+					return;
+				}
+				reqMode = "terminal";
+				reqProvider = "shell";
+				reqPrompt = reqCommand;
+			}
 			var reqCwd = ExohostRecords.stringField(params, "cwd");
 			var reqModel = ExohostRecords.stringField(params, "model");
 			var reqEffort = ExohostRecords.stringField(params, "effort");
@@ -1450,6 +1469,114 @@ class ExohostDispatch {
 					}
 				}
 				step();
+			});
+		});
+		return reply;
+	}
+
+	// ---- RPC: exosuit.dispatch.archive ----
+
+	function handleArchive(params:Dynamic):DeferredReply {
+		var reply = new DeferredReply();
+		var target = ExohostRecords.stringField(params, "target");
+		var archived = Reflect.field(params, "archived") != false;
+		var parsed = SessionLineage.parseRef(target);
+		if (parsed == null) {
+			reply.resolve(failPayload(new ControlError("invalid_request", "target must be a:<id> or t:<id>")));
+			return reply;
+		}
+		withWorkspace(params, reply, function(link) {
+			fetchAllRecords(link, function(agents, terminals, groups, err) {
+				if (err != null) {
+					reply.resolve(failPayload(err));
+					return;
+				}
+				var conn = link.connection;
+				if (conn == null || !conn.isOpen()) {
+					reply.resolve(failPayload(new ControlError("service_closed", "workspace connection closed")));
+					return;
+				}
+				var archivedSet = archivedRefsOfRecords(agents, terminals, groups);
+				if (parsed.kind == "terminal") {
+					var rec:Null<TerminalRecord> = null;
+					for (t in terminals) if (t.id == parsed.id) { rec = t; break; }
+					if (rec == null) {
+						reply.resolve(failPayload(new ControlError("not_found", "terminal not found: " + target)));
+						return;
+					}
+					if (!archived) {
+						if (rec.parentRef != null && archivedSet.exists(rec.parentRef)) {
+							reply.resolve(failPayload(new ControlError(WorkspaceErrorCodes.PARENT_ARCHIVED, "Parent session is archived; unarchive it first")));
+							return;
+						}
+						if (WorkspaceArchive.isGroupArchived(rec.group, groups)) {
+							reply.resolve(failPayload(new ControlError("invalid_request", "Group is archived; unarchive the group first")));
+							return;
+						}
+					}
+					var renameReq:TerminalRename = {
+						workspace: "workspace",
+						instance: link.instance,
+						id: parsed.id,
+						name: rec.name,
+						group: rec.group,
+						expectedRevision: rec.revision,
+						archived: archived
+					};
+					RpcCalls.call(conn, WorkspaceTerminalProtocol.RENAME, renameReq, RPC_TIMEOUT_MS, function(updated) {
+						reply.resolve(okPayload({
+							ref: target,
+							id: updated.id,
+							mode: "terminal",
+							name: updated.name,
+							archived: updated.archived == true,
+							state: updated.state,
+							workspace: link.workspace,
+							eventSeq: eventSeq
+						}));
+					}, function(rpcErr) {
+						reply.resolve(failPayload(fromRpcError(rpcErr)));
+					});
+				} else {
+					var rec:Null<AgentRecord> = null;
+					for (a in agents) if (a.id == parsed.id) { rec = a; break; }
+					if (rec == null) {
+						reply.resolve(failPayload(new ControlError("not_found", "agent session not found: " + target)));
+						return;
+					}
+					if (!archived) {
+						if (rec.parentRef != null && archivedSet.exists(rec.parentRef)) {
+							reply.resolve(failPayload(new ControlError(WorkspaceErrorCodes.PARENT_ARCHIVED, "Parent session is archived; unarchive it first")));
+							return;
+						}
+						if (WorkspaceArchive.isGroupArchived(rec.group, groups)) {
+							reply.resolve(failPayload(new ControlError("invalid_request", "Group is archived; unarchive the group first")));
+							return;
+						}
+					}
+					var actionReq:AgentAction = {
+						workspace: "workspace",
+						instance: link.instance,
+						id: parsed.id,
+						action: archived ? "archive" : "unarchive",
+						text: "",
+						request: null
+					};
+					RpcCalls.call(conn, WorkspaceAgentProtocol.ACTION, actionReq, RPC_TIMEOUT_MS, function(_) {
+						reply.resolve(okPayload({
+							ref: target,
+							id: parsed.id,
+							mode: "chat",
+							name: rec.name,
+							archived: archived,
+							state: rec.state,
+							workspace: link.workspace,
+							eventSeq: eventSeq
+						}));
+					}, function(rpcErr) {
+						reply.resolve(failPayload(fromRpcError(rpcErr)));
+					});
+				}
 			});
 		});
 		return reply;

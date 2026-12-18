@@ -304,6 +304,42 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 		return null;
 	}
 
+	/** The bottom-most probed row belonging to an active (non-archived) workspace, and its centre, or null. */
+	public function lastActiveWorkspaceSpot():Null<{wsId:String, key:String, centre:Float}> {
+		if (indexed != layout || moved()) reindex();
+		var i = index.length;
+		while (i-- > 0) {
+			var spot = index[i];
+			var wsId = workspaceOfRow(spot.key);
+			if (wsId != null && !isWorkspaceArchived(wsId)) return {wsId: wsId, key: spot.key, centre: spot.centre};
+		}
+		return null;
+	}
+
+	/**
+		Resolves the visual insertion-line anchor for dropping `sourceId` before or after active workspace `targetId`.
+		When dropping after `targetId`, anchors on the top edge of the next active root workspace if one immediately
+		follows; otherwise anchors on the bottom of `targetId`'s last visible descendant so expanded subtrees stay above.
+	**/
+	public function workspaceInsertionAnchor(sourceId:String, targetId:String, insertAfter:Bool):{anchor:String, visualAfter:Bool} {
+		var targetKey = WorkbenchRowKey.machineWorkspace(targetId);
+		if (!insertAfter) return {anchor: targetKey, visualAfter: false};
+		var nextActiveRoot:Null<String> = null;
+		for (i in 0...roots.length) {
+			if (roots[i] == targetKey) {
+				if (i + 1 < roots.length) {
+					var candidate = roots[i + 1];
+					var candId = WorkbenchRowKey.workspaceId(candidate);
+					if (candId != null && candId != sourceId && !isWorkspaceArchived(candId)) nextActiveRoot = candidate;
+				}
+				break;
+			}
+		}
+		if (nextActiveRoot != null) return {anchor: nextActiveRoot, visualAfter: false};
+		var lastVisible = lastRowOfWorkspace(targetId);
+		return {anchor: lastVisible != null ? lastVisible : targetKey, visualAfter: true};
+	}
+
 	/** Reads `version`, so a build that asks the tree's shape is invalidated by the next projection. */
 	function observe():Void {
 		var _ = version;

@@ -91,11 +91,10 @@ class MachineCatalog {
 	}
 
 	static function workspaceJson(workspace:MachineWorkspace, copyFolders:Bool, includeService:Bool, ?service:MachineService):Dynamic {
-		var item:Dynamic = includeService
-			? {id: workspace.id, name: workspace.name, folders: copyFolders ? workspace.folders.copy() : workspace.folders,
-				scratch: workspace.scratch, revision: workspace.revision, service: service}
-			: {id: workspace.id, name: workspace.name, folders: copyFolders ? workspace.folders.copy() : workspace.folders,
-				scratch: workspace.scratch, revision: workspace.revision};
+		var item:Dynamic = {id: workspace.id, name: workspace.name,
+			folders: copyFolders ? workspace.folders.copy() : workspace.folders,
+			scratch: workspace.scratch, revision: workspace.revision};
+		if (includeService) item.service = service;
 		if (workspace.archived == true) item.archived = true;
 		return item;
 	}

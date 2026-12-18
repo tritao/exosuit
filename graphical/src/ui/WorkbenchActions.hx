@@ -32,6 +32,10 @@ class WorkbenchActions {
 	public function createChat(provider:String, group:String):Void
 		app.agentTabs.createProviderChat(provider, group);
 
+	/** Add Child Chat under `parentRef` (`a:<id>` or `t:<id>`) in `group` of the open workspace. */
+	public function createChildChat(provider:String, group:String, parentRef:String, ?directory:String):Void
+		app.agentTabs.createChildChat(provider, group, parentRef, directory);
+
 	/** Resume Session by ID…: prompts for a conversation GUID and resumes it as Terminal or Chat in `group`. */
 	public function resumeSessionById(group:String):Void
 		app.agentTabs.promptResumeSessionById(group);
@@ -241,6 +245,18 @@ class WorkbenchActions {
 		}));
 	}
 
+	/** Opens `entry`, unarchiving it first when archived. */
+	public function openOrRestore(entry:MachineWorkspace):Void {
+		if (entry.archived == true) {
+			var known = exohost;
+			if (known == null) return;
+			known.archive(entry.id, false, function(restored, failure) {
+				if (!report(failure)) open(restored != null ? restored : entry);
+				app.requestFrame();
+			});
+		} else open(entry);
+	}
+
 	/**
 		Asks for a folder and opens a workspace on it, named after the folder. A workspace that already has that folder
 		as its only one is opened instead of a second made.
@@ -251,11 +267,7 @@ class WorkbenchActions {
 		chooseFolder("Add Workspace from Folder", null, function(folder) {
 			var existing = known.workspaceHolding(folder);
 			if (existing != null && existing.folders.length == 1 && workspace.PathKey.same(existing.folders[0], folder)) {
-				if (existing.archived == true) {
-					known.archive(existing.id, false, function(restored, failure) {
-						if (!report(failure)) open(restored != null ? restored : existing);
-					});
-				} else open(existing);
+				openOrRestore(existing);
 				return;
 			}
 			known.create(null, [folder], function(created, failure) {
@@ -320,22 +332,26 @@ class WorkbenchActions {
 		});
 	}
 
+	/** If `archivedId` is currently open in this window, switches to the next active workspace or closes it. */
+	public function switchAwayFromArchivedWorkspace(archivedId:String):Void {
+		if (currentWorkspace() != archivedId) return;
+		var known = exohost, state = known == null ? null : known.machine;
+		var next:Null<MachineWorkspace> = null;
+		if (state != null) {
+			for (candidate in state.workspaces)
+				if (candidate.id != archivedId && candidate.archived != true) { next = candidate; break; }
+		}
+		if (next != null) open(next);
+		else app.application.savedWorkspaces.close();
+	}
+
 	/** Archives or unarchives a workspace on this machine; archiving the open workspace switches away or closes it. */
 	public function archiveWorkspace(entry:MachineWorkspace, archived:Bool):Void {
 		var known = exohost;
 		if (known == null || known.busy()) return;
 		known.archive(entry.id, archived, function(_, failure) {
 			if (report(failure)) return;
-			if (archived && currentWorkspace() == entry.id) {
-				var next:Null<MachineWorkspace> = null;
-				var state = known.machine;
-				if (state != null) {
-					for (candidate in state.workspaces)
-						if (candidate.id != entry.id && candidate.archived != true) { next = candidate; break; }
-				}
-				if (next != null) open(next);
-				else app.application.savedWorkspaces.close();
-			}
+			if (archived) switchAwayFromArchivedWorkspace(entry.id);
 			app.requestFrame();
 		});
 	}

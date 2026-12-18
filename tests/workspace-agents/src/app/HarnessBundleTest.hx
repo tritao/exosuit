@@ -195,9 +195,11 @@ class HarnessBundleTest {
 			FileSystem.createDirectory(haxeonSkillDir);
 			var haxeonSkillText = "---\nname: haxeon\ndescription: Write idiomatic Haxeon code beyond vanilla Haxe.\n---\n# Haxeon\n";
 			File.saveContent(Path.join([haxeonSkillDir, "SKILL.md"]), haxeonSkillText);
+			File.saveContent(Path.join([haxeonSkillDir, "GUIDE.md"]), "# Extra Guide\n");
 			var discovered = HarnessBundle.loadExtraSkills([extraRoot]);
-			require(discovered.length == 1 && discovered[0].name == "haxeon" && discovered[0].content == haxeonSkillText,
-				"loadExtraSkills did not discover haxeon skill");
+			require(discovered.length == 1 && discovered[0].name == "haxeon" && discovered[0].content == haxeonSkillText
+				&& discovered[0].files != null && discovered[0].files.length == 1 && discovered[0].files[0].path == "GUIDE.md",
+				"loadExtraSkills did not discover haxeon skill and companion markdown");
 			var multiBundle = new HarnessBundle(stateBase, wsState, "# Test Dispatch Skill\n", {
 				command: "C:/bin/exosuitctl",
 				args: ["mcp"],
@@ -208,11 +210,16 @@ class HarnessBundleTest {
 			require(multiBundle.bundleDir != bundle.bundleDir, "extra skills must participate in bundle content hash");
 			require(FileSystem.exists(Path.join([multiBundle.bundleDir, ".agents", "skills", "haxeon", "SKILL.md"])),
 				"Antigravity extra haxeon SKILL.md missing");
+			require(FileSystem.exists(Path.join([multiBundle.bundleDir, ".agents", "skills", "haxeon", "GUIDE.md"])),
+				"Antigravity extra haxeon GUIDE.md missing");
 			require(FileSystem.exists(Path.join([multiBundle.bundleDir, "skills", "haxeon", "SKILL.md"])),
 				"Shared Claude/Pi extra haxeon SKILL.md missing");
+			require(FileSystem.exists(Path.join([multiBundle.bundleDir, "skills", "haxeon", "GUIDE.md"])),
+				"Shared Claude/Pi extra haxeon GUIDE.md missing");
 			var multiOcDir = multiBundle.forChat("opencode", "ws-1", "s-oc-multi").env.get("OPENCODE_CONFIG_DIR");
-			require(multiOcDir != null && FileSystem.exists(Path.join([multiOcDir, "skills", "haxeon", "SKILL.md"])),
-				"OpenCode extra haxeon SKILL.md missing");
+			require(multiOcDir != null && FileSystem.exists(Path.join([multiOcDir, "skills", "haxeon", "SKILL.md"]))
+				&& FileSystem.exists(Path.join([multiOcDir, "skills", "haxeon", "GUIDE.md"])),
+				"OpenCode extra haxeon SKILL.md or GUIDE.md missing");
 			var multiCodexInstr = File.getContent(multiBundle.codexInstructionsPath);
 			require(multiCodexInstr.indexOf("**haxeon**") >= 0
 				&& multiCodexInstr.indexOf("Write idiomatic Haxeon code beyond vanilla Haxe.") >= 0
