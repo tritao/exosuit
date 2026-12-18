@@ -261,12 +261,8 @@ class AgentTabs {
   var panel = app.workbenchPanel;
   var client = resolveClient(agent.workspaceRoot);
   var wsId = client == null ? null : app.workbenchActions.workspaceIdOfClient(client);
-  if (record != null && panel != null && client != null && wsId != null && !panel.model.isWorkspaceArchived(wsId)
-    && !WorkbenchActions.isItemArchivedWithLineage(client, ref)) {
-   var rowKey = WorkbenchRowKey.agent(wsId, record.id);
-   var childItems = panel.childCreateItems(wsId, record.group, ref, record.cwd, rowKey, event, false);
-   WorkbenchPanel.insertChildMenuItems(items, "", childItems);
-  }
+  if (record != null && panel != null && client != null && wsId != null)
+   panel.prependTabChildMenuItems(items, client, wsId, record.group, ref, record.cwd, WorkbenchRowKey.agent(wsId, record.id), event);
   app.appendSessionLayoutMenuItems(items, paneId, UiEditorTabs.key(item), ref);
   items.push(new haxeon.ui.widgets.overlays.Menu.MenuItem("agent-close", "Close Tab",
    function() { agent.panel.cancelPendingPaste(); app.host.closeTab(item, paneId, true); app.requestFrame(); }, true, null, true));
@@ -634,9 +630,9 @@ class AgentTabs {
   design Q7), in the folder the group gives it.
  **/
  public function createProviderAgent(provider:String, group:String):Void createProviderAgentIn(provider, group, sessionDirectory(group));
- /** Add Child Agent under `parentRef` (`a:<id>` or `t:<id>`), inheriting the parent's group and working directory. */
+ /** Add Child Agent under `parentRef` (`a:<id>` or `t:<id>`), always launching as an agent terminal (Add Child Chat handles integrated chat). */
  public function createChildAgent(provider:String, group:String, parentRef:String, ?directory:String):Void
-  createProviderAgentIn(provider, group, directory != null ? directory : sessionDirectory(group), false, parentRef);
+  createProviderAgentIn(provider, group, directory != null ? directory : sessionDirectory(group), false, parentRef, true);
  /**
   The folder to send for a new session or terminal in `group`: null lets the service resolve it, as it does from the
   group's folder, else the workspace's first. A service keeps the folder it started in, so one started in the scratch
@@ -659,11 +655,11 @@ class AgentTabs {
   `directory` is the folder chosen with Change Folder…, or the one `sessionDirectory` gives; null lets the service
   resolve it. `chat` starts it in the chat view whatever the session mode setting says.
  **/
- function createProviderAgentIn(provider:String, group:String, directory:Null<String>, chat:Bool = false, ?parentRef:String):Void {
+ function createProviderAgentIn(provider:String, group:String, directory:Null<String>, chat:Bool = false, ?parentRef:String, forceTerminal:Bool = false):Void {
   lastCreateError = null;
   // New Agent Session in the connect timeline; a terminal session ends at terminal-attached (it accepts input).
   workspace.client.ConnectTimeline.mark("new-agent-session", app.currentWorkspaceName(), provider);
-  var terminal = !chat && app.application.settings.current.agentSessionMode == "terminal";
+  var terminal = forceTerminal || (!chat && app.application.settings.current.agentSessionMode == "terminal");
   if (!canCreateSession(terminal)) {
    lastCreateError = "Cannot create an agent session while the workspace is disconnected or another session operation is in progress.";
    app.application.reportError("agent", "Cannot create an agent session while the workspace is disconnected or another session operation is in progress. Wait and try again.");

@@ -1476,6 +1476,14 @@ class ExohostDispatch {
 
 	// ---- RPC: exosuit.dispatch.archive ----
 
+	static function checkUnarchiveAllowed(parentRef:Null<String>, group:String, archivedSet:Map<String, Bool>, groups:Array<WorkspaceGroup>):Null<ControlError> {
+		if (parentRef != null && archivedSet.exists(parentRef))
+			return new ControlError(WorkspaceErrorCodes.PARENT_ARCHIVED, "Parent session is archived; unarchive it first");
+		if (WorkspaceArchive.isGroupArchived(group, groups))
+			return new ControlError("invalid_request", "Group is archived; unarchive the group first");
+		return null;
+	}
+
 	function handleArchive(params:Dynamic):DeferredReply {
 		var reply = new DeferredReply();
 		var target = ExohostRecords.stringField(params, "target");
@@ -1505,14 +1513,8 @@ class ExohostDispatch {
 						return;
 					}
 					if (!archived) {
-						if (rec.parentRef != null && archivedSet.exists(rec.parentRef)) {
-							reply.resolve(failPayload(new ControlError(WorkspaceErrorCodes.PARENT_ARCHIVED, "Parent session is archived; unarchive it first")));
-							return;
-						}
-						if (WorkspaceArchive.isGroupArchived(rec.group, groups)) {
-							reply.resolve(failPayload(new ControlError("invalid_request", "Group is archived; unarchive the group first")));
-							return;
-						}
+						var guardErr = checkUnarchiveAllowed(rec.parentRef, rec.group, archivedSet, groups);
+						if (guardErr != null) { reply.resolve(failPayload(guardErr)); return; }
 					}
 					var renameReq:TerminalRename = {
 						workspace: "workspace",
@@ -1545,14 +1547,8 @@ class ExohostDispatch {
 						return;
 					}
 					if (!archived) {
-						if (rec.parentRef != null && archivedSet.exists(rec.parentRef)) {
-							reply.resolve(failPayload(new ControlError(WorkspaceErrorCodes.PARENT_ARCHIVED, "Parent session is archived; unarchive it first")));
-							return;
-						}
-						if (WorkspaceArchive.isGroupArchived(rec.group, groups)) {
-							reply.resolve(failPayload(new ControlError("invalid_request", "Group is archived; unarchive the group first")));
-							return;
-						}
+						var guardErr = checkUnarchiveAllowed(rec.parentRef, rec.group, archivedSet, groups);
+						if (guardErr != null) { reply.resolve(failPayload(guardErr)); return; }
 					}
 					var actionReq:AgentAction = {
 						workspace: "workspace",
@@ -1562,14 +1558,15 @@ class ExohostDispatch {
 						text: "",
 						request: null
 					};
-					RpcCalls.call(conn, WorkspaceAgentProtocol.ACTION, actionReq, RPC_TIMEOUT_MS, function(_) {
+					RpcCalls.call(conn, WorkspaceAgentProtocol.ACTION, actionReq, RPC_TIMEOUT_MS, function(view) {
+						var updated = view != null && view.record != null ? view.record : rec;
 						reply.resolve(okPayload({
 							ref: target,
-							id: parsed.id,
+							id: updated.id,
 							mode: "chat",
-							name: rec.name,
-							archived: archived,
-							state: rec.state,
+							name: updated.name,
+							archived: updated.archived == true,
+							state: updated.state,
 							workspace: link.workspace,
 							eventSeq: eventSeq
 						}));

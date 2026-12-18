@@ -37,6 +37,15 @@ private enum BatchOp {
 	Archive(archived:Bool);
 }
 
+/** Parent terminal or agent target for manual child creation menus and commands. */
+typedef ChildParentTarget = {
+	var workspaceId:String;
+	var group:String;
+	var parentRef:String;
+	var directory:Null<String>;
+	var rowKey:Null<String>;
+}
+
 /**
 	Groups and sessions own the sidebar; secondary actions live in contextual surfaces.
 
@@ -147,6 +156,8 @@ class WorkbenchPanel implements View {
 	var scrollTarget:Null<String>;
 	var scrollPasses = 0;
 	var pendingSessionSelection:Null<String>;
+	/** Reusable scratch result for `workspaceDropAt` so PointerMove allocates zero heap objects. */
+	final workspaceDropScratch:WorkspaceDrop = {targetId: "", insertAfter: false};
 	// The machine rows' inputs at the last projection, kept to throttle catalog changes.
 	final throttle = new CatalogThrottle();
 	/** The workspace rows the tree has open, which are the ones whose rows the model projects. */
@@ -510,83 +521,109 @@ class WorkbenchPanel implements View {
 		else goThere(workspace, function() { reveal(workspace); createProvider(provider == null ? defaultProvider() : provider, group); });
 	}
 
+	function beginChildCreate(target:ChildParentTarget):Null<String> {
+		syncState();
+		var workspace = target.workspaceId == "" ? model.openWorkspace : target.workspaceId;
+		if (workspace == null || model.isWorkspaceArchived(workspace) || !workspace.service.SessionLineage.validRef(target.parentRef)) return null;
+		var rows = model.rows(workspace);
+		if (target.rowKey != null && rows != null && rows.isArchived(target.rowKey)) return null;
+		return workspace;
+	}
+
+	function expandForChild(workspace:String, rowKey:Null<String>):Void {
+		reveal(workspace);
+		if (rowKey != null) WorkbenchTreeSafe.setExpanded(treeController, rowKey, true);
+	}
+
+	function resolveChildDirectory(workspace:String, target:ChildParentTarget):Null<String> {
+		if (target.directory != null) return target.directory;
+		var rows = liveRows(workspace);
+		var parsed = rows == null ? null : workspace.service.SessionLineage.parseRef(target.parentRef);
+		if (rows == null || parsed == null) return null;
+		if (parsed.kind == "terminal") {
+			var term = rows.terminals.get(parsed.id);
+			return term == null ? null : term.cwd;
+		}
+		var agent = rows.agents.get(parsed.id);
+		return agent == null ? null : agent.cwd;
+	}
+
 	/**
 		Add Child Terminal (`terminal == true`) or Add Child Agent (`terminal == false`, with `provider` or the default)
-		nested under `parentRef` (`t:<id>` or `a:<id>`) in workspace `id` (the open one when null).
+		nested under `target.parentRef` (`t:<id>` or `a:<id>`).
 	**/
-	public function makeChild(id:Null<String>, group:String, parentRef:String, terminal:Bool, ?provider:String, ?directory:String, ?parentRowKey:String):Void {
-		syncState();
-		var workspace = id == null ? model.openWorkspace : id;
-		if (workspace == null || model.isWorkspaceArchived(workspace) || !workspace.service.SessionLineage.validRef(parentRef)) return;
-		var rows = model.rows(workspace);
-		if (parentRowKey != null && rows != null && rows.isArchived(parentRowKey)) return;
+	public function makeChild(target:ChildParentTarget, terminal:Bool, ?provider:String):Void {
+		var workspace = beginChildCreate(target);
+		if (workspace == null) return;
 		var chosen = provider == null ? defaultProvider() : provider;
 		if (terminal) inWorkspace(workspace, function(_) {
-			reveal(workspace);
-			if (parentRowKey != null) WorkbenchTreeSafe.setExpanded(treeController, parentRowKey, true);
+			expandForChild(workspace, target.rowKey);
+			var dir = resolveChildDirectory(workspace, target);
 			var child = createChildTerminal;
-			if (child != null) child(workspace, group, parentRef, directory);
-			else createTerminal(workspace, group);
+			if (child != null) child(workspace, target.group, target.parentRef, dir);
+			else createTerminal(workspace, target.group);
 		});
 		else goThere(workspace, function() {
-			reveal(workspace);
-			if (parentRowKey != null) WorkbenchTreeSafe.setExpanded(treeController, parentRowKey, true);
+			expandForChild(workspace, target.rowKey);
+			var dir = resolveChildDirectory(workspace, target);
 			var child = createChildProvider;
-			if (child != null) child(chosen, group, parentRef, directory);
-			else createProvider(chosen, group);
+			if (child != null) child(chosen, target.group, target.parentRef, dir);
+			else createProvider(chosen, target.group);
 		});
 	}
 
-	/** Add Child Chat with `provider` nested under `parentRef` (`t:<id>` or `a:<id>`) in workspace `id` (the open one when null). */
-	public function makeChildChat(id:Null<String>, group:String, parentRef:String, ?provider:String, ?directory:String, ?parentRowKey:String):Void {
-		syncState();
-		var workspace = id == null ? model.openWorkspace : id, act = actions;
-		if (workspace == null || act == null || model.isWorkspaceArchived(workspace) || !workspace.service.SessionLineage.validRef(parentRef)) return;
-		var rows = model.rows(workspace);
-		if (parentRowKey != null && rows != null && rows.isArchived(parentRowKey)) return;
+	/** Add Child Chat with `provider` nested under `target.parentRef` (`t:<id>` or `a:<id>`). */
+	public function makeChildChat(target:ChildParentTarget, ?provider:String):Void {
+		var act = actions, workspace = act == null ? null : beginChildCreate(target);
+		if (workspace == null || act == null) return;
 		var chosen = provider == null ? defaultProvider() : provider;
 		goThere(workspace, function() {
-			reveal(workspace);
-			if (parentRowKey != null) WorkbenchTreeSafe.setExpanded(treeController, parentRowKey, true);
-			act.createChildChat(chosen, group, parentRef, directory);
+			expandForChild(workspace, target.rowKey);
+			act.createChildChat(chosen, target.group, target.parentRef, resolveChildDirectory(workspace, target));
 		});
 	}
 
-	/** Context menu items for creating a child terminal, child agent, or child chat nested under `parentRef`. */
-	public function childCreateItems(id:String, group:String, parentRef:String, directory:Null<String>, parentRowKey:Null<String>,
-			event:Null<UiEvent>, leadingSeparator:Bool = true):Array<MenuItem> {
+	/** Context menu items for creating a child terminal, child agent, or child chat nested under `target`. */
+	public function childCreateItems(target:ChildParentTarget, event:Null<UiEvent>, leadingSeparator:Bool = true):Array<MenuItem> {
+		var id = target.workspaceId;
 		var known = liveRows(id) == null ? null : clientOf(id);
 		var provider = defaultProvider();
-		var canTerminal = known == null || known.canCreateGroupedTerminals() && !known.terminalCatalogBusy();
-		var canAgent = id != model.openWorkspace || canCreateAgent();
-		var canChat = actions != null;
+		var canTerminal = known == null || (known.canCreateGroupedTerminals() && !known.terminalCatalogBusy());
+		var canAgent = id != model.openWorkspace || canTerminal;
+		var canChat = actions != null && (id != model.openWorkspace || known == null
+			|| (known.agentService().canControlAgents() && known.agentService().agentCreation() == null));
 		return [
 			new MenuItem("add-child-terminal", "Add Child Terminal",
-				function() makeChild(id, group, parentRef, true, null, directory, parentRowKey), canTerminal, null, leadingSeparator),
+				function() makeChild(target, true), canTerminal, null, leadingSeparator),
 			new MenuItem("add-child-agent", "Add Child Agent",
-				function() makeChild(id, group, parentRef, false, provider, directory, parentRowKey), canAgent, WorkbenchActions.providerLabel(provider)),
+				function() makeChild(target, false, provider), canAgent, WorkbenchActions.providerLabel(provider)),
 			new MenuItem("add-child-agent-with", "Add Child Agent With…", function() {
-				if (event != null) showMenu(childProviderItems(id, group, parentRef, directory, parentRowKey, provider, false), event, function() return true);
+				if (event != null) showMenu(childProviderItems(target, provider, false), event, function() return true);
 			}, canAgent),
 			new MenuItem("add-child-chat", "Add Child Chat",
-				function() makeChildChat(id, group, parentRef, provider, directory, parentRowKey), canChat, WorkbenchActions.providerLabel(provider)),
+				function() makeChildChat(target, provider), canChat, WorkbenchActions.providerLabel(provider)),
 			new MenuItem("add-child-chat-with", "Add Child Chat With…", function() {
-				if (event != null) showMenu(childProviderItems(id, group, parentRef, directory, parentRowKey, provider, true), event, function() return true);
+				if (event != null) showMenu(childProviderItems(target, provider, true), event, function() return true);
 			}, canChat)
 		];
 	}
 
-	function childProviderItems(id:String, group:String, parentRef:String, directory:Null<String>, parentRowKey:Null<String>,
-			preferred:String, chat:Bool):Array<MenuItem> {
+	/** Prepends child creation actions onto an open terminal or agent tab's context menu when the target is active. */
+	public function prependTabChildMenuItems(items:Array<MenuItem>, client:WorkspaceWorkbenchClient, workspaceId:String,
+			group:String, parentRef:String, directory:Null<String>, rowKey:String, event:UiEvent):Void {
+		if (model.isWorkspaceArchived(workspaceId) || WorkbenchActions.isItemArchivedWithLineage(client, parentRef)) return;
+		var target:ChildParentTarget = {workspaceId: workspaceId, group: group, parentRef: parentRef, directory: directory, rowKey: rowKey};
+		insertChildMenuItems(items, "", childCreateItems(target, event, false));
+	}
+
+	function childProviderItems(target:ChildParentTarget, preferred:String, chat:Bool):Array<MenuItem> {
 		var items:Array<MenuItem> = [];
-		var ordered = WorkbenchActions.PROVIDERS.copy();
-		if (ordered.remove(preferred)) ordered.unshift(preferred);
-		for (provider in ordered) {
+		for (provider in WorkbenchActions.orderedProviders(preferred)) {
 			var chosen = provider;
 			var keyPrefix = chat ? "add-child-chat-" : "add-child-agent-";
 			items.push(new MenuItem(keyPrefix + chosen, WorkbenchActions.providerLabel(chosen), function() {
-				if (chat) makeChildChat(id, group, parentRef, chosen, directory, parentRowKey);
-				else makeChild(id, group, parentRef, false, chosen, directory, parentRowKey);
+				if (chat) makeChildChat(target, chosen);
+				else makeChild(target, false, chosen);
 			}));
 		}
 		return items;
@@ -595,20 +632,24 @@ class WorkbenchPanel implements View {
 	/** Inserts `childItems` into `list` right after `afterKey` (or at the front when absent), keeping clean separators around the block. */
 	public static function insertChildMenuItems(list:Array<MenuItem>, afterKey:String, childItems:Array<MenuItem>):Void {
 		if (childItems.length == 0) return;
-		var insertAt = (list.length > 0 && afterKey != "" && list[0].key == afterKey) ? 1 : 0;
-		if (insertAt == 0 && childItems[0].separatorBefore) {
-			var first = childItems[0];
-			childItems[0] = new MenuItem(first.key, first.label, first.onSelect, first.enabled, first.shortcut, false);
+		var insertAt = 0;
+		if (afterKey != "") {
+			for (i in 0...list.length) if (list[i].key == afterKey) { insertAt = i + 1; break; }
 		}
 		if (insertAt < list.length && !list[insertAt].separatorBefore) {
 			var next = list[insertAt];
 			list[insertAt] = new MenuItem(next.key, next.label, next.onSelect, next.enabled, next.shortcut, true);
 		}
-		for (i in 0...childItems.length) list.insert(insertAt + i, childItems[i]);
+		for (i in 0...childItems.length) {
+			var item = childItems[i];
+			if (i == 0 && insertAt == 0 && item.separatorBefore)
+				item = new MenuItem(item.key, item.label, item.onSelect, item.enabled, item.shortcut, false);
+			list.insert(insertAt + i, item);
+		}
 	}
 
 	/** Selected non-archived terminal or agent row in the Workbench tree, for Add Child commands; null otherwise. */
-	public function selectedChildTarget():Null<{workspaceId:String, group:String, parentRef:String, directory:Null<String>, rowKey:String}> {
+	public function selectedChildTarget():Null<ChildParentTarget> {
 		var key = treeController.selectedKey;
 		var row = WorkbenchRowKey.parse(key);
 		if (key == null || row == null || model.isWorkspaceArchived(row.workspace)) return null;
@@ -658,10 +699,8 @@ class WorkbenchPanel implements View {
 
 	/** New Chat With…: every provider, default first, each opening its chat in the workspace. */
 	function chatItems(id:String, group:String):Array<MenuItem> {
-		var items:Array<MenuItem> = [], preferred = defaultProvider();
-		var ordered = WorkbenchActions.PROVIDERS.copy();
-		if (ordered.remove(preferred)) ordered.unshift(preferred);
-		for (provider in ordered) {
+		var items:Array<MenuItem> = [];
+		for (provider in WorkbenchActions.orderedProviders(defaultProvider())) {
 			var chosen = provider;
 			items.push(new MenuItem("new-chat-" + chosen, WorkbenchActions.providerLabel(chosen), function() makeChat(id, group, chosen)));
 		}
@@ -719,9 +758,9 @@ class WorkbenchPanel implements View {
 				var list:Array<MenuItem> = [];
 				if (!archived) list.push(new MenuItem("open-codex", "Open agent session", function() openRow(key)));
 				if (!archived && !model.isWorkspaceArchived(id)) {
-					var childItems = childCreateItems(id, parentGroup != null ? parentGroup : WorkspaceProtocol.ROOT_GROUP,
-						workspace.service.SessionLineage.agentRef(row.id), null, key, event, list.length > 0);
-					for (ci in childItems) list.push(ci);
+					var target:ChildParentTarget = {workspaceId: id, group: parentGroup != null ? parentGroup : WorkspaceProtocol.ROOT_GROUP,
+						parentRef: workspace.service.SessionLineage.agentRef(row.id), directory: null, rowKey: key};
+					for (ci in childCreateItems(target, event, list.length > 0)) list.push(ci);
 				}
 				list.push(deferred("rename-agent", "Rename session…", !archived && list.length > 0));
 				if (!archived && !hasParent) list.push(deferred("move-agent", "Move to Group…"));
@@ -739,9 +778,9 @@ class WorkbenchPanel implements View {
 				var list:Array<MenuItem> = [];
 				if (!archived) list.push(deferred("terminal-open", "Open Terminal"));
 				if (!archived && !model.isWorkspaceArchived(id)) {
-					var childItems = childCreateItems(id, parentGroup != null ? parentGroup : WorkspaceProtocol.ROOT_GROUP,
-						workspace.service.SessionLineage.terminalRef(row.id), null, key, event, list.length > 0);
-					for (ci in childItems) list.push(ci);
+					var target:ChildParentTarget = {workspaceId: id, group: parentGroup != null ? parentGroup : WorkspaceProtocol.ROOT_GROUP,
+						parentRef: workspace.service.SessionLineage.terminalRef(row.id), directory: null, rowKey: key};
+					for (ci in childCreateItems(target, event, list.length > 0)) list.push(ci);
 				}
 				list.push(deferred("terminal-rename", "Rename Terminal…", !archived && list.length > 0));
 				if (!archived && !hasParent) list.push(deferred("terminal-group", "Move to Group…"));
@@ -867,14 +906,14 @@ class WorkbenchPanel implements View {
 		}
 		if (targetId == null) {
 			// Dragging past the bottom of the last active workspace (over New Workspace…, archived workspaces, or empty space) appends to the end.
-			var tail = model.lastActiveWorkspaceSpot();
-			if (tail == null || y <= tail.centre) return null;
-			targetId = tail.wsId;
+			targetId = model.lastActiveWorkspaceAfterY(y);
+			if (targetId == null) return null;
 			after = true;
 		}
 		if (WorkbenchOrder.isWorkspaceReorderNoOp(state.workspaces, sourceId, targetId, after)) return null;
-		var visual = model.workspaceInsertionAnchor(sourceId, targetId, after);
-		return {anchor: visual.anchor, visualAfter: visual.visualAfter, targetId: targetId, insertAfter: after};
+		workspaceDropScratch.targetId = targetId;
+		workspaceDropScratch.insertAfter = after;
+		return workspaceDropScratch;
 	}
 
 	/** Where a drop at height `y` would put the dragged rows between siblings, or null for a position that places nothing. */
@@ -998,8 +1037,10 @@ class WorkbenchPanel implements View {
 		var source = dragSource;
 		if (source == null) return;
 		if (WorkbenchRowKey.isWorkspaceRow(source)) {
+			var sourceId = WorkbenchRowKey.workspaceId(source);
 			var drop = workspaceDropAt(source, y);
-			var changed = drop == null ? model.setInsertion(null) : model.setInsertion(drop.anchor, drop.visualAfter);
+			var changed = drop == null || sourceId == null ? model.setInsertion(null)
+				: model.setWorkspaceInsertion(sourceId, drop.targetId, drop.insertAfter);
 			if (changed) requestFrame();
 			return;
 		}
@@ -1325,9 +1366,9 @@ class WorkbenchPanel implements View {
 			if (terminal == null) return [];
 			var list = terminalActions(known, terminal);
 			if (!rows.isArchived(key) && !model.isWorkspaceArchived(id)) {
-				var childItems = childCreateItems(id, terminal.group, workspace.service.SessionLineage.terminalRef(terminal.id),
-					terminal.cwd, key, event, true);
-				insertChildMenuItems(list, "terminal-open", childItems);
+				var target:ChildParentTarget = {workspaceId: id, group: terminal.group,
+					parentRef: workspace.service.SessionLineage.terminalRef(terminal.id), directory: terminal.cwd, rowKey: key};
+				insertChildMenuItems(list, "terminal-open", childCreateItems(target, event, true));
 			}
 			return list;
 		}
@@ -1342,9 +1383,9 @@ class WorkbenchPanel implements View {
 			var hasParent = rows.hasLiveItemParent(row);
 			if (!archived) items.push(new MenuItem("open-codex", "Open agent session", function() openRow(row)));
 			if (!archived && !model.isWorkspaceArchived(id)) {
-				var childItems = childCreateItems(id, agent.group, workspace.service.SessionLineage.agentRef(agent.id),
-					agent.cwd, row, event, items.length > 0);
-				for (ci in childItems) items.push(ci);
+				var target:ChildParentTarget = {workspaceId: id, group: agent.group,
+					parentRef: workspace.service.SessionLineage.agentRef(agent.id), directory: agent.cwd, rowKey: row};
+				for (ci in childCreateItems(target, event, items.length > 0)) items.push(ci);
 			}
 			var nativeName = canRenameNative(known, agent.id);
 			var canRename = service.canControlAgents() && !service.agentBusy() && !pending && !agentPending;

@@ -426,11 +426,8 @@ class TerminalTabs {
 			var panel = app.workbenchPanel;
 			var termRef = workspace.service.SessionLineage.terminalRef(record.id);
 			var wsId = app.workbenchActions.workspaceIdOfClient(client);
-			if (panel != null && wsId != null && !panel.model.isWorkspaceArchived(wsId) && !WorkbenchActions.isItemArchivedWithLineage(client, termRef)) {
-				var rowKey = WorkbenchRowKey.terminal(wsId, record.id);
-				var childItems = panel.childCreateItems(wsId, record.group, termRef, record.cwd, rowKey, event, false);
-				WorkbenchPanel.insertChildMenuItems(items, "", childItems);
-			}
+			if (panel != null && wsId != null)
+				panel.prependTabChildMenuItems(items, client, wsId, record.group, termRef, record.cwd, WorkbenchRowKey.terminal(wsId, record.id), event);
 		} else {
 			if (terminal.remote) items.push(new MenuItem("terminal-unavailable",
 				client == null ? "Workspace disconnected" : "Terminal details unavailable", null, false));

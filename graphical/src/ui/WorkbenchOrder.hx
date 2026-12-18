@@ -27,8 +27,6 @@ typedef Placement = {
 
 /** Where a workspace drag would land between active workspaces (resolved cheaply on PointerMove). */
 typedef WorkspaceDrop = {
-	var anchor:String;
-	var visualAfter:Bool;
 	var targetId:String;
 	var insertAfter:Bool;
 }

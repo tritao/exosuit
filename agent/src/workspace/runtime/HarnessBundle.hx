@@ -92,8 +92,14 @@ class HarnessBundle {
 	public function new(stateBase:String, workspaceStateDir:String, ?skillSource:String, ?mcpCommand:McpCommand, ?extraSkills:Array<BundledSkill>) {
 		this.workspaceStateDir = workspaceStateDir;
 		var customPrimary = skillSource != null && skillSource.length > 0;
-		this.skillContent = customPrimary ? skillSource : loadSkillSource();
-		this.skillFiles = customPrimary ? [] : loadPrimarySkillFiles();
+		if (customPrimary) {
+			this.skillContent = skillSource;
+			this.skillFiles = [];
+		} else {
+			var loaded = loadPrimarySkill();
+			this.skillContent = loaded.content;
+			this.skillFiles = loaded.files;
+		}
 		this.extraSkills = extraSkills != null ? normalizeExtraSkills(extraSkills) : (customPrimary ? [] : loadExtraSkills());
 		this.mcpCommand = mcpCommand != null ? mcpCommand : resolveMcpCommand();
 		var cmdKey = this.mcpCommand == null ? "" : this.mcpCommand.command + "\n" + this.mcpCommand.args.join("\n")
@@ -316,6 +322,14 @@ class HarnessBundle {
 		if (exohostHome != null && exohostHome != "") header.push("- EXOSUIT_EXOHOST_HOME=" + exohostHome);
 		header.push("");
 		var body = header.join("\n") + skillContent;
+		if (skillFiles.length > 0) {
+			var refLines = ["", "## Exosuit Dispatch Companion References"];
+			for (f in skillFiles) {
+				var refPath = normalizePath(Path.join([bundleDir, "skills", SKILL_NAME, f.path]));
+				refLines.push("- **" + f.path + "** (`" + refPath + "`)");
+			}
+			body += refLines.join("\n") + "\n";
+		}
 		if (extraSkills.length > 0) {
 			var skillLines = ["", "## Bundled Workspace Skills", "Read these skill files before working in their domain:"];
 			for (extra in extraSkills) {
@@ -516,6 +530,9 @@ class HarnessBundle {
 		return null;
 	}
 
+	static function validFileName(name:Null<String>):Bool
+		return name != null && name != "" && name != "SKILL.md" && ~/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.match(name);
+
 	/** Reads sibling Markdown reference files (`*.md` other than `SKILL.md`) from a skill directory. */
 	static function loadCompanionMarkdown(skillDir:String):Array<BundledSkillFile> {
 		if (skillDir == null || skillDir == "" || !FileSystem.exists(skillDir) || !FileSystem.isDirectory(skillDir)) return [];
@@ -524,8 +541,7 @@ class HarnessBundle {
 		entries.sort(function(a, b) return a < b ? -1 : a > b ? 1 : 0);
 		var out:Array<BundledSkillFile> = [];
 		for (entry in entries) {
-			if (entry == "SKILL.md" || !StringTools.endsWith(entry.toLowerCase(), ".md")) continue;
-			if (!~/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.match(entry)) continue;
+			if (!StringTools.endsWith(entry.toLowerCase(), ".md") || !validFileName(entry)) continue;
 			var full = Path.join([skillDir, entry]);
 			if (!FileSystem.exists(full) || FileSystem.isDirectory(full)) continue;
 			var content = try File.getContent(full) catch (_:Dynamic) null;
@@ -534,19 +550,18 @@ class HarnessBundle {
 		return out;
 	}
 
-	static function loadPrimarySkillFiles():Array<BundledSkillFile> {
+	static function loadPrimarySkill():{content:String, files:Array<BundledSkillFile>} {
 		var dir = findPrimarySkillDir();
-		return dir == null ? [] : loadCompanionMarkdown(dir);
+		if (dir != null) {
+			var content = try File.getContent(Path.join([dir, "SKILL.md"])) catch (_:Dynamic) null;
+			if (content != null && content.length > 0) return {content: content, files: loadCompanionMarkdown(dir)};
+		}
+		return {content: FALLBACK_SKILL, files: []};
 	}
 
 	/** Finds `skills/exosuit-dispatch/SKILL.md` from env override, install layout, or repo root; falls back to embedded copy. */
-	public static function loadSkillSource():String {
-		var dir = findPrimarySkillDir();
-		if (dir != null) {
-			try return File.getContent(Path.join([dir, "SKILL.md"])) catch (_:Dynamic) {}
-		}
-		return FALLBACK_SKILL;
-	}
+	public static function loadSkillSource():String
+		return loadPrimarySkill().content;
 
 	static function validSkillName(name:Null<String>):Bool
 		return name != null && name != "" && name != SKILL_NAME && ~/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.match(name);
@@ -559,10 +574,12 @@ class HarnessBundle {
 			if (seen.exists(s.name)) continue;
 			seen.set(s.name, true);
 			var files:Array<BundledSkillFile> = [];
+			var seenFiles = new Map<String, Bool>();
 			if (s.files != null) for (f in s.files) {
-				if (f != null && f.path != null && f.path != "" && f.path != "SKILL.md"
-					&& ~/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.match(f.path) && f.content != null && f.content.length > 0)
+				if (f != null && validFileName(f.path) && !seenFiles.exists(f.path) && f.content != null && f.content.length > 0) {
+					seenFiles.set(f.path, true);
 					files.push({path: f.path, content: f.content});
+				}
 			}
 			files.sort(function(a, b) return a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
 			out.push({name: s.name, content: s.content, files: files});

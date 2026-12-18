@@ -695,7 +695,7 @@ class ExohostUnitTests {
 		var listRes = mcp.handleJsonRpc({jsonrpc: "2.0", id: 2, method: "tools/list", params: {}});
 		var tools:Array<Dynamic> = Reflect.field(Reflect.field(listRes, "result"), "tools");
 		check(tools.length == 9, "MCP expected 9 dispatch tools, got " + tools.length);
-		check(Lambda.exists(tools, function(t) return Reflect.field(t, "name") == "dispatch_archive"), "MCP tools/list missing dispatch_archive");
+		check(tools.any(function(t) return Reflect.field(t, "name") == "dispatch_archive"), "MCP tools/list missing dispatch_archive");
 		var renameSelfRes = mcp.handleJsonRpc({jsonrpc: "2.0", id: 21, method: "tools/call", params: {name: "dispatch_rename", arguments: {name: "Renamed Self"}}});
 		check(renameSelfRes != null && lastCallMethod == "exosuit.dispatch.rename"
 			&& Reflect.field(lastCallParams, "workspace") == "ws-unit"

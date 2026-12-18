@@ -1689,27 +1689,29 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	}
 
 	/** Resolves the active or selected non-archived terminal/agent to act as parent for Add Child commands. */
-	function resolveChildParentTarget():Null<{workspaceId:String, group:String, parentRef:String, directory:Null<String>, rowKey:String}> {
+	function resolveChildParentTarget():Null<ui.WorkbenchPanel.ChildParentTarget> {
 		var panel = workbenchPanel;
 		if (panel == null) return null;
-		var tab = host.activeTab();
-		var activeTerm = tab == null ? terminalTabs.activeTerminal() : UiEditorTabs.terminal(tab);
-		if (activeTerm != null && activeTerm.remote && activeTerm.resourceId != null) {
-			var client = terminalTabs.terminalClient(activeTerm);
+		function resolveTerminalTarget(term:Null<UiTerminalTab>):Null<ui.WorkbenchPanel.ChildParentTarget> {
+			if (term == null || !term.remote || term.resourceId == null) return null;
+			var client = terminalTabs.terminalClient(term);
 			var wsId = client == null ? null : workbenchActions.workspaceIdOfClient(client);
-			var ref = workspace.service.SessionLineage.terminalRef(activeTerm.resourceId);
-			if (client != null && wsId != null && !panel.model.isWorkspaceArchived(wsId) && !WorkbenchActions.isItemArchivedWithLineage(client, ref)) {
-				var cat = client.terminalCatalog();
-				var group = workspace.service.WorkspaceProtocol.ROOT_GROUP;
-				var dir:Null<String> = activeTerm.cwd;
-				if (cat != null) for (rec in cat.terminals) if (rec.id == activeTerm.resourceId) {
-					group = rec.group;
-					dir = rec.cwd;
-					break;
-				}
-				return {workspaceId: wsId, group: group, parentRef: ref, directory: dir, rowKey: WorkbenchRowKey.terminal(wsId, activeTerm.resourceId)};
+			var ref = workspace.service.SessionLineage.terminalRef(term.resourceId);
+			if (client == null || wsId == null || panel.model.isWorkspaceArchived(wsId)
+				|| WorkbenchActions.isItemArchivedWithLineage(client, ref)) return null;
+			var cat = client.terminalCatalog();
+			var group = workspace.service.WorkspaceProtocol.ROOT_GROUP;
+			var dir:Null<String> = term.cwd;
+			if (cat != null) for (rec in cat.terminals) if (rec.id == term.resourceId) {
+				group = rec.group;
+				dir = rec.cwd;
+				break;
 			}
+			return {workspaceId: wsId, group: group, parentRef: ref, directory: dir, rowKey: WorkbenchRowKey.terminal(wsId, term.resourceId)};
 		}
+		var tab = host.activeTab();
+		var fromEditorTerm = resolveTerminalTarget(tab == null ? null : UiEditorTabs.terminal(tab));
+		if (fromEditorTerm != null) return fromEditorTerm;
 		var activeAgent = tab == null ? null : UiEditorTabs.agent(tab);
 		if (activeAgent != null) {
 			var client = agentTabs.resolveClient(activeAgent.workspaceRoot);
@@ -1721,23 +1723,26 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 					parentRef: ref, directory: record != null ? record.cwd : null, rowKey: WorkbenchRowKey.agent(wsId, activeAgent.resource)};
 			}
 		}
+		if (dock.isOpen("terminal")) {
+			var fromPanelTerm = resolveTerminalTarget(host.activePanelTerminal());
+			if (fromPanelTerm != null) return fromPanelTerm;
+		}
 		return panel.selectedChildTarget();
 	}
 
 	function addChildSession(terminal:Bool, chat:Bool, ?provider:String):Void {
 		var panel = workbenchPanel, target = resolveChildParentTarget();
 		if (panel == null || target == null) return;
-		if (chat) panel.makeChildChat(target.workspaceId, target.group, target.parentRef, provider, target.directory, target.rowKey);
-		else panel.makeChild(target.workspaceId, target.group, target.parentRef, terminal, provider, target.directory, target.rowKey);
+		if (chat) panel.makeChildChat(target, provider);
+		else panel.makeChild(target, terminal, provider);
 	}
 
 	function promptAddChildProvider(chat:Bool):Void {
 		var target = resolveChildParentTarget();
 		if (target == null) return;
 		var preferred = application.settings.current.defaultAgentProvider;
-		var ordered = WorkbenchActions.PROVIDERS.copy();
-		if (ordered.remove(preferred)) ordered.unshift(preferred);
-		var entries = [for (p in ordered) new commandview.CommandViewEntry(WorkbenchActions.providerLabel(p), p == preferred ? "Default provider" : "", p)];
+		var entries = [for (p in WorkbenchActions.orderedProviders(preferred))
+			new commandview.CommandViewEntry(WorkbenchActions.providerLabel(p), p == preferred ? "Default provider" : "", p)];
 		host.openCommandView(new commandview.CommandViewProvider(chat ? "Add Child Chat With: " : "Add Child Agent With: ", entries, function(_) {}, function(chosen, _, _) {
 			host.closeCommandView();
 			if (chosen != null) addChildSession(false, chat, chosen.value);

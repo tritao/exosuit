@@ -28,6 +28,13 @@ class WorkbenchActions {
 	public static function providerLabel(provider:String):String
 		return provider == "claude" ? "Claude" : provider == "pi" ? "Pi" : provider == "codex" ? "Codex" : provider == "antigravity" ? "Antigravity" : provider == "opencode" ? "OpenCode" : provider;
 
+	/** Returns `PROVIDERS` with `preferred` moved to the front when present. */
+	public static function orderedProviders(preferred:String):Array<String> {
+		var ordered = PROVIDERS.copy();
+		if (ordered.remove(preferred)) ordered.unshift(preferred);
+		return ordered;
+	}
+
 	/** New Chat With…: a `provider` session in `group` of the open workspace, in the chat view, not a terminal. */
 	public function createChat(provider:String, group:String):Void
 		app.agentTabs.createProviderChat(provider, group);

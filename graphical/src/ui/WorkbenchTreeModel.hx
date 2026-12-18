@@ -304,26 +304,27 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 		return null;
 	}
 
-	/** The bottom-most probed row belonging to an active (non-archived) workspace, and its centre, or null. */
-	public function lastActiveWorkspaceSpot():Null<{wsId:String, key:String, centre:Float}> {
+	/** Bottom-most active (non-archived) workspace id when `y` lies below its last visible row's centre; null otherwise. */
+	public function lastActiveWorkspaceAfterY(y:Float):Null<String> {
 		if (indexed != layout || moved()) reindex();
 		var i = index.length;
 		while (i-- > 0) {
 			var spot = index[i];
 			var wsId = workspaceOfRow(spot.key);
-			if (wsId != null && !isWorkspaceArchived(wsId)) return {wsId: wsId, key: spot.key, centre: spot.centre};
+			if (wsId != null && !isWorkspaceArchived(wsId)) return y > spot.centre ? wsId : null;
 		}
 		return null;
 	}
 
 	/**
-		Resolves the visual insertion-line anchor for dropping `sourceId` before or after active workspace `targetId`.
+		Updates the visual insertion line for dropping `sourceId` before or after active workspace `targetId`.
 		When dropping after `targetId`, anchors on the top edge of the next active root workspace if one immediately
 		follows; otherwise anchors on the bottom of `targetId`'s last visible descendant so expanded subtrees stay above.
+		Returns true only when the insertion line changed (zero heap allocations).
 	**/
-	public function workspaceInsertionAnchor(sourceId:String, targetId:String, insertAfter:Bool):{anchor:String, visualAfter:Bool} {
+	public function setWorkspaceInsertion(sourceId:String, targetId:String, insertAfter:Bool):Bool {
 		var targetKey = WorkbenchRowKey.machineWorkspace(targetId);
-		if (!insertAfter) return {anchor: targetKey, visualAfter: false};
+		if (!insertAfter) return setInsertion(targetKey, false);
 		var nextActiveRoot:Null<String> = null;
 		for (i in 0...roots.length) {
 			if (roots[i] == targetKey) {
@@ -335,9 +336,9 @@ class WorkbenchTreeModel implements TreeViewModel implements Observable {
 				break;
 			}
 		}
-		if (nextActiveRoot != null) return {anchor: nextActiveRoot, visualAfter: false};
+		if (nextActiveRoot != null) return setInsertion(nextActiveRoot, false);
 		var lastVisible = lastRowOfWorkspace(targetId);
-		return {anchor: lastVisible != null ? lastVisible : targetKey, visualAfter: true};
+		return setInsertion(lastVisible != null ? lastVisible : targetKey, true);
 	}
 
 	/** Reads `version`, so a build that asks the tree's shape is invalidated by the next projection. */

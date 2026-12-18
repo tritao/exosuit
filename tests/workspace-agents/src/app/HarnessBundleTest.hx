@@ -226,6 +226,28 @@ class HarnessBundleTest {
 				&& multiCodexInstr.indexOf("skills/haxeon/SKILL.md") >= 0,
 				"Codex instructions missing bundled haxeon skill pointer");
 
+			// 8c. Verify primary skill companion files (e.g. LAYOUT.md) are discovered, materialized, and linked in Codex instructions.
+			var prevSkillsDir = Sys.getEnv("EXOSUIT_SKILLS_DIR");
+			var primarySkillDir = Path.join([extraRoot, "exosuit-dispatch"]);
+			FileSystem.createDirectory(primarySkillDir);
+			File.saveContent(Path.join([primarySkillDir, "SKILL.md"]), "# Primary Dispatch Skill\n");
+			File.saveContent(Path.join([primarySkillDir, "LAYOUT.md"]), "# Layout Reference\n");
+			Sys.putEnv("EXOSUIT_SKILLS_DIR", extraRoot);
+			try {
+				var primaryBundle = new HarnessBundle(stateBase, wsState, null, {command: "C:/bin/exosuitctl", args: ["mcp"]});
+				require(FileSystem.exists(Path.join([primaryBundle.bundleDir, ".agents", "skills", "exosuit-dispatch", "LAYOUT.md"])),
+					"Antigravity primary companion LAYOUT.md missing");
+				require(FileSystem.exists(Path.join([primaryBundle.bundleDir, "skills", "exosuit-dispatch", "LAYOUT.md"])),
+					"Shared primary companion LAYOUT.md missing");
+				var primaryCodex = File.getContent(primaryBundle.codexInstructionsPath);
+				require(primaryCodex.indexOf("**LAYOUT.md**") >= 0 && primaryCodex.indexOf("skills/exosuit-dispatch/LAYOUT.md") >= 0,
+					"Codex instructions missing absolute path to primary companion LAYOUT.md");
+			} catch (e:Dynamic) {
+				Sys.putEnv("EXOSUIT_SKILLS_DIR", prevSkillsDir == null ? "" : prevSkillsDir);
+				throw e;
+			}
+			Sys.putEnv("EXOSUIT_SKILLS_DIR", prevSkillsDir == null ? "" : prevSkillsDir);
+
 			// 9. Verify SessionIdDetector (read-only local GUID detection + normalization) and AgentTerminalResume initial-start resume.
 			require(workspace.client.SessionIdDetector.normalize("  {6995022c-b63e-4973-b66b-8fc23d073e7e}  ") == "6995022c-b63e-4973-b66b-8fc23d073e7e",
 				"SessionIdDetector.normalize failed on braced GUID");
