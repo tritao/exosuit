@@ -6,6 +6,7 @@ package ui;
 
 import sys.io.File;
 import haxeon.ui.widgets.collections.TreeView;
+import haxeon.ui.widgets.collections.TreeView.TreeController;
 import workspace.service.WorkspaceFileProtocol.FileSearchMatch;
 import workspace.transport.RpcFailures;
 
@@ -22,7 +23,7 @@ class RemoteFileTabs {
 		this.app = app;
 
 	/** One step towards the folder a search result asked to reveal. The tree's onStateReady, after its build, runs it. */
-	function advanceWorkspaceFolderReveal(tree:TreeView, model:WorkspaceFileTreeModel):Void {
+	function advanceWorkspaceFolderReveal(tree:TreeController, model:WorkspaceFileTreeModel):Void {
 		var path = app.pendingWorkspaceFolderReveal;
 		if (path == null || path.length == 0) return;
 		var parts = path.split("/"), parentKey = model.rootKeyAt(0), currentPath = "";

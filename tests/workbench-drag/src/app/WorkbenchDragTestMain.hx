@@ -79,9 +79,11 @@ class WorkbenchDragTestMain {
   // through dropPolicy, so the tree asks the current one when the pointer is released.
   var dropPolicy=canDrop;
   var drops=0,clicks=0;
-  var tree=new TreeView("drag-tree",model,style,onItemClicked:function(_,_) clicks++,
+  var scroll=new haxeon.ui.widgets.scroll.ScrollController();
+  var treeController=new haxeon.ui.widgets.collections.TreeView.TreeController();
+  var tree=new TreeView("drag-tree",model,style,scroll,onItemClicked:function(_,_) clicks++,
    canDragItem:function(_) return true,canDropItem:function(a,b) return dropPolicy(a,b),
-   onItemDrop:function(a,b) {require(a=="t:|term" && b=="g:|two","wrong drop");drops++;});
+   onItemDrop:function(a,b) {require(a=="t:|term" && b=="g:|two","wrong drop");drops++;},treeController:treeController);
   var frame=new haxeon.ui.LayoutFrame(300,300);
   var root:RenderNode=null;
   function submit():Void {for (_ in 0...2) root=context.submit(tree,frame);}
@@ -100,7 +102,7 @@ class WorkbenchDragTestMain {
   require(clicks==1 && drops==0,"drag support broke normal clicks");
   context.pointerDown(100,from.y+15,0);context.pointerMove(100,to.y+15);submit();
   context.pointerUp(100,to.y+15,0);submit();
-  require(drops==1 && clicks==1 && tree.selectedKey=="t:|term","drag failed, lost selection or activated source");
+  require(drops==1 && clicks==1 && treeController.selectedKey=="t:|term","drag failed, lost selection or activated source");
   context.pointerDown(100,from.y+15,0);context.pointerMove(100,to.y+15);submit();
   context.key(UiEventKind.KeyDown,UiKey.Escape);context.pointerUp(100,to.y+15,0);submit();
   require(drops==1,"Escape failed to cancel drag");
@@ -114,23 +116,23 @@ class WorkbenchDragTestMain {
   context.pointerUp(100,to.y+15,0);submit();require(drops==1,"release did not revalidate policy");
   dropPolicy=canDrop;
   context.pointerDown(100,from.y+15,0);context.pointerMove(100,to.y+15);submit();
-  var replacement=new TreeView("drag-tree",model,style,onItemClicked:tree.onItemClicked,
-   canDragItem:tree.canDragItem,canDropItem:tree.canDropItem,onItemDrop:tree.onItemDrop);
+  var replacement=new TreeView("drag-tree",model,style,scroll,onItemClicked:tree.onItemClicked,
+   canDragItem:tree.canDragItem,canDropItem:tree.canDropItem,onItemDrop:tree.onItemDrop,treeController:treeController);
   tree=replacement;submit();context.pointerUp(100,to.y+15,0);submit();
   require(drops==2,"declarative rebuild lost the drag gesture");
   catalog.groups.push({id:"nested",name:"Nested",parent:"two",cwd:null,revision:1});
-  model.update({machine:{id:"m",name:"m",workspaces:[{id:"",name:"work",folders:[],scratch:null,revision:1}]},error:null,openWorkspace:"",revision:1,manages:true},[""=>{terminals:catalog,agents:agents,snapshot:null,revision:++revision}]);tree.setExpanded("g:|two",false);submit();
+  model.update({machine:{id:"m",name:"m",workspaces:[{id:"",name:"work",folders:[],scratch:null,revision:1}]},error:null,openWorkspace:"",revision:1,manages:true},[""=>{terminals:catalog,agents:agents,snapshot:null,revision:++revision}]);treeController.setExpanded("g:|two",false);submit();
   from=row("t:|term");to=row("g:|two");
   context.pointerDown(100,from.y+15,0);context.pointerMove(100,to.y+15);submit();
   advance(0.65);submit();
-  require(tree.isExpanded("g:|two"),"hover did not expand destination");
+  require(treeController.isExpanded("g:|two"),"hover did not expand destination");
   context.pointerCancel(0,100,to.y+15);submit();
   for (i in 0...40) catalog.terminals.push({id:"extra-"+i,name:"Extra",group:"one",cwd:"/original",instance:"owner",
    state:"running",exitCode:0,available:true,revision:Int64.ofInt(1)});
   model.update({machine:{id:"m",name:"m",workspaces:[{id:"",name:"work",folders:[],scratch:null,revision:1}]},error:null,openWorkspace:"",revision:1,manages:true},[""=>{terminals:catalog,agents:agents,snapshot:null,revision:++revision}]);submit();from=row("t:|term");
   context.pointerDown(100,from.y+15,0);context.pointerMove(100,295);submit();
   advance(0.25);submit();
-  require(@:privateAccess tree.controller.targetY>0,"edge drag did not scroll tree");
+  require(@:privateAccess scroll.targetY>0,"edge drag did not scroll tree");
   context.pointerCancel(0,100,295);submit();
   context.dispose();fonts.dispose();
   trace("PASS: workbench drop rules, durable agent grouping, real tree pointer gestures, click preservation, cancellation, release validation, hover expansion and edge scrolling");

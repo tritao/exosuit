@@ -111,7 +111,7 @@ class ReorderTest {
   /** The rows in `group`, without their workspace, which is resume's for every one. */
   function order(group:String):String return rows().siblings(group).join(",").split("resume|").join("");
   submit();settle();
-  panel.tree.setExpanded("g:resume|work",true);submit();
+  panel.treeController.setExpanded("g:resume|work",true);submit();
   require(panel.model.openRow=="w:resume" && rows().live,"groups did not sit under the open workspace");
   // Rows nobody ordered keep the order they always had: groups, terminals, then sessions.
   require(order("work")=="g:sub,t:t1,t:t2,a:a1,a:a2","unordered rows changed their order: "+order("work"));
@@ -203,7 +203,7 @@ class ReorderTest {
   require(panel.model.insertion==null,"a group offered a place inside itself");
   context.key(UiEventKind.KeyDown,UiKey.Escape);context.pointerUp(120,row("t:resume|t2").y,0);submit();settle();
   require(writes.length==0,"a group was written into itself");
-  panel.tree.select("g:resume|work");panel.tree.toggleSelection("g:resume|other");submit();
+  panel.treeController.select("g:resume|work");panel.treeController.toggleSelection("g:resume|other");submit();
   dragTo("g:resume|other","g:resume|sub",0.15);
   var other=rows().groups.get("other"),work=rows().groups.get("work");
   require(writes.length>0 && other!=null && other.parent=="work" && work!=null && work.parent==null,"the movable row of a selection was not placed");
@@ -212,14 +212,14 @@ class ReorderTest {
   // Alt+Up and Alt+Down move the selected row one place among its siblings.
   writes=[];
   var before=order("work");
-  panel.tree.select("t:resume|t2");submit();
+  panel.treeController.select("t:resume|t2");submit();
   var siblings=rows().siblings("work"),at=siblings.indexOf("t:resume|t2");
   context.key(UiEventKind.KeyDown,UiKey.Down,UiModifier.Alt);submit();settle();
   var expected=siblings.copy();expected[at]=siblings[at+1];expected[at+1]="t:resume|t2";
   require(order("work")==expected.join(",").split("resume|").join("") && writes.length>=1 && writes.length<=2,"Alt+Down did not move the row down: "+before+" -> "+order("work"));
   context.key(UiEventKind.KeyDown,UiKey.Up,UiModifier.Alt);submit();settle();
   require(order("work")==before,"Alt+Up did not move the row back: "+order("work"));
-  panel.tree.select(rows().siblings("work")[0]);submit();writes=[];
+  panel.treeController.select(rows().siblings("work")[0]);submit();writes=[];
   context.key(UiEventKind.KeyDown,UiKey.Up,UiModifier.Alt);submit();settle();
   require(writes.length==0,"Alt+Up moved the first row out of its group");
 
@@ -242,7 +242,7 @@ class ReorderTest {
   require(panel.model.insertion==null && lines()==0,"an insertion line was offered by a service that cannot keep the order");
   drop(refused);
   require(writes.length==0,"a service that cannot keep the order was asked to re-order");
-  panel.tree.select("t:resume|t1");submit();
+  panel.treeController.select("t:resume|t1");submit();
   context.key(UiEventKind.KeyDown,UiKey.Down,UiModifier.Alt);submit();settle();
   require(writes.length==0,"Alt+Down re-ordered against a service that cannot keep the order");
   dragTo("t:resume|t1","g:resume|other",0.5);
@@ -254,7 +254,7 @@ class ReorderTest {
   writes=[];errors=[];
   var first="t:resume|t1",second="a:resume|a1";
   require(row(first).y<row("g:resume|sub").y && row(second).y<row("g:resume|sub").y,"the shifting-layout drop needs both rows above the target: "+order("other"));
-  panel.tree.select(first);panel.tree.toggleSelection(second);submit();
+  panel.treeController.select(first);panel.treeController.toggleSelection(second);submit();
   dragTo(first,"g:resume|sub",0.5);
   var inSub=rows().siblings("sub");
   require(inSub.indexOf(first)>=0 && inSub.indexOf(second)>=0 && errors.length==0,"a multi-row drop lost a row when the layout shifted: "+order("sub")+" "+errors.join("|"));
@@ -266,22 +266,22 @@ class ReorderTest {
   panel.focusGroup=function(id) focusedGroups.push(id);
   var machineState=view.machine;if(machineState==null) throw "no machine";machineState.workspaces.push({id:"eon",name:"eon-series",folders:["/eon"],scratch:null,revision:1});
   view.revision++;settle();
-  panel.tree.setExpanded("w:resume",true);submit();
+  panel.treeController.setExpanded("w:resume",true);submit();
   function centreOf(key:String):Float {var bounds=row(key);return bounds.y+bounds.height/2;}
   function click(key:String):Void {var y=centreOf(key);context.pointerDown(120,y,0);context.pointerUp(120,y,0);submit();}
   click("w:resume");
-  require(focusedRoots==1 && panel.tree.selectedKey=="w:resume","a click on the open workspace's row did not enter the root: "+focusedRoots+" "+panel.tree.selectedKey);
+  require(focusedRoots==1 && panel.treeController.selectedKey=="w:resume","a click on the open workspace's row did not enter the root: "+focusedRoots+" "+panel.treeController.selectedKey);
   var next=panel.model.childKeyAt("w:resume",0);
   context.key(UiEventKind.KeyDown,UiKey.Down);submit();
-  require(panel.tree.selectedKey==next,"Down from the workspace row selected "+panel.tree.selectedKey+", not "+next);
+  require(panel.treeController.selectedKey==next,"Down from the workspace row selected "+panel.treeController.selectedKey+", not "+next);
   require(focusedGroups.length==0,"an arrow key entered a group");
   for (_ in 0...5) {now+=1000;pump();submit();}
-  require(panel.tree.selectedKey==next,"the selection moved back to "+panel.tree.selectedKey+" after Down");
+  require(panel.treeController.selectedKey==next,"the selection moved back to "+panel.treeController.selectedKey+" after Down");
   context.key(UiEventKind.KeyDown,UiKey.Enter);submit();
   require(focusedGroups.join(",")==ui.WorkbenchRowKey.idOf(next,ui.WorkbenchRowKind.Group),"Enter did not enter the selected group: "+focusedGroups.join(","));
   click("w:eon");
   require(opened.join(",")=="eon","a click on another workspace's row did not open it: "+opened.join(","));
-  require(!panel.tree.isExpanded("w:eon"),"a click on a workspace row expanded it");
+  require(!panel.treeController.isExpanded("w:eon"),"a click on a workspace row expanded it");
   var eonY=centreOf("w:eon");
   context.pointerDown(120,eonY,0);context.pointerUp(120,eonY,0);context.pointerDown(120,eonY,0);context.pointerUp(120,eonY,0);submit();
   require(opened.length>1 && opened.filter(function(id) return id!="eon").length==0,"a double click on another workspace's row did not open it: "+opened.join(","));
@@ -292,14 +292,14 @@ class ReorderTest {
   panel.focusRoot=function() {focusedRoots++;panel.syncActiveSession("t:resume|r1");};
   actions.onOpen=function(_) panel.syncActiveSession("t:resume|r1");
   click("w:resume");
-  require(panel.tree.selectedKey=="w:resume","clicking the workspace root lost selection to its front tab: "+panel.tree.selectedKey);
+  require(panel.treeController.selectedKey=="w:resume","clicking the workspace root lost selection to its front tab: "+panel.treeController.selectedKey);
   context.key(UiEventKind.KeyDown,UiKey.Down);submit();
-  require(panel.tree.selectedKey==next,"setup did not select "+next+": "+panel.tree.selectedKey);
+  require(panel.treeController.selectedKey==next,"setup did not select "+next+": "+panel.treeController.selectedKey);
   panel.revealNode("t:resume|t2");
   context.key(UiEventKind.KeyDown,UiKey.Enter);submit();
-  require(panel.tree.selectedKey==next,"Enter on a group lost selection to pending reveal or tab sync: "+panel.tree.selectedKey);
+  require(panel.treeController.selectedKey==next,"Enter on a group lost selection to pending reveal or tab sync: "+panel.treeController.selectedKey);
   click("w:eon");
-  require(panel.tree.selectedKey=="w:eon","clicking another workspace lost selection to its front tab: "+panel.tree.selectedKey);
+  require(panel.treeController.selectedKey=="w:eon","clicking another workspace lost selection to its front tab: "+panel.treeController.selectedKey);
   actions.onOpen=null;
 
   context.dispose();fonts.dispose();client.dispose();connection.close();server.close();

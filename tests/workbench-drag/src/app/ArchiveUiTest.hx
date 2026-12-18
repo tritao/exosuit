@@ -211,7 +211,7 @@ class ArchiveUiTest {
 			&& notices[2].indexOf("is archived") >= 0, "Clicking archived rows did not emit archive notices: " + notices);
 
 		// Header New Terminal / New Agent buttons must be disabled when an archived row is selected.
-		panel.tree.select("g:ws|g2", false);
+		panel.treeController.select("g:ws|g2", false);
 		var headerArchived = ctx.submit(panel.headerActions(220), new haxeon.ui.LayoutFrame(220, 32));
 		var newTermDisabled = false, newAgentDisabled = false;
 		headerArchived.walk(function(n) {

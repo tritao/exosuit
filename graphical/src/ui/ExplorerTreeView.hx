@@ -58,10 +58,11 @@ class ExplorerTreeView implements View {
 				return new haxeon.ui.widgets.layout.Row("explorer-rename-row", children, style);
 			};
 			var scroll = tree.controller;
+			var scrollKey = scroll == null ? "0:0:0:0"
+				: scroll.offsetX + ":" + scroll.offsetY + ":" + scroll.viewportWidth + ":" + scroll.viewportHeight;
 			return new RevisionScope("explorer-tree", function() return new ExplorerTreeInput(tree, onTreeFocus, runCommand),
 				model.rootIdentity() + ":" + model.revision() + ":" + dark + ":" +
-					(rename == null ? "" : rename.path + ":" + rename.revision) + ":" +
-					scroll.offsetX + ":" + scroll.offsetY + ":" + scroll.viewportWidth + ":" + scroll.viewportHeight)
+					(rename == null ? "" : rename.path + ":" + rename.revision) + ":" + scrollKey)
 					.build(context);
 		});
 	}

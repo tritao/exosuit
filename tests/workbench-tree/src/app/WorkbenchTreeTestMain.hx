@@ -402,15 +402,22 @@ class WorkbenchTreeTestMain {
 	static function hiddenRowsDoNotThrow():Void {
 		var model = new WorkbenchTreeModel();
 		model.update(view(machineWorkspaces, "resume"), ["resume" => lists(catalog("C:/work/resume"), agents("C:/work/resume"))]);
+		var fonts = haxeon.ui.FontCollection.create();
+		fonts.add(testing.TestFonts.sans());
+		var context = new UiContext(null, fonts);
 		var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.grow();
-		var tree = new TreeView("workbench-tree", model, style);
-		tree.select("w:resume", false);
+		var controller = new haxeon.ui.widgets.collections.TreeView.TreeController();
+		var tree = new TreeView("workbench-tree", model, style, treeController: controller);
+		context.submit(tree, new haxeon.ui.LayoutFrame(320, 400));
+		controller.select("w:resume", false);
 		// The exo workspace is collapsed: its (would-be) rows are not in the tree.
-		require(!WorkbenchTreeSafe.select(tree, "g:exo|work"), "a row that is not shown was selected");
-		require(!WorkbenchTreeSafe.select(tree, "nothing", false), "an unknown row was selected");
-		require(tree.selectedKey == "w:resume", "a refused selection moved the selection to " + tree.selectedKey);
-		require(!WorkbenchTreeSafe.scrollTo(tree, "g:exo|work"), "scrolled to a row that is not shown");
-		require(WorkbenchTreeSafe.select(tree, "w:eon", false) && tree.selectedKey == "w:eon", "a shown row was not selected");
+		require(!WorkbenchTreeSafe.select(controller, "g:exo|work"), "a row that is not shown was selected");
+		require(!WorkbenchTreeSafe.select(controller, "nothing", false), "an unknown row was selected");
+		require(controller.selectedKey == "w:resume", "a refused selection moved the selection to " + controller.selectedKey);
+		require(!WorkbenchTreeSafe.scrollTo(controller, "g:exo|work"), "scrolled to a row that is not shown");
+		require(WorkbenchTreeSafe.select(controller, "w:eon", false) && controller.selectedKey == "w:eon", "a shown row was not selected");
+		context.dispose();
+		fonts.dispose();
 	}
 
 	/**
@@ -537,8 +544,10 @@ class WorkbenchTreeTestMain {
 		var context = new UiContext(null, fonts);
 		var frame = new haxeon.ui.LayoutFrame(320, 400);
 		var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.grow();
-		var tree = new TreeView("nested-tree", model, style);
-		tree.setExpanded("a:d|p1", true);
+		var controller = new haxeon.ui.widgets.collections.TreeView.TreeController();
+		var tree = new TreeView("nested-tree", model, style, treeController: controller);
+		context.submit(tree, frame);
+		controller.setExpanded("a:d|p1", true);
 		var treeRoot = context.submit(tree, frame);
 		var foundRollupLabel = false;
 		treeRoot.walk(function(node) {
@@ -634,8 +643,10 @@ class WorkbenchTreeTestMain {
 		var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.grow();
 		// The tree takes its callbacks at construction (haxeon cfb2b3eec); onActivate records the keyboard check below.
 		var activated:Array<String> = [];
+		var controller = new haxeon.ui.widgets.collections.TreeView.TreeController();
 		var tree = new TreeView("workbench-tree", model, style,
-			onActivate: function(key, _) { activated.push(key); return true; }, hasChildrenHint: model.expandable);
+			onActivate: function(key, _) { activated.push(key); return true; }, hasChildrenHint: model.expandable,
+			treeController: controller);
 		var root:RenderNode = null;
 		function submit():Void { for (_ in 0...2) root = context.submit(tree, new haxeon.ui.LayoutFrame(320, 600)); }
 		function visible():Array<String> {
@@ -655,18 +666,18 @@ class WorkbenchTreeTestMain {
 		submit();
 		require(visible().join(",") == "w:exo,w:resume,g:resume|work,g:resume|drafts,t:resume|t1,a:resume|a1,g:resume|apps,w:eon,n:new-workspace,n:folder-workspace",
 			"rendered order: " + visible());
-		require(tree.isExpanded("w:resume") && !tree.isExpanded("w:exo"), "the open workspace is not the expanded one");
+		require(controller.isExpanded("w:resume") && !controller.isExpanded("w:exo"), "the open workspace is not the expanded one");
 		var text = labels();
 		require(text.indexOf("Workspace resume-2026, open in this window · C:/work/resume") >= 0, "workspace label: " + text);
 		require(text.indexOf("Workspace eon-series · no folders attached") >= 0, "folderless workspace label: " + text);
 		require(text.indexOf("Group Work in workspace resume-2026 · C:/work/resume") >= 0, "group label names its workspace: " + text);
 		// The keyboard: with the open workspace's row selected and focused, Down selects its first group and Enter activates that row.
-		tree.select("w:resume", false);
-		tree.focusItem("w:resume");
+		controller.select("w:resume", false);
+		controller.focusItem("w:resume");
 		submit();
 		context.key(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, haxeon.ui.core.UiKey.Down);
 		submit();
-		require(tree.selectedKey == "g:resume|work", "Down from the workspace row selected " + tree.selectedKey);
+		require(controller.selectedKey == "g:resume|work", "Down from the workspace row selected " + controller.selectedKey);
 		context.key(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, haxeon.ui.core.UiKey.Enter);
 		submit();
 		require(activated.join(",") == "g:resume|work", "Enter activated " + activated);
@@ -674,34 +685,34 @@ class WorkbenchTreeTestMain {
 		// no null safety, and its calls into the strict tree check their arguments (ADR 0041): a click on a workbench row threw
 		// a Null access there while focusItem took a non-null key.
 		context.clearFocus();
-		tree.focusItem("w:resume");
-		tree.focusItem(null);
+		controller.focusItem("w:resume");
+		controller.focusItem(null);
 		submit();
 		require(context.keyboardFocusTarget() == null, "focusItem(null) did not cancel pending focus");
-		tree.select("w:resume", false);
+		controller.select("w:resume", false);
 		submit();
 		// Expanding a closed workspace only expands it: until its rows are in, it says it is loading.
-		tree.setExpanded("w:exo", true);
+		controller.setExpanded("w:exo", true);
 		submit();
-		require(tree.isExpanded("w:exo") && visible().slice(0, 2).join(",") == "w:exo,s:loading-rows|exo", "expanding a closed workspace: " + visible());
+		require(controller.isExpanded("w:exo") && visible().slice(0, 2).join(",") == "w:exo,s:loading-rows|exo", "expanding a closed workspace: " + visible());
 		text = labels();
 		require(text.indexOf("Loading…") >= 0, "the loading note: " + text);
 		// Once it is open with its lists read, its groups replace the note.
 		var exo = lists(catalog("C:/src/exosuit"));
 		model.update(view(machineWorkspaces, "exo"), ["exo" => exo, "resume" => resume]);
-		tree.setExpanded("w:resume", false);
+		controller.setExpanded("w:resume", false);
 		submit();
 		require(visible().join(",") == "w:exo,g:exo|work,g:exo|drafts,t:exo|t1,g:exo|apps,w:resume,w:eon,n:new-workspace,n:folder-workspace", "after switching: " + visible());
 		// Collapsing the open workspace is the window's own choice and survives a refresh.
-		tree.setExpanded("w:exo", false);
+		controller.setExpanded("w:exo", false);
 		model.update(view(machineWorkspaces, "exo"), ["exo" => exo, "resume" => resume]);
 		submit();
-		require(!tree.isExpanded("w:exo") && visible().join(",") == "w:exo,w:resume,w:eon,n:new-workspace,n:folder-workspace", "collapse did not stick");
+		require(!controller.isExpanded("w:exo") && visible().join(",") == "w:exo,w:resume,w:eon,n:new-workspace,n:folder-workspace", "collapse did not stick");
 		// Another window's focus marks its workspace and its group (M19 Phase 8); a window on a group marks the group and its workspace.
 		var withWindows = view(machineWorkspaces, "resume");
 		withWindows.windows = [{window: "w2", pid: 9, context: "m/eon/"}, {window: "w3", pid: 10, context: "m/resume/work"}];
 		model.update(withWindows, ["resume" => resume]);
-		tree.setExpanded("w:resume", true);
+		controller.setExpanded("w:resume", true);
 		submit();
 		text = labels();
 		require(text.indexOf("Workspace eon-series, open in another window · no folders attached") >= 0, "workspace in another window: " + text);
@@ -709,7 +720,7 @@ class WorkbenchTreeTestMain {
 		require(Lambda.exists(text, function(label) return StringTools.startsWith(label, "Group Work in workspace resume-2026") && StringTools.endsWith(label, ", open in another window")), "group in another window: " + text);
 		require(!Lambda.exists(text, function(label) return StringTools.startsWith(label, "Group Drafts") && label.indexOf("another window") >= 0), "an unfocused group is not marked: " + text);
 		model.update(view(machineWorkspaces, "resume"), ["resume" => resume]);
-		tree.setExpanded("w:resume", true);
+		controller.setExpanded("w:resume", true);
 		submit();
 		require(!Lambda.exists(labels(), function(label) return label.indexOf("another window") >= 0), "no other window, no marker: " + labels());
 		context.dispose();
@@ -826,7 +837,8 @@ class WorkbenchTreeTestMain {
 		};
 		model.update(view([workspaceEntry("act", "act", [rootPath])], "act"), ["act" => lists(termCat, agentCat)]);
 		var treeStyle = new LayoutStyle(); treeStyle.width = LayoutAxis.grow(); treeStyle.height = LayoutAxis.grow();
-		var tree = new TreeView("activity-tree", model, treeStyle, hasChildrenHint: model.expandable);
+		var activityController = new haxeon.ui.widgets.collections.TreeView.TreeController();
+		var tree = new TreeView("activity-tree", model, treeStyle, hasChildrenHint: model.expandable, treeController: activityController);
 		var renderedRoot:RenderNode = null;
 		for (_ in 0...2) renderedRoot = context.submit(tree, new haxeon.ui.LayoutFrame(320, 400));
 		var texts:Array<String> = [];
@@ -842,7 +854,7 @@ class WorkbenchTreeTestMain {
 		require(context.buildContext.animations.activeCount == 1 && context.animationWaitSeconds() > 0.0,
 			"expected 1 active animation for busy row, got " + context.buildContext.animations.activeCount);
 		// Collapse group -> busy row leaves tree -> 0 scheduled animations.
-		tree.setExpanded("g:act|work", false);
+		activityController.setExpanded("g:act|work", false);
 		for (_ in 0...2) context.submit(tree, new haxeon.ui.LayoutFrame(320, 400));
 		require(!context.needsAnimationFrame && context.animationWaitSeconds() < 0.0 && context.buildContext.animations.activeCount == 0,
 			"collapsing group with active row did not cancel animation");
@@ -912,9 +924,11 @@ class WorkbenchTreeTestMain {
 		var model = new WorkbenchTreeModel();
 		model.update(view([workspaceEntry("ws", "ws", [rootPath])], "ws"), ["ws" => lists(termCat, agentCat)], null, null, true);
 		var treeStyle = new LayoutStyle(); treeStyle.width = LayoutAxis.grow(); treeStyle.height = LayoutAxis.grow();
-		var tree = new TreeView("arch-lineage-tree", model, treeStyle, hasChildrenHint: model.expandable);
-		tree.setExpanded("g:ws|work", true);
-		tree.setExpanded("a:ws|p1", true);
+		var archController = new haxeon.ui.widgets.collections.TreeView.TreeController();
+		var tree = new TreeView("arch-lineage-tree", model, treeStyle, hasChildrenHint: model.expandable, treeController: archController);
+		context.submit(tree, new haxeon.ui.LayoutFrame(320, 400));
+		archController.setExpanded("g:ws|work", true);
+		archController.setExpanded("a:ws|p1", true);
 		for (_ in 0...2) context.submit(tree, new haxeon.ui.LayoutFrame(320, 400));
 		require(!context.needsAnimationFrame && context.animationWaitSeconds() < 0.0 && context.buildContext.animations.activeCount == 0,
 			"archived rows must not schedule activity animations");

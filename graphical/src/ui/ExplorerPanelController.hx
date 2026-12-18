@@ -20,6 +20,7 @@ import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.collections.TreeView;
+import haxeon.ui.widgets.collections.TreeView.TreeController;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.text.Text;
@@ -46,7 +47,7 @@ class ExplorerPanelController {
 
 	/** Collapses all expanded folders in the active Explorer tree (keeping roots open). */
 	public function collapseAllExplorer():Void {
-		if (app.explorerTree != null) app.explorerTree.collapseAll(true);
+		if (app.explorerTreeController != null) WorkbenchTreeSafe.collapseAll(app.explorerTreeController, true);
 		app.requestFrame();
 	}
 
@@ -110,13 +111,13 @@ class ExplorerPanelController {
 	function remoteExplorerMenuItems():Array<MenuItem> {
 		return [
 			new MenuItem("files-refresh", "Refresh", function() { if (app.explorerModel != null) app.explorerModel.refreshAll(); }),
-			new MenuItem("files-collapse", "Collapse All", function() { if (app.explorerTree != null) app.explorerTree.collapseAll(true); })
+			new MenuItem("files-collapse", "Collapse All", function() { if (app.explorerTreeController != null) WorkbenchTreeSafe.collapseAll(app.explorerTreeController, true); })
 		];
 	}
 	function createExplorerEntry(folder:Bool):Void {
 		if (app.explorerRoot == null || (app.workspaceAttachment != null && !app.workspaceAttachment.hasLocalFileAccess())) return;
 		var base = app.explorerRoot;
-		var selected = app.explorerTree == null ? null : app.explorerTree.selectedKey;
+		var selected = app.explorerTreeController == null ? null : app.explorerTreeController.selectedKey;
 		var model:Null<DirectoryTreeModel> = Std.isOfType(app.explorerModel, DirectoryTreeModel) ? cast app.explorerModel : null;
 		if (selected != null && model != null && !model.isSyntheticRow(selected))
 			base = model.isDirectoryPath(selected) ? selected : haxe.io.Path.directory(selected);
@@ -129,12 +130,12 @@ class ExplorerPanelController {
 	}
 	function beginExplorerRename(path:String, rename:String->Bool):Bool {
 		if (!app.sidebar.visible || app.sidebar.activeId != "files") return false;
-		var tree = app.explorerTree;
+		var treeController = app.explorerTreeController;
 		var model:Null<DirectoryTreeModel> = Std.isOfType(app.explorerModel, DirectoryTreeModel) ? cast app.explorerModel : null;
-		if (tree == null || model == null || tree.selectedKey != path || model.isSyntheticRow(path)) return false;
+		if (treeController == null || model == null || treeController.selectedKey != path || model.isSyntheticRow(path)) return false;
 		if (app.application.savedWorkspaces.roots().indexOf(path) >= 0) { app.application.reportError("files", "Project roots cannot be renamed while open."); return true; }
 		app.host.closeCommandView();
-		tree.scrollIntoView(path);
+		WorkbenchTreeSafe.scrollIntoView(treeController, path);
 		app.host.focusExplorer();
 		app.explorerRename = new ExplorerRename(path, model.isDirectoryPath(path), rename, function(destination) {
 			if (app.explorerRename == null || app.explorerRename.path != path) return;
@@ -209,9 +210,9 @@ class ExplorerPanelController {
 		viewportStyle.height = LayoutAxis.grow();
 		viewportStyle.clipHorizontal = true;
 		// TreeView's settings are final: the callbacks are made first and given to its constructor by name.
-		var tree:TreeView = null;
+		var treeController = new TreeController();
 		var hasChildrenHint:Null<String->Bool> = null;
-		var onStateReady:Null<TreeView->Void> = null;
+		var onStateReady:Null<TreeController->Void> = null;
 		var onExpansionRequested:Null<(String, Bool, Bool) -> Bool> = null;
 		var onCollapseAll:Null<Void->Void> = null;
 		var onExpandedChanged:Null<String->Bool->Void> = null;
@@ -246,7 +247,7 @@ class ExplorerPanelController {
 			};
 			onItemRename = function(path) {
 				if (app.explorerRename != null || localModel.isSyntheticRow(path)) return;
-				tree.select(path);
+				treeController.select(path);
 				app.host.setSelectedExplorerPath(path);
 				app.application.files.openRenameFile();
 			};
@@ -292,7 +293,7 @@ class ExplorerPanelController {
 			], event, function() return app.explorerRoot == menuRoot && app.host.focusedFilePath() == path && FileSystem.exists(path));
 		};
 		var items = new ExplorerItemBuilder(app.explorerModel);
-		tree = new TreeView("exosuit-explorer-tree", app.explorerModel, viewportStyle, app.filesScroll, 640.0,
+		var tree = new TreeView("exosuit-explorer-tree", app.explorerModel, viewportStyle, app.filesScroll, 640.0,
 			null, [for (index in 0...app.explorerModel.rootCount()) app.explorerModel.rootKeyAt(index)], function(key) {
 				if (localModel == null || !localModel.isSyntheticRow(key)) app.host.setSelectedExplorerPath(key);
 			}, function(key) {
@@ -303,8 +304,9 @@ class ExplorerPanelController {
 			}, onExpandedChanged, null, onStateReady: onStateReady, onItemClicked: onItemClicked, hasChildrenHint: hasChildrenHint,
 			expandOnSingleClick: true, onItemContextMenu: onItemContextMenu, onItemRename: onItemRename, itemBuilder: items.build,
 			onExpansionRequested: onExpansionRequested, onCollapseAll: onCollapseAll, indentWidth: 10.0, verticalGuidesOnly: true,
-			guidesOnInteraction: true, compactLeafIndent: true);
+			guidesOnInteraction: true, compactLeafIndent: true, treeController: treeController);
 		app.explorerTree = tree;
+		app.explorerTreeController = treeController;
 		app.explorerItems = items;
 		return new ExplorerTreeView(tree, items, app.explorerModel, app.darkPalette, app.hostContext == null ? null : app.hostContext.events, app.explorerRename,
 			app.host.focusExplorer, function(command) app.application.commands.perform(command, app.application.context));

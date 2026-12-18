@@ -55,6 +55,7 @@ import haxeon.ui.widgets.controls.Tabs.TabItem;
 import haxeon.ui.widgets.controls.Tabs;
 import haxeon.ui.widgets.controls.Tabs.TabsSelectionMode;
 import haxeon.ui.widgets.collections.TreeView;
+import haxeon.ui.widgets.collections.TreeView.TreeController;
 // TreeView.hx also declares an internal PointerClickSequence; the editor tabs use Exosuit's.
 import ui.PointerClickSequence;
 import ui.EditorTabDrag;
@@ -230,6 +231,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	var filesUseWorkspaceRoots:Bool = false;
 	var explorerModel:Null<ExplorerTreeModel>;
 	var explorerTree:Null<TreeView>;
+	var explorerTreeController:Null<TreeController>;
 	/** The row builder explorerTree was made with; see ExplorerItemBuilder. */
 	var explorerItems:Null<ExplorerItemBuilder>;
 	var explorerRename:Null<ExplorerRename>;
@@ -436,10 +438,10 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			});
 		}
 		application.files.afterFileOperation = function(path) {
-			if (sidebar.visible && sidebar.activeId == "files" && explorerTree != null) {
+			if (sidebar.visible && sidebar.activeId == "files" && explorerTreeController != null) {
 				explorerReturnPath = path;
-				explorerTree.select(path);
-				explorerTree.scrollIntoView(path);
+				WorkbenchTreeSafe.select(explorerTreeController, path);
+				WorkbenchTreeSafe.scrollIntoView(explorerTreeController, path);
 				host.focusExplorer();
 				requestFrame();
 			}
@@ -2169,7 +2171,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 						requestFrame();
 					}
 					var ready = localModel.readyExpansions(now);
-					if (explorerTree != null) for (path in ready) explorerTree.setExpanded(path, true);
+					if (explorerTreeController != null) for (path in ready) WorkbenchTreeSafe.setExpanded(explorerTreeController, path, true);
 					if (ready.length > 0 || previousRevision != model.revision()) requestFrame();
 				}
 				if ((Std.isOfType(model, WorkspaceFileTreeModel) || (sidebar.visible && sidebar.activeId == "files")) &&
@@ -4066,6 +4068,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		if (explorerModel != null) explorerModel.dispose();
 		explorerModel = null;
 		explorerTree = null;
+		explorerTreeController = null;
 		explorerItems = null;
 	}
 

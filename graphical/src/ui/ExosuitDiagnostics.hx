@@ -94,9 +94,9 @@ class ExosuitDiagnostics {
 			canCreateTerminal: client.canCreateGroupedTerminals() && !client.terminalCatalogBusy(), canCreateAgent: app.agentTabs.canCreateAgentSession(),
 			canEditGroups: client.canEditGroups(), canArchive: client.canArchive(), showArchived: panel.showArchived,
 			openRow: panel.model.openRow, openRowsLive: rows != null && rows.live,
-			selected: panel.tree.selectedKey, waitingToOpen: app.workbenchActions.isWaiting(),
+			selected: panel.treeController.selectedKey, waitingToOpen: app.workbenchActions.isWaiting(),
 			openRowChildren: panel.model.openRow == null ? [] : [for (index in 0...panel.model.childCount(panel.model.openRow)) panel.model.childKeyAt(panel.model.openRow, index)],
-			openRowExpanded: panel.model.openRow != null && panel.tree.isExpanded(panel.model.openRow), servedWorkspace: served,
+			openRowExpanded: panel.model.openRow != null && WorkbenchTreeSafe.isExpanded(panel.treeController, panel.model.openRow), servedWorkspace: served,
 			catalogError: client.terminalCatalogError(), agentError: client.agentService().agentError()};
 	}
 	function findStyleNode(node:Null<RenderNode>, key:String):Null<RenderNode> {

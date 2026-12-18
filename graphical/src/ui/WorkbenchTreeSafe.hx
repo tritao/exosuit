@@ -1,15 +1,13 @@
 package ui;
 
-import haxeon.ui.widgets.collections.TreeView;
+import haxeon.ui.widgets.collections.TreeView.TreeController;
 
 /**
-	The Workbench's selection and scrolling that wait for a row instead of throwing. TreeView throws "selection key is
-	not visible" for a row it does not (yet) show, as happens after a live reload rebuilt the tree: raised from a layout
-	or event callback, that ended the window. A false answer means the row is not there; the caller keeps its wish and
-	tries again at the next frame.
+	Safe `TreeController` wrappers for callers that may run before a `TreeView` has mounted its first frame, while its
+	sidebar is hidden, or while a row is not yet visible.
 **/
 class WorkbenchTreeSafe {
-	public static function select(tree:TreeView, key:Null<String>, notify:Bool = true):Bool {
+	public static function select(tree:TreeController, key:Null<String>, notify:Bool = true):Bool {
 		try {
 			tree.select(key, notify);
 			return true;
@@ -18,12 +16,53 @@ class WorkbenchTreeSafe {
 		}
 	}
 
-	public static function scrollTo(tree:TreeView, key:String):Bool {
+	public static function scrollTo(tree:TreeController, key:String):Bool {
 		try {
 			tree.scrollTo(key);
 			return true;
 		} catch (_:Dynamic) {
 			return false;
+		}
+	}
+
+	public static function scrollIntoView(tree:TreeController, key:String):Bool {
+		try {
+			tree.scrollIntoView(key);
+			return true;
+		} catch (_:Dynamic) {
+			return false;
+		}
+	}
+
+	public static function isExpanded(tree:TreeController, key:String):Bool {
+		try {
+			return tree.isExpanded(key);
+		} catch (_:Dynamic) {
+			return false;
+		}
+	}
+
+	public static function setExpanded(tree:TreeController, key:String, expanded:Bool):Bool {
+		try {
+			return tree.setExpanded(key, expanded);
+		} catch (_:Dynamic) {
+			return false;
+		}
+	}
+
+	public static function collapseAll(tree:TreeController, keepRootsExpanded:Bool = false):Bool {
+		try {
+			return tree.collapseAll(keepRootsExpanded);
+		} catch (_:Dynamic) {
+			return false;
+		}
+	}
+
+	public static function selectedKeys(tree:TreeController):Array<String> {
+		try {
+			return tree.selectedKeys();
+		} catch (_:Dynamic) {
+			return [];
 		}
 	}
 }

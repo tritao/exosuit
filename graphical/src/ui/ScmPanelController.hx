@@ -746,7 +746,7 @@ class ScmPanelController {
 				var panel = app.workbenchPanel;
 				if (agentTab != null && panel != null && panel.model.openWorkspace != null) {
 					var sessionKey = WorkbenchRowKey.agent(panel.model.openWorkspace, agentTab.resource);
-					if (WorkbenchTreeSafe.select(panel.tree, sessionKey)) {
+					if (WorkbenchTreeSafe.select(panel.treeController, sessionKey)) {
 						invalidateScopeCaches();
 						source = sourceControlSource();
 						scope = app.contextScope();

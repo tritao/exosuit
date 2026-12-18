@@ -16,6 +16,7 @@ import haxeon.ui.core.UiEvent.UiEventPhase;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.widgets.KeyedView;
 import haxeon.ui.widgets.collections.TreeView;
+import haxeon.ui.widgets.collections.TreeView.TreeController;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.layout.Column;
@@ -67,6 +68,7 @@ class WorkbenchPanel implements View {
 	final canCreateAgent:Void->Bool;
 	final tooltipDelay:Void->Float;
 	public final model = new WorkbenchTreeModel();
+	public final treeController = new TreeController();
 	public final tree:TreeView;
 	public var onError:Null<String->Void>;
 	/** Informational notice (e.g. clicking an archived row); falls back to `onError` when unset. */
@@ -168,7 +170,7 @@ class WorkbenchPanel implements View {
 				// The user chose another row (a key, a click): the entered row's wish to be selected and focused is over, or the
 				// tree's next build would take the keyboard back to it (TreeView.focusItem holds for 2 s). The re-keyed tree's
 				// restore of a context's old selection does not notify, so it still yields to the entered row.
-				if (key != pendingEnterKey) { pendingEnterKey = null; tree.focusItem(null); }
+				if (key != pendingEnterKey) { pendingEnterKey = null; treeController.focusItem(null); }
 				requestFrame();
 			},
 			onExpandedChanged: function(key, expanded) {
@@ -207,7 +209,7 @@ class WorkbenchPanel implements View {
 				event.preventDefault(); event.stopPropagation();
 				rowMenu(key, event);
 			},
-			canDragItem: canDragNode, canDropItem: canDropNode, onItemDrop: dropNode, multiSelect: true);
+			canDragItem: canDragNode, canDropItem: canDropNode, onItemDrop: dropNode, multiSelect: true, treeController: treeController);
 	}
 
 	/**
@@ -307,7 +309,7 @@ class WorkbenchPanel implements View {
 		if (row == null) return false;
 		var shownRows = model.rows(row.workspace);
 		if (shownRows != null && shownRows.isArchived(key)) {
-			WorkbenchTreeSafe.select(tree, key);
+			WorkbenchTreeSafe.select(treeController, key);
 			reportNotice(archivedRowName(key, row, shownRows) + " is archived — unarchive it to run");
 			requestFrame();
 			return true;
@@ -344,7 +346,7 @@ class WorkbenchPanel implements View {
 
 	/** Entering a context rebuilds the window's views, which drops focus; keep the keyboard and selection on `key`. */
 	function enterRow(key:String):Void {
-		tree.focusItem(key);
+		treeController.focusItem(key);
 		selectAfterEnter(key);
 	}
 
@@ -364,9 +366,9 @@ class WorkbenchPanel implements View {
 		var key = pendingEnterKey;
 		if (key == null) return;
 		if (Sys.time() > pendingEnterUntil) { pendingEnterKey = null; return; }
-		if (tree.selectedKey == key) { requestFrame(); return; }
+		if (treeController.selectedKey == key) { requestFrame(); return; }
 		pendingEnterKey = null;
-		WorkbenchTreeSafe.select(tree, key, false);
+		WorkbenchTreeSafe.select(treeController, key, false);
 		requestFrame();
 	}
 
@@ -486,7 +488,7 @@ class WorkbenchPanel implements View {
 	/** Expands the row of workspace `id`, so what is made in it is in view. */
 	function reveal(id:String):Void {
 		var row = workspaceRow(id);
-		if (row != null) tree.setExpanded(row, true);
+		if (row != null) WorkbenchTreeSafe.setExpanded(treeController, row, true);
 	}
 
 	/**
@@ -645,11 +647,11 @@ class WorkbenchPanel implements View {
 	}
 
 	function dropNode(source:String, target:String):Void {
-		var keys = tree.isSelected(source) ? outermost(tree.selectedKeys()).filter(function(key) return key != target) : [source];
+		var keys = treeController.isSelected(source) ? outermost(WorkbenchTreeSafe.selectedKeys(treeController)).filter(function(key) return key != target) : [source];
 		var movable = keys.filter(function(key) return canDropNode(key, target));
 		reportSkipped(keys.length - movable.length);
 		if (movable.length > 0) startBatch(movable, BatchOp.Move(target));
-		tree.setExpanded(target, true);
+		WorkbenchTreeSafe.setExpanded(treeController, target, true);
 		requestFrame();
 	}
 
@@ -672,7 +674,7 @@ class WorkbenchPanel implements View {
 
 	/** The rows a drag started on `source` carries: the selection when it is selected, else the row alone. */
 	function dragKeys(source:String):Array<String>
-		return tree.isSelected(source) ? outermost(tree.selectedKeys()) : [source];
+		return treeController.isSelected(source) ? outermost(WorkbenchTreeSafe.selectedKeys(treeController)) : [source];
 
 	/** Where a drop at height `y` would put the dragged rows between siblings, or null for a position that places nothing. */
 	function placementAt(source:String, y:Float):Null<Placement> {
@@ -684,7 +686,7 @@ class WorkbenchPanel implements View {
 		var zone = WorkbenchDropRules.zone(y - hit.centre, WorkbenchSessionLabel.ROW_HEIGHT, row.kind == WorkbenchRowKind.Group);
 		if (zone == WorkbenchDropZone.Into) return null;
 		var anchor = hit.key, after = zone == WorkbenchDropZone.After;
-		if (after && row.kind == WorkbenchRowKind.Group && tree.isExpanded(hit.key)) {
+		if (after && row.kind == WorkbenchRowKind.Group && WorkbenchTreeSafe.isExpanded(treeController, hit.key)) {
 			// The lower edge of an open group is the upper edge of its first active row.
 			var inside = rows.siblings(row.id);
 			for (child in inside) if (!rows.isArchived(child)) { anchor = child; after = false; break; }
@@ -712,8 +714,8 @@ class WorkbenchPanel implements View {
 
 	/** Alt+Up and Alt+Down move the selected row one place among its siblings. */
 	function nudge(delta:Int):Bool {
-		var key = tree.selectedKey, row = WorkbenchRowKey.parse(key);
-		if (key == null || row == null || tree.selectedKeys().length != 1 || !canDragRow(key)) return false;
+		var key = treeController.selectedKey, row = WorkbenchRowKey.parse(key);
+		if (key == null || row == null || WorkbenchTreeSafe.selectedKeys(treeController).length != 1 || !canDragRow(key)) return false;
 		var known = clientOf(row.workspace), rows = liveRows(row.workspace), catalog = known == null ? null : known.terminalCatalog();
 		if (known == null || rows == null || catalog == null || !known.canReorder() || !batchIdle()) return false;
 		var group = rows.groupOfRow(key);
@@ -1031,7 +1033,7 @@ class WorkbenchPanel implements View {
 
 	/** The selected row's group, when it belongs to the workspace the window shows. */
 	public function selectedGroupId():Null<String> {
-		var key = tree.selectedKey, group = groupFor(key);
+		var key = treeController.selectedKey, group = groupFor(key);
 		return group == null || model.workspaceOfRow(key) != model.openWorkspace ? null : group.id;
 	}
 
@@ -1056,8 +1058,8 @@ class WorkbenchPanel implements View {
 
 	/** The menu of a row of workspace `id` (or of the panel's background, with no `key`), whose link has read its lists. */
 	function menu(id:Null<String>, group:Null<WorkspaceGroup>, event:UiEvent, ?key:String, ?overflow:Array<MenuItem>):Void {
-		if (key != null && tree.isSelected(key)) {
-			var selection = tree.selectedKeys();
+		if (key != null && treeController.isSelected(key)) {
+			var selection = WorkbenchTreeSafe.selectedKeys(treeController);
 			if (selection.length > 1) { selectionMenu(selection, event); return; }
 		}
 		var known = clientOf(id);
@@ -1190,12 +1192,12 @@ class WorkbenchPanel implements View {
 		var known = clientOf(row.workspace), rows = liveRows(row.workspace);
 		var agent = rows == null ? null : rows.agents.get(row.id);
 		if (known == null || agent == null || !agentCanBeRemoved(agent) || !known.agentService().canControlAgents() || known.agentService().agentBusy()) return;
-		if (select) WorkbenchTreeSafe.select(tree, key);
+		if (select) WorkbenchTreeSafe.select(treeController, key);
 		var group = agent.group, workspace = row.workspace;
 		known.agentService().deleteAgent(row.id, function() {
 			closeAgentTab(row.id, agent.workspaceRoot);
 			var after = model.rows(workspace);
-			if (select && after != null && after.groups.exists(group)) WorkbenchTreeSafe.select(tree, WorkbenchRowKey.group(workspace, group));
+			if (select && after != null && after.groups.exists(group)) WorkbenchTreeSafe.select(treeController, WorkbenchRowKey.group(workspace, group));
 			requestFrame();
 		});
 		requestFrame();
@@ -1223,7 +1225,7 @@ class WorkbenchPanel implements View {
 
 	/** Keeps the tree's selection on the active session's or terminal's row, `key`, once it is there. */
 	public function syncActiveSession(key:Null<String>):Void {
-		if (key == null || tree.selectedKey == key) {
+		if (key == null || treeController.selectedKey == key) {
 			pendingSessionSelection = null;
 			return;
 		}
@@ -1234,7 +1236,7 @@ class WorkbenchPanel implements View {
 
 	/** The window now shows another workspace: a drag and a delayed tab-to-row selection are over. */
 	public function focusChanged():Void {
-		tree.cancelDrag();
+		treeController.cancelDrag();
 		pendingSessionSelection = null;
 		var scrolled = WorkbenchRowKey.parse(scrollTarget);
 		if (scrolled != null && scrolled.kind != WorkbenchRowKind.Group) scrollTarget = null;
@@ -1244,9 +1246,9 @@ class WorkbenchPanel implements View {
 		var key = pendingSessionSelection, row = WorkbenchRowKey.parse(key), rows = model.rowsOf(key);
 		if (key == null || row == null || rows == null || rows.groupOfRow(key) == null) return;
 		if (!expandAncestorsForRow(row.workspace, key)) return;
-		if (tree.selectedKey != key) {
+		if (treeController.selectedKey != key) {
 			// A key the tree does not show yet stays wanted: the next frame tries again.
-			if (!WorkbenchTreeSafe.select(tree, key)) { requestFrame(); return; }
+			if (!WorkbenchTreeSafe.select(treeController, key)) { requestFrame(); return; }
 			scrollTarget = key;
 			scrollPasses = 2;
 		}
@@ -1256,7 +1258,7 @@ class WorkbenchPanel implements View {
 	/** Expands workspace `id`'s row and every ancestor row (`a:`/`t:` lineage chain and `g:` group chain) above `key`. */
 	function expandAncestorsForRow(id:String, key:String):Bool {
 		var nesting = workspaceRow(id), rows = model.rows(id);
-		if (nesting != null) tree.setExpanded(nesting, true);
+		if (nesting != null) WorkbenchTreeSafe.setExpanded(treeController, nesting, true);
 		if (rows == null) return false;
 		var ancestors:Array<String> = [];
 		var visited:Map<String, Bool> = [];
@@ -1266,14 +1268,14 @@ class WorkbenchPanel implements View {
 			ancestors.unshift(parentKey);
 			parentKey = rows.parentOfRow(parentKey);
 		}
-		for (ancestor in ancestors) tree.setExpanded(ancestor, true);
+		for (ancestor in ancestors) WorkbenchTreeSafe.setExpanded(treeController, ancestor, true);
 		return true;
 	}
 
 	/** Expands workspace `id`'s row, then `groupId` and every group above it so a row inside shows; false when the chain is broken. */
 	function expandAncestors(id:String, groupId:Null<String>):Bool {
 		var nesting = workspaceRow(id), rows = model.rows(id);
-		if (nesting != null) tree.setExpanded(nesting, true);
+		if (nesting != null) WorkbenchTreeSafe.setExpanded(treeController, nesting, true);
 		if (rows == null) return false;
 		var ancestors:Array<String> = [];
 		var visited:Map<String, Bool> = [];
@@ -1285,7 +1287,7 @@ class WorkbenchPanel implements View {
 			if (ancestor == null) return false;
 			parent = ancestor.parent;
 		}
-		for (ancestor in ancestors) tree.setExpanded(ancestor, true);
+		for (ancestor in ancestors) WorkbenchTreeSafe.setExpanded(treeController, ancestor, true);
 		return true;
 	}
 
@@ -1295,7 +1297,7 @@ class WorkbenchPanel implements View {
 		if (Sys.time() > pendingRevealUntil) { pendingReveal = null; return; }
 		if (rows == null || rows.groupOfRow(key) == null) return;
 		if (!expandAncestorsForRow(row.workspace, key)) return;
-		if (!WorkbenchTreeSafe.select(tree, key)) { requestFrame(); return; }
+		if (!WorkbenchTreeSafe.select(treeController, key)) { requestFrame(); return; }
 		scrollTarget = key;
 		scrollPasses = 2;
 		pendingReveal = null;
@@ -1437,7 +1439,7 @@ class WorkbenchPanel implements View {
 		if (state != null)
 			for (entry in state.workspaces) {
 				var key = WorkbenchRowKey.machineWorkspace(entry.id);
-				if (!expandedWorkspaces.exists(key) && tree.isExpanded(key)) { expandedWorkspaces.set(key, true); expandRevision++; }
+				if (!expandedWorkspaces.exists(key) && WorkbenchTreeSafe.isExpanded(treeController, key)) { expandedWorkspaces.set(key, true); expandRevision++; }
 			}
 		model.openFailure = connectionFailure == null ? null : connectionFailure();
 		var sources = view.rows == null ? new Map<String, WorkbenchRowSource>() : view.rows;
@@ -1470,7 +1472,7 @@ class WorkbenchPanel implements View {
 		var open = model.openRow;
 		if (open == observedOpenRow) return;
 		observedOpenRow = open;
-		var selected = tree.selectedKey;
+		var selected = treeController.selectedKey;
 		if (open != null && (selected == WorkbenchRowKey.NEW_WORKSPACE || selected == WorkbenchRowKey.FOLDER_WORKSPACE)) selectAfterEnter(open);
 	}
 
@@ -1478,7 +1480,7 @@ class WorkbenchPanel implements View {
 
 	/** The header's buttons act in the selected row's workspace, else in the one the window shows. */
 	public function buildHeaderActions(context:BuildContext, availableWidth:Float):ViewRoot {
-		var selectedKey = tree.selectedKey, workspace = model.workspaceOfRow(selectedKey);
+		var selectedKey = treeController.selectedKey, workspace = model.workspaceOfRow(selectedKey);
 		if (workspace == null) workspace = model.openWorkspace;
 		var id = workspace, here = workspace == model.openWorkspace, known = clientOf(workspace);
 		var selected = groupFor(selectedKey), into = createTarget(selectedKey);
@@ -1492,7 +1494,7 @@ class WorkbenchPanel implements View {
 			!targetArchived && (here ? canCreateAgent() : id != null));
 		var selectedAgentId = WorkbenchRowKey.idOf(selectedKey, WorkbenchRowKind.Agent), rows = liveRows(workspace);
 		var selectedAgent = selectedAgentId == null || rows == null ? null : rows.agents.get(selectedAgentId);
-		var selection = tree.selectedKeys();
+		var selection = WorkbenchTreeSafe.selectedKeys(treeController);
 		var multiple = selection.length > 1;
 		var removable = multiple ? removableKeys(selection) : [];
 		var removeSelected = function() {
@@ -1563,7 +1565,7 @@ class WorkbenchPanel implements View {
 			var target = scrollTarget;
 			if (target != null && scrollPasses > 0) {
 				// A second layout uses the expanded tree's updated scroll extent.
-				if (!WorkbenchTreeSafe.scrollTo(tree, target)) scrollTarget = null;
+				if (!WorkbenchTreeSafe.scrollTo(treeController, target)) scrollTarget = null;
 				scrollPasses--;
 				if (scrollPasses == 0) scrollTarget = null;
 				requestFrame();
@@ -1609,7 +1611,7 @@ class WorkbenchPanel implements View {
 		panel.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, function(event) {
 			if (event.key == haxeon.ui.core.UiKey.Escape && dragSource != null) {
 				// The tree's own drag ends too, so a release after Escape cannot still move a row into a group.
-				endDrag(); tree.cancelDrag(); event.cancelPointerCapture();
+				endDrag(); treeController.cancelDrag(); event.cancelPointerCapture();
 			}
 			else if ((event.key == haxeon.ui.core.UiKey.Up || event.key == haxeon.ui.core.UiKey.Down) && event.modifiers.contains(haxeon.ui.core.UiEvent.UiModifier.Alt)
 				&& draft == null && agentDraft == null && nudge(event.key == haxeon.ui.core.UiKey.Up ? -1 : 1)) {
@@ -1618,7 +1620,7 @@ class WorkbenchPanel implements View {
 		}, UiEventPhase.Capture);
 		panel.on(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, function(event) {
 			if (event.key == haxeon.ui.core.UiKey.F2 && draft == null && agentDraft == null) {
-				var key = tree.selectedKey, row = WorkbenchRowKey.parse(key);
+				var key = treeController.selectedKey, row = WorkbenchRowKey.parse(key);
 				var workspaceId = WorkbenchRowKey.workspaceId(key), act = actions;
 				var renamed = workspaceId == null ? null : model.workspaces.get(workspaceId);
 				var known = row == null || liveRows(row.workspace) == null ? null : clientOf(row.workspace);

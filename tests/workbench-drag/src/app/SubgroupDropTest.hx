@@ -72,7 +72,7 @@ class SubgroupDropTest {
    context.pointerDown(120,source.y+source.height/2,0);context.pointerMove(120,target.y+target.height/2);submit();
    context.pointerUp(120,target.y+target.height/2,0);pump();submit();
   }
-  submit();panel.tree.setExpanded("g:resume|sub",true);submit();
+  submit();panel.treeController.setExpanded("g:resume|sub",true);submit();
   require(panel.model.rootKeyAt(0)=="w:resume","the workspaces are not the tree's roots");
   function rows():ui.WorkbenchRows {var shown=panel.model.rows("resume");if(shown==null) throw "no rows";return shown;}
   require(panel.model.openRow=="w:resume" && rows().live,"groups did not sit under the open workspace");
@@ -88,7 +88,7 @@ class SubgroupDropTest {
   now+=2000;client.refreshTerminals(true);pump();submit();
   var moved=rows().terminals.get("term");
   require(moved!=null && moved.group=="work" && !client.terminalCatalogBusy(),"moved terminal did not reach its new group");
-  panel.tree.select("a:resume|agent");submit();
+  panel.treeController.select("a:resume|agent");submit();
   context.key(UiEventKind.KeyDown,haxeon.ui.core.UiKey.F2);submit();
   var renaming=false;
   root.walk(function(node) {var sem=node.semantics;if(sem!=null && sem.label=="Workbench label") renaming=true;});
@@ -122,7 +122,7 @@ class SubgroupDropTest {
    var box=found.globalBounds();
    context.pointerDown(box.x+box.width/2,box.y+box.height/2,0);context.pointerUp(box.x+box.width/2,box.y+box.height/2,0);submit();
   }
-  for(key in ["a:resume|agent","t:resume|term","g:resume|work","w:resume"]) {panel.tree.select(key);press("workbench-new-terminal");press("workbench-new-agent");}
+  for(key in ["a:resume|agent","t:resume|term","g:resume|work","w:resume"]) {panel.treeController.select(key);press("workbench-new-terminal");press("workbench-new-agent");}
   require(created.join(",")==",,sub,sub,work,work,,","new items did not follow the selection to its group or the root: "+created.join(","));
   context.dispose();fonts.dispose();client.dispose();connection.close();server.close();
   trace("PASS: sub-group terminal and session drops onto a top-level group; the workspace row as root; own group, other rows and a busy catalog refused; a press ends an open rename unsaved; new items go to the selected group or the root");

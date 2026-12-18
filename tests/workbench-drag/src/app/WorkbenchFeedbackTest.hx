@@ -119,7 +119,7 @@ class WorkbenchFeedbackTest {
   var group=row("g:|work");context.pointerDown(120,group.y+15,0);context.pointerUp(120,group.y+15,0);submit();
   var editorAfterBlur=false;
   root.walk(function(node) {if(node.semantics!=null && node.semantics.label=="Workbench label") editorAfterBlur=true;});
-  require(!editorAfterBlur && requests==2 && agent.name=="Design session","leaving rename editor saved or stranded the draft: editor="+editorAfterBlur+", requests="+requests+", name="+agent.name+", selected="+panel.tree.selectedKey);
+  require(!editorAfterBlur && requests==2 && agent.name=="Design session","leaving rename editor saved or stranded the draft: editor="+editorAfterBlur+", requests="+requests+", name="+agent.name+", selected="+panel.treeController.selectedKey);
   var unusedPanel:ui.CodexSessionPanel=null;
   var pane=new ui.UiEditorPane("first"),second=new ui.UiEditorPane("second");
   var firstTab=new ui.UiAgentTab("view1","agent","/workspace","Old",unusedPanel);
@@ -130,7 +130,7 @@ class WorkbenchFeedbackTest {
   require(current!=null && ui.UiEditorTabs.syncAgentNames([pane,second],current),"tab titles did not synchronize");
   require(firstTab.title=="Design session" && secondTab.title=="Design session" && foreignTab.title=="Foreign",
    "rename missed a view or changed another workspace's tab");
-  panel.tree.select("a:|agent");
+  panel.treeController.select("a:|agent");
   var sidebar=new haxeon.ui.sidebar.SidebarModel();
   sidebar.register("workbench",function() return panel,new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions("Workbench"));
   for (width in [160.0,190.0,220.0,320.0,180.0,300.0]) {
