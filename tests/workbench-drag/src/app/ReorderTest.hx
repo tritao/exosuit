@@ -2,9 +2,9 @@ package app;
 
 import testing.TestEndpoint;
 import haxe.Int64;
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcError;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
+import std.rpc.RpcError;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent.UiEventKind;
@@ -104,7 +104,7 @@ class ReorderTest {
   function dragTo(from:String,to:String,part:Float):Void drop(hold(from,to,part));
   function lines():Int {
    var count=0;
-   root.walk(function(node) {if(node.styleKey=="workbench-insertion-line") count++;});
+   root.walk(function(node) {if(node.styleId=="workbench-insertion-line") count++;});
    return count;
   }
   function rows():ui.WorkbenchRows {var shown=panel.model.rows("resume");if(shown==null) throw "no rows";return shown;}
@@ -141,8 +141,8 @@ class ReorderTest {
   context.pointerMove(5000,row("t:resume|t1").y);submit();context.pointerUp(5000,row("t:resume|t1").y,0);submit();settle();
   require(panel.model.insertion==null && lines()==0 && writes.length==0,"a release outside the panel left the insertion line or wrote: "+writes.join(" "));
   // Asking whether a row can be dragged, as every hover does, starts nothing.
-  var canDrag:String->Bool=cast panel.tree.canDragItem;
-  require(canDrag("a:resume|a2"),"a session cannot be dragged");
+  var canDrag=panel.tree.canDragItem;
+  require(canDrag!=null && canDrag.call("a:resume|a2"),"a session cannot be dragged");
   context.pointerMove(120,row("t:resume|t1").y+row("t:resume|t1").height*0.15);context.pointerMove(120,row("t:resume|t1").y+row("t:resume|t1").height*0.15+9);submit();
   require(panel.model.insertion==null && lines()==0,"a hover query made the next pointer move a drag");
 

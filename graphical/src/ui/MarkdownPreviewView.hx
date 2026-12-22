@@ -6,6 +6,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.LayoutStyle.LayoutAlignmentY;
 import haxeon.ui.LayoutStyle.LayoutDirection;
+import haxeon.ui.Length;
 import haxeon.ui.Rect;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.component.TrackedScope;
@@ -13,13 +14,15 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
 import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.core.RootModifier;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.icons.IconName;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.style.StyleType;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.layout.Column;
@@ -33,13 +36,15 @@ import syntax.SyntaxRegistry;
 import workspace.client.CodexMarkdown;
 
 /** VS Code-style rendered Markdown preview tab with live buffer updates, block virtualization, and Open Source toggle. */
-class MarkdownPreviewView implements Component {
+class MarkdownPreviewView implements Stateful<MarkdownPreviewState> {
+	public static final Kind = new StyleType("markdown-preview");
+
 	final tab:UiMarkdownPreviewTab;
 	final paneId:String;
 	final editorPalette:style.Theme;
 	final syntaxes:SyntaxRegistry;
 	final activate:Void->Void;
-	final resolved:Null<(Rect, WidgetId)->Void>;
+	final resolved:Null<(Rect, NodeId)->Void>;
 	final openSource:Void->Void;
 	final openLink:Null<String->Void>;
 	final resolveImage:Null<String->Null<String>>;
@@ -53,7 +58,7 @@ class MarkdownPreviewView implements Component {
 	final titleSnapshot:String;
 
 	public function new(tab:UiMarkdownPreviewTab, editorPalette:style.Theme, syntaxes:SyntaxRegistry,
-			activate:Void->Void, ?resolved:(Rect, WidgetId)->Void, ?openSource:Void->Void,
+			activate:Void->Void, ?resolved:(Rect, NodeId)->Void, ?openSource:Void->Void,
 			?openLink:String->Void, ?resolveImage:String->Null<String>, ?requestFrame:Void->Void, paneId:String = "") {
 		this.tab = tab;
 		this.paneId = paneId;
@@ -74,41 +79,22 @@ class MarkdownPreviewView implements Component {
 		this.titleSnapshot = tab.displayTitle();
 	}
 
-	public function scopeKey():String
-		return "markdown-preview:" + tab.id;
+	public function kind():StyleType return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is MarkdownPreviewView)) return false;
-		var other:MarkdownPreviewView = cast previous;
-		return tab == other.tab
-			&& paneId == other.paneId
-			&& syntaxes == other.syntaxes
-			&& paletteBg == other.paletteBg
-			&& paletteFg == other.paletteFg
-			&& paletteLightSyntax == other.paletteLightSyntax
-			&& paletteStyleRevision == other.paletteStyleRevision
-			&& dirtySnapshot == other.dirtySnapshot
-			&& pathSnapshot == other.pathSnapshot
-			&& titleSnapshot == other.titleSnapshot;
-	}
+	public function createState(context:BuildContext):MarkdownPreviewState
+		return new MarkdownPreviewState(this);
+
+	public function updateState(state:MarkdownPreviewState):Void
+		state.syncCallbacks(this);
 
 	static function packedColor(value:Int):Color
 		return Color.fromBytes((value >>> 24) & 255, (value >>> 16) & 255, (value >>> 8) & 255, value & 255);
 
-	public function body(context:BuildContext):ViewRoot {
-		var latest = context.latestOf(this);
-		var scrollCtrl = context.resourceState(context.id("scroll"),
-			function() return new ScrollController(), function(_) {}).value;
-		var markdownView = context.resourceState(context.id("renderer"),
-			function() return new CodexMarkdownView(tab.markdownText(), editorPalette, syntaxes,
-				function(dest) { var fn = latest().openLink; if (fn != null) fn(dest); },
-				function(target) { var fn = latest().resolveImage; return fn == null ? null : fn(target); },
-				function() latest().requestFrame(), null, null, false, true),
-			function(_) {}).value;
-		var faces = context.resourceState(context.id("markdown-emphasis-faces"),
-			MarkdownEmphasis.acquire, function(value) value.dispose()).value;
-		var virtualState = context.resourceState(context.id("virtual-state"),
-			function() return new MarkdownPreviewVirtualState(), function(_) {}).value;
+	public function body(context:BuildContext, state:MarkdownPreviewState):ViewRoot {
+		var scrollCtrl = state.scrollCtrl;
+		var markdownView = state.markdownView;
+		var faces = state.faces;
+		var virtualState = state.virtualState;
 
 		var tokens = context.theme.tokens;
 		var bg = packedColor(editorPalette.editorBackground);
@@ -129,14 +115,15 @@ class MarkdownPreviewView implements Component {
 		var btnStyle = new LayoutStyle();
 		btnStyle.height = LayoutAxis.fixed(24.0);
 		btnStyle.padding = new Insets(8.0, 0.0, 8.0, 0.0);
-		var openSourceBtn = new Button("Open Source", btnStyle, function() latest().openSource(),
-			"markdown-open-source:" + tab.id, true, ButtonVariant.Navigation, false, [ExosuitPalette.ViewportToolClass],
-			IconName.NewFile, null, null, null, null, null, 14.0, "Open Markdown source editor");
+		var openSourceBtn = new Button("Open Source", btnStyle, function() state.openSource(),
+			variant: ButtonVariant.Navigation, classes: [ExosuitPalette.ViewportToolClass],
+			leadingIcon: IconName.NewFile, iconSize: Length.px(14.0),
+			accessibilityLabel: "Open Markdown source editor", styleId: "markdown-open-source:" + tab.id);
 
-		var headerRow = new Row("markdown-preview-header:" + tab.id, [
-			new KeyedView("path", new MiddleEllipsisText("path-label", pathLabel + statusSuffix, false,
-				new TextStyleOverride(null, 12.0, null, TextWrap.None, null, null, null, tokens.textSecondary))),
-			new KeyedView("open-source", openSourceBtn)
+		var headerRow = new Row([
+			new Keyed("path", new MiddleEllipsisText(pathLabel + statusSuffix, false,
+				new TextStyleOverride(null, Length.px(12.0), null, null, null, TextWrap.None, null, null, null, tokens.textSecondary))),
+			new Keyed("open-source", openSourceBtn)
 		], headerStyle);
 
 		var dividerStyle = new LayoutStyle();
@@ -156,8 +143,8 @@ class MarkdownPreviewView implements Component {
 			pageStyle.childGap = MarkdownPreviewVirtualState.BLOCK_GAP;
 			if (StringTools.trim(text).length == 0) {
 				virtualState.clear();
-				return new Column("markdown-empty:" + tab.id, [
-					new KeyedView("empty", new Text("Empty Markdown document", null, tokens.textSecondary))
+				return new Column([
+					new Keyed("empty", new Text("Empty Markdown document", null, tokens.textSecondary))
 				], pageStyle);
 			}
 			var contentWidth = Math.max(240.0,
@@ -165,17 +152,17 @@ class MarkdownPreviewView implements Component {
 			virtualState.sync(text, contentWidth);
 			var vpHeight = scrollCtrl.viewportHeight > 0 ? scrollCtrl.viewportHeight : Math.max(600.0, context.viewportHeight);
 			var range = virtualState.visibleRange(scrollCtrl.offsetY, vpHeight);
-			var children:Array<KeyedView> = [];
+			var children:Array<Keyed> = [];
 			if (range.before > 0.0) {
 				var topStyle = new LayoutStyle();
 				topStyle.width = LayoutAxis.grow();
 				topStyle.height = LayoutAxis.fixed(range.before);
-				children.push(new KeyedView("v-before", new Column("markdown-v-before:" + tab.id, [], topStyle)));
+				children.push(new Keyed("v-before", new Column([], topStyle)));
 			}
 			for (idx in range.first...range.last) {
 				var block = virtualState.blocks[idx];
 				var blockKey = "block-" + idx;
-				children.push(new KeyedView(blockKey,
+				children.push(new Keyed(blockKey,
 					new MarkdownPreviewBlock(blockKey, idx, block, virtualState.blockSignatures[idx],
 						paletteBg, paletteFg, paletteLightSyntax, paletteStyleRevision, textPrimaryRgba,
 						markdownView, faces, virtualState)));
@@ -184,16 +171,16 @@ class MarkdownPreviewView implements Component {
 				var botStyle = new LayoutStyle();
 				botStyle.width = LayoutAxis.grow();
 				botStyle.height = LayoutAxis.fixed(range.after);
-				children.push(new KeyedView("v-after", new Column("markdown-v-after:" + tab.id, [], botStyle)));
+				children.push(new Keyed("v-after", new Column([], botStyle)));
 			}
-			return new Column("markdown-page:" + tab.id, children, pageStyle);
+			return new Column(children, pageStyle);
 		});
 
 		var scrollStyle = new LayoutStyle();
 		scrollStyle.width = LayoutAxis.grow();
 		scrollStyle.height = LayoutAxis.grow();
 		scrollStyle.background = bg;
-		var scrollView = new ScrollView("markdown-preview-scroll:" + tab.id, liveBody, scrollStyle,
+		var scrollView = new ScrollView(liveBody, scrollStyle,
 			ScrollAxis.Vertical, scrollCtrl, fillViewport: true);
 
 		var outer = new LayoutStyle();
@@ -204,22 +191,65 @@ class MarkdownPreviewView implements Component {
 
 		var rootNode = context.createNode(context.rootId("markdown-preview-root"), LayoutVisualKind.Box, outer);
 		rootNode.focusable = true;
-		rootNode.on(UiEventKind.PointerDown, function(_) latest().activate());
-		rootNode.add(new Column("markdown-preview-col:" + tab.id, [
-			new KeyedView("header", headerRow),
-			new KeyedView("divider", new Column("markdown-header-divider:" + tab.id, [], dividerStyle)),
-			new KeyedView("scroll", scrollView)
+		rootNode.on(UiEventKind.PointerDown, function(_) state.activate());
+		rootNode.add(new Column([
+			new Keyed("header", headerRow),
+			new Keyed("divider", new Column([], dividerStyle)),
+			new Keyed("scroll", scrollView)
 		], outer).build(context));
 		rootNode.onResolved(function(_) {
-			var onResolved = latest().resolved;
+			var onResolved = state.resolved;
 			if (onResolved != null) onResolved(rootNode.globalBounds(), rootNode.id);
 		});
 		return rootNode;
 	}
 }
 
+@:access(ui.MarkdownPreviewView)
+private class MarkdownPreviewState implements Disposable {
+	public final scrollCtrl:ScrollController = new ScrollController();
+	public final markdownView:CodexMarkdownView;
+	public final faces:MarkdownEmphasis;
+	public final virtualState:MarkdownPreviewVirtualState = new MarkdownPreviewVirtualState();
+	public var activate:Void->Void;
+	public var resolved:Null<(Rect, NodeId)->Void>;
+	public var openSource:Void->Void;
+	public var openLink:Null<String->Void>;
+	public var resolveImage:Null<String->Null<String>>;
+	public var requestFrame:Void->Void;
+
+	public function new(view:MarkdownPreviewView) {
+		activate = view.activate;
+		resolved = view.resolved;
+		openSource = view.openSource;
+		openLink = view.openLink;
+		resolveImage = view.resolveImage;
+		requestFrame = view.requestFrame;
+		faces = MarkdownEmphasis.acquire();
+		markdownView = new CodexMarkdownView(view.tab.markdownText(), view.editorPalette, view.syntaxes,
+			function(dest) { var fn = openLink; if (fn != null) fn(dest); },
+			function(target) { var fn = resolveImage; return fn == null ? null : fn(target); },
+			function() requestFrame(), null, null, false, true);
+	}
+
+	public function syncCallbacks(view:MarkdownPreviewView):Void {
+		activate = view.activate;
+		resolved = view.resolved;
+		openSource = view.openSource;
+		openLink = view.openLink;
+		resolveImage = view.resolveImage;
+		requestFrame = view.requestFrame;
+	}
+
+	public function dispose():Void {
+		faces.dispose();
+	}
+}
+
 /** Retains a single rendered Markdown block while its content and theme stay unchanged. */
-private class MarkdownPreviewBlock implements Component {
+private struct MarkdownPreviewBlock implements Component implements Equatable {
+	public static final Kind = new StyleType("markdown-preview-block");
+
 	final blockKey:String;
 	final index:Int;
 	final block:CodexMarkdownBlock;
@@ -250,12 +280,9 @@ private class MarkdownPreviewBlock implements Component {
 		this.virtualState = virtualState;
 	}
 
-	public function scopeKey():String
-		return "md-block:" + blockKey;
+	public function kind():StyleType return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is MarkdownPreviewBlock)) return false;
-		var other:MarkdownPreviewBlock = cast previous;
+	public function equals(other:MarkdownPreviewBlock):Bool {
 		return blockKey == other.blockKey
 			&& signature == other.signature
 			&& paletteBg == other.paletteBg

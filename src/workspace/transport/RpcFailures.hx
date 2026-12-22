@@ -1,6 +1,6 @@
 package workspace.transport;
 
-import haxeon.rpc.RpcError;
+import std.rpc.RpcError;
 
 /**
  * The text an RPC error carries. Haxeon's `RpcError` enum gives every case a `code()` and `mayHaveRun()` but no message;

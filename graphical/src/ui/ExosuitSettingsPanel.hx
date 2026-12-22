@@ -1,66 +1,77 @@
 package ui;
 
+import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.View;
+import haxeon.ui.core.ViewRoot;
 import haxeon.ui.properties.PropertyDescriptor;
 import haxeon.ui.properties.PropertyDescriptor.PropertyDescriptorOptions;
 import haxeon.ui.properties.PropertyValue.PropertyOption;
 import haxeon.ui.properties.PropertyValue.PropertyType;
 import haxeon.ui.properties.PropertyValue;
-import haxeon.ui.settings.SettingsStore;
-import haxeon.ui.properties.PropertyInspector;
 import haxeon.ui.settings.SettingsPanel;
+import haxeon.ui.settings.SettingsStore;
 import workspace.service.WorkspaceAgentProtocol.AgentModel;
 
 /** Adds the live Codex model picker to the normal Workbench settings section. */
-class ExosuitSettingsPanel extends SettingsPanel {
+@:access(haxeon.ui.settings.SettingsPanelController)
+class ExosuitSettingsPanel implements View implements Disposable {
+	public final controller:SettingsPanelController;
+	public final compact:Bool;
 	final models:Void->Array<AgentModel>;
 	final modelState:Void->SettingsModelPickerState;
-	/** Written by currentInspector, which runs inside the build. */
-	@:unobservable var modelOptionsKey:String = "";
+	var modelOptionsKey:String = "";
 	final pathEditor:SettingsPathEditor;
 	final listEditors:Array<haxeon.ui.properties.StructuredPropertyEditor> = [];
-	@:unobservable var unsubscribeFontPath:Null<Void->Void>;
+	var unsubscribeFontPath:Null<Void->Void>;
 	final dialogs:Null<platform.HostFileDialogs>;
 	final givenModelState:Null<Void->SettingsModelPickerState>;
 	/**
 		Whether the panel should lay out for a narrow pane, as the Settings tab last measured it. `compact` is fixed when
 		a panel is made, so a different measure makes the tab replace the panel (`needsReplacement`).
 	**/
-	@:unobservable public var wantedCompact:Bool;
+	public var wantedCompact:Bool;
 
-	// TODO(H-CTOR): the explicit @:escaping marks only stop haxeon taking this constructor for an override of
-	// SettingsPanel.new, whose arguments at the same positions are borrowed (docs/haxeon-compiler-bugs.md, H-CTOR).
 	public function new(store:SettingsStore, @:escaping models:Void->Array<AgentModel>, @:escaping onChanged:Void->Void,
 			?dialogs:platform.HostFileDialogs, ?modelState:Void->SettingsModelPickerState, compact:Bool = false) {
-		super("exosuit-settings", store, onChanged, 260.0, compact);
+		this.controller = new SettingsPanelController(store, onChanged);
+		this.compact = compact;
 		wantedCompact = compact;
 		this.dialogs = dialogs;
 		givenModelState = modelState;
 		this.models = models;
 		this.modelState = modelState == null ? function() return new SettingsModelPickerState(false, null, false,
 			function() {}, function() {}, function() {}) : modelState;
-		editorRegistry.register(new SettingsModelEditor(this.modelState));
+		controller.editorRegistry.register(new SettingsModelEditor(this.modelState));
 		var lists = new haxeon.ui.properties.StructuredPropertyEditor.ListPropertyEditor();
 		trackDrafts(lists);
-		editorRegistry.register(lists);
+		controller.editorRegistry.register(lists);
 		pathEditor = new SettingsPathEditor(dialogs);
-		editorRegistry.register(pathEditor);
+		controller.editorRegistry.register(pathEditor);
 		var fonts = new FontListEditor();
 		var chooser = dialogs;
 		if (chooser != null) fonts.list.chooseItems = function(handler:Array<String>->Void) {
 			chooser.openFile(function(accepted, paths) { if (accepted) handler(paths); }, "Choose fallback fonts", null, true);
 		};
 		trackDrafts(fonts.list);
-		editorRegistry.register(fonts);
+		controller.editorRegistry.register(fonts);
 		for (path in ["editor/fonts/font_fallback_paths", "files/explorer/excluded_names", "languages/haxeon/command"])
 			installEditor(path, path == "editor/fonts/font_fallback_paths" ? FontListEditor.TYPE : haxeon.ui.properties.StructuredPropertyEditor.ListPropertyEditor.TYPE);
 		installEditor("editor/fonts/font_path", SettingsPathEditor.TYPE);
 		// A saved font path replaces whatever was typed over the previous one.
 		unsubscribeFontPath = store.onChanged("editor/fonts/font_path", function(_) pathEditor.previewPath.update(null));
+		syncModelDescriptor();
 	}
+
+	public function requestSearchFocus():Void controller.requestSearchFocus();
+	public function setShowAdvanced(value:Bool):Void controller.setShowAdvanced(value);
+	public function setModifiedOnly(value:Bool):Void controller.setModifiedOnly(value);
+	public function showRestartChanges():Void controller.showRestartChanges();
+	public function setFilter(value:String):Void controller.setFilter(value);
+	public function select(key:String):Void controller.select(key);
 
 	/** Whether the Settings tab should replace this panel: its store was reloaded, or it was measured for the other layout. */
 	public function needsReplacement(store:SettingsStore):Bool
-		return catalog.store != store || (wantedCompact != compact && !hasUnsavedChanges());
+		return controller.catalog.store != store || (wantedCompact != compact && !hasUnsavedChanges());
 
 	/**
 		A panel on `store`, laid out as `wantedCompact` asks, that shows what this one shows: the Advanced and Modified
@@ -68,18 +79,19 @@ class ExosuitSettingsPanel extends SettingsPanel {
 		not carried, so a resize waits for them (`needsReplacement`); the caller disposes this panel.
 	**/
 	public function replacement(store:SettingsStore):ExosuitSettingsPanel {
+		var onChanged = controller.onChanged ?? function() {};
 		var next = new ExosuitSettingsPanel(store, models, onChanged, dialogs, givenModelState, wantedCompact);
-		next.setShowAdvanced(showAdvanced);
-		next.setModifiedOnly(modifiedOnly);
-		if (restartOnly) next.showRestartChanges();
-		next.setFilter(filter);
-		if (selectedCategory != null) next.select(selectedCategory);
-		next.treeWidth = treeWidth;
+		next.setShowAdvanced(controller.showAdvanced);
+		next.setModifiedOnly(controller.modifiedOnly);
+		if (controller.restartOnly) next.showRestartChanges();
+		next.setFilter(controller.filter);
+		if (controller.selectedCategory != null) next.select(controller.selectedCategory);
+		next.controller.setTreeWidth(controller.treeWidth);
 		return next;
 	}
 
-	override public function dispose():Void {
-		super.dispose();
+	public function dispose():Void {
+		controller.dispose();
 		if (unsubscribeFontPath != null) {
 			unsubscribeFontPath();
 			unsubscribeFontPath = null;
@@ -91,37 +103,36 @@ class ExosuitSettingsPanel extends SettingsPanel {
 		yet, and the font preview on the editor fonts page. A modifier adds each to the root the panel's body builds, in a
 		slot of its own size (a modifier adds nodes, and a column builds a root of its own).
 	**/
-	override public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
-		var unsaved = hasUnsavedChanges(), fonts = selectedCategory == "editor/fonts";
-		if (!unsaved && !fonts) return super.build(context);
+	public function build(context:BuildContext):ViewRoot {
+		syncModelDescriptor();
+		var panelView = new SettingsPanel(controller, 260.0, compact);
+		var unsaved = hasUnsavedChanges(), fonts = controller.selectedCategory == "editor/fonts";
+		if (!unsaved && !fonts) return context.build(panelView);
 		var extras = new haxeon.ui.core.RootModifier();
 		var style = new haxeon.ui.LayoutStyle();
 		style.width = haxeon.ui.LayoutAxis.grow(); style.height = haxeon.ui.LayoutAxis.fit();
 		// UIKit's status row no longer says this itself (it dropped the panel's unsaved-changes members).
 		if (unsaved) {
 			var note = context.createNode(context.id("settings-unsaved-slot"), haxeon.ui.core.RenderNode.LayoutVisualKind.Box, style);
-			note.add(new haxeon.ui.widgets.text.Text("Unsaved list changes · Apply each list to save").build(context));
+			note.add(context.build(new haxeon.ui.widgets.text.Text("Unsaved list changes · Apply each list to save")));
 			extras.add(note);
 		}
 		if (fonts) {
 			var path = pathEditor.previewPath.value;
 			var slot = context.createNode(context.id("settings-preview-slot"), haxeon.ui.core.RenderNode.LayoutVisualKind.Box, style);
-			slot.add(new haxeon.ui.widgets.layout.Column("settings-preview", [
-				new haxeon.ui.widgets.KeyedView("label", new haxeon.ui.widgets.text.Text("Font preview · " + catalog.store.getInt("editor/fonts/font_size") + " px")),
-				new haxeon.ui.widgets.KeyedView("sample", new SettingsFontPreview(path == null ? catalog.store.getString("editor/fonts/font_path") : path,
-					catalog.store.getInt("editor/fonts/font_size")))
-			], style).build(context));
+			slot.add(context.build(new haxeon.ui.widgets.layout.Column([
+				new haxeon.ui.widgets.Keyed("label", new haxeon.ui.widgets.text.Text("Font preview · " + controller.catalog.store.getInt("editor/fonts/font_size") + " px")),
+				new haxeon.ui.widgets.Keyed("sample", new SettingsFontPreview(path == null ? controller.catalog.store.getString("editor/fonts/font_path") : path,
+					controller.catalog.store.getInt("editor/fonts/font_size")))
+			], style)));
 			extras.add(slot);
 		}
-		return context.build(new SettingsPanelBody(this), extras);
+		return context.build(panelView, extras);
 	}
-
-	/** The settings panel's own body, which the extras are added to. */
-	function panelBody(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot return super.build(context);
 
 	function trackDrafts(editor:haxeon.ui.properties.StructuredPropertyEditor):Void {
 		editor.retainDrafts = true;
-		editor.onDraftChanged = function() { if (onChanged != null) onChanged(); };
+		editor.onDraftChanged = function() { if (controller.onChanged != null) controller.onChanged(); };
 		listEditors.push(editor);
 	}
 
@@ -137,7 +148,7 @@ class ExosuitSettingsPanel extends SettingsPanel {
 	}
 
 	function installEditor(path:String, typeId:String):Void {
-		var store = catalog.store;
+		var store = controller.catalog.store;
 		var definition = store.registry.get(path);
 		if (definition == null) return;
 		var options = new PropertyDescriptorOptions();
@@ -166,7 +177,7 @@ class ExosuitSettingsPanel extends SettingsPanel {
 			case Custom(_, data): config.PreferencesRegistry.validate(definition, encode(data));
 			default: "Invalid setting value";
 		};
-		catalog.setDescriptor(path, new PropertyDescriptor(path, definition.label, PropertyType.Custom(typeId),
+		controller.catalog.setDescriptor(path, new PropertyDescriptor(path, definition.label, PropertyType.Custom(typeId),
 			function() return decode(store.get(path)), function(_, value) switch value {
 				case Custom(_, data):
 					var error = store.set(path, encode(data));
@@ -175,8 +186,8 @@ class ExosuitSettingsPanel extends SettingsPanel {
 			}, options));
 	}
 
-	override public function currentInspector():Null<PropertyInspector> {
-		var store = catalog.store;
+	function syncModelDescriptor():Void {
+		var store = controller.catalog.store;
 		var selected = store.getString("workbench/codex/default_model");
 		var options = [new PropertyOption("model-default", "Codex default")];
 		var known = selected == "";
@@ -188,7 +199,7 @@ class ExosuitSettingsPanel extends SettingsPanel {
 		var status = modelState();
 		var nextKey = haxe.Json.stringify([for (option in options) [option.key, option.label]])
 			+ haxe.Json.stringify([status.loading, status.error, status.hasMore]);
-		if (nextKey == modelOptionsKey) return super.currentInspector();
+		if (nextKey == modelOptionsKey) return;
 		modelOptionsKey = nextKey;
 		var config = new PropertyDescriptorOptions();
 		config.category = "workbench/codex";
@@ -210,18 +221,8 @@ class ExosuitSettingsPanel extends SettingsPanel {
 					var error = store.set("workbench/codex/default_model", PropertyValue.Text(id));
 					if (error != null) throw error;
 				default:
-				}, config);
-		catalog.setDescriptor("workbench/codex/default_model", modelSetting);
-		// The model setting changed: rebuild the inspector (haxeon main dropped SettingsPanel.invalidateInspector).
-		inspector = null;
-		return super.currentInspector();
+			}, config);
+		controller.catalog.setDescriptor("workbench/codex/default_model", modelSetting);
+		controller.sections = null;
 	}
-}
-
-/** The panel's own body as a view, so its root takes the extras through a modifier. */
-@:access(ui.ExosuitSettingsPanel)
-private class SettingsPanelBody implements haxeon.ui.core.View {
-	final panel:ExosuitSettingsPanel;
-	public function new(panel:ExosuitSettingsPanel) this.panel = panel;
-	public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot return panel.panelBody(context);
 }

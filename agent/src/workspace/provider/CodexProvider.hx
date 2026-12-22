@@ -11,8 +11,8 @@ import workspace.runtime.HarnessBundle;
 import workspace.runtime.WorkspaceDirectories;
 import workspace.client.CodexPermissions;
 import workspace.client.CodexPermissions.CodexPermissionProfile;
-import haxeon.rpc.RpcContext;
-import haxeon.rpc.RpcError;
+import std.rpc.RpcContext;
+import std.rpc.RpcError;
 import workspace.service.WorkspaceErrorCodes;
 
 private typedef Session = {
@@ -76,7 +76,7 @@ class CodexProvider implements AgentMessageSource implements AgentRequestCounts 
 	final nameSync:Map<String,AgentNameSync> = [];
 	var nativeNamingUnsupported=false;
 	public function nativeNamingSupported():Bool return !nativeNamingUnsupported;
-	function nameError(message:String):haxeon.rpc.RpcError {
+	function nameError(message:String):std.rpc.RpcError {
 		var lower=message.toLowerCase();
 		var unsupported=lower.indexOf("method not found")>=0 || lower.indexOf("unknown method")>=0 || lower.indexOf("unsupported method")>=0;
 		if(unsupported) nativeNamingUnsupported=true;

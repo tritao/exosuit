@@ -7,17 +7,19 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.style.StyleType;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.text.Text;
 
 /** User-initiated, bounded local raster preview. The host owns path authorization. */
-class SessionImageView implements View {
+class SessionImageView implements Stateful<SessionImageState> {
+ static final Kind = StyleType("session-image-view");
  final key:String; final alt:String; final destination:String;
  final resolvePath:String->Null<String>; final openLink:String->Void; final frame:Void->Void;
  final loadImage:Null<(String, (Null<haxe.io.Bytes>, Null<String>)->Void)->Void>;
@@ -25,14 +27,14 @@ class SessionImageView implements View {
    ?loadImage:(String, (Null<haxe.io.Bytes>, Null<String>)->Void)->Void) {
   this.key=key; this.alt=alt; this.destination=destination; this.resolvePath=resolvePath; this.openLink=openLink; this.frame=frame; this.loadImage=loadImage;
  }
- public function build(context:BuildContext):ViewRoot {
-  return context.withScope(new Key(key), function() {
-   var state = context.resourceState(context.id("image-resource"), function() return new SessionImageState(), function(value) value.dispose()).value;
-   state.revision.value;
-   state.target(destination);
-   var rows:Array<KeyedView> = [];
+ public function kind():StyleType return Kind;
+ public function createState(context:BuildContext):SessionImageState return new SessionImageState();
+ public function updateState(state:SessionImageState):Void state.target(destination);
+ public function body(context:BuildContext, state:SessionImageState):ViewRoot {
+  state.revision.value;
+   var rows:Array<Keyed> = [];
    var label = alt == "" ? "Image" : alt;
-   rows.push(new KeyedView("caption", new Text(label)));
+   rows.push(new Keyed("caption", new Text(label)));
    var data = StringTools.startsWith(destination.toLowerCase(),"data:");
    var web = ~/^https?:\/\//i.match(destination);
    if (state.image == null) {
@@ -65,10 +67,10 @@ class SessionImageView implements View {
       if (path == null) throw "Image preview is unavailable for this location";
       finish(SessionImageProbe.readBounded(path),null);
      } catch (problem:Dynamic) finish(null,Std.string(problem));
-    },key+"-preview",!state.loading);
-    rows.push(new KeyedView("preview",preview));
+    }, enabled: !state.loading);
+    rows.push(new Keyed("preview",preview));
    }
-   if (state.error != null) rows.push(new KeyedView("error", new Text(state.error)));
+   if (state.error != null) rows.push(new Keyed("error", new Text(state.error)));
    if (state.image != null) {
     var image:Image = cast state.image;
     var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.fixed(240);
@@ -78,15 +80,14 @@ class SessionImageView implements View {
     node.onPaint(function(canvas, geometry) {
      if (!image.isDisposed()) canvas.drawImage(image, ImagePreviewView.fittedBounds(image.width, image.height, geometry.width, geometry.height));
     });
-    rows.push(new KeyedView("image", new SessionImageNode(node)));
+    rows.push(new Keyed("image", new SessionImageNode(node)));
    }
-   if (openLink != null && !data) rows.push(new KeyedView("open", new Button("Open image", null, function() openLink(destination), key + "-open")));
+   if (openLink != null && !data) rows.push(new Keyed("open", new Button("Open image", null, function() openLink(destination))));
    var layout = new LayoutStyle(); layout.width = LayoutAxis.grow(); layout.childGap = 8; layout.padding = new Insets(0, 4, 0, 4);
-   return new Column(key + "-image", rows, layout).build(context);
-  });
+   return new Column(rows, layout).build(context);
  }
 }
-private class SessionImageState {
+private class SessionImageState implements Disposable {
  public final revision = new std.reactive.Signal<Int>(0);
  public var image:Null<Image>; public var error:Null<String>;
  public var loading:Bool=false; public var closed:Bool=false; public var generation:Int=0;

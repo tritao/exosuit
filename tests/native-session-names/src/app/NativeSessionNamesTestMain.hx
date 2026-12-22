@@ -1,7 +1,7 @@
 package app;
 
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
 import workspace.provider.*;
 import workspace.service.WorkspaceAgentProtocol;
 import workspace.runtime.WorkspaceDirectories;

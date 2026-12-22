@@ -23,8 +23,8 @@ private class Item implements View {
  public var duringBuild:Null<Void->Void>;
  public function new(model:WorkbenchTreeModel,key:String) {this.model=model;this.key=key;}
  public function build(context:BuildContext):ViewRoot {
-  var rows:Array<haxeon.ui.widgets.KeyedView>=[new haxeon.ui.widgets.KeyedView(key,model.buildItem(key))];
-  var node=new haxeon.ui.widgets.layout.Column("wrap",rows,new haxeon.ui.LayoutStyle()).build(context);
+  var rows:Array<haxeon.ui.widgets.Keyed>=[new haxeon.ui.widgets.Keyed(key,model.buildItem(key))];
+  var node=new haxeon.ui.widgets.layout.Column(rows,new haxeon.ui.LayoutStyle()).build(context);
   // A pointer event between the build and the first layout.
   if(duringBuild!=null) duringBuild();
   return node;

@@ -1,8 +1,8 @@
 package app;
 
 import haxe.Int64;
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.UiEvent;
@@ -110,7 +110,7 @@ class WorkspaceReorderArchiveTest {
 		}
 		function lines():Int {
 			var count = 0;
-			if (root != null) root.walk(function(node) { if (node.styleKey == "workbench-insertion-line") count++; });
+			if (root != null) root.walk(function(node) { if (node.styleId == "workbench-insertion-line") count++; });
 			return count;
 		}
 		function wsOrder():String {
@@ -185,9 +185,9 @@ class WorkspaceReorderArchiveTest {
 		}
 		require(addTerm != null && addTerm.enabled && addAgent != null && addAgent.enabled && addChat != null && addChat.enabled,
 			"terminal context menu missing Add Child Terminal/Agent/Chat items");
-		addTerm.onSelect();
-		addAgent.onSelect();
-		addChat.onSelect();
+		if (addTerm != null && addTerm.onSelect != null) addTerm.onSelect.call();
+		if (addAgent != null && addAgent.onSelect != null) addAgent.onSelect.call();
+		if (addChat != null && addChat.onSelect != null) addChat.onSelect.call();
 		require(childTerminals.length == 1 && childTerminals[0] == "alpha|g1|t:t1", "Add Child Terminal did not pass parentRef t:t1: " + childTerminals.join(","));
 		require(childAgents.length == 1 && childAgents[0] == "antigravity|g1|t:t1", "Add Child Agent did not pass parentRef t:t1: " + childAgents.join(","));
 		require(actions.childChats.length == 1 && actions.childChats[0] == "antigravity|g1|t:t1", "Add Child Chat did not pass parentRef t:t1: " + actions.childChats.join(","));
@@ -225,7 +225,7 @@ class WorkspaceReorderArchiveTest {
 		var archiveItem:Null<MenuItem> = null;
 		for (item in lastMenu) if (item.key == "machine-workspace-archive") archiveItem = item;
 		require(archiveItem != null && archiveItem.enabled && archiveItem.onSelect != null, "active workspace menu missing Archive Workspace");
-		archiveItem.onSelect();
+		if (archiveItem != null && archiveItem.onSelect != null) archiveItem.onSelect.call();
 		submit();
 		require(!hasRow("w:beta"), "archived workspace stayed visible while Show archived is off");
 		require(!panel.model.expandable("w:beta"), "archived workspace must not be expandable");
@@ -277,7 +277,7 @@ class WorkspaceReorderArchiveTest {
 		}
 		require(unarchiveItem != null && unarchiveItem.enabled && unarchiveItem.onSelect != null && !hasCreate,
 			"archived workspace menu must offer Unarchive Workspace without create actions");
-		unarchiveItem.onSelect();
+		if (unarchiveItem != null && unarchiveItem.onSelect != null) unarchiveItem.onSelect.call();
 		panel.setShowArchived(false);
 		submit();
 		require(hasRow("w:beta"), "unarchived workspace did not return when Show archived is off");
@@ -292,7 +292,7 @@ class WorkspaceReorderArchiveTest {
 		var archiveOpen:Null<MenuItem> = null;
 		for (item in lastMenu) if (item.key == "machine-workspace-archive") archiveOpen = item;
 		require(archiveOpen != null && archiveOpen.onSelect != null, "open workspace menu missing Archive Workspace");
-		archiveOpen.onSelect();
+		if (archiveOpen != null && archiveOpen.onSelect != null) archiveOpen.onSelect.call();
 		submit();
 		require(view.openWorkspace != "alpha" && !hasRow("w:alpha"),
 			"archiving the open workspace did not switch away and hide it");

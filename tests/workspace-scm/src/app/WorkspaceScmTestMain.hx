@@ -2,10 +2,10 @@ package app;
 
 import haxe.Int64;
 import haxe.io.Bytes;
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcHandshake;
-import haxeon.rpc.RpcPeerOptions;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
+import std.rpc.RpcHandshake;
+import std.rpc.RpcPeerOptions;
 import process.ProcessManager;
 import scm.RpcScmSource;
 import scm.ScmApplyResult;
@@ -29,7 +29,7 @@ import workspace.transport.WorkspaceRpcServer;
 import workspace.transport.ClockTimeSource;
 import workspace.transport.RpcFailures;
 
-private typedef ClientLink = {var connection:RpcConnection; var transport:haxeon.rpc.MessageTransport;}
+private typedef ClientLink = {var connection:RpcConnection; var transport:std.rpc.MessageTransport;}
 
 class WorkspaceScmTestMain {
 	static function require(value:Bool, message:String):Void {
@@ -86,7 +86,7 @@ class WorkspaceScmTestMain {
 		var changed = 0;
 		var removeListener = source.subscribe(function(_, _) changed++);
 		var rawRepositories:Null<WorkspaceScmProtocol.ScmRepositoriesResult> = null;
-		var rawRepositoryError:Null<haxeon.rpc.RpcError> = null;
+		var rawRepositoryError:Null<std.rpc.RpcError> = null;
 		readClient.repositories("workspace", "root", function(value) rawRepositories = value,
 			function(error) rawRepositoryError = error);
 		wait(server, scm, connections, null, function() return rawRepositories != null || rawRepositoryError != null,
@@ -110,7 +110,7 @@ class WorkspaceScmTestMain {
 			"a read-only RPC source advertised write or remote access");
 		if (initialSnapshot == null) throw "Missing initial SCM snapshot";
 
-		var readOnlyError:Null<haxeon.rpc.RpcError> = null;
+		var readOnlyError:Null<std.rpc.RpcError> = null;
 		readClient.apply({workspace: "workspace", repository: repository.id, operationId: "read-only-write",
 			expectedRevision: initialSnapshot.revision, kind: "stage", path: "tracked.txt",
 			message: null, amend: null, patch: null, reference: null, remote: null, name: null}, function(_) {
@@ -125,7 +125,7 @@ class WorkspaceScmTestMain {
 		var remoteAdmin = connect(server, allGrants, false, now);
 		connections.push(remoteAdmin.connection);
 		var remoteAdminClient = new WorkspaceScmClient(remoteAdmin.connection);
-		var remoteTrustError:Null<haxeon.rpc.RpcError> = null;
+		var remoteTrustError:Null<std.rpc.RpcError> = null;
 		remoteAdminClient.trust("workspace", repository.id, function(_) throw "remote device trusted a repository",
 			function(error) remoteTrustError = error);
 		wait(server, scm, connections, source, function() return remoteTrustError != null,
@@ -146,10 +146,10 @@ class WorkspaceScmTestMain {
 
 		var staleLink = connect(server, [WorkspaceScmProtocol.WRITE], false, now);
 		connections.push(staleLink.connection);
-		var staleClient = new WorkspaceScmClient(staleLink.connection), staleError:Null<haxeon.rpc.RpcError> = null;
+		var staleClient = new WorkspaceScmClient(staleLink.connection), staleError:Null<std.rpc.RpcError> = null;
 		var currentForStale = source.snapshot(repository.id);
 		if (currentForStale == null) throw "Missing current SCM snapshot for stale-revision fixture";
-		var remoteWithoutGrant:Null<haxeon.rpc.RpcError> = null;
+		var remoteWithoutGrant:Null<std.rpc.RpcError> = null;
 		staleClient.apply({workspace: "workspace", repository: repository.id, operationId: "remote-without-grant",
 			expectedRevision: currentForStale.revision, kind: "fetch", path: null, message: null, amend: null,
 			patch: null, reference: null, remote: null, name: null}, function(_) throw "write-only device fetched a remote",

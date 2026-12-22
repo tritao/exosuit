@@ -1,9 +1,9 @@
 package workspace.provider;
 
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcError;
-import haxeon.rpc.RpcMethod;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
+import std.rpc.RpcError;
+import std.rpc.RpcMethod;
 import std.time.MonotonicTime;
 import workspace.service.SessionLineage;
 import workspace.service.WorkspaceAgents;
@@ -29,7 +29,7 @@ private typedef AgentWatcher = {
  * sessions are asked for. A workspace whose agents are all terminals builds none, and the image staging folder is made
  * only for the first image.
  */
-@:access(haxeon.rpc.RpcConnection)
+@:access(std.rpc.RpcConnection)
 class WorkspaceAgentService implements WorkspaceAgents {
  /** Minimum spacing between CHANGED hints for the same watched session on one connection. */
  public static inline final NOTIFY_MS:Float = 150.0;
@@ -224,7 +224,7 @@ class WorkspaceAgentService implements WorkspaceAgents {
   });
   var activeReadId:Null<String> = null;
   var readResponded = false;
-  function action(q:AgentAction,ctx:haxeon.rpc.RpcContext<AgentView>):Void {
+  function action(q:AgentAction,ctx:std.rpc.RpcContext<AgentView>):Void {
    if(!allowed(q.workspace,q.instance,q.action != "read")) {ctx.fail(Remote("unauthorized", "Agent operation denied", false));return;}
    var provider=owner(q.id);
    if(provider == null) {ctx.fail(Remote("unknown_agent", "Unknown agent", false));return;}

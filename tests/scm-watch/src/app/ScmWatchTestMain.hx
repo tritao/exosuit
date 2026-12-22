@@ -1,6 +1,6 @@
 package app;
 
-import haxeon.platform.Runtime;
+import haxeon.platform.app.Runtime;
 import jobs.JobScheduler;
 import process.ProcessManager;
 import scm.ScmGroupId;

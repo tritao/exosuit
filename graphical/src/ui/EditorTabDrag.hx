@@ -9,14 +9,17 @@ import haxeon.ui.Point;
 import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
+import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.core.RootModifier;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiEvent.UiEventPhase;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.docking.DockNode.DockDropZone;
+import haxeon.ui.style.StyleType;
 
 /** What tab is currently being dragged across editor panes or out of the right tool panel. */
 class EditorTabDragSource {
@@ -404,32 +407,29 @@ class EditorPaneDropWrapper implements View {
 		overlayModifier.positioning = LayoutPositioning.Absolute;
 		overlayModifier.zIndex = 6;
 		overlayModifier.hitTestSelf = false;
-		root.add(context.build(new EditorPaneDropOverlayComponent(paneId, drag, root), overlayModifier));
+		root.add(context.buildKeyed(new Key("editor-drop-overlay:" + paneId), new EditorPaneDropOverlayComponent(paneId, drag, root), overlayModifier));
 		return root;
 	}
 }
 
-private class EditorPaneDropOverlayComponent implements Component {
+private struct EditorPaneDropOverlayComponent implements Component implements Equatable {
+	public static final Kind = new StyleType("editor-drop-overlay");
+
 	final paneId:String;
-	final drag:EditorTabDrag;
-	final paneRoot:RenderNode;
+	final drag:Shared<EditorTabDrag>;
+	final paneRoot:Shared<RenderNode>;
 
 	public function new(paneId:String, drag:EditorTabDrag, paneRoot:RenderNode) {
 		this.paneId = paneId;
-		this.drag = drag;
-		this.paneRoot = paneRoot;
+		this.drag = new Shared(drag);
+		this.paneRoot = new Shared(paneRoot);
 	}
 
-	public function scopeKey():String return "editor-drop-overlay-comp:" + paneId;
-
-	public function inputsEqual(previous:View):Bool {
-		var other:Null<EditorPaneDropOverlayComponent> = Std.downcast(previous, EditorPaneDropOverlayComponent);
-		return other != null && paneId == other.paneId && drag == other.drag && paneRoot == other.paneRoot;
-	}
-
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
+	public function kind():StyleType return Kind;
 
 	public function body(context:BuildContext):ViewRoot {
+		var drag = this.drag.value;
+		var paneRoot = this.paneRoot.value;
 		var p = drag.preview;
 		var current = p != null && !p.outer && p.targetPaneId == paneId ? p : null;
 		var overlayStyle = new LayoutStyle();
@@ -499,22 +499,17 @@ class WorkspaceOuterDropOverlay implements View {
 	}
 }
 
-private class WorkspaceOuterDropOverlayComponent implements Component {
-	final drag:EditorTabDrag;
+private struct WorkspaceOuterDropOverlayComponent implements Component implements Equatable {
+	public static final Kind = new StyleType("workspace-outer-drop");
 
-	public function new(drag:EditorTabDrag) this.drag = drag;
+	final drag:Shared<EditorTabDrag>;
 
-	public function scopeKey():String return "workspace-outer-drop-comp";
+	public function new(drag:EditorTabDrag) this.drag = new Shared(drag);
 
-	public function inputsEqual(previous:View):Bool {
-		var other:Null<WorkspaceOuterDropOverlayComponent> = Std.downcast(previous, WorkspaceOuterDropOverlayComponent);
-		return other != null && drag == other.drag;
-	}
-
-	public function build(context:BuildContext):ViewRoot return context.mountComponent(this);
+	public function kind():StyleType return Kind;
 
 	public function body(context:BuildContext):ViewRoot {
-		var p = drag.preview;
+		var p = drag.value.preview;
 		var activeZone:Null<DockDropZone> = p != null && p.outer ? p.zone : null;
 		var overlayStyle = new LayoutStyle();
 		overlayStyle.width = LayoutAxis.grow();

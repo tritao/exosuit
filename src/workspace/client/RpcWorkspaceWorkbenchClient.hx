@@ -1,7 +1,7 @@
 package workspace.client;
 
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcError;
+import std.rpc.RpcConnection;
+import std.rpc.RpcError;
 import workspace.client.WorkspaceAgentCreation.AgentCreationStatus;
 import workspace.service.WorkspaceAgentProtocol;
 import workspace.service.WorkspaceAgentProtocol.AgentImageUploadResult;

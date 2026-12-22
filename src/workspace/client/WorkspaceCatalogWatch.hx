@@ -1,6 +1,6 @@
 package workspace.client;
 
-import haxeon.rpc.RpcConnection;
+import std.rpc.RpcConnection;
 import workspace.service.WorkspaceCatalogProtocol;
 import workspace.service.WorkspaceCatalogProtocol.CatalogChange;
 import workspace.service.WorkspaceCatalogProtocol.WorkspaceCatalog;

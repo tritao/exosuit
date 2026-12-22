@@ -3,7 +3,7 @@ package exohost.control;
 import haxe.Json;
 import haxe.io.Bytes;
 import haxe.io.Path;
-import haxeon.platform.Runtime;
+import haxeon.platform.app.Runtime;
 import exohost.ExohostControl;
 import sys.FileSystem;
 import workspace.service.SessionLineage;
@@ -322,7 +322,7 @@ class ExosuitCtl {
 	static function watch(names:Array<String>, ?filterWorkspace:String, ?filterParent:String):Int {
 		var runtime = Runtime.start();
 		var hub = new NativeRpcHub(runtime.events, 4, 4, ExohostLink.MAX_MESSAGE_BYTES);
-		var transport:Null<haxeon.rpc.MessageTransport> = null;
+		var transport:Null<std.rpc.MessageTransport> = null;
 		var failed = false;
 		hub.connect(NativeRpcHub.local(ExohostPaths.endpoint()), function(result) {
 			switch result {

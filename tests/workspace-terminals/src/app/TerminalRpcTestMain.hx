@@ -1,6 +1,6 @@
 package app;
 
-import haxeon.platform.Runtime;
+import haxeon.platform.app.Runtime;
 import nativekit.ffi.NativeKit;
 import platform.Platform;
 import process.ProcessManager;

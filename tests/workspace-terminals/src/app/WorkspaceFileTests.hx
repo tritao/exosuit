@@ -2,8 +2,8 @@ package app;
 
 import haxe.Int64;
 import haxe.io.Bytes;
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
 import haxeon.filesystem.FileSystemRoot;
 import sys.FileSystem;
 import sys.io.File;
@@ -25,7 +25,7 @@ import workspace.transport.RpcFailures;
 import workspace.service.WorkspaceErrorCodes;
 
 /** The server's side of a memory pair that remembers the largest message it sent: the encoded RPC replies as they go on the wire. */
-private class WireRecorder implements haxeon.rpc.MessageTransport {
+private class WireRecorder implements std.rpc.MessageTransport {
 	final inner:MemoryTransport;
 	public var largest:Int = 0;
 

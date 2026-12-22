@@ -1,8 +1,8 @@
 package app;
 
 import testing.TestEndpoint;
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.RenderNode;
 import workspace.client.RpcWorkspaceWorkbenchClient;
@@ -16,7 +16,7 @@ class WorkbenchFeedbackTest {
   var now=1000.0, supported:Null<Bool>=null, requests=0;
   var nativeSupported=false,inspections=0,nativeTitle="Native Claude title";
   var deferCatalog=false;
-  var pendingCatalog:Null<haxeon.rpc.RpcContext<AgentCatalog>>=null;
+  var pendingCatalog:Null<std.rpc.RpcContext<AgentCatalog>>=null;
   var clock=function() return now;
   var pair=MemoryTransport.pair();
   var connection=new RpcConnection(pair.client,new ClockTimeSource(clock)), server=new RpcConnection(pair.server,new ClockTimeSource(clock));
@@ -89,10 +89,10 @@ class WorkbenchFeedbackTest {
   require(requests==1 && agent.group=="other","updated service could not move disconnected Claude session");
   var agentBounds=row("a:|agent");
   context.pointerDown(120,agentBounds.y+15,1);context.pointerUp(120,agentBounds.y+15,1);submit();
-  var rename:haxeon.ui.widgets.overlays.Menu.MenuItem=null;
+  var rename:Null<haxeon.ui.widgets.overlays.Menu.MenuItem>=null;
   for(item in menuItems) if(item.key=="rename-agent") rename=item;
   require(rename!=null && rename.enabled,"rename context action missing");
-  rename.onSelect();submit();
+  if(rename!=null && rename.onSelect!=null) rename.onSelect.call();submit();
   context.text(haxeon.ui.core.UiEvent.UiEventKind.TextInput,"Design session");submit();
   var staleAgent:AgentRecord=cast Reflect.copy(agent);
   deferCatalog=true;now+=2000;client.refreshAgents();server.poll();
@@ -134,16 +134,16 @@ class WorkbenchFeedbackTest {
   var sidebar=new haxeon.ui.sidebar.SidebarModel();
   sidebar.register("workbench",function() return panel,new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions("Workbench"));
   for (width in [160.0,190.0,220.0,320.0,180.0,300.0]) {
-   var host=new haxeon.ui.sidebar.SidebarHost("responsive-workbench",sidebar,function(_) {},null,true,
+   var host=new haxeon.ui.sidebar.SidebarHost(sidebar,function(_) {},null,true,
     function(_) return panel.headerActions(width));
    for (_ in 0...3) root=context.submit(host,new haxeon.ui.LayoutFrame(width,240));
    var more:RenderNode=null,actions=0;
    root.walk(function(node) {
-    if (node.styleKey==null || !StringTools.startsWith(node.styleKey,"workbench-") || node.semantics==null
+    if (node.styleId==null || !StringTools.startsWith(node.styleId,"workbench-") || node.semantics==null
      || node.semantics.role!=haxeon.ui.semantics.Semantics.AccessibilityRole.Button) return;
     var box=node.globalBounds();
     require(box.x>=0 && box.x+box.width<=width+0.1,"header action escaped narrow sidebar");
-    if(node.styleKey=="workbench-actions") more=node;
+    if(node.styleId=="workbench-actions") more=node;
     actions++;
    });
    require(more!=null && actions==(width>=260 ? 5 : width>=210 ? 4 : width>=195 ? 3 : width>=170 ? 2 : 1),"header actions did not adapt to width");
@@ -156,14 +156,14 @@ class WorkbenchFeedbackTest {
   nativeSupported=true;now+=2000;client.refreshAgents();pump();submit();
   var nativeBounds=row("a:|agent");
   context.pointerDown(120,nativeBounds.y+15,1);context.pointerUp(120,nativeBounds.y+15,1);submit();
-  var nativeRename:haxeon.ui.widgets.overlays.Menu.MenuItem=null,localRename:haxeon.ui.widgets.overlays.Menu.MenuItem=null;
+  var nativeRename:Null<haxeon.ui.widgets.overlays.Menu.MenuItem>=null,localRename:Null<haxeon.ui.widgets.overlays.Menu.MenuItem>=null;
   for(item in menuItems) {
    if(item.key=="rename-agent") nativeRename=item;
    if(item.key=="rename-agent-label") localRename=item;
   }
   require(nativeRename!=null && nativeRename.label=="Rename session…" && localRename!=null && localRename.label=="Rename in Workbench…",
    "menu did not distinguish native rename from local label");
-  nativeRename.onSelect();pump();submit();
+  if(nativeRename!=null && nativeRename.onSelect!=null) nativeRename.onSelect.call();pump();submit();
   var nativeEditor=false;
   root.walk(function(node) {if(node.semantics!=null && node.semantics.label=="Session name") nativeEditor=true;});
   require(inspections==1 && nativeEditor,"native rename opened without inspecting the current native title");

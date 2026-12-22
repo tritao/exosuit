@@ -4,7 +4,7 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.View;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.SearchField;
 
 /** Every session of the machine, sectioned by state (docs/phone-ui/mockups/AllSessions.dc.html). */
@@ -37,7 +37,7 @@ class AllSessionsScreen extends PhoneUi {
 		fieldStyle.padding = new Insets(12, 0, 12, 0);
 		fieldStyle.background = PhoneUi.CHIP;
 		fieldStyle = PhoneUi.radius(fieldStyle, 10);
-		var field = new SearchField("session-search", state.text, function(value) {
+		var field = new SearchField(state.text, function(value) {
 			state.text = value;
 			host.refresh();
 		}, fieldStyle, "Search sessions on " + core.machineName());
@@ -47,7 +47,7 @@ class AllSessionsScreen extends PhoneUi {
 			s.background = PhoneUi.SURFACE;
 			return s;
 		});
-		var chips:Array<KeyedView> = [
+		var chips:Array<Keyed> = [
 			PhoneUi.kv("workspace", PhoneChrome.workspaceChip(host)),
 			PhoneUi.kv("group", PhoneChrome.groupChip(host)),
 			PhoneUi.kv("kind", PhoneChrome.kindChip(host)),

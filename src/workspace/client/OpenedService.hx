@@ -10,7 +10,7 @@ typedef OpenedService = {
 	var endpoint:String;
 	var generation:String;
 	var root:String;
-	@:optional var connector:Null<haxeon.rpc.RpcConnector>;
+	@:optional var connector:Null<std.rpc.RpcConnector>;
 }
 
 /** Asks for workspace `id`'s running service, which is started first when it is idle; `done` gets it, or why not. */

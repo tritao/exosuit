@@ -1,6 +1,6 @@
 package workspace.provider;
 
-import haxeon.rpc.RpcError;
+import std.rpc.RpcError;
 import process.OwnedProcess;
 import process.ProcessManager;
 import workspace.provider.AgentNameSync.NativeNameReadDone;

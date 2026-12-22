@@ -1,7 +1,7 @@
 package app;
 
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
 import process.ProcessManager;
 import sys.FileSystem;
 import workspace.provider.AgentMetadata;

@@ -7,7 +7,7 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.collections.VirtualList;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.SearchField;
@@ -44,7 +44,7 @@ class ScopedSearchPanel implements View {
 	/** The query ran over a folder index that was still filling, so it runs again once the index is complete. */
 	var searchedPartial:Bool = false;
 	/** The query's text input from the last build, so a focus request goes straight to it. */
-	var queryInput:Null<haxeon.ui.core.WidgetId>;
+	var queryInput:Null<haxeon.ui.core.NodeId>;
 	/** True while restart starts the search, so the search's change callback requests no frame (see restart). */
 	var restarting:Bool = false;
 
@@ -146,25 +146,25 @@ class ScopedSearchPanel implements View {
 		if (query.length > 0 && (current.join("
 ") != searchedDirectories || searchedPartial && !anyIndexing(current))) restart(query);
 		var style = fill(); style.padding = new Insets(6, 8, 6, 8); style.childGap = 4;
-		var rows:Array<KeyedView> = [new KeyedView("query", new QueryField(new SearchField("scoped-search-query", query, run, null, "Search in folder"),
+		var rows:Array<Keyed> = [new Keyed("query", new QueryField(new SearchField(query, run, null, "Search in folder"),
 			function(input) queryInput = input))];
 		var status = current.length == 0 ? "No folder to search" : query.length == 0 ? (current.length > 1 ? "Search these folders" : "Search this folder") : search.complete
 			? search.results.length + " results" : "Searching… " + search.results.length + " results";
 		if (search.capped) status += " (limit reached)";
 		if (anyIndexing(current)) status += " · indexing folder";
 		if (search.errors.length > 0) status += " — " + search.errors.length + " skipped";
-		rows.push(new KeyedView("status", new Text(status)));
+		rows.push(new Keyed("status", new Text(status)));
 		var generation = search.generation;
-		rows.push(new KeyedView("results", new VirtualList("scoped-search-results", search.results.length, 48, function(index) {
+		rows.push(new Keyed("results", new VirtualList(search.results.length, 48, function(index) {
 			var match = search.results[index];
 			var label = relative(current, match.path) + ":" + (match.line + 1) + ":" + (match.column + 1) + "  " + match.preview;
 			return new Button(label, rowStyle(48), function() {
 				if (search.generation == generation) open(match);
 				requestFrame();
-			}, "scoped-search-result-" + index, null, null, null, null, null, null, null, null, null, null, null,
-				match.path + ":" + (match.line + 1) + ":" + (match.column + 1) + " " + match.preview);
+			}, accessibilityLabel: match.path + ":" + (match.line + 1) + ":" + (match.column + 1) + " " + match.preview,
+				styleId: "scoped-search-result-" + index);
 		}, fill(), null, scroll)));
-		var node = new Column("scoped-search-panel", rows, style).build(context);
+		var node = new Column(rows, style, styleId: "scoped-search-panel").build(context);
 		var input = queryInput;
 		if (focusQuery && input != null) { context.requestFocusAfterLayout(input); focusQuery = false; }
 		return node;
@@ -192,8 +192,8 @@ class ScopedSearchPanel implements View {
 /** Builds the search field and hands back its text input's ID. */
 private class QueryField implements View {
 	final field:SearchField;
-	final built:haxeon.ui.core.WidgetId->Void;
-	public function new(field:SearchField, built:haxeon.ui.core.WidgetId->Void) { this.field = field; this.built = built; }
+	final built:haxeon.ui.core.NodeId->Void;
+	public function new(field:SearchField, built:haxeon.ui.core.NodeId->Void) { this.field = field; this.built = built; }
 	public function build(context:BuildContext):ViewRoot {
 		var node = field.build(context);
 		var input = ViewRoots.firstWithRole(node, haxeon.ui.semantics.Semantics.AccessibilityRole.TextField);

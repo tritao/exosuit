@@ -1,6 +1,6 @@
 package workspace.provider;
 
-import haxeon.rpc.RpcError;
+import std.rpc.RpcError;
 import workspace.service.WorkspaceAgentProtocol;
 import workspace.service.AgentNames;
 import workspace.service.WorkspaceErrorCodes;

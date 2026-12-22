@@ -86,8 +86,8 @@ class TerminalContextMenuTestMain {
 		var lost = TerminalContextActions.build(record,true,true,false,run);
 		require(item(lost,"close").enabled && ![for (entry in lost) entry.key].contains("terminal-stop") && ![for (entry in lost) entry.key].contains("terminal-open"),
 			"lost terminal actions confused attachment, process state, and removal");
-		item(lost,"restart").onSelect();
-		item(lost,"close").onSelect();
+		item(lost,"restart").onSelect.call();
+		item(lost,"close").onSelect.call();
 		require(calls.join(",") == "restart,close", "lost terminal removal did not reach its action");
 
 		var catalog:workspace.service.WorkspaceTerminalProtocol.TerminalCatalog = {
@@ -132,29 +132,31 @@ class TerminalContextMenuTestMain {
 		app.ui.pointerUp(bounds.x + bounds.width / 2,bounds.y + bounds.height / 2,1);
 		require(app.contextMenu != null, "terminal tab right-click did not open resource actions");
 		var event = new UiEvent(UiEventKind.PointerDown, root.id,100,100,0,0,1);
-		action(app,"rename").onSelect();
+		action(app,"rename").onSelect.call();
 		app.host.commandView.textInput("Renamed");
 		app.host.commandView.keyPressed(platform.Platform.KEY_ENTER,0);
 		require(first.title == "Renamed" && second.title == "Second", "rename targeted the active terminal instead of the clicked terminal");
 		app.terminalTabs.showTerminalContextMenu(first,event);
-		action(app,"editor").onSelect();
+		action(app,"editor").onSelect.call();
 		require(app.host.terminalPaneFor(first) != null && app.host.panelTerminals.indexOf(first) < 0 && firstPanel.closes == 0,
 			"move to editor duplicated or closed the terminal");
 		app.terminalTabs.showTerminalContextMenu(first,event);
-		action(app,"panel").onSelect();
+		action(app,"panel").onSelect.call();
 		require(app.host.terminalPaneFor(first) == null && app.host.panelTerminals.indexOf(first) >= 0 && firstPanel.closes == 0,
 			"move to panel duplicated or closed the terminal");
 		app.terminalTabs.showTerminalContextMenu(first,event);
-		action(app,"stop").onSelect();
+		action(app,"stop").onSelect.call();
 		require(firstPanel.stops == 1 && secondPanel.stops == 0, "stop targeted a different terminal");
 		app.host.activePanelTerminalIndex = app.host.panelTerminals.indexOf(second);
 		app.terminalTabs.showTerminalContextMenu(first,event);
-		action(app,"close").onSelect();
+		action(app,"close").onSelect.call();
 		require(firstPanel.closes == 1 && firstPanel.stops == 2 && secondPanel.closes == 0 && app.host.panelTerminals.indexOf(first) < 0 && app.host.activePanelTerminal() == second,
 			"closing a view affected a different terminal");
 		TerminalCloseTests.run(app);
+		testActiveTerminalCloseAndArchiveCommands(app);
 		CopySessionGuidTests.run(app);
 		testCloseToRightAndMarkdownPreview(app);
+		testQuickOpenRecentTabSwitching(app);
 		app.dispose();
 		fonts.dispose();
 		Sys.println("PASS: terminal action permissions, lifecycle states, clicked targets, rename, placement, stop and close");
@@ -217,5 +219,199 @@ class TerminalContextMenuTestMain {
 		app.submit(new haxeon.ui.LayoutFrame(900, 600));
 		MarkdownPreviewPerfProbe.run(app);
 		Sys.println("PASS: Close All to the Right and Markdown Preview commands/live updates");
+	}
+
+	static function testQuickOpenRecentTabSwitching(app:ui.ExosuitApp):Void {
+		// Open 7 distinct documents plus an editor terminal tab (8 tabs total, > 5) and visit them in order.
+		var docs:Array<editor.Document> = [];
+		for (i in 0...7) {
+			var doc = app.application.documents.createUntitled();
+			doc.setPath(haxe.io.Path.join([Sys.getCwd(), "recent-tab-" + i + ".hx"]));
+			app.host.openDocument(doc);
+			docs.push(doc);
+		}
+		var termView = new TerminalFixture();
+		var termTab = new ui.UiTerminalTab("qo-term-1", "Deploy Release Terminal", "/tmp", termView);
+		app.host.attachTerminal(termTab);
+		var pane = app.host.activePane;
+		// Visit in order: docs[0], docs[1], termTab, docs[2], docs[3], docs[4], docs[5], docs[6] (active).
+		app.host.activateTab(docs[0], pane.id);
+		app.host.activateTab(docs[1], pane.id);
+		app.host.activateEditorTab("terminal:" + termTab.id, pane.id);
+		for (i in 2...7) app.host.activateTab(docs[i], pane.id);
+		require(app.host.activeDocument() == docs[6], "expected docs[6] active before Quick Open");
+
+		// All open tabs in the current workspace (not capped at 5) are returned in MRU descending order.
+		var allRecent = app.host.recentOpenTabs(0);
+		require(allRecent.length >= 7, "expected at least 7 open tabs in MRU list, got " + allRecent.length);
+		var expectedOrder:Array<String> = [
+			"doc:" + docs[5].id, "doc:" + docs[4].id, "doc:" + docs[3].id, "doc:" + docs[2].id,
+			"terminal:" + termTab.id, "doc:" + docs[1].id, "doc:" + docs[0].id
+		];
+		for (i in 0...expectedOrder.length) {
+			require(allRecent[i].key == expectedOrder[i],
+				"open tab " + i + " out of MRU order: expected " + expectedOrder[i] + ", got " + allRecent[i].key);
+		}
+
+		// Quick Open places all open tabs BEFORE any workspace files.
+		app.application.openFileCommandView();
+		require(app.host.isCommandViewActive(), "Ctrl+P did not open Quick Open");
+		var seenNonTab = false;
+		var openTabCount = 0;
+		for (entry in app.host.commandView.results) {
+			var isTab = StringTools.startsWith(entry.value, controller.WorkbenchController.RECENT_TAB_PREFIX);
+			if (isTab) {
+				require(!seenNonTab, "open tab appeared after workspace files in Quick Open");
+				openTabCount++;
+			} else {
+				seenNonTab = true;
+			}
+		}
+		require(openTabCount >= 7, "Quick Open did not include all open tabs before files: " + openTabCount);
+		app.host.commandView.close(true);
+
+		// 1. Ctrl+P | Enter swaps to 1st previously active tab (docs[5]), and again swaps back to docs[6].
+		app.application.openFileCommandView();
+		app.host.commandViewKeyPressed(platform.Platform.KEY_ENTER, 0);
+		require(app.host.activeDocument() == docs[5], "Ctrl+P | Enter did not swap to docs[5]");
+		app.application.openFileCommandView();
+		app.host.commandViewKeyPressed(platform.Platform.KEY_ENTER, 0);
+		require(app.host.activeDocument() == docs[6], "Second Ctrl+P | Enter did not swap back to docs[6]");
+
+		// 2. Ctrl+P | Down | Enter goes to 2nd oldest previous tab (docs[4]: current=docs[6], 1st=docs[5], 2nd=docs[4]).
+		app.application.openFileCommandView();
+		app.host.commandViewKeyPressed(platform.Platform.KEY_DOWN, 0);
+		app.host.commandViewKeyPressed(platform.Platform.KEY_ENTER, 0);
+		require(app.host.activeDocument() == docs[4], "Ctrl+P | Down | Enter did not switch to 2nd previous tab docs[4]");
+
+		// 3. Repeated Ctrl+P in the UI cycles through open tabs without arrow keys, then Enter activates.
+		// Current is docs[4]; MRU order starts with [docs[6], docs[5], docs[3], docs[2], termTab, docs[1], docs[0]].
+		app.application.openFileCommandView();
+		var frame = new haxeon.ui.LayoutFrame(900, 600);
+		app.submit(frame);
+		app.submit(frame);
+		// Index 0 = docs[6]; 2x Ctrl+P -> index 2 = docs[3].
+		app.ui.key(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, haxeon.ui.core.UiKey.P, haxeon.ui.core.UiEvent.UiModifier.Control);
+		app.submit(frame);
+		app.ui.key(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, haxeon.ui.core.UiKey.P, haxeon.ui.core.UiEvent.UiModifier.Control);
+		app.submit(frame);
+		app.ui.key(haxeon.ui.core.UiEvent.UiEventKind.KeyDown, haxeon.ui.core.UiKey.Enter);
+		require(app.host.activeDocument() == docs[3], "Ctrl+P cycling without arrow keys did not activate docs[3]");
+
+		// 4. Searching in Quick Open matches non-file tab titles (terminal) and activates them on Enter.
+		app.application.openFileCommandView();
+		app.host.commandView.setQuery("Deploy Release");
+		require(app.host.commandView.results.length >= 1
+			&& StringTools.startsWith(app.host.commandView.results[0].value, controller.WorkbenchController.RECENT_TAB_PREFIX)
+			&& app.host.commandView.results[0].label == "Deploy Release Terminal",
+			"Quick Open search did not match terminal tab title");
+		app.host.commandViewKeyPressed(platform.Platform.KEY_ENTER, 0);
+		require(ui.UiEditorTabs.terminal(app.host.activeTab()) == termTab,
+			"Quick Open search + Enter did not activate the matching terminal tab");
+
+		// 5. Searching for a document tab title activates the document tab.
+		app.application.openFileCommandView();
+		app.host.commandView.setQuery("recent-tab-0");
+		require(app.host.commandView.results.length >= 1
+			&& StringTools.startsWith(app.host.commandView.results[0].value, controller.WorkbenchController.RECENT_TAB_PREFIX),
+			"Quick Open search did not match open document tab beyond the 5th MRU slot");
+		app.host.commandViewKeyPressed(platform.Platform.KEY_ENTER, 0);
+		require(app.host.activeDocument() == docs[0],
+			"Quick Open search + Enter did not activate docs[0]");
+
+		Sys.println("PASS: Ctrl+P Quick Open all-tabs MRU ordering, tab+file search, swap, Down-arrow selection, and Ctrl+P cycling");
+	}
+
+	static function testActiveTerminalCloseAndArchiveCommands(app:ui.ExosuitApp):Void {
+		// Palette and shortcut policy expose both Close Terminal and Archive Terminal.
+		var paletteNames = [for (entry in app.paletteEntries()) entry.label];
+		require(paletteNames.indexOf("Close Terminal") >= 0, "Close Terminal missing from command palette");
+		require(paletteNames.indexOf("Archive Terminal") >= 0, "Archive Terminal missing from command palette");
+		require(ui.TerminalShortcutPolicy.allows("terminal:close"), "terminal:close blocked by TerminalShortcutPolicy");
+		require(ui.TerminalShortcutPolicy.allows("terminal:archive"), "terminal:archive blocked by TerminalShortcutPolicy");
+
+		// 1. Local active terminal: terminal:close terminates and closes it; terminal:archive is disabled.
+		var localPanel = new TerminalFixture();
+		var localTab = new ui.UiTerminalTab("local-close-cmd", "Local Close", "/tmp", localPanel);
+		app.host.attachTerminal(localTab);
+		require(app.application.commands.isValid("terminal:close", app.application.context),
+			"terminal:close should be valid for an active local terminal");
+		require(!app.application.commands.isValid("terminal:archive", app.application.context),
+			"terminal:archive should be disabled for a local non-catalog terminal");
+		require(app.application.commands.perform("terminal:close", app.application.context),
+			"terminal:close command failed on local terminal");
+		require(localTab.disposed && localPanel.stops == 1 && localPanel.closes == 1,
+			"terminal:close did not terminate and dispose local terminal");
+
+		// 2. Remote/workspace active terminals: terminal:archive archives and closes the tab; terminal:close forgets and closes the tab.
+		var pair = std.rpc.MemoryTransport.pair(), clock = function() return Sys.time() * 1000;
+		var connection = new std.rpc.RpcConnection(pair.client, new workspace.transport.ClockTimeSource(clock));
+		var server = new std.rpc.RpcConnection(pair.server, new workspace.transport.ClockTimeSource(clock));
+		var endpoint = new testing.TestEndpoint(connection);
+		endpoint.root = "/tmp"; endpoint.generation = "owner"; endpoint.events = false;
+		endpoint.grants = [
+			workspace.service.WorkspaceTerminalProtocol.READ,
+			workspace.service.WorkspaceTerminalProtocol.CONTROL,
+			workspace.service.WorkspaceTerminalProtocol.CATALOG,
+			workspace.service.WorkspaceProtocol.ARCHIVE
+		];
+		var client = new workspace.client.RpcWorkspaceWorkbenchClient(endpoint, clock);
+		var recArchive:TerminalRecord = {id: "cmd-archive", name: "Archive Me", group: "work", cwd: "/tmp", workspaceRoot: "/tmp", instance: "owner",
+			state: "running", exitCode: 0, available: true, revision: haxe.Int64.ofInt(1)};
+		var recClose:TerminalRecord = {id: "cmd-close", name: "Close Me", group: "work", cwd: "/tmp", workspaceRoot: "/tmp", instance: "owner",
+			state: "running", exitCode: 0, available: true, revision: haxe.Int64.ofInt(1)};
+		var records = [recArchive, recClose];
+		var archivedId = "";
+		var closedId = "";
+		server.register(workspace.service.WorkspaceTerminalProtocol.LIST, function(_, ctx) ctx.respond({
+			instance: "owner", workspaceRoot: "/tmp", terminals: records, next: null,
+			groups: [{id: "work", name: "Work", cwd: "/tmp", revision: 1}]
+		}));
+		server.register(workspace.service.WorkspaceTerminalProtocol.RENAME, function(q, ctx) {
+			if (q.archived == true) {
+				archivedId = q.id;
+				recArchive.archived = true;
+				recArchive.revision = haxe.Int64.ofInt(2);
+			}
+			ctx.respond(recArchive);
+		});
+		server.register(workspace.service.WorkspaceTerminalProtocol.FORGET, function(q, ctx) {
+			closedId = q.id;
+			records = records.filter(function(r) return r.id != q.id);
+			ctx.respond({workspace: "workspace", instance: "owner", id: q.id});
+		});
+		function pump():Void { for (_ in 0...4) { server.poll(); connection.poll(); } }
+		client.poll(); client.refreshTerminals(true); pump();
+		app.attachWorkbench(client);
+
+		var archView = new TerminalFixture();
+		var archTab = new ui.UiTerminalTab("cmd-arch-tab", "Archive Me", "/tmp", archView, true, recArchive.id, "/tmp");
+		archTab.retainOnClose = true;
+		app.host.attachTerminal(archTab);
+		require(app.application.commands.isValid("terminal:archive", app.application.context),
+			"terminal:archive should be valid for an active remote terminal");
+		require(app.application.commands.perform("terminal:archive", app.application.context),
+			"terminal:archive command failed");
+		pump();
+		require(archivedId == recArchive.id && archTab.disposed && archView.closes == 1,
+			"terminal:archive did not archive and close the active remote terminal");
+
+		var closeView = new TerminalFixture();
+		var closeTab = new ui.UiTerminalTab("cmd-close-tab", "Close Me", "/tmp", closeView, true, recClose.id, "/tmp");
+		closeTab.retainOnClose = true;
+		app.host.attachTerminal(closeTab);
+		require(app.application.commands.isValid("terminal:close", app.application.context),
+			"terminal:close should be valid for an active remote terminal");
+		require(app.application.commands.perform("terminal:close", app.application.context),
+			"terminal:close command failed on remote terminal");
+		pump();
+		require(closedId == recClose.id && closeTab.disposed && closeView.closes == 1,
+			"terminal:close did not forget and close the active remote terminal");
+
+		app.detachWorkbench(client);
+		client.dispose();
+		connection.close();
+		server.close();
+		Sys.println("PASS: terminal:close and terminal:archive commands work for active local and workspace terminals");
 	}
 }

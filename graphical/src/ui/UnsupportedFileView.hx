@@ -2,11 +2,12 @@ package ui;
 
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Length;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.text.Text;
@@ -27,23 +28,23 @@ class UnsupportedFileView implements View {
 		if (tab.showBytes) {
 			var style = new LayoutStyle();
 			style.width = LayoutAxis.stretch(); style.height = LayoutAxis.grow();
-			var text = new TextField(tab.id + ":bytes", tab.file.bytePreview, null, style,
+			var text = new TextField(tab.file.bytePreview, null, style,
 				"Read-only file bytes", new haxeon.ui.TextStyle(14, haxeon.ui.FontCollection.FontFamily.Monospace), multiline:true,
-				readOnly:true);
-			return new Column(tab.id, [
-				new KeyedView("info", new Text("Read-only byte preview · " + tab.file.previewBytes + " of " + tab.file.sizeBytes + " bytes")),
-				new KeyedView("bytes", text)
-			], outer).build(context);
+				readOnly:true, styleId:tab.id + ":bytes");
+			return new Column([
+				new Keyed("info", new Text("Read-only byte preview · " + tab.file.previewBytes + " of " + tab.file.sizeBytes + " bytes")),
+				new Keyed("bytes", text)
+			], outer, styleId: tab.id).build(context);
 		}
 		outer.childDistribution = haxeon.ui.LayoutStyle.LayoutDistribution.Center;
 		outer.childAlignX = haxeon.ui.LayoutStyle.LayoutAlignmentX.Center;
 		outer.childGap = 16;
 		var message = new LayoutStyle(); message.width = LayoutAxis.grow(0, 560);
-		return new Column(tab.id, [
-			new KeyedView("warning", new haxeon.ui.widgets.Icon("unsupported-file", haxeon.ui.icons.IconName.AlertTriangle,
-				42, haxeon.ui.Color.fromBytes(185, 135, 0))),
-			new KeyedView("message", new Text(tab.file.toString() + " It cannot be displayed in the text editor.", message)),
-			new KeyedView("inspect", new Button("View Bytes", null, function() { tab.showBytes = true; changed(); }))
-		], outer).build(context);
+		return new Column([
+			new Keyed("warning", new haxeon.ui.widgets.Icon(haxeon.ui.icons.IconName.AlertTriangle,
+				Length.px(42), haxeon.ui.Color.fromBytes(185, 135, 0))),
+			new Keyed("message", new Text(tab.file.toString() + " It cannot be displayed in the text editor.", message)),
+			new Keyed("inspect", new Button("View Bytes", null, function() { tab.showBytes = true; changed(); }))
+		], outer, styleId: tab.id).build(context);
 	}
 }

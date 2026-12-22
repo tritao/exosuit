@@ -4,6 +4,7 @@ import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle.LayoutAlignmentY;
+import haxeon.ui.Length;
 import haxeon.ui.widgets.Icon;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.core.UiEvent;
@@ -14,16 +15,20 @@ import editor.Document;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.scroll.ScrollView.ScrollAxis;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.text.Text;
 
 /** Project-relative file path, kept above the editor's scrolling content. */
-class EditorBreadcrumbs implements View {
+class EditorBreadcrumbs implements Stateful<BreadcrumbState> {
+	public static final Kind = new StyleType("editor-breadcrumbs");
+
 	final document:Document;
 	final projectRoot:Null<String>;
 	final foreground:Color;
@@ -40,9 +45,13 @@ class EditorBreadcrumbs implements View {
 		this.onNavigate = onNavigate;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
-		var atlas = context.resourceState(context.id("breadcrumb-icons"), function() return new SetiIconAtlas(),
-			function(value) value.dispose()).value;
+	public function kind():StyleType return Kind;
+
+	public function createState(context:BuildContext):BreadcrumbState
+		return new BreadcrumbState();
+
+	public function body(context:BuildContext, state:BreadcrumbState):ViewRoot {
+		var atlas = state.atlas;
 		var path = document.path == null ? "" : document.path;
 		var root = projectRoot == null ? "" : projectRoot;
 		var row = new RevisionScope("breadcrumb-path:" + document.id,
@@ -54,7 +63,7 @@ class EditorBreadcrumbs implements View {
 		style.width = LayoutAxis.grow();
 		style.height = LayoutAxis.fixed(28);
 		style.background = background;
-		var scroll = new ScrollView("editor-breadcrumbs:" + document.id, row, style, ScrollAxis.Horizontal, showScrollbar: false);
+		var scroll = new ScrollView(row, style, ScrollAxis.Horizontal, showScrollbar: false);
 		return scroll.build(context);
 	}
 
@@ -72,7 +81,7 @@ class EditorBreadcrumbs implements View {
 		if (accumulated.length == 0 && StringTools.startsWith(fullPath, "/")) accumulated = "/";
 		for (part in path.split("/")) {
 			if (part.length == 0) continue;
-			if (children.length > 0) children.push(new Icon("separator:" + children.length, IconName.ChevronRight, 14, foreground));
+			if (children.length > 0) children.push(new Icon(IconName.ChevronRight, Length.px(14), foreground));
 			accumulated += part;
 			var target = accumulated;
 			if (target == fullPath && document.path != null) children.push(new SetiFileIcon(atlas, document.title, dark));
@@ -85,9 +94,15 @@ class EditorBreadcrumbs implements View {
 		rowStyle.padding = new Insets(12, 0, 12, 0);
 		rowStyle.childGap = 5;
 		rowStyle.childAlignY = LayoutAlignmentY.Center;
-		return new Row("breadcrumb-path:" + document.id,
-			[for (index in 0...children.length) new haxeon.ui.widgets.KeyedView("crumb:" + index, children[index])], rowStyle);
+		return new Row(
+			[for (index in 0...children.length) new haxeon.ui.widgets.Keyed("crumb:" + index, children[index])], rowStyle);
 	}
+}
+
+private class BreadcrumbState implements Disposable {
+	public final atlas:SetiIconAtlas;
+	public function new() atlas = new SetiIconAtlas();
+	public function dispose():Void atlas.dispose();
 }
 
 private class BreadcrumbLabel implements View {
@@ -98,7 +113,7 @@ private class BreadcrumbLabel implements View {
 		this.label = label; this.color = color; this.onClick = onClick;
 	}
 	public function build(context:BuildContext):ViewRoot {
-		var text = new Text(label, null, color, new TextStyleOverride(null, 14, null, TextWrap.None));
+		var text = new Text(label, null, color, new TextStyleOverride(null, Length.px(14), null, null, null, TextWrap.None));
 		var activate = onClick;
 		if (activate == null) return text.build(context);
 		var crumb = new RootModifier();

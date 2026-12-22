@@ -2,7 +2,7 @@ package app;
 
 import haxe.Int64;
 import haxe.io.Bytes;
-import haxeon.rpc.*;
+import std.rpc.*;
 import sys.FileSystem;
 import workspace.client.SessionIndexSource;
 import workspace.client.WorkspaceCatalogMirror;

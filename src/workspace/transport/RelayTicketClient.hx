@@ -1,15 +1,15 @@
 package workspace.transport;
 
 import haxeon.platform.event.EventPump;
-import haxeon.platform.http.HttpClient;
-import haxeon.platform.http.HttpExchange;
-import haxeon.platform.http.HttpRequest;
+import haxeon.http.HttpClient;
+import haxeon.http.HttpExchange;
+import haxeon.http.HttpRequest;
 import nativekit.ffi.NativeKitNetTypes.HttpMethod;
 import std.bytes.Bytes;
 
 private typedef TicketPending = {
 	var attempt:RelayTicketAttempt;
-	var complete:Null<haxeon.platform.http.HttpResponse>->Null<String>->Void;
+	var complete:Null<haxeon.http.HttpResponse>->Null<String>->Void;
 }
 
 /** Fetches short-lived relay WebSocket tickets without exposing reusable credentials in URLs. */
@@ -214,7 +214,7 @@ class RelayTicketClient {
 	}
 
 	function send(endpoint:RelayMachineEndpoint, machineToken:String, url:String, method:HttpMethod, body:String,
-		complete:Null<haxeon.platform.http.HttpResponse>->Null<String>->Void):RelayTicketAttempt {
+		complete:Null<haxeon.http.HttpResponse>->Null<String>->Void):RelayTicketAttempt {
 		var exchange:Null<HttpExchange> = null;
 		var key:Null<String> = null;
 		var attempt = new RelayTicketAttempt(function() {
@@ -273,7 +273,7 @@ class RelayTicketClient {
 	}
 
 	/** The Retry-After header in whole seconds, clamped to 1..30; 2 seconds when absent or not a number. */
-	static function retryAfterOf(response:haxeon.platform.http.HttpResponse):Int {
+	static function retryAfterOf(response:haxeon.http.HttpResponse):Int {
 		var seconds = 2;
 		for (header in response.headers) {
 			if (header.name.toLowerCase() == "retry-after") {
@@ -299,7 +299,7 @@ class RelayTicketClient {
 	}
 
 	/** Answers the request `key` with its response, or a transport failure; nothing once it was cancelled. */
-	function finish(key:String, response:Null<haxeon.platform.http.HttpResponse>):Void {
+	function finish(key:String, response:Null<haxeon.http.HttpResponse>):Void {
 		var item = pending.get(key);
 		if (item == null)
 			return;

@@ -214,9 +214,9 @@ class RemoteAccessPanelTestMain {
 			var root = submit(relayPanel);
 			var shown = "";
 			root.walk(function(node) {
-				if (node.styleKey == "remote-relay-origin") {
+				if (node.styleId == "remote-relay-origin") {
 					var semantics = node.semantics;
-					var value = semantics != null ? semantics.value : null;
+					var value = haxeon.ui.semantics.Semantics.LiveSemantics.readValue(node.liveSemantics, semantics != null ? semantics.value : null);
 					if (value != null) shown = value;
 					else if (node.text != null) shown = node.text;
 				}

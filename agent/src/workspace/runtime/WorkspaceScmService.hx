@@ -24,7 +24,7 @@ import scm.ScmService;
 import workspace.service.WorkspaceScmProtocol;
 import workspace.service.WorkspaceScmProtocol.ScmWatchEvent;
 import workspace.service.WorkspaceScmProtocol.ScmWatchResult;
-import haxeon.rpc.RpcError;
+import std.rpc.RpcError;
 import workspace.service.WorkspaceErrorCodes;
 
 private typedef ScmRootStream = {
@@ -187,7 +187,7 @@ class WorkspaceScmService {
 		return root == null ? null : root.path;
 	}
 
-	public function bind(connection:haxeon.rpc.RpcConnection, grants:Array<String>, localOrigin:Bool):Void->Void
+	public function bind(connection:std.rpc.RpcConnection, grants:Array<String>, localOrigin:Bool):Void->Void
 		return new WorkspaceScmBinding(this, connection, grants, localOrigin).start();
 
 	public function discover(rootId:String, complete:ScmJobResult<Array<ScmRepository>>->Void):ScmJob<Array<ScmRepository>> {
@@ -533,14 +533,14 @@ class WorkspaceScmService {
 
 private class WorkspaceScmBinding {
 	final service:WorkspaceScmService;
-	final connection:haxeon.rpc.RpcConnection;
+	final connection:std.rpc.RpcConnection;
 	final grants:Array<String>;
 	final localOrigin:Bool;
 	final watchers:Map<String, ScmWatchEvent->Void> = [];
 	final activeJobs:Array<Void->Void> = [];
 	var closed:Bool = false;
 
-	public function new(service:WorkspaceScmService, connection:haxeon.rpc.RpcConnection, grants:Array<String>, localOrigin:Bool) {
+	public function new(service:WorkspaceScmService, connection:std.rpc.RpcConnection, grants:Array<String>, localOrigin:Bool) {
 		this.service = service;
 		this.connection = connection;
 		this.grants = grants == null ? [] : grants.copy();
@@ -748,7 +748,7 @@ private class WorkspaceScmBinding {
 		return function() cleanup();
 	}
 
-	function allowRead<T>(context:haxeon.rpc.RpcContext<T>):Bool {
+	function allowRead<T>(context:std.rpc.RpcContext<T>):Bool {
 		if (closed || !connection.isOpen()) return false;
 		if (!has(WorkspaceScmProtocol.READ)) {
 			fail(context, "unauthorized", "Source control read permission was not granted");
@@ -757,7 +757,7 @@ private class WorkspaceScmBinding {
 		return true;
 	}
 
-	function allowWrite<T>(context:haxeon.rpc.RpcContext<T>):Bool {
+	function allowWrite<T>(context:std.rpc.RpcContext<T>):Bool {
 		if (closed || !connection.isOpen()) return false;
 		if (!has(WorkspaceScmProtocol.WRITE)) {
 			fail(context, "unauthorized", "Source control write permission was not granted");
@@ -766,7 +766,7 @@ private class WorkspaceScmBinding {
 		return true;
 	}
 
-	function checkWorkspace<T>(value:Null<String>, context:haxeon.rpc.RpcContext<T>):Bool {
+	function checkWorkspace<T>(value:Null<String>, context:std.rpc.RpcContext<T>):Bool {
 		if (value == service.workspace) return true;
 		fail(context, WorkspaceErrorCodes.INVALID_INPUT, "Invalid workspace identity");
 		return false;
@@ -778,7 +778,7 @@ private class WorkspaceScmBinding {
 	function maxResponseBytes():Int
 		return localOrigin ? 261120 : 64463;
 
-	function respondSafely<T>(context:haxeon.rpc.RpcContext<T>, value:T):Void {
+	function respondSafely<T>(context:std.rpc.RpcContext<T>, value:T):Void {
 		try {
 			context.respond(value);
 		} catch (_:Dynamic) {
@@ -921,7 +921,7 @@ private class WorkspaceScmBinding {
 		activeJobs.truncate(0);
 	}
 
-	function fail<T>(context:haxeon.rpc.RpcContext<T>, code:String, message:String, retryable:Bool = false):Void
+	function fail<T>(context:std.rpc.RpcContext<T>, code:String, message:String, retryable:Bool = false):Void
 		context.fail(Remote(code, message, retryable));
 
 	static function parseReference(kind:Null<String>, value:Null<String>):ScmRef {

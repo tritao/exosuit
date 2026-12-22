@@ -17,9 +17,11 @@ import haxeon.ui.TextStyle.ParagraphStyle;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.core.UiEvent.UiEventKind;
+import haxeon.ui.style.StyleType;
 import editor.TextBuffer;
 import plugin.PluginGutterMarker;
 import plugin.PluginGutterMarkerKind;
@@ -28,7 +30,8 @@ import haxeon.ui.ResolvedLayoutItem;
 import haxeon.ui.TextLayout.TextPosition;
 
 /** Retained visible line-number labels, sharing the editor scroll transform. */
-class EditorGutter implements View {
+class EditorGutter implements Stateful<EditorGutterState> {
+	public static final Kind = new StyleType("editor-gutter");
 	static inline final MARKER_LANE_WIDTH = 5.0;
 
 	final key:String;
@@ -73,16 +76,19 @@ class EditorGutter implements View {
 		this.onMarkerClick = onMarkerClick;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function kind():StyleType return Kind;
+
+	public function createState(context:BuildContext):EditorGutterState {
 		var fonts = context.fonts;
 		if (fonts == null || fonts.isDisposed()) throw "Editor gutters require fonts";
-		var id = context.id(key);
-		var retained = context.resourceState(id, function() return new GutterLabels(fonts),
-			function(value) { value.dispose(); }).value;
+		return new EditorGutterState(fonts);
+	}
+
+	public function body(context:BuildContext, state:EditorGutterState):ViewRoot {
+		var retained = state.labels;
 		labels = retained;
 		retained.update(buffer.lineCount(), foreground, fontSize, activeLine, activeForeground);
-		var markerState = context.resourceState(context.id("gutter-marker-lane:" + key),
-			function() return new GutterMarkerLane(), function(value) { value.dispose(); }).value;
+		var markerState = state.markerLane;
 		markerLane = markerState;
 		markerState.update(markers, markerRevision, context.theme.tokens.success,
 			context.theme.tokens.accent, context.theme.tokens.danger);
@@ -93,16 +99,16 @@ class EditorGutter implements View {
 		style.direction = LayoutDirection.LeftToRight;
 		style.clipVertical = true;
 		if (background != null) style.background = background;
-		var built = new RenderNode(id, LayoutVisualKind.Box, style);
-		built.styleKey = key + ":markers:" + markerRevision;
+		var built = context.createNode(context.rootId("editor-gutter"), LayoutVisualKind.Box, style);
+		built.styleId = key + ":markers:" + markerRevision;
 		node = built;
 		built.hitTestSelf = false;
 		var laneStyle = new LayoutStyle();
 		laneStyle.width = LayoutAxis.fixed(MARKER_LANE_WIDTH);
 		laneStyle.height = LayoutAxis.grow();
 		laneStyle.clipVertical = true;
-		var laneNode = new RenderNode(context.id("gutter-marker-strip:" + key), LayoutVisualKind.Custom, laneStyle);
-		laneNode.styleKey = key + ":marker-strip:" + markerRevision;
+		var laneNode = context.createNode(context.id("gutter-marker-strip:" + key), LayoutVisualKind.Custom, laneStyle);
+		laneNode.styleId = key + ":marker-strip:" + markerRevision;
 		laneNode.hitTestSelf = markers.length > 0;
 		laneNode.intrinsicContent = markerState.content;
 		laneNode.on(UiEventKind.PointerDown, function(event) {
@@ -116,13 +122,28 @@ class EditorGutter implements View {
 		var labelsStyle = new LayoutStyle();
 		labelsStyle.width = LayoutAxis.fixed(retained.railWidth());
 		labelsStyle.height = LayoutAxis.grow();
-		var labelsNode = new RenderNode(context.id("gutter-line-numbers:" + key), LayoutVisualKind.Custom, labelsStyle);
-		labelsNode.styleKey = key + ":line-numbers";
+		var labelsNode = context.createNode(context.id("gutter-line-numbers:" + key), LayoutVisualKind.Custom, labelsStyle);
+		labelsNode.styleId = key + ":line-numbers";
 		labelsNode.hitTestSelf = false;
 		labelsNode.intrinsicContent = retained.content;
 		built.add(laneNode);
 		built.add(labelsNode);
 		return built;
+	}
+}
+
+private class EditorGutterState implements Disposable {
+	public final labels:GutterLabels;
+	public final markerLane:GutterMarkerLane;
+
+	public function new(fonts:FontCollection) {
+		labels = new GutterLabels(fonts);
+		markerLane = new GutterMarkerLane();
+	}
+
+	public function dispose():Void {
+		labels.dispose();
+		markerLane.dispose();
 	}
 }
 

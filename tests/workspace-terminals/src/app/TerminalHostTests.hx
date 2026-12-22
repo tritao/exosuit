@@ -2,7 +2,7 @@ package app;
 
 import haxe.Json;
 import haxe.io.Bytes;
-import haxeon.platform.Runtime;
+import haxeon.platform.app.Runtime;
 import terminalkit.Emulator;
 import terminalsession.TerminalSession;
 import workspace.client.WorkspaceLink;
@@ -55,7 +55,7 @@ class TerminalHostTests {
 		var pipe:String = record.pipe, token:String = record.token;
 		var hub = new NativeRpcHub(runtime.events);
 		var state = 0, sent = false, until = Sys.time() + 10, closeAt = 0.0;
-		var link:Null<haxeon.rpc.MessageTransport> = null;
+		var link:Null<std.rpc.MessageTransport> = null;
 		hub.connect(NativeRpcHub.local(pipe), function(result) {
 			switch result {
 				case Ok(opened):

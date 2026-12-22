@@ -52,8 +52,8 @@ class StatusBarTestMain {
 		var document = "a-very-long-document-name-with-Unicode-日本語.hx * - UTF-8";
 		for (dark in [false, true]) {
 			var context = new UiContext(null, fonts, ui.ExosuitPalette.theme(dark));
-			var ellipsis = new haxeon.ui.widgets.text.MiddleEllipsisText("single-line-regression", status, false,
-				haxeon.ui.core.TextStyleOverride.text(12));
+			var ellipsis = new haxeon.ui.widgets.text.MiddleEllipsisText(status, false,
+				haxeon.ui.core.TextStyleOverride.text(haxeon.ui.Length.px(12)));
 			var ellipsisRoot = context.submit(ellipsis, new LayoutFrame(70, 26));
 			// Layout cuts the text (haxeon ac7fd5c05): the node keeps the whole text, and what is drawn is the resolved shownText.
 			var resolved = ellipsisRoot.resolved;
@@ -222,7 +222,7 @@ class StatusBarTestMain {
 				require(opened.globalBounds().width <= width + 0.1, "Folder row overflowed its viewport");
 			}
 			var items = new ui.ExplorerItemBuilder(local);
-			var tree = new haxeon.ui.widgets.collections.TreeView("folder-rename-tree", local, itemBuilder: items.build);
+			var tree = new haxeon.ui.widgets.collections.TreeView(local, itemBuilder: items.build);
 			var rename = new ui.ExplorerRename(Sys.getCwd(), true, function(_) return true, function(_) {}, function() {}, function(_) {});
 			var renameRoot = context.submit(new ui.ExplorerTreeView(tree, items, local, dark, null, rename), new LayoutFrame(160, 160));
 			var renameField:RenderNode = null;
@@ -247,7 +247,7 @@ class StatusBarTestMain {
 		colors.set("new-file", ui.ResourceDecorationBadge.colorFor(decoration, theme));
 		var item = new haxeon.ui.widgets.controls.Tabs.TabItem("new-file", "new.hx",
 			new haxeon.ui.widgets.text.Text("fixture"));
-		var view = new ui.EditorTabsView(new haxeon.ui.widgets.controls.Tabs("resource-tabs", [item], item.key),
+		var view = new ui.EditorTabsView(new haxeon.ui.widgets.controls.Tabs([item], item.key),
 			new Map<String, String>(), true, 0.0, colors, registry.revision);
 		var context = new UiContext(null, fonts, theme);
 		var root = context.submit(view, new LayoutFrame(500, 120));
@@ -291,8 +291,8 @@ class StatusBarTestMain {
 		var highNode:RenderNode = null, lowNode:RenderNode = null;
 		root.walk(function(node) {
 			if (node.styleType != "button") return;
-			if (node.styleKey == "status-item:scm:high") highNode = node;
-			if (node.styleKey == "status-item:scm:low") lowNode = node;
+			if (node.styleId == "status-item:scm:high") highNode = node;
+			if (node.styleId == "status-item:scm:low") lowNode = node;
 		});
 		require(highNode != null && lowNode != null && highNode.globalBounds().x < lowNode.globalBounds().x,
 			"status bar did not render same-side items in priority order");

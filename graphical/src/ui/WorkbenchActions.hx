@@ -500,7 +500,7 @@ class WorkbenchActions {
 			app.currentShell().choose(title, choices, selected, false, function(ids) {
 				if (ids.length == 0 || !valid()) return;
 				var picked = byId.get(ids[0]);
-				if (picked != null && picked.enabled && picked.onSelect != null) picked.onSelect();
+				if (picked != null && picked.enabled && picked.onSelect != null) picked.onSelect.call();
 				app.requestFrame();
 			});
 			return;
@@ -511,7 +511,7 @@ class WorkbenchActions {
 			var action = item;
 			actions.push(new MenuItem(item.key, item.label, function() {
 				app.contextMenu = null;
-				if (valid() && action.enabled) action.onSelect();
+				if (valid() && action.enabled && action.onSelect != null) action.onSelect.call();
 				app.requestFrame();
 			}, item.enabled, item.shortcut, item.separatorBefore));
 		}

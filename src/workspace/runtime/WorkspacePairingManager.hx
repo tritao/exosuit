@@ -171,7 +171,7 @@ class WorkspacePairingManager {
 	}
 
 	/** Routes only known pinned devices or ids with a live, single-use invitation. */
-	public function acceptChannel(deviceId:String, channel:haxeon.rpc.MessageTransport):Void {
+	public function acceptChannel(deviceId:String, channel:std.rpc.MessageTransport):Void {
 		if (disposed || channel == null || !channel.isOpen()) {
 			if (channel != null) channel.close();
 			return;
@@ -201,7 +201,7 @@ class WorkspacePairingManager {
 		startHandshake(deviceId, channel, null);
 	}
 
-	function startHandshake(deviceId:String, channel:haxeon.rpc.MessageTransport, expectedKey:Null<Bytes>):Void {
+	function startHandshake(deviceId:String, channel:std.rpc.MessageTransport, expectedKey:Null<Bytes>):Void {
 		var handshake:Null<NoiseServerHandshake> = null;
 		var created = new NoiseServerHandshake(channel, machinePrivateKey, expectedKey,
 			NoisePrologue.encode(relay.pairingEndpoint().machineId, deviceId), clock, function(transport) {

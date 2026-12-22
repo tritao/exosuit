@@ -7,29 +7,29 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
-import haxeon.ui.core.View;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.ImageView;
 import haxeon.ui.widgets.ImageView.ImageFit;
 
 /** The keyed UI resource owns the decoded texture until this draft leaves the tree. */
-class SessionDraftThumbnail implements View {
+class SessionDraftThumbnail implements Stateful<SessionDraftThumbnailState> {
+ static final Kind = StyleType("session-draft-thumbnail");
  final key:String; final name:String; final bytes:Bytes;
  public function new(key:String, name:String, bytes:Bytes) { this.key=key; this.name=name; this.bytes=bytes; }
- public function build(context:BuildContext):ViewRoot {
-  return context.withScope(new Key(key), function() {
-   var state = context.resourceState(context.id("draft-thumbnail"), function() return new SessionDraftThumbnailState(bytes), function(value) value.dispose()).value;
-   var style = new LayoutStyle(); style.width = LayoutAxis.fixed(48); style.height = LayoutAxis.fixed(48);
-   style.background = context.theme.tokens.surfaceSunken;
-   if (state.image == null) return new RenderNode(context.id("thumbnail-unavailable"), LayoutVisualKind.Box, style);
-   var view = new ImageView("image", cast state.image, name + " preview", style, ImageFit.Contain);
-   return view.build(context);
-  });
+ public function kind():StyleType return Kind;
+ public function createState(context:BuildContext):SessionDraftThumbnailState return new SessionDraftThumbnailState(bytes);
+ public function body(context:BuildContext, state:SessionDraftThumbnailState):ViewRoot {
+  var style = new LayoutStyle(); style.width = LayoutAxis.fixed(48); style.height = LayoutAxis.fixed(48);
+  style.background = context.theme.tokens.surfaceSunken;
+  if (state.image == null) return context.createNode(context.rootId("thumbnail-unavailable"), LayoutVisualKind.Box, style);
+  var view = new ImageView(cast state.image, name + " preview", style, ImageFit.Contain);
+  return view.build(context);
  }
 }
-private class SessionDraftThumbnailState {
+private class SessionDraftThumbnailState implements Disposable {
  public var image:Null<Image>;
  public function new(bytes:Bytes) {
   if (SessionImageProbe.dimensions(bytes) == null) return;

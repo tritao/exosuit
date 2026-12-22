@@ -6,6 +6,7 @@ import haxeon.ui.FontCollection;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.widgets.collections.TreeView;
+import haxeon.ui.widgets.collections.TreeView.TreeController;
 
 /**
 	Open point 4 (mapping row 22): when does `TreeView.onStateReady` fire, and may it call `select` / `scrollIntoView`
@@ -22,14 +23,15 @@ class StateReadyProbe {
 		var pending:Null<String> = null;
 		var written = new Signal<Int>(0);
 		var calls = 0, trackingSeen = false, threw:Null<String> = null, buildsAtCall = -1;
-		var tree:Null<TreeView> = null;
+		var controller:Null<TreeController> = null;
 		var harness:Harness = null;
 		harness = new Harness(fonts, function(_) {
 			var style = new LayoutStyle();
 			style.width = LayoutAxis.fixed(320);
 			style.height = LayoutAxis.fixed(240);
-			// onStateReady is given at construction (haxeon cfb2b3eec).
-			var made = new TreeView("tree", model, style, null, 240.0, null, ["root", "group"], onStateReady: function(current:TreeView) {
+			// onStateReady is given at construction (haxeon cfb2b3eec) and receives TreeController.
+			var made = new TreeView(model, style, null, 240.0, null, ["root", "group"], onStateReady: function(current:TreeController) {
+				controller = current;
 				calls++;
 				buildsAtCall = harness.rootBuilds;
 				if (ReactiveRuntime.isTracking()) trackingSeen = true;
@@ -45,7 +47,6 @@ class StateReadyProbe {
 					}
 				} catch (error:Dynamic) threw = Std.string(error);
 			});
-			tree = made;
 			return [made];
 		});
 		harness.submit();
@@ -62,13 +63,13 @@ class StateReadyProbe {
 		Report.check(4, "select + scrollIntoView + a tracked write in onStateReady do not throw", threw == null,
 			threw == null ? "no throw" : threw);
 		Report.check(4, "the selection is applied in the same submit (build feedback re-runs the root build)",
-			tree.isSelected("b") && pending == null,
-			"selected b=" + tree.isSelected("b") + " rootBuilds+=" + (harness.rootBuilds - builds) + " onStateReady calls="
+			controller != null && controller.isSelected("b") && pending == null,
+			"selected b=" + (controller != null && controller.isSelected("b")) + " rootBuilds+=" + (harness.rootBuilds - builds) + " onStateReady calls="
 			+ calls);
 		harness.requestFrame();
 		harness.submit();
-		Report.check(4, "the selection survives into the next build's new TreeView instance", tree.isSelected("b"),
-			"selected b=" + tree.isSelected("b"));
+		Report.check(4, "the selection survives into the next build's new TreeView instance", controller != null && controller.isSelected("b"),
+			"selected b=" + (controller != null && controller.isSelected("b")));
 		Report.info(4, "the tracked write from onStateReady: written=" + written.value + " (the root did not read it)");
 		harness.dispose();
 	}

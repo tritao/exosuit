@@ -1,9 +1,9 @@
 package app;
 
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcContext;
-import haxeon.rpc.RpcError;
-import haxeon.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
+import std.rpc.RpcContext;
+import std.rpc.RpcError;
+import std.rpc.MemoryTransport;
 import workspace.provider.LocalAgentProvider;
 import workspace.provider.AgentMessageSource;
 import workspace.provider.AgentViewChanges;
@@ -250,7 +250,7 @@ private class FixtureProvider implements LocalAgentProvider {
  final entries:Array<AgentRecord>=[];
  public var creates=0;
  public var markOnRead=false;
- public var failOnRead:Null<haxeon.rpc.RpcError>=null;
+ public var failOnRead:Null<std.rpc.RpcError>=null;
  public var disposed=false;
  public function new(kind:String,count:Int) {
   this.kind=kind;

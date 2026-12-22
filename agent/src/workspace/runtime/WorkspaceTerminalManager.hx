@@ -2,7 +2,7 @@ package workspace.runtime;
 
 import haxe.Int64;
 import haxe.io.Bytes;
-import haxeon.rpc.*;
+import std.rpc.*;
 import workspace.service.SessionLineage;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.service.TerminalReplayLog;

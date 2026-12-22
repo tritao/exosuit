@@ -14,8 +14,9 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.View;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
+import haxeon.ui.style.StyleType;
 
 /**
 	The frame loop the port gives ExosuitApp (plan D1), headless: a `frameTick` signal that `view()` reads first, a
@@ -130,7 +131,7 @@ class Harness {
 		return nodes[0];
 	}
 
-	public static function sameId(a:Null<WidgetId>, b:Null<WidgetId>):Bool
+	public static function sameId(a:Null<NodeId>, b:Null<NodeId>):Bool
 		return a == null ? b == null : b != null && a.equals(b);
 
 	public function click(node:RenderNode):Void {
@@ -157,7 +158,7 @@ private class RootView implements View {
 		var index = 0;
 		for (child in harness.body(context)) {
 			var key = "child-" + index++;
-			node.add(context.withScope(new Key(key), function() return child.build(context)));
+			node.add(context.buildKeyed(new Key(key), child));
 		}
 		return node;
 	}
@@ -167,7 +168,8 @@ private class RootView implements View {
 	The probes' root component, whose one input is its key (as haxeon's tests/support KeyedRoot): submitted again with
 	the last key it is kept while nothing its body read changed; another key builds its body again.
 **/
-private class KeyedRoot implements Component {
+private struct KeyedRoot implements Component implements Equatable {
+	static final Kind = new StyleType("keyed-root");
 	public final key:String;
 	final make:Void->View;
 
@@ -176,11 +178,11 @@ private class KeyedRoot implements Component {
 		this.make = make;
 	}
 
-	public function scopeKey():String
-		return "keyed-root";
+	public function kind():StyleType
+		return Kind;
 
-	public function inputsEqual(previous:View):Bool
-		return previous is KeyedRoot && (cast previous:KeyedRoot).key == key;
+	public function equals(other:KeyedRoot):Bool
+		return key == other.key;
 
 	public function body(context:BuildContext):ViewRoot
 		return make().build(context);

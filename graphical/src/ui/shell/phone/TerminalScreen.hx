@@ -4,7 +4,7 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import ui.TerminalPane;
 import workspace.sessions.SessionIndex.SessionEntry;
 import workspace.sessions.SessionIndex.SessionState;
@@ -62,7 +62,7 @@ class TerminalScreen extends PhoneUi {
 			PhoneUi.tile("back-tile", 44, 10, PhoneUi.SURFACE, PhoneUi.icon("back", IconName.ArrowLeft, 22, PhoneUi.TEXT)),
 			host.back, "Back", 10.0);
 
-		var nameParts:Array<KeyedView> = [
+		var nameParts:Array<Keyed> = [
 			PhoneUi.kv("name", PhoneUi.text(PhoneUi.clip(title, 34), 15.5, PhoneUi.TEXT, true)),
 			PhoneUi.kv("chev", PhoneUi.icon("chev", IconName.ChevronDown, 15, PhoneUi.SECONDARY))
 		];
@@ -74,7 +74,7 @@ class TerminalScreen extends PhoneUi {
 			return s;
 		});
 
-		var titleLines:Array<KeyedView> = [PhoneUi.kv("name-row", nameRow)];
+		var titleLines:Array<Keyed> = [PhoneUi.kv("name-row", nameRow)];
 		// Avoid duplicate status header on chat sessions (CodexSessionPanel renders its own status bar).
 		var sub = isChat ? (entry != null ? entry.workspaceName : "") : subtitle();
 		if (sub.length > 0)
@@ -95,7 +95,7 @@ class TerminalScreen extends PhoneUi {
 			return s;
 		});
 
-		var parts:Array<KeyedView> = [PhoneUi.kv("back", back), PhoneUi.kv("titles", texts)];
+		var parts:Array<Keyed> = [PhoneUi.kv("back", back), PhoneUi.kv("titles", texts)];
 
 		var menuEntry = entry;
 		if (pane != null) {

@@ -5,12 +5,13 @@ import std.reactive.Signal;
 import haxeon.ui.LayoutStyle.LayoutAlignmentY;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Length;
 import haxeon.ui.Insets;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.theme.Theme;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.collections.TreeView.TreeRootMetadata;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.layout.SizedBox;
@@ -328,7 +329,7 @@ class WorkspaceFileTreeModel implements ExplorerTreeModel {
 
 	public function buildItem(key:String):View {
 		track();
-		return new Text(displayName(key), null, theme.tokens.textPrimary, TextStyleOverride.text(fontSize));
+		return new Text(displayName(key), null, theme.tokens.textPrimary, TextStyleOverride.text(Length.px(fontSize)));
 	}
 
 	public function buildItemWithIcons(key:String, expanded:Bool, atlas:SetiIconAtlas, dark:Bool):View {
@@ -341,11 +342,11 @@ class WorkspaceFileTreeModel implements ExplorerTreeModel {
 				specialStyle.width = LayoutAxis.grow();
 				specialStyle.height = LayoutAxis.fixed(height);
 				specialStyle.childAlignY = LayoutAlignmentY.Center;
-				return new Row("workspace-file-special", [
-					new KeyedView("label", new Text(special, null, theme.tokens.textSecondary, TextStyleOverride.text(fontSize)))
-				], specialStyle);
+				return new Row([
+					new Keyed("label", new Text(special, null, theme.tokens.textSecondary, TextStyleOverride.text(Length.px(fontSize))))
+				], specialStyle, styleId: "workspace-file-special");
 			}
-			return new Text(special, null, theme.tokens.textSecondary, TextStyleOverride.text(fontSize));
+			return new Text(special, null, theme.tokens.textSecondary, TextStyleOverride.text(Length.px(fontSize)));
 		}
 		var label = displayName(key), directory = isDirectory(key);
 		var style = new LayoutStyle();
@@ -354,21 +355,21 @@ class WorkspaceFileTreeModel implements ExplorerTreeModel {
 		style.padding = new Insets(0.0, 0.0, 16.0, 0.0);
 		style.childAlignY = LayoutAlignmentY.Center;
 		style.childGap = touchPrimary ? 6.0 : 2.0;
-		var children:Array<KeyedView> = [];
-		if (directory) children.push(new KeyedView("icon", new haxeon.ui.widgets.Icon("folder-icon",
-			expanded ? haxeon.ui.icons.IconName.FolderOpen : haxeon.ui.icons.IconName.FolderClosed, 16, theme.tokens.textSecondary)));
-		else children.push(new KeyedView("icon", new SetiFileIcon(atlas, label, dark, true)));
+		var children:Array<Keyed> = [];
+		if (directory) children.push(new Keyed("icon", new haxeon.ui.widgets.Icon(
+			expanded ? haxeon.ui.icons.IconName.FolderOpen : haxeon.ui.icons.IconName.FolderClosed, Length.px(16), theme.tokens.textSecondary)));
+		else children.push(new Keyed("icon", new SetiFileIcon(atlas, label, dark, true)));
 		var relative = relativePath(key);
 		var decorationPath = relative == null ? null : relative.length == 0 ? "." : relative;
 		var decoration = decorationProvider == null || decorationPath == null ? null : decorationProvider.forPath(decorationPath);
 		var foreground = decoration == null ? theme.tokens.textPrimary : decorationColor(decoration);
 		var filenameStyle = new LayoutStyle();
 		filenameStyle.clipHorizontal = true;
-		var filename = new SizedBox("filename-box", new MiddleEllipsisText("filename", label, false,
-			new TextStyleOverride(null, fontSize, null, TextWrap.None, null, null, null, foreground)), style: filenameStyle);
-		children.push(new KeyedView("name", filename));
-		if (decoration != null) children.push(new KeyedView("decoration", new ResourceDecorationBadge(decoration, fontSize)));
-		return new Row("workspace-file-item", children, style);
+		var filename = new SizedBox(new MiddleEllipsisText(label, false,
+			new TextStyleOverride(fontSize: Length.px(fontSize), wrap: TextWrap.None, color: foreground)), style: filenameStyle, styleId: "filename-box");
+		children.push(new Keyed("name", filename));
+		if (decoration != null) children.push(new Keyed("decoration", new ResourceDecorationBadge(decoration, fontSize)));
+		return new Row(children, style, styleId: "workspace-file-item");
 	}
 
 	function decorationColor(value:PluginResourceDecoration):haxeon.ui.Color return switch value.color {

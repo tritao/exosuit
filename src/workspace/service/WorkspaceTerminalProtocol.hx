@@ -2,7 +2,7 @@ package workspace.service;
 
 import haxe.io.Bytes;
 import haxe.Int64;
-import haxeon.rpc.RpcMethod;
+import std.rpc.RpcMethod;
 import std.wire.MessagePack;
 import std.wire.WireError;
 

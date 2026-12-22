@@ -1,8 +1,8 @@
 package app;
 
 import testing.TestEndpoint;
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
 import workspace.client.RpcTerminalBackend;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.service.WorkspaceProtocol;
@@ -36,7 +36,7 @@ class TerminalHistoryTests {
     Separate client and daemon processes: the daemon stops between `create` and `restore`, and the next daemon takes back
     the same shell from its host, with its scrollback and its state.
   **/
-  public static function process(client:workspace.client.WorkspaceLink, runtime:haxeon.platform.Runtime, root:String, create:Bool):Void {
+  public static function process(client:workspace.client.WorkspaceLink, runtime:haxeon.platform.app.Runtime, root:String, create:Bool):Void {
     var backend = new RpcTerminalBackend(function() return client,"process-history-shell",root,create);
     var session = new TerminalSession(backend,Emulator.open(80,24,1000,"xterm-256color",false),false);
     var step = function() {

@@ -1,9 +1,11 @@
 package ui.shell.phone;
 
 import haxeon.ui.Color;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.FontCollection.FontFamily;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
+import haxeon.ui.Length;
 import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.LayoutStyle.LayoutAlignmentX;
@@ -14,9 +16,9 @@ import haxeon.ui.LayoutStyle.LayoutPositioning;
 import haxeon.ui.TextStyle.TextAlignment;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.Component;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RootModifier;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiEvent.UiEventKind;
@@ -24,16 +26,15 @@ import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.gestures.GestureRecognizer;
 import haxeon.ui.widgets.GestureDetector;
-import haxeon.ui.gestures.GestureRecognizer.LongPressRecognizer;
-import haxeon.ui.gestures.GestureRecognizer.TapRecognizer;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.semantics.Semantics.AccessibilityAction;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.style.Decoration.BorderDecoration;
 import haxeon.ui.style.StyleIdentity;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.Icon;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.layout.Column;
@@ -171,10 +172,10 @@ class PhoneUi {
 		}
 	}
 
-	public static function kv(key:String, view:View):KeyedView return new KeyedView(key, view);
+	public static function kv(key:String, view:View):Keyed return new Keyed(key, view);
 
 	public static function radius(style:LayoutStyle, value:Float):LayoutStyle {
-		style.radiusTopLeft = style.radiusTopRight = style.radiusBottomLeft = style.radiusBottomRight = value;
+		style.radius = CornerRadii.all(value);
 		return style;
 	}
 
@@ -185,7 +186,8 @@ class PhoneUi {
 			style.width = LayoutAxis.grow();
 			style.clipHorizontal = true;
 		}
-		return new Text(value, style, color, new TextStyleOverride(null, size, letterSpacing == 0.0 ? null : letterSpacing, TextWrap.None, null, null, null, color));
+		return new Text(value, style, color, new TextStyleOverride(fontSize: Length.px(size),
+			letterSpacing: letterSpacing == 0.0 ? null : Length.px(letterSpacing), wrap: TextWrap.None, color: color));
 	}
 
 	/** Multi-line wrapped text that never clips off the right edge of a phone viewport. */
@@ -193,37 +195,41 @@ class PhoneUi {
 			?lineHeight:Float):Text {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.stretch();
-		return new Text(value, style, color, new TextStyleOverride(font, size, letterSpacing == 0.0 ? null : letterSpacing, TextWrap.WordCharacter, align, lineHeight, null, color));
+		return new Text(value, style, color, new TextStyleOverride(font: font, fontSize: Length.px(size),
+			letterSpacing: letterSpacing == 0.0 ? null : Length.px(letterSpacing), wrap: TextWrap.WordCharacter,
+			alignment: align, lineHeight: lineHeight == null ? null : Length.px(lineHeight), color: color));
 	}
 
 	/** Monospace text (e.g. pairing verification codes). */
 	public static function monoText(value:String, size:Float, color:Color, ?align:TextAlignment, letterSpacing:Float = 0.0):Text {
 		var style = new LayoutStyle();
 		if (align != null) style.width = LayoutAxis.stretch();
-		return new Text(value, style, color, new TextStyleOverride(FontFamily.Monospace, size, letterSpacing == 0.0 ? null : letterSpacing, TextWrap.None, align, null, null, color));
+		return new Text(value, style, color, new TextStyleOverride(font: FontFamily.Monospace, fontSize: Length.px(size),
+			letterSpacing: letterSpacing == 0.0 ? null : Length.px(letterSpacing), wrap: TextWrap.None,
+			alignment: align, color: color));
 	}
 
 	/**
 		Vertical container. `LayoutStyle` is a value-type struct in Haxeon, so `configure` MUST return the mutated struct!
 	**/
-	public static function column(key:String, children:Array<KeyedView>, ?configure:LayoutStyle->LayoutStyle):Column {
+	public static function column(key:String, children:Array<Keyed>, ?configure:LayoutStyle->LayoutStyle):Column {
 		var style = new LayoutStyle();
 		if (configure != null) style = configure(style);
-		return new Column(key, children, style);
+		return new Column(children, style);
 	}
 
 	/**
 		Horizontal container with centered vertical cross-axis alignment. `configure` MUST return the mutated `LayoutStyle`.
 	**/
-	public static function row(key:String, children:Array<KeyedView>, ?configure:LayoutStyle->LayoutStyle):Row {
+	public static function row(key:String, children:Array<Keyed>, ?configure:LayoutStyle->LayoutStyle):Row {
 		var style = new LayoutStyle();
 		style.childAlignY = LayoutAlignmentY.Center;
 		if (configure != null) style = configure(style);
-		return new Row(key, children, style);
+		return new Row(children, style);
 	}
 
 	/** A vertical container with a crisp inset `BorderDecoration` matching its corner radii. */
-	public static function borderedColumn(key:String, children:Array<KeyedView>, borderColor:Color, borderWidth:Float = 1.0,
+	public static function borderedColumn(key:String, children:Array<Keyed>, borderColor:Color, borderWidth:Float = 1.0,
 			?configure:LayoutStyle->LayoutStyle):View {
 		var style = new LayoutStyle();
 		style.direction = LayoutDirection.TopToBottom;
@@ -232,7 +238,7 @@ class PhoneUi {
 	}
 
 	/** A horizontal container with a crisp inset `BorderDecoration` matching its corner radii. */
-	public static function borderedRow(key:String, children:Array<KeyedView>, borderColor:Color, borderWidth:Float = 1.0,
+	public static function borderedRow(key:String, children:Array<Keyed>, borderColor:Color, borderWidth:Float = 1.0,
 			?configure:LayoutStyle->LayoutStyle):View {
 		var style = new LayoutStyle();
 		style.direction = LayoutDirection.LeftToRight;
@@ -331,7 +337,7 @@ class PhoneUi {
 	/** Centered flagship empty state with 48x48 icon tile, 17dp title, wrapped description, and optional 44dp CTA pill. */
 	public static function emptyCard(key:String, iconName:IconName, iconTint:Color, iconInk:Color, title:String, description:String,
 			?ctaLabel:String, ?ctaAction:Void->Void, ctaPrimary:Bool = false):View {
-		var rows:Array<KeyedView> = [
+		var rows:Array<Keyed> = [
 			kv("icon", tile("icon-tile", 48, 14, iconTint, icon("i", iconName, 22, iconInk))),
 			kv("title", wrapText(title, 17, TEXT, TextAlignment.Center)),
 			kv("desc", wrapText(description, 14, SECONDARY, TextAlignment.Center))
@@ -343,7 +349,7 @@ class PhoneUi {
 			btnStyle = radius(btnStyle, 22.0);
 			btnStyle.childDistribution = LayoutDistribution.Center;
 			rows.push(kv("cta-wrap", column("cta-wrap", [
-				kv("cta", new Button(ctaLabel, btnStyle, ctaAction, key + "-cta", true, ctaPrimary ? ButtonVariant.Primary : ButtonVariant.Secondary))
+				kv("cta", new Button(ctaLabel, btnStyle, ctaAction, enabled: true, variant: ctaPrimary ? ButtonVariant.Primary : ButtonVariant.Secondary))
 			], function(s) {
 				s.padding = new Insets(0, 6, 0, 0);
 				s.childAlignX = LayoutAlignmentX.Center;
@@ -370,7 +376,7 @@ class PhoneUi {
 		return new PhonePressable(key, child, onTap, null, false, accessibilityLabel, pressRadius);
 
 	public static function icon(key:String, name:IconName, size:Float, color:Color):View
-		return new Icon(key, name, size, color);
+		return new Icon(name, Length.px(size), color);
 
 	/** "now", "5m", "3h", "2d" from milliseconds since the epoch. Pass hoisted `nowMs` when formatting a list. */
 	public static function age(lastActive:Float, ?nowMs:Float):String {
@@ -394,12 +400,12 @@ class PhoneUi {
 **/
 private class PhoneBorderedBox implements View {
 	final key:String;
-	final children:Array<KeyedView>;
+	final children:Array<Keyed>;
 	final style:LayoutStyle;
 	final borderColor:Color;
 	final borderWidth:Float;
 
-	public function new(key:String, children:Array<KeyedView>, style:LayoutStyle, borderColor:Color, borderWidth:Float) {
+	public function new(key:String, children:Array<Keyed>, style:LayoutStyle, borderColor:Color, borderWidth:Float) {
 		this.key = key;
 		this.children = children;
 		this.style = style;
@@ -408,27 +414,42 @@ private class PhoneBorderedBox implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(new Key(key), () -> {
-			var node = context.styled(context.rootId("phone-bordered"), LayoutVisualKind.Box,
-				new StyleIdentity(new haxeon.ui.style.StyleType("phone-bordered"), key, key, [new haxeon.ui.style.StyleClass("phone-bordered")]), style);
-			var computed = node.computedStyle;
-			for (child in children) node.add(context.withStyleParent(computed, () -> child.build(context)));
-			var overlayStyle = new LayoutStyle();
-			overlayStyle.width = LayoutAxis.stretch();
-			overlayStyle.height = LayoutAxis.stretch();
-			overlayStyle.positioning = LayoutPositioning.Absolute;
-			overlayStyle.zIndex = 2;
-			overlayStyle.radiusTopLeft = style.radiusTopLeft;
-			overlayStyle.radiusTopRight = style.radiusTopRight;
-			overlayStyle.radiusBottomLeft = style.radiusBottomLeft;
-			overlayStyle.radiusBottomRight = style.radiusBottomRight;
-			var borderNode = context.styled(context.id("border-overlay"), LayoutVisualKind.Custom,
-				new StyleIdentity(new haxeon.ui.style.StyleType("border-overlay"), key + "-border", key + "-border", [new haxeon.ui.style.StyleClass("border-overlay")]), overlayStyle);
-			borderNode.hitTestSelf = false;
-			borderNode.addDecoration(new BorderDecoration(borderColor, borderWidth));
-			node.add(borderNode);
-			return node;
-		});
+		return context.buildKeyed(new Key(key), new PhoneBorderedBoxBody(key, children, style, borderColor, borderWidth));
+	}
+}
+
+private class PhoneBorderedBoxBody implements View {
+	final key:String;
+	final children:Array<Keyed>;
+	final style:LayoutStyle;
+	final borderColor:Color;
+	final borderWidth:Float;
+
+	public function new(key:String, children:Array<Keyed>, style:LayoutStyle, borderColor:Color, borderWidth:Float) {
+		this.key = key;
+		this.children = children;
+		this.style = style;
+		this.borderColor = borderColor;
+		this.borderWidth = borderWidth;
+	}
+
+	public function build(context:BuildContext):ViewRoot {
+		var node = context.styled(context.rootId("phone-bordered"), LayoutVisualKind.Box,
+			new StyleIdentity(new StyleType("phone-bordered"), key, [new haxeon.ui.style.StyleClass("phone-bordered")]), style);
+		var computed = node.computedStyle;
+		for (child in children) node.add(context.withStyleParent(computed, () -> context.build(child)));
+		var overlayStyle = new LayoutStyle();
+		overlayStyle.width = LayoutAxis.stretch();
+		overlayStyle.height = LayoutAxis.stretch();
+		overlayStyle.positioning = LayoutPositioning.Absolute;
+		overlayStyle.zIndex = 2;
+		overlayStyle.radius = style.radius;
+		var borderNode = context.styled(context.id("border-overlay"), LayoutVisualKind.Custom,
+			new StyleIdentity(new StyleType("border-overlay"), key + "-border", [new haxeon.ui.style.StyleClass("border-overlay")]), overlayStyle);
+		borderNode.hitTestSelf = false;
+		borderNode.addDecoration(new BorderDecoration(borderColor, borderWidth));
+		node.add(borderNode);
+		return node;
 	}
 }
 
@@ -443,7 +464,7 @@ private class PressState {
 	Touch-friendly pressable wrapper: isolates pressed-state rebuilds to its own scope, renders an immediate subtle press
 	overlay matching the child's corner radius, forwards tap/long-press gestures, and attaches Button semantics when named.
 **/
-private class PhonePressable implements Component {
+private class PhonePressable implements View {
 	final key:String;
 	final child:View;
 	final onTap:Void->Void;
@@ -463,26 +484,48 @@ private class PhonePressable implements Component {
 		this.pressRadius = pressRadius;
 	}
 
-	public function scopeKey():String return "press-" + key;
+	public function build(context:BuildContext):ViewRoot
+		return context.buildKeyed(new Key("press-" + key),
+			new PhonePressableBody(child, onTap, onLong, stretch, accessibilityLabel, pressRadius));
+}
 
-	public function body(context:BuildContext):ViewRoot {
-		var state = context.lazyState(context.id("press"), () -> new PressState()).value;
+private struct PhonePressableBody implements Stateful<PressState> {
+	public static final Kind = new StyleType("phone-pressable");
+	final child:View;
+	final onTap:Void->Void;
+	final onLong:Null<Void->Void>;
+	final stretch:Bool;
+	final accessibilityLabel:Null<String>;
+	final pressRadius:Float;
+
+	public function new(child:View, onTap:Void->Void, onLong:Null<Void->Void>, stretch:Bool,
+			accessibilityLabel:Null<String>, pressRadius:Float) {
+		this.child = child;
+		this.onTap = onTap;
+		this.onLong = onLong;
+		this.stretch = stretch;
+		this.accessibilityLabel = accessibilityLabel;
+		this.pressRadius = pressRadius;
+	}
+
+	public function kind():StyleType return Kind;
+	public function createState(context:BuildContext):PressState return new PressState();
+
+	public function body(context:BuildContext, state:PressState):ViewRoot {
 		var isPressed = state.pressed.value;
 		var boxStyle = new LayoutStyle();
 		if (stretch) boxStyle.width = LayoutAxis.stretch();
 		var node = context.createNode(context.rootId("phone-pressable"), LayoutVisualKind.Box, boxStyle);
 		node.hitTestSelf = false;
 		if (accessibilityLabel != null && accessibilityLabel.length > 0) {
-			var sem = new Semantics(AccessibilityRole.Button, accessibilityLabel);
-			sem.actions = AccessibilityAction.Activate;
-			node.semantics = sem;
+			node.semantics = new Semantics(AccessibilityRole.Button, accessibilityLabel, actions: AccessibilityAction.Activate);
 			node.focusable = true;
 			node.on(UiEventKind.Activate, function(_:UiEvent) onTap());
 		}
-		var recognizers:Array<GestureRecognizer> = [new TapRecognizer(function(_) onTap())];
+		var recognizers:Array<GestureRecognizer> = [GestureRecognizer.tap(function(_) onTap())];
 		if (onLong != null) {
 			var longCb = onLong;
-			recognizers.push(new LongPressRecognizer(function(_) {
+			recognizers.push(GestureRecognizer.longPress(function(_) {
 				state.pressed.value = false;
 				PhoneUi.triggerHaptic(PhoneUi.HAPTIC_LONG_PRESS);
 				longCb();
@@ -492,8 +535,8 @@ private class PhonePressable implements Component {
 		detectorMod.on(UiEventKind.PointerCancel, function(_:UiEvent) {
 			if (state.pressed.value) state.pressed.value = false;
 		});
-		var detector = new GestureDetector(key + "-gd", child, recognizers, boxStyle);
-		var content = context.withScope(new Key("content"), () -> context.build(detector, detectorMod));
+		var detector = new GestureDetector(child, recognizers, boxStyle);
+		var content = context.buildKeyed(new Key("content"), detector, detectorMod);
 		node.add(content);
 		if (isPressed) {
 			var scrimStyle = new LayoutStyle();

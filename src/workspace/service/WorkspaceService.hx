@@ -1,7 +1,7 @@
 package workspace.service;
 
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcError;
+import std.rpc.RpcConnection;
+import std.rpc.RpcError;
 import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspacePersistence;
 
@@ -181,7 +181,7 @@ class WorkspaceService {
 			}
 			context.respond(snapshot());
 		});
-		function mutate(request:RenameGroup, context:haxeon.rpc.RpcContext<RenameResult>):Void {
+		function mutate(request:RenameGroup, context:std.rpc.RpcContext<RenameResult>):Void {
 			if (storageFailed) {
 				context.fail(Remote("storage_unavailable", "Workspace storage requires recovery", true));
 				return;

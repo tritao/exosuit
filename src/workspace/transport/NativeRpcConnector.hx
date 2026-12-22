@@ -1,9 +1,9 @@
 package workspace.transport;
 
-import haxeon.rpc.RpcConnector;
-import haxeon.rpc.RpcConnectAttempt;
-import haxeon.rpc.MessageTransport;
-import haxeon.rpc.RpcError;
+import std.rpc.RpcConnector;
+import std.rpc.RpcConnectAttempt;
+import std.rpc.MessageTransport;
+import std.rpc.RpcError;
 import nativekit.ffi.NativeKitTypes;
 
 /** Local same-user transport. WebSocket authentication is a separate preflight. */

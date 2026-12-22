@@ -1,8 +1,9 @@
 package ui;
 
-import haxeon.platform.PlatformClock;
+import haxeon.platform.app.PlatformClock;
 import haxeon.ui.Canvas;
 import haxeon.ui.Color;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.FontCollection;
 import haxeon.ui.FontCollection.FontFamily;
 import haxeon.ui.Insets;
@@ -10,10 +11,10 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutPlacer;
 import haxeon.ui.LayoutPlacer.LayoutPlacement;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Length;
 import haxeon.ui.TextStyle.ParagraphStyle;
 import haxeon.ui.Rect;
 import haxeon.ui.TextLayout;
-import haxeon.ui.TextStyle.TextColorRange;
 import haxeon.ui.TextStyle;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.Transform2D;
@@ -30,14 +31,16 @@ import nativekit.ffi.NativeKitTypes.TextEditAction;
 import haxeon.ui.core.RenderNode.CachePolicy;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
+import haxeon.ui.core.Shared;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.core.UiEvent.UiModifier;
 import haxeon.ui.core.View;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.CanvasView;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
@@ -80,7 +83,8 @@ class TerminalPane implements AgentTerminalPanel {
 	static inline final MAX_TUI_EDGE_ROWS:Int = 12;
 	static final EMPTY_FILLS:Array<TerminalBackground> = [];
 	static final EMPTY_GRID:Array<Float> = [];
-	static final EMPTY_COLOR_RANGES:Array<TextColorRange> = [];
+	static final EMPTY_PACKED_COLORS:Array<Int> = [];
+	final scratchPackedColors:Array<Int> = [];
 	/**
 		A touch host (a phone) has no Esc, Tab, Ctrl or arrows on its keyboard: this adds a 2-tier extra-keys bar
 		under the grid, inertial touch scrolling, pinch-to-zoom, long-press selection, and tap-to-keyboard.
@@ -389,6 +393,7 @@ class TerminalPane implements AgentTerminalPanel {
 			cursorColumn: cursorColumn, cursorRow: cursorRow,
 			loading: remoteBackend != null && !remoteBackend.isSynchronized(),
 			win32Input: !closed && session.emulator.win32InputMode(),
+			keyboardFlags: closed ? 0 : session.emulator.keyboardFlags(),
 			lines: [for (row in renderedRows) StringTools.rtrim(row.text)]
 		};
 	}
@@ -861,7 +866,7 @@ class TerminalPane implements AgentTerminalPanel {
 					var slot = tuiEdgePool[j];
 					if (slot.text != srcRow.text) { slot.layout.setText(srcRow.text); slot.text = srcRow.text; }
 					if (slot.grid) { slot.layout.setGridPositions(EMPTY_GRID); slot.grid = false; }
-					if (slot.hadColorRanges) { slot.layout.setColorRanges(EMPTY_COLOR_RANGES); slot.hadColorRanges = false; }
+					if (slot.hadColorRanges) { slot.layout.setColorRunsPacked(EMPTY_PACKED_COLORS); slot.hadColorRanges = false; }
 					slot.fills = srcRow.fills;
 					slot.textOffsetY = srcRow.textOffsetY;
 				}
@@ -889,7 +894,7 @@ class TerminalPane implements AgentTerminalPanel {
 					var slot = tuiEdgePool[dst];
 					if (slot.text != srcRow.text) { slot.layout.setText(srcRow.text); slot.text = srcRow.text; }
 					if (slot.grid) { slot.layout.setGridPositions(EMPTY_GRID); slot.grid = false; }
-					if (slot.hadColorRanges) { slot.layout.setColorRanges(EMPTY_COLOR_RANGES); slot.hadColorRanges = false; }
+					if (slot.hadColorRanges) { slot.layout.setColorRunsPacked(EMPTY_PACKED_COLORS); slot.hadColorRanges = false; }
 					slot.fills = srcRow.fills;
 					slot.textOffsetY = srcRow.textOffsetY;
 				}
@@ -1170,12 +1175,16 @@ class TerminalPane implements AgentTerminalPanel {
 			}
 			entry.grid = gridRequired;
 			if (scratchInkRuns.length > 0) {
-				var ranges:Array<TextColorRange> = [for (run in scratchInkRuns) new TextColorRange(run.start, run.end,
-					TerminalColors.decode(run.packed, run.background ? background : foreground, palette, run.background))];
-				entry.layout.setColorRanges(ranges);
+				scratchPackedColors.truncate(0);
+				for (run in scratchInkRuns) {
+					scratchPackedColors.push(run.start);
+					scratchPackedColors.push(run.end);
+					scratchPackedColors.push(TerminalColors.decode(run.packed, run.background ? background : foreground, palette, run.background).toRgbaInt());
+				}
+				entry.layout.setColorRunsPacked(scratchPackedColors);
 				entry.hadColorRanges = true;
 			} else if (entry.hadColorRanges) {
-				entry.layout.setColorRanges(EMPTY_COLOR_RANGES);
+				entry.layout.setColorRunsPacked(EMPTY_PACKED_COLORS);
 				entry.hadColorRanges = false;
 			}
 			entry.text = next;
@@ -1398,21 +1407,21 @@ class TerminalPane implements AgentTerminalPanel {
 
 	function makeTouchKey(context:BuildContext, id:String, label:String, accessibilityLabel:String,
 			active:Bool = false, primary:Bool = false, repeatable:Bool = false, ?onLongPress:Void->Void,
-			enabled:Bool = true, minWidth:Float = 44.0):KeyedView {
+			enabled:Bool = true, minWidth:Float = 44.0):Keyed {
 		var tokens = context.theme.tokens;
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fit(minWidth);
 		style.height = LayoutAxis.fixed(44.0);
 		style.padding = new Insets(10.0, 0.0, 10.0, 0.0);
-		style.radiusTopLeft = style.radiusTopRight = style.radiusBottomLeft = style.radiusBottomRight = 8.0;
+		style.radius = CornerRadii.all(8.0);
 		var usePrimary = primary || active;
 		var textColor = !enabled ? tokens.textDisabled : (usePrimary ? tokens.textOnAccent : tokens.textPrimary);
 		var labelView = new Text(label, null, textColor,
-			new haxeon.ui.core.TextStyleOverride(null, 13, null, TextWrap.None, haxeon.ui.TextStyle.TextAlignment.Center, null, null, textColor));
+			new haxeon.ui.core.TextStyleOverride(null, Length.px(13), null, null, null, TextWrap.None, haxeon.ui.TextStyle.TextAlignment.Center, null, null, textColor));
 		var keyId = id;
 		var button = new TouchKeyButton(label, style, function() touchKey(keyId), "touch-key-" + keyId, active, labelView,
 			accessibilityLabel, repeatable, onLongPress, usePrimary ? ButtonVariant.Primary : ButtonVariant.Secondary, enabled);
-		return new KeyedView(keyId, button);
+		return new Keyed(keyId, button);
 	}
 
 	/** 2-tier touch-keys bar built inside its own TrackedScope so toggles never trigger requestFrame(). */
@@ -1422,16 +1431,16 @@ class TerminalPane implements AgentTerminalPanel {
 		var barBg = tokens.surface;
 		var trayBg = tokens.surfaceSunken;
 		var writable = canSendInput();
-		var rows:Array<KeyedView> = [];
+		var rows:Array<Keyed> = [];
 
 		if (touchKeysExpanded) {
 			var topRule = new LayoutStyle();
 			topRule.width = LayoutAxis.stretch();
 			topRule.height = LayoutAxis.fixed(1.0);
 			topRule.background = borderColor;
-			rows.push(new KeyedView("tray-rule", new Column("touch-keys-tray-rule", [], topRule)));
+			rows.push(new Keyed("tray-rule", new Column([], topRule)));
 
-			var trayKeys:Array<KeyedView> = [
+			var trayKeys:Array<Keyed> = [
 				makeTouchKey(context, "shift-tab", "S-Tab", "Shift Tab"),
 				makeTouchKey(context, "paste", "Paste", "Paste"),
 				makeTouchKey(context, "left", "\u2190", "\u2190", false, false, true),
@@ -1456,18 +1465,18 @@ class TerminalPane implements AgentTerminalPanel {
 			trayScrollStyle.width = LayoutAxis.stretch();
 			trayScrollStyle.height = LayoutAxis.fixed(TOUCH_KEYS_TRAY_HEIGHT);
 			trayScrollStyle.background = trayBg;
-			rows.push(new KeyedView("tray", new NonFocusableView(new ScrollView("terminal-touch-keys-tray",
-				new Row("terminal-touch-keys-tray-row", trayKeys, trayRowStyle), trayScrollStyle, ScrollAxis.Horizontal, null, null, false))));
+			rows.push(new Keyed("tray", new NonFocusableView(new ScrollView(
+				new Row(trayKeys, trayRowStyle), trayScrollStyle, ScrollAxis.Horizontal, null, null, false))));
 		}
 
 		var barRule = new LayoutStyle();
 		barRule.width = LayoutAxis.stretch();
 		barRule.height = LayoutAxis.fixed(1.0);
 		barRule.background = borderColor;
-		rows.push(new KeyedView("bar-rule", new Column("touch-keys-bar-rule", [], barRule)));
+		rows.push(new Keyed("bar-rule", new Column([], barRule)));
 
 		var ctrlLabel = ctrlState == 2 ? "Ctrl \u2022" : "Ctrl";
-		var leftKeys:Array<KeyedView> = [
+		var leftKeys:Array<Keyed> = [
 			makeTouchKey(context, "esc", "Esc", "Esc"),
 			makeTouchKey(context, "tab", "Tab", "Tab", false, false, false, function() touchKey("shift-tab")),
 			makeTouchKey(context, "ctrl", ctrlLabel, "Ctrl", ctrlState > 0),
@@ -1485,8 +1494,8 @@ class TerminalPane implements AgentTerminalPanel {
 		var leftScrollStyle = new LayoutStyle();
 		leftScrollStyle.width = LayoutAxis.grow();
 		leftScrollStyle.height = LayoutAxis.fixed(44.0);
-		var leftScroll = new NonFocusableView(new ScrollView("terminal-touch-keys-scroll",
-			new Row("terminal-touch-keys", leftKeys, leftRowStyle), leftScrollStyle, ScrollAxis.Horizontal, null, null, false));
+		var leftScroll = new NonFocusableView(new ScrollView(
+			new Row(leftKeys, leftRowStyle), leftScrollStyle, ScrollAxis.Horizontal, null, null, false));
 
 		var sendKey = makeTouchKey(context, "enter", enterLabel, enterLabel, false, true, false, null, writable, 56.0);
 		var barStyle = new LayoutStyle();
@@ -1497,15 +1506,15 @@ class TerminalPane implements AgentTerminalPanel {
 		barStyle.childGap = 5.0;
 		barStyle.padding = new Insets(6.0, 3.0, 6.0, 3.0);
 		barStyle.background = barBg;
-		rows.push(new KeyedView("bar", new Row("terminal-touch-keys-bar", [
-			new KeyedView("left-keys", leftScroll),
+		rows.push(new Keyed("bar", new Row([
+			new Keyed("left-keys", leftScroll),
 			sendKey
 		], barStyle)));
 
 		var wrapperStyle = new LayoutStyle();
 		wrapperStyle.width = LayoutAxis.stretch();
 		wrapperStyle.height = LayoutAxis.fit();
-		return new Column("terminal-touch-keys-root", rows, wrapperStyle).build(context);
+		return new Column(rows, wrapperStyle).build(context);
 	}
 
 	function touchKeysScope():TrackedScope {
@@ -1786,14 +1795,14 @@ class TerminalPane implements AgentTerminalPanel {
 			bandClipStyle.clipVertical = true;
 			bandClipStyle.clipHorizontal = true;
 			var bandView = new TerminalBandView(this, gridContentRevision, tuiBandTop, tuiBandBottom, tuiEdgeCount, tuiBandEdgeSide, tuiBandCanvasHeight, focusGeneration);
-			var bandStack = new Stack("terminal-band-clip", [
+			var bandStack = new Stack([
 				new StackChild("band-canvas", bandView, 0.0, 0.0, 0, LayoutAxis.grow(), LayoutAxis.fixed(tuiBandCanvasHeight))
 			], bandClipStyle);
 			gridChildren.push(new StackChild("band", bandStack, 0.0, tuiBandTop * rowHeight, 1,
 				LayoutAxis.grow(), LayoutAxis.fixed(bandHeight)));
 		}
 		var layers:Array<StackChild> = [
-			new StackChild("grid", new Stack("terminal-rows-grid", gridChildren, gridStyle), 0.0, 0.0, 0,
+			new StackChild("grid", new Stack(gridChildren, gridStyle), 0.0, 0.0, 0,
 				LayoutAxis.grow(), pinchActive ? LayoutAxis.grow() : LayoutAxis.fixed(gridClipHeight)),
 			new StackChild("scrollbar", new TerminalScrollbarView(this), 0.0, 0.0, 2)
 		];
@@ -1804,9 +1813,9 @@ class TerminalPane implements AgentTerminalPanel {
 			fabStyle.width = LayoutAxis.fit(88.0);
 			fabStyle.height = LayoutAxis.fixed(44.0);
 			fabStyle.padding = new Insets(14.0, 0.0, 14.0, 0.0);
-			fabStyle.radiusTopLeft = fabStyle.radiusTopRight = fabStyle.radiusBottomLeft = fabStyle.radiusBottomRight = 22.0;
+			fabStyle.radius = CornerRadii.all(22.0);
 			var fabLabel = new Text("\u2193 Latest", null, tokens.textOnAccent,
-				new haxeon.ui.core.TextStyleOverride(null, 13, null, TextWrap.None, haxeon.ui.TextStyle.TextAlignment.Center, null, null, tokens.textOnAccent));
+				new haxeon.ui.core.TextStyleOverride(null, Length.px(13), null, null, null, TextWrap.None, haxeon.ui.TextStyle.TextAlignment.Center, null, null, tokens.textOnAccent));
 			var fab = new TouchKeyButton("\u2193 Latest", fabStyle, function() {
 				resetScrollToBottom();
 			}, "terminal-jump-latest", false, fabLabel, "Jump to latest", false, null, ButtonVariant.Primary, true);
@@ -1821,7 +1830,7 @@ class TerminalPane implements AgentTerminalPanel {
 			var passthrough = new RootModifier();
 			passthrough.hitTestSelf = false;
 			layers.push(new StackChild("jump-latest",
-				passthrough.modify(new Column("terminal-jump-latest-holder", [new KeyedView("fab", stopBubble.modify(fab))], holderStyle)),
+				passthrough.modify(new Column([new Keyed("fab", stopBubble.modify(fab))], holderStyle)),
 				0.0, 0.0, 5, LayoutAxis.grow(), LayoutAxis.grow()));
 		}
 		// Transient pinch-to-zoom HUD pill ("13 pt").
@@ -1829,9 +1838,9 @@ class TerminalPane implements AgentTerminalPanel {
 			var pillStyle = new LayoutStyle();
 			pillStyle.padding = new Insets(14.0, 8.0, 14.0, 8.0);
 			pillStyle.background = Color.rgba(0.08, 0.09, 0.11, 0.88);
-			pillStyle.radiusTopLeft = pillStyle.radiusTopRight = pillStyle.radiusBottomLeft = pillStyle.radiusBottomRight = 18.0;
+			pillStyle.radius = CornerRadii.all(18.0);
 			var hudLabel = new Text(pinchPreviewFontSize + " pt", pillStyle, Color.rgba(1.0, 1.0, 1.0, 1.0),
-				new haxeon.ui.core.TextStyleOverride(null, 15, null, TextWrap.None, haxeon.ui.TextStyle.TextAlignment.Center, null, null, Color.rgba(1.0, 1.0, 1.0, 1.0)));
+				new haxeon.ui.core.TextStyleOverride(null, Length.px(15), null, null, null, TextWrap.None, haxeon.ui.TextStyle.TextAlignment.Center, null, null, Color.rgba(1.0, 1.0, 1.0, 1.0)));
 			var centerStyle = new LayoutStyle();
 			centerStyle.width = LayoutAxis.stretch();
 			centerStyle.height = LayoutAxis.stretch();
@@ -1840,21 +1849,21 @@ class TerminalPane implements AgentTerminalPanel {
 			var passthrough = new RootModifier();
 			passthrough.hitTestSelf = false;
 			layers.push(new StackChild("pinch-hud",
-				passthrough.modify(new Column("terminal-pinch-hud", [new KeyedView("pill", hudLabel)], centerStyle)),
+				passthrough.modify(new Column([new Keyed("pill", hudLabel)], centerStyle)),
 				0.0, 0.0, 8, LayoutAxis.grow(), LayoutAxis.grow()));
 		}
 		// Long-press touch selection action bar (Copy | Copy line | Expand | Cancel).
 		if (touchSelectionActive && hasSelection) {
-			function selButton(btnKey:String, btnLabel:String, primaryBtn:Bool, action:Void->Void):KeyedView {
+			function selButton(btnKey:String, btnLabel:String, primaryBtn:Bool, action:Void->Void):Keyed {
 				var st = new LayoutStyle();
 				st.width = LayoutAxis.fit(56.0);
 				st.height = LayoutAxis.fixed(44.0);
 				st.padding = new Insets(12.0, 0.0, 12.0, 0.0);
-				st.radiusTopLeft = st.radiusTopRight = st.radiusBottomLeft = st.radiusBottomRight = 8.0;
+				st.radius = CornerRadii.all(8.0);
 				var tc = primaryBtn ? tokens.textOnAccent : tokens.textPrimary;
 				var lv = new Text(btnLabel, null, tc,
-					new haxeon.ui.core.TextStyleOverride(null, 13, null, TextWrap.None, haxeon.ui.TextStyle.TextAlignment.Center, null, null, tc));
-				return new KeyedView(btnKey, new TouchKeyButton(btnLabel, st, action, "terminal-sel-" + btnKey, false, lv, btnLabel,
+					new haxeon.ui.core.TextStyleOverride(null, Length.px(13), null, null, null, TextWrap.None, haxeon.ui.TextStyle.TextAlignment.Center, null, null, tc));
+				return new Keyed(btnKey, new TouchKeyButton(btnLabel, st, action, "terminal-sel-" + btnKey, false, lv, btnLabel,
 					false, null, primaryBtn ? ButtonVariant.Primary : ButtonVariant.Secondary, true));
 			}
 			var barStyle = new LayoutStyle();
@@ -1864,8 +1873,8 @@ class TerminalPane implements AgentTerminalPanel {
 			barStyle.childGap = 6.0;
 			barStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
 			barStyle.background = tokens.surfaceRaised;
-			barStyle.radiusTopLeft = barStyle.radiusTopRight = barStyle.radiusBottomLeft = barStyle.radiusBottomRight = 12.0;
-			var selBar = new Row("terminal-selection-bar", [
+			barStyle.radius = CornerRadii.all(12.0);
+			var selBar = new Row([
 				selButton("copy", "Copy", true, function() { copySelection(context.clipboard); clearTouchSelection(); }),
 				selButton("copy-line", "Copy line", false, function() copyTouchLine(context.clipboard)),
 				selButton("expand", "Expand", false, expandTouchSelection),
@@ -1882,7 +1891,7 @@ class TerminalPane implements AgentTerminalPanel {
 			var passthrough = new RootModifier();
 			passthrough.hitTestSelf = false;
 			layers.push(new StackChild("selection-bar",
-				passthrough.modify(new Column("terminal-selection-bar-holder", [new KeyedView("bar", stopBubble.modify(selBar))], holderStyle)),
+				passthrough.modify(new Column([new Keyed("bar", stopBubble.modify(selBar))], holderStyle)),
 				0.0, 0.0, 10, LayoutAxis.grow(), LayoutAxis.grow()));
 		}
 		var fill = new LayoutStyle();
@@ -1894,7 +1903,7 @@ class TerminalPane implements AgentTerminalPanel {
 			var sync = textInputSync;
 			if (sync != null) sync();
 		});
-		return context.build(new Stack("terminal-rows", layers, fill), caret);
+		return context.build(new Stack(layers, fill), caret);
 	}
 
 	/**
@@ -1924,7 +1933,7 @@ class TerminalPane implements AgentTerminalPanel {
 		fill.height = LayoutAxis.grow();
 		fill.background = background;
 		var terminalNode:Null<RenderNode> = null;
-		var columnItems:Array<KeyedView> = [];
+		var columnItems:Array<Keyed> = [];
 		var barHeight = controlBarHeight();
 		if (showControlNotice()) {
 			var controlStyle = new LayoutStyle();
@@ -1935,52 +1944,52 @@ class TerminalPane implements AgentTerminalPanel {
 			controlStyle.childGap = 8;
 			controlStyle.padding = new haxeon.ui.Insets(8, 2, 8, 2);
 			controlStyle.background = Color.rgba(palette.cursor.red, palette.cursor.green, palette.cursor.blue, 0.12);
-			var status = new haxeon.ui.widgets.text.MiddleEllipsisText("terminal-control-status",controlStatusText,false,
-				haxeon.ui.core.TextStyleOverride.text(ExosuitPalette.WORKBENCH_TEXT_SIZE));
-			var hint = new haxeon.ui.widgets.overlays.Tooltip("terminal-control-status-tip",status,
+			var status = new haxeon.ui.widgets.text.MiddleEllipsisText(controlStatusText, false,
+				haxeon.ui.core.TextStyleOverride.text(Length.px(ExosuitPalette.WORKBENCH_TEXT_SIZE)));
+			var hint = new haxeon.ui.widgets.overlays.Tooltip(status,
 				new haxeon.ui.widgets.text.Text(controlStatusText), placement: haxeon.ui.widgets.overlays.Tooltip.TooltipPlacement.Below,
-				fillAnchor: true, showWhen: function() return status.truncated);
-			var controls:Array<KeyedView> = [new KeyedView("status",hint)];
+				fillAnchor: true, onlyWhenTruncated: true);
+			var controls:Array<Keyed> = [new Keyed("status",hint)];
 			if (controlActionText.length > 0) {
 				var buttonStyle = new LayoutStyle();
 				buttonStyle.height = LayoutAxis.fixed(touchKeys ? 44.0 : CONTROL_BAR_HEIGHT - 2);
 				buttonStyle.padding = new haxeon.ui.Insets(touchKeys ? 12 : 8, 0, touchKeys ? 12 : 8, 0);
-				var action = new haxeon.ui.widgets.controls.Button(controlActionText == "Restart Terminal" ? (remoteBackend.resumesConversation() ? "Resume" : "Restart") : controlActionText,buttonStyle,function() {
+				var action = new haxeon.ui.widgets.controls.Button(controlActionText == "Restart Terminal" ? (remoteBackend.resumesConversation() ? "Resume" : "Restart") : controlActionText, buttonStyle, function() {
 					remoteBackend.activateControl();syncControlLayout();
 					// A focus request is applied by a full build only.
 					if (terminalNode != null) context.requestFocusAfterLayout(terminalNode.id);
 					requestFrame();
-				},"terminal-control-action",null,haxeon.ui.widgets.controls.Button.ButtonVariant.Secondary,null,null,null,null,null,null,null,null,null,controlActionText);
-				controls.push(new KeyedView("action",action));
+				}, variant: haxeon.ui.widgets.controls.Button.ButtonVariant.Secondary, accessibilityLabel: controlActionText, styleId: "terminal-control-action");
+				controls.push(new Keyed("action",action));
 				if (controlDeclineText.length > 0) {
-					var decline = new haxeon.ui.widgets.controls.Button(controlDeclineText,buttonStyle,function() {
+					var decline = new haxeon.ui.widgets.controls.Button(controlDeclineText, buttonStyle, function() {
 						remoteBackend.declineControl();syncControlLayout();requestFrame();
-					},"terminal-control-decline",null,haxeon.ui.widgets.controls.Button.ButtonVariant.Secondary,null,null,null,null,null,null,null,null,null,controlDeclineText);
-					controls.push(new KeyedView("decline",decline));
+					}, variant: haxeon.ui.widgets.controls.Button.ButtonVariant.Secondary, accessibilityLabel: controlDeclineText, styleId: "terminal-control-decline");
+					controls.push(new Keyed("decline",decline));
 				}
 			}
-			columnItems.push(new KeyedView("control-strip", new haxeon.ui.widgets.layout.Row("terminal-control-strip",controls,controlStyle)));
+			columnItems.push(new Keyed("control-strip", new haxeon.ui.widgets.layout.Row(controls, controlStyle)));
 		}
 		var rowsAreaStyle = new LayoutStyle();
 		rowsAreaStyle.width = LayoutAxis.grow();
 		rowsAreaStyle.height = LayoutAxis.grow();
-		var backdrop = new CanvasView("terminal-backdrop", function(canvas:Canvas, geometry) {
+		var backdrop = new CanvasView(function(canvas:Canvas, geometry) {
 			canvas.fillRectIfPositive(new Rect(0.0, 0.0, geometry.width, geometry.height), background);
 		}, rowsAreaStyle, "Terminal", true);
-		var rowsStack = new Stack("terminal-rows-area", [
+		var rowsStack = new Stack([
 			new StackChild("background", backdrop, 0.0, 0.0, 0, LayoutAxis.grow(), LayoutAxis.grow()),
 			new StackChild("rows", rowsScope(), 0.0, 4.0, 1, LayoutAxis.grow(), LayoutAxis.grow())
 		], rowsAreaStyle);
-		columnItems.push(new KeyedView("rows-area", rowsStack));
+		columnItems.push(new Keyed("rows-area", rowsStack));
 		var terminalTop = showControlNotice() ? barHeight + 4.0 : 4.0;
 		pasteContext = context;
 		if (touchKeys) {
-			columnItems.push(new KeyedView("touch-keys", touchKeysScope()));
+			columnItems.push(new Keyed("touch-keys", touchKeysScope()));
 		}
 		// The pane's own root, around its column: the focus target, which carries the shortcut filter and the input
 		// handlers (a Column's root is the Column's to change).
 		var node = context.createNode(context.rootId("terminal-pane-root"), haxeon.ui.core.RenderNode.LayoutVisualKind.Box, fill);
-		node.add(new Column("terminal-pane", columnItems, fill).build(context));
+		node.add(new Column(columnItems, fill).build(context));
 		terminalNode = node;
 		paneNode = node;
 		var filter = commandFilter;
@@ -2350,6 +2359,9 @@ class TerminalPane implements AgentTerminalPanel {
 				} else if (edit.action == TextEditAction.Delete) {
 					composingText = "";
 					suppressedCommit = null;
+					// Windows sends Backspace/Delete as both a key event and a text-edit transaction;
+					// handleKey already owns deletion so applying this would emit a duplicate DEL byte.
+					if (Sys.systemName() == "Windows") { event.preventDefault(); return; }
 					if (canSendInput()) {
 						var count = edit.replaceEnd - edit.replaceStart;
 						if (count < 1) count = 1;
@@ -2702,8 +2714,16 @@ class TerminalPane implements AgentTerminalPanel {
 		return null;
 	}
 
-	/** Modified Enter / Backspace fallback when DECSET 9001 is inactive (POSIX / non-ConPTY terminals). */
-	static function encodeModifiedControlKey(key:UiKey, modifiers:UiModifier):Null<String> {
+	/**
+		Modified Enter / Backspace encoding. Modified Enter always uses CSI u (or ESC CR for Alt+Enter) because
+		Windows inbox ConPTY flattens Win32 modified-Enter records to plain CR in VT input mode. Modified Backspace
+		uses Kitty CSI u (`ESC [ 127 ; <m> u`, or `:1u` with event types) whenever the application enabled Kitty
+		keyboard disambiguation or report-all-keys (`CSI > Ps u`), because ConPTY translates Win32 Ctrl+Backspace
+		to plain BS (`0x08`) in VT input mode (breaking whole-word delete in `agy`, `opencode`, etc.). Without Kitty
+		keyboard mode, non-Win32 terminals fall back to legacy BS (`0x08`) for Ctrl+Backspace and ESC DEL for
+		Alt+Backspace.
+	**/
+	static function encodeModifiedControlKey(key:UiKey, modifiers:UiModifier, keyboardFlags:Int = 0):Null<String> {
 		var chord = modifiers & (UiModifier.Control | UiModifier.Shift | UiModifier.Alt | UiModifier.Super);
 		if (chord.isEmpty() || chord.contains(UiModifier.Super)) return null;
 		if (key == UiKey.Enter) {
@@ -2713,6 +2733,12 @@ class TerminalPane implements AgentTerminalPanel {
 			return "\x1b[13;" + parameter + "u";
 		}
 		if (key == UiKey.Backspace) {
+			if ((keyboardFlags & (1 | 8)) != 0) {
+				var parameter = 1 + (chord.contains(UiModifier.Shift) ? 1 : 0) + (chord.contains(UiModifier.Alt) ? 2 : 0)
+					+ (chord.contains(UiModifier.Control) ? 4 : 0);
+				var eventType = (keyboardFlags & 2) != 0 ? ":1" : "";
+				return "\x1b[127;" + parameter + eventType + "u";
+			}
 			if (chord == UiModifier.Control) return "\x08";
 			if (chord == UiModifier.Alt) return "\x1b\x7f";
 		}
@@ -2726,17 +2752,21 @@ class TerminalPane implements AgentTerminalPanel {
 	function handleKey(event:UiEvent, clearSuppressed:Bool = true):Void {
 		if (clearSuppressed) suppressedCommit = null;
 		if (!canSendInput()) { event.preventDefault(); return; }
+		var keyboardFlags = session.emulator.keyboardFlags();
 		var special:Null<String> = null;
-		if (event.key == UiKey.Enter) {
-			// Windows inbox ConPTY flattens Win32 modified-Enter records to plain CR in VT input mode
-			// (breaking Shift+Enter in agy, Claude Code, Codex, etc.), whereas CSI u (ESC[13;2u) and
-			// Alt+Enter (ESC CR) pass through ConPTY intact.
-			special = encodeModifiedControlKey(event.key, event.modifiers);
+		if (event.key == UiKey.Enter
+				|| (event.key == UiKey.Backspace && (keyboardFlags & (1 | 8)) != 0)) {
+			// Windows inbox ConPTY flattens Win32 modified-Enter records to plain CR and Win32
+			// Ctrl+Backspace records to plain BS (0x08) in VT input mode. Sending CSI u directly
+			// passes through ConPTY intact: always for modified Enter, and for modified Backspace
+			// whenever the app enabled Kitty keyboard protocol (CSI > Ps u), preserving Win32
+			// key records for native console shells (pwsh, cmd) that have keyboardFlags == 0.
+			special = encodeModifiedControlKey(event.key, event.modifiers, keyboardFlags);
 		} else if (session.emulator.win32InputMode()) {
 			special = encodeWin32Key(event.key, event.modifiers);
 		} else {
-			// Ctrl+Backspace deletes a word (BS) outside win32-input-mode.
-			special = encodeModifiedControlKey(event.key, event.modifiers);
+			// Ctrl+Backspace deletes a word (BS) outside win32-input-mode when Kitty mode is off.
+			special = encodeModifiedControlKey(event.key, event.modifiers, 0);
 		}
 		if (special != null) {
 			prepareInput();
@@ -3145,8 +3175,10 @@ private class TerminalScrollbarPlacer implements LayoutPlacer {
 
 /** Single custom-painted canvas for all visible terminal rows, placed by TerminalGridPlacer. */
 @:access(ui.TerminalPane)
-private class TerminalGridView implements haxeon.ui.core.Component {
-	final pane:TerminalPane;
+private struct TerminalGridView implements haxeon.ui.core.Component implements Equatable {
+	public static final Kind = new StyleType("terminal-grid");
+
+	final pane:Shared<TerminalPane>;
 	final revision:Int;
 	final visibleRows:Int;
 	final focusGeneration:Int;
@@ -3156,7 +3188,7 @@ private class TerminalGridView implements haxeon.ui.core.Component {
 
 	public function new(pane:TerminalPane, revision:Int, visibleRows:Int, focusGeneration:Int, skipTop:Int,
 			skipBottom:Int, rowHeight:Float) {
-		this.pane = pane;
+		this.pane = new Shared(pane);
 		this.revision = revision;
 		this.visibleRows = visibleRows;
 		this.focusGeneration = focusGeneration;
@@ -3165,17 +3197,10 @@ private class TerminalGridView implements haxeon.ui.core.Component {
 		this.rowHeight = rowHeight;
 	}
 
-	public function scopeKey():String return "terminal-grid";
-
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is TerminalGridView)) return false;
-		var other:TerminalGridView = cast previous;
-		return pane == other.pane && revision == other.revision && visibleRows == other.visibleRows
-			&& focusGeneration == other.focusGeneration && skipTop == other.skipTop
-			&& skipBottom == other.skipBottom && rowHeight == other.rowHeight;
-	}
+	public function kind():StyleType return Kind;
 
 	public function body(context:BuildContext):ViewRoot {
+		var p = pane.value;
 		var style = new LayoutStyle();
 		style.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
 		style.width = LayoutAxis.grow();
@@ -3183,11 +3208,10 @@ private class TerminalGridView implements haxeon.ui.core.Component {
 		var node = context.createNode(context.rootId("terminal-grid"), haxeon.ui.core.RenderNode.LayoutVisualKind.Custom, style);
 		node.hitTestSelf = false;
 		node.cachePolicy = CachePolicy.None;
-		node.placer = pane.gridPlacer;
+		node.placer = p.gridPlacer;
 		var rowCount = visibleRows;
 		var sTop = skipTop;
 		var sBot = skipBottom;
-		var p = pane;
 		node.onPaint(function(canvas:Canvas, geometry) {
 			p.paintGrid(canvas, geometry.width, rowCount, sTop, sBot);
 		});
@@ -3197,8 +3221,10 @@ private class TerminalGridView implements haxeon.ui.core.Component {
 
 /** Clipped sliding-band canvas for TUI smooth scroll interpolation, placed by TerminalBandPlacer. */
 @:access(ui.TerminalPane)
-private class TerminalBandView implements haxeon.ui.core.Component {
-	final pane:TerminalPane;
+private struct TerminalBandView implements haxeon.ui.core.Component implements Equatable {
+	public static final Kind = new StyleType("terminal-band");
+
+	final pane:Shared<TerminalPane>;
 	final revision:Int;
 	final bandTop:Int;
 	final bandBottom:Int;
@@ -3209,7 +3235,7 @@ private class TerminalBandView implements haxeon.ui.core.Component {
 
 	public function new(pane:TerminalPane, revision:Int, bandTop:Int, bandBottom:Int, edgeCount:Int, edgeSide:Int,
 			canvasHeight:Float, focusGeneration:Int) {
-		this.pane = pane;
+		this.pane = new Shared(pane);
 		this.revision = revision;
 		this.bandTop = bandTop;
 		this.bandBottom = bandBottom;
@@ -3219,17 +3245,10 @@ private class TerminalBandView implements haxeon.ui.core.Component {
 		this.focusGeneration = focusGeneration;
 	}
 
-	public function scopeKey():String return "terminal-band";
-
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is TerminalBandView)) return false;
-		var other:TerminalBandView = cast previous;
-		return pane == other.pane && revision == other.revision && bandTop == other.bandTop
-			&& bandBottom == other.bandBottom && edgeCount == other.edgeCount && edgeSide == other.edgeSide
-			&& canvasHeight == other.canvasHeight && focusGeneration == other.focusGeneration;
-	}
+	public function kind():StyleType return Kind;
 
 	public function body(context:BuildContext):ViewRoot {
+		var p = pane.value;
 		var style = new LayoutStyle();
 		style.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
 		style.width = LayoutAxis.grow();
@@ -3237,12 +3256,11 @@ private class TerminalBandView implements haxeon.ui.core.Component {
 		var node = context.createNode(context.rootId("terminal-band"), haxeon.ui.core.RenderNode.LayoutVisualKind.Custom, style);
 		node.hitTestSelf = false;
 		node.cachePolicy = CachePolicy.None;
-		node.placer = pane.bandPlacer;
+		node.placer = p.bandPlacer;
 		var bTop = bandTop;
 		var bBot = bandBottom;
 		var edges = edgeCount;
 		var side = edgeSide;
-		var p = pane;
 		node.onPaint(function(canvas:Canvas, geometry) {
 			p.paintBand(canvas, geometry.width, bTop, bBot, edges, side);
 		});
@@ -3259,19 +3277,17 @@ private class TerminalScrollbarView implements View {
 		this.pane = pane;
 
 	public function build(context:BuildContext):ViewRoot {
-		return context.withScope(new haxeon.ui.core.Key("terminal-scrollbar"), () -> {
-			var style = new LayoutStyle();
-			style.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
-			style.width = LayoutAxis.fixed(6.0);
-			style.height = LayoutAxis.fixed(24.0);
-			style.background = Color.rgba(pane.foreground.red, pane.foreground.green, pane.foreground.blue, 0.28);
-			style.radiusTopLeft = style.radiusTopRight = style.radiusBottomLeft = style.radiusBottomRight = 3.0;
-			var node = context.createNode(context.rootId("terminal-scrollbar"), haxeon.ui.core.RenderNode.LayoutVisualKind.Box, style);
-			node.hitTestSelf = false;
-			node.focusable = false;
-			node.placer = pane.scrollbarPlacer;
-			return node;
-		});
+		var style = new LayoutStyle();
+		style.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
+		style.width = LayoutAxis.fixed(6.0);
+		style.height = LayoutAxis.fixed(24.0);
+		style.background = Color.rgba(pane.foreground.red, pane.foreground.green, pane.foreground.blue, 0.28);
+		style.radius = CornerRadii.all(3.0);
+		var node = context.createNode(context.rootId("terminal-scrollbar"), haxeon.ui.core.RenderNode.LayoutVisualKind.Box, style);
+		node.hitTestSelf = false;
+		node.focusable = false;
+		node.placer = pane.scrollbarPlacer;
+		return node;
 	}
 }
 

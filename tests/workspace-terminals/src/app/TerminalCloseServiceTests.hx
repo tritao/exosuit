@@ -2,7 +2,7 @@ package app;
 
 import haxe.Int64;
 import haxe.io.Bytes;
-import haxeon.rpc.*;
+import std.rpc.*;
 import workspace.runtime.WorkspaceTerminalManager;
 import workspace.storage.WorkspaceSqliteStore;
 import workspace.service.WorkspaceService;

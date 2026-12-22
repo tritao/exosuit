@@ -3,7 +3,6 @@ package probes;
 import std.reactive.ReactiveRuntime;
 import std.reactive.Signal;
 import haxeon.ui.FontCollection;
-import haxeon.ui.core.State;
 import haxeon.ui.widgets.text.Text;
 
 /**
@@ -30,9 +29,6 @@ class BuildWriteProbe {
 					shown.value = value + 1;
 				case "unread-signal":
 					unread.value = unread.value + 1;
-				case "state":
-					var local:State<Int> = context.state(context.id("local"), 0);
-					local.update(local.value + 1);
 				case "fresh-signal":
 					var fresh = new Signal<Int>(0);
 					fresh.value = 1;
@@ -46,7 +42,7 @@ class BuildWriteProbe {
 			return [new Text("shown:" + shown.value)];
 		});
 		harness.submit();
-		for (variant in ["read-signal", "unread-signal", "state", "fresh-signal", "held-observable", "fresh-observable"]) {
+		for (variant in ["read-signal", "unread-signal", "fresh-signal", "held-observable", "fresh-observable"]) {
 			mode = variant;
 			harness.requestFrame();
 			var error:Null<String> = null;

@@ -5,7 +5,7 @@ import haxe.crypto.Sha256;
 import haxe.io.Bytes;
 import haxe.io.Path;
 import haxeon.platform.event.EventPump;
-import haxeon.rpc.MessageTransport;
+import std.rpc.MessageTransport;
 import sys.FileSystem;
 import core.LocalFiles;
 import sys.io.File;

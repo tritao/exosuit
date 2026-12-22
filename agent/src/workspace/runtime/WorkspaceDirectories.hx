@@ -2,7 +2,7 @@ package workspace.runtime;
 
 import sys.FileSystem;
 import haxe.io.Path;
-import haxeon.rpc.RpcError;
+import std.rpc.RpcError;
 import workspace.service.GroupFolders;
 import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceProtocol.WorkspaceGroup;

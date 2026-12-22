@@ -108,7 +108,7 @@ class TerminalRowTextTests {
 	/** The cells of a screen snapshot as Emulator.screenSnapshot wrote them from per-cell Strings, after its header. */
 	static function oldScreenSnapshot(emulator:Emulator, snapshot:Bytes):Bytes {
 		var output = new BytesOutput();
-		output.writeFullBytes(snapshot, 0, 68);
+		output.writeFullBytes(snapshot, 0, 72);
 		for (row in 0...emulator.rows()) for (cell in emulator.rowCells(row)) {
 			var text = Bytes.ofString(cell.width > 0 && cell.text.length == 0 ? " " : cell.text);
 			output.writeInt32(cell.width);

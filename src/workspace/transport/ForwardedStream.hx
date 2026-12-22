@@ -2,7 +2,7 @@ package workspace.transport;
 
 import haxe.Json;
 import haxe.io.Bytes;
-import haxeon.rpc.MessageTransport;
+import std.rpc.MessageTransport;
 
 /** What exohost tells a workspace service about a device stream it forwards: who, and what that device may do. */
 typedef ForwardedIntro = {

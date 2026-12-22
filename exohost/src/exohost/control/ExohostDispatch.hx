@@ -2,11 +2,11 @@ package exohost.control;
 
 import haxe.crypto.Sha256;
 import haxe.io.Bytes;
-import haxeon.rpc.RpcClient;
-import haxeon.rpc.RpcClientState;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcError;
-import haxeon.rpc.RpcPeerOptions;
+import std.rpc.RpcClient;
+import std.rpc.RpcClientState;
+import std.rpc.RpcConnection;
+import std.rpc.RpcError;
+import std.rpc.RpcPeerOptions;
 import std.time.MonotonicTime;
 import exohost.ExohostRecord.ExohostRecords;
 import exohost.ExohostServices;

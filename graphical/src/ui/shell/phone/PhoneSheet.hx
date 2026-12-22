@@ -1,18 +1,22 @@
 package ui.shell.phone;
 
-import haxeon.platform.PlatformClock;
+import haxeon.platform.app.PlatformClock;
 import haxeon.ui.Color;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.LayoutStyle.LayoutAlignmentX;
 import haxeon.ui.LayoutStyle.LayoutAlignmentY;
 import haxeon.ui.LayoutStyle.LayoutDistribution;
+import haxeon.ui.Length;
 import haxeon.ui.Transform2D;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
+import haxeon.ui.core.Key;
 import haxeon.ui.core.RootModifier;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
@@ -24,8 +28,9 @@ import haxeon.ui.semantics.Semantics;
 import haxeon.ui.semantics.Semantics.AccessibilityAction;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.semantics.Semantics.AccessibilityState;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.Icon;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.controls.SearchField;
@@ -70,7 +75,7 @@ private class PhoneSheetDrag {
 	- Drag transform isolated inside a `TrackedScope` so dragging never rebuilds choice rows at 60fps.
 	- Optional header action ("Clear") and footer CTA ("Done") for multi-select sheets.
 **/
-class PhoneSheet implements Component {
+class PhoneSheet implements View {
 	static inline final MAX_HEIGHT_FRACTION:Float = 0.85;
 	static inline final DISMISS_DRAG:Float = 80.0;
 	static inline final DISMISS_VELOCITY:Float = 500.0;
@@ -94,7 +99,8 @@ class PhoneSheet implements Component {
 		this.footerAction = footerAction;
 	}
 
-	public function scopeKey():String return "phone-sheet-" + key;
+	public function build(context:BuildContext):ViewRoot
+		return context.buildKeyed(new Key("phone-sheet-" + key), new PhoneSheetBody(this));
 
 	function makeDragModifier(drag:PhoneSheetDrag, focusable:Bool):RootModifier {
 		var mod = new RootModifier();
@@ -136,15 +142,12 @@ class PhoneSheet implements Component {
 		return mod;
 	}
 
-	public function body(context:BuildContext):ViewRoot {
-		var drag = context.lazyState(context.id("sheet-drag"), () -> new PhoneSheetDrag()).value;
+	function buildBody(context:BuildContext, drag:PhoneSheetDrag):ViewRoot {
 		var available = safeHeight > 0 ? safeHeight : context.viewportHeight;
 		var maxHeight = Math.max(160.0, available * MAX_HEIGHT_FRACTION);
 
 		var scrimMod = new RootModifier();
-		var scrimSem = new Semantics(AccessibilityRole.Button, "Dismiss");
-		scrimSem.actions = AccessibilityAction.Activate;
-		scrimMod.semantics = scrimSem;
+		scrimMod.semantics = new Semantics(AccessibilityRole.Button, "Dismiss", actions: AccessibilityAction.Activate);
 		scrimMod.on(UiEventKind.Click, function(event:UiEvent) {
 			onDismiss();
 			event.stopPropagation();
@@ -177,7 +180,7 @@ class PhoneSheet implements Component {
 			return s;
 		}));
 
-		var panelChildren:Array<KeyedView> = [PhoneUi.kv("handle", handle)];
+		var panelChildren:Array<Keyed> = [PhoneUi.kv("handle", handle)];
 		if (title.length > 0 || headerAction != null) {
 			var titleText = makeDragModifier(drag, false).modify(PhoneUi.row("title-drag", [
 				PhoneUi.kv("t", PhoneUi.text(title, 17.0, PhoneUi.TEXT, true))
@@ -187,7 +190,7 @@ class PhoneSheet implements Component {
 				s.padding = new Insets(16.0, 4.0, 8.0, 8.0);
 				return s;
 			}));
-			var titleParts:Array<KeyedView> = [PhoneUi.kv("title", titleText)];
+			var titleParts:Array<Keyed> = [PhoneUi.kv("title", titleText)];
 			var hAction = headerAction;
 			if (hAction != null) {
 				var clearBtn = PhoneUi.row("header-act-row", [
@@ -215,7 +218,7 @@ class PhoneSheet implements Component {
 			doneStyle.childDistribution = LayoutDistribution.Center;
 			panelChildren.push(PhoneUi.kv("footer-rule", PhoneUi.rule("footer-rule", PhoneUi.RULE)));
 			panelChildren.push(PhoneUi.kv("footer", PhoneUi.column("footer", [
-				PhoneUi.kv("done", new Button(fAction.label, doneStyle, fAction.onTap, "sheet-done", true, ButtonVariant.Primary))
+				PhoneUi.kv("done", new Button(fAction.label, doneStyle, fAction.onTap, enabled: true, variant: ButtonVariant.Primary))
 			], function(s) {
 				s.width = LayoutAxis.stretch();
 				s.padding = new Insets(16.0, 10.0, 16.0, 14.0);
@@ -230,8 +233,7 @@ class PhoneSheet implements Component {
 				s.width = LayoutAxis.stretch();
 				s.height = LayoutAxis.fit(0.0, maxHeight);
 				s.background = PhoneUi.SURFACE_RAISED;
-				s.radiusTopLeft = 16.0;
-				s.radiusTopRight = 16.0;
+				s.radius = CornerRadii.top(16.0);
 				s.clipVertical = true;
 				s.clipHorizontal = true;
 				if (dragOffset > 0.0) s.transform = Transform2D.translation(0.0, dragOffset);
@@ -254,17 +256,14 @@ class PhoneSheet implements Component {
 		var rootMod = new RootModifier();
 		rootMod.hitTestSelf = false;
 		rootMod.focusTrap = true;
-		var sem = new Semantics(AccessibilityRole.Dialog, title);
-		sem.states |= AccessibilityState.Modal;
-		sem.actions |= AccessibilityAction.Dismiss;
-		rootMod.semantics = sem;
+		rootMod.semantics = new Semantics(AccessibilityRole.Dialog, title, states: AccessibilityState.Modal, actions: AccessibilityAction.Dismiss);
 		rootMod.on(UiEventKind.KeyDown, function(event:UiEvent) {
 			if (event.key == UiKey.Escape) {
 				event.preventDefault();
 				onDismiss();
 			}
 		});
-		var stack = new Stack("sheet-stack", [
+		var stack = new Stack([
 			new StackChild("scrim", scrim, 0.0, 0.0, 0, LayoutAxis.grow(), LayoutAxis.grow()),
 			new StackChild("holder", holder, 0.0, 0.0, 1, LayoutAxis.grow(), LayoutAxis.grow())
 		], rootStyle);
@@ -272,12 +271,21 @@ class PhoneSheet implements Component {
 	}
 }
 
+@:access(ui.shell.phone.PhoneSheet)
+private struct PhoneSheetBody implements Stateful<PhoneSheetDrag> {
+	public static final Kind = new StyleType("phone-sheet");
+	final sheet:PhoneSheet;
+	public function new(sheet:PhoneSheet) this.sheet = sheet;
+	public function kind():StyleType return Kind;
+	public function createState(context:BuildContext):PhoneSheetDrag return new PhoneSheetDrag();
+	public function body(context:BuildContext, drag:PhoneSheetDrag):ViewRoot return sheet.buildBody(context, drag);
+}
+
 /**
 	Theme-aware, keyboard-safe ChoiceList for PhoneShell:
 	- Supports leading icons, destructive tint, non-interactive section headers, and trailing state badges.
-	- Implements `inputsEqual` so sheet drag-transform updates skip rebuilding choice rows completely.
 **/
-class PhoneChoiceList implements Component {
+class PhoneChoiceList implements View {
 	static inline final ROW_HEIGHT:Float = 52.0;
 	static inline final INDENT_PER_DEPTH:Float = 16.0;
 
@@ -302,25 +310,8 @@ class PhoneChoiceList implements Component {
 		this.hasFooter = hasFooter;
 	}
 
-	public function scopeKey():String return "phone-choices-" + key;
-
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is PhoneChoiceList)) return false;
-		var other:PhoneChoiceList = cast previous;
-		if (key != other.key || multi != other.multi || onChange != other.onChange
-			|| searchPlaceholder != other.searchPlaceholder
-			|| safeHeight != other.safeHeight || hasFooter != other.hasFooter
-			|| items.length != other.items.length || selected.length != other.selected.length) return false;
-		for (i in 0...items.length) {
-			var a = items[i], b = other.items[i];
-			if (a.id != b.id || a.label != b.label || a.detail != b.detail || a.depth != b.depth
-				|| a.destructive != b.destructive || a.header != b.header
-				|| a.badge != b.badge || a.badgeTone != b.badgeTone
-				|| a.icon != b.icon) return false;
-		}
-		for (i in 0...selected.length) if (selected[i] != other.selected[i]) return false;
-		return true;
-	}
+	public function build(context:BuildContext):ViewRoot
+		return context.buildKeyed(new Key("phone-choices-" + key), new PhoneChoiceListBody(this));
 
 	function isSelected(id:String):Bool return selected.indexOf(id) >= 0;
 
@@ -335,12 +326,11 @@ class PhoneChoiceList implements Component {
 		onChange(next);
 	}
 
-	public function body(context:BuildContext):ViewRoot {
+	function buildBody(context:BuildContext, query:Signal<String>):ViewRoot {
 		var searchable = searchPlaceholder != null && searchPlaceholder.length > 0;
-		var query = context.lazyState(context.id("query"), () -> new Signal<String>("")).value;
 		var needle = searchable ? query.value.toLowerCase() : "";
 
-		var children:Array<KeyedView> = [];
+		var children:Array<Keyed> = [];
 		if (searchable) {
 			var fieldStyle = new LayoutStyle();
 			fieldStyle.width = LayoutAxis.stretch();
@@ -349,7 +339,7 @@ class PhoneChoiceList implements Component {
 			fieldStyle.childGap = 8.0;
 			fieldStyle.background = PhoneUi.CHIP;
 			fieldStyle = PhoneUi.radius(fieldStyle, 10.0);
-			var field = new SearchField("search", query.value, function(next:String) {
+			var field = new SearchField(query.value, function(next:String) {
 				query.value = next;
 			}, fieldStyle, searchPlaceholder);
 			children.push(PhoneUi.kv("search-wrap", PhoneUi.column("search-wrap", [PhoneUi.kv("field", field)], function(s) {
@@ -359,7 +349,7 @@ class PhoneChoiceList implements Component {
 			})));
 		}
 
-		var rowViews:Array<KeyedView> = [];
+		var rowViews:Array<Keyed> = [];
 		var selectableCount = 0;
 		for (item in items) {
 			if (item.header == true) {
@@ -396,16 +386,16 @@ class PhoneChoiceList implements Component {
 			s.width = LayoutAxis.stretch();
 			return s;
 		});
-		children.push(PhoneUi.kv("scroll", new ScrollView("scroll", list, scrollStyle, ScrollAxis.Vertical)));
+		children.push(PhoneUi.kv("scroll", new ScrollView(list, scrollStyle, ScrollAxis.Vertical)));
 
-		return PhoneUi.column("choice-list", children, function(s) {
+		return context.build(PhoneUi.column("choice-list", children, function(s) {
 			s.width = LayoutAxis.stretch();
 			return s;
-		}).build(context);
+		}));
 	}
 
 	function buildHeader(item:PhoneChoiceItem):View {
-		var parts:Array<KeyedView> = [
+		var parts:Array<Keyed> = [
 			PhoneUi.kv("label", PhoneUi.text(item.label.toUpperCase(), 11.5, PhoneUi.SECTION, true, 0.7))
 		];
 		if (item.detail != null && item.detail.length > 0) {
@@ -424,9 +414,9 @@ class PhoneChoiceList implements Component {
 		var chosen = isSelected(item.id);
 		var danger = item.destructive == true;
 		var depth = item.depth == null || item.depth < 0 ? 0 : item.depth;
-		var parts:Array<KeyedView> = [];
+		var parts:Array<Keyed> = [];
 		if (multi) {
-			var box = PhoneUi.column("box", chosen ? [PhoneUi.kv("tick", new Icon("tick", IconName.Check, 14.0, PhoneUi.WHITE))] : [], function(s) {
+			var box = PhoneUi.column("box", chosen ? [PhoneUi.kv("tick", new Icon(IconName.Check, Length.px(14.0), PhoneUi.WHITE))] : [], function(s) {
 				s.width = LayoutAxis.fixed(20.0);
 				s.height = LayoutAxis.fixed(20.0);
 				s.childAlignX = LayoutAlignmentX.Center;
@@ -439,10 +429,10 @@ class PhoneChoiceList implements Component {
 			parts.push(PhoneUi.kv("check", box));
 		} else if (item.icon != null) {
 			var iconColor = danger ? PhoneUi.DANGER : (chosen ? PhoneUi.ACCENT : PhoneUi.SECONDARY);
-			parts.push(PhoneUi.kv("icon", new Icon("icon", item.icon, 18.0, iconColor)));
+			parts.push(PhoneUi.kv("icon", new Icon(item.icon, Length.px(18.0), iconColor)));
 		}
 		var labelColor = danger ? PhoneUi.DANGER : (chosen && !multi ? PhoneUi.ACCENT : PhoneUi.TEXT);
-		var textLines:Array<KeyedView> = [
+		var textLines:Array<Keyed> = [
 			PhoneUi.kv("label", PhoneUi.text(item.label, 15.5, labelColor, true))
 		];
 		if (item.detail != null && item.detail.length > 0)
@@ -459,7 +449,7 @@ class PhoneChoiceList implements Component {
 			parts.push(PhoneUi.kv("badge", PhoneUi.badge("b", item.badge, fill, ink)));
 		}
 		if (!multi && chosen)
-			parts.push(PhoneUi.kv("selected", new Icon("check", IconName.Check, 18.0, PhoneUi.ACCENT)));
+			parts.push(PhoneUi.kv("selected", new Icon(IconName.Check, Length.px(18.0), PhoneUi.ACCENT)));
 		var row = PhoneUi.row("row", parts, function(s) {
 			s.width = LayoutAxis.stretch();
 			s.height = LayoutAxis.fit(ROW_HEIGHT);
@@ -472,10 +462,20 @@ class PhoneChoiceList implements Component {
 	}
 }
 
+@:access(ui.shell.phone.PhoneChoiceList)
+private struct PhoneChoiceListBody implements Stateful<Signal<String>> {
+	public static final Kind = new StyleType("phone-choices");
+	final list:PhoneChoiceList;
+	public function new(list:PhoneChoiceList) this.list = list;
+	public function kind():StyleType return Kind;
+	public function createState(context:BuildContext):Signal<String> return new Signal<String>("");
+	public function body(context:BuildContext, query:Signal<String>):ViewRoot return list.buildBody(context, query);
+}
+
 /**
 	Sleek filter chip: 34dp visual pill centered inside a 44dp hit target, with a tight 32x44 clear button when active.
 **/
-class PhoneChip implements Component {
+class PhoneChip implements View {
 	final key:String;
 	final label:String;
 	final onClick:Void->Void;
@@ -492,17 +492,18 @@ class PhoneChip implements Component {
 		this.onClear = onClear;
 	}
 
-	public function scopeKey():String return "phone-chip-" + key;
+	public function build(context:BuildContext):ViewRoot
+		return context.buildKeyed(new Key("phone-chip-" + key), new PhoneChipBody(this));
 
-	public function body(context:BuildContext):ViewRoot {
+	function buildBody(context:BuildContext):ViewRoot {
 		var fg = active ? PhoneUi.CHIP_ACTIVE_TEXT : PhoneUi.TEXT;
-		var parts:Array<KeyedView> = [PhoneUi.kv("label", PhoneUi.text(label, 13.5, fg))];
+		var parts:Array<Keyed> = [PhoneUi.kv("label", PhoneUi.text(label, 13.5, fg))];
 		var clearAction = onClear;
 		if (clearAction != null) {
 			var clearTint = active
 				? (PhoneUi.DARK ? Color.rgba(0.0, 0.0, 0.0, 0.14) : Color.rgba(1.0, 1.0, 1.0, 0.18))
 				: (PhoneUi.DARK ? Color.rgba(1.0, 1.0, 1.0, 0.10) : Color.rgba(0.0, 0.0, 0.0, 0.08));
-			var circle = PhoneUi.tile("clear-circle", 22.0, 11.0, clearTint, new Icon("x", IconName.Close, 12.0, fg));
+			var circle = PhoneUi.tile("clear-circle", 22.0, 11.0, clearTint, new Icon(IconName.Close, Length.px(12.0), fg));
 			var clearBox = PhoneUi.column("clear-box", [PhoneUi.kv("c", circle)], function(s) {
 				s.width = LayoutAxis.fixed(32.0);
 				s.height = LayoutAxis.fixed(44.0);
@@ -513,9 +514,7 @@ class PhoneChip implements Component {
 			});
 			var clearMod = new RootModifier();
 			clearMod.focusable = true;
-			var clearSem = new Semantics(AccessibilityRole.Button, "Clear " + label);
-			clearSem.actions = AccessibilityAction.Activate;
-			clearMod.semantics = clearSem;
+			clearMod.semantics = new Semantics(AccessibilityRole.Button, "Clear " + label, actions: AccessibilityAction.Activate);
 			clearMod.on(UiEventKind.Click, function(event:UiEvent) {
 				event.stopPropagation();
 				clearAction();
@@ -526,7 +525,7 @@ class PhoneChip implements Component {
 			});
 			parts.push(PhoneUi.kv("clear", clearMod.modify(clearBox)));
 		} else if (chevron) {
-			parts.push(PhoneUi.kv("chev", new Icon("chev", IconName.ChevronDown, 13.0, active ? fg : PhoneUi.SECONDARY)));
+			parts.push(PhoneUi.kv("chev", new Icon(IconName.ChevronDown, Length.px(13.0), active ? fg : PhoneUi.SECONDARY)));
 		}
 		var pill = PhoneUi.row("pill-" + key, parts, function(s) {
 			s.height = LayoutAxis.fixed(34.0);
@@ -542,12 +541,20 @@ class PhoneChip implements Component {
 		});
 		var mod = new RootModifier();
 		mod.focusable = true;
-		var sem = new Semantics(AccessibilityRole.Button, label);
-		sem.actions = AccessibilityAction.Activate;
-		if (active) sem.states |= AccessibilityState.Selected;
-		mod.semantics = sem;
+		mod.semantics = new Semantics(AccessibilityRole.Button, label,
+			states: active ? AccessibilityState.Selected : AccessibilityState.empty(),
+			actions: AccessibilityAction.Activate);
 		mod.on(UiEventKind.Click, function(_:UiEvent) onClick());
 		mod.on(UiEventKind.Activate, function(_:UiEvent) onClick());
 		return context.build(hitTarget, mod);
 	}
+}
+
+@:access(ui.shell.phone.PhoneChip)
+private struct PhoneChipBody implements Component {
+	public static final Kind = new StyleType("phone-chip");
+	final chip:PhoneChip;
+	public function new(chip:PhoneChip) this.chip = chip;
+	public function kind():StyleType return Kind;
+	public function body(context:BuildContext):ViewRoot return chip.buildBody(context);
 }

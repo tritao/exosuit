@@ -2,7 +2,7 @@ package app;
 
 import haxe.Json;
 import haxe.io.Bytes;
-import haxeon.rpc.MemoryTransport;
+import std.rpc.MemoryTransport;
 import noisekit.NoiseSession;
 import workspace.runtime.WorkspacePairingManager;
 import workspace.runtime.WorkspacePairingRelay;

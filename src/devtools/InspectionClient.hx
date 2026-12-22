@@ -1,8 +1,8 @@
 package devtools;
 
 import haxe.io.Bytes;
-import haxeon.rpc.RpcConnectAttempt;
-import haxeon.rpc.MessageTransport;
+import std.rpc.RpcConnectAttempt;
+import std.rpc.MessageTransport;
 import haxeon.platform.event.EventPump;
 import workspace.transport.NativeRpcHub;
 

@@ -3,7 +3,7 @@ package app;
 import workspace.provider.AgentNameSync;
 import workspace.provider.AgentMetadata;
 import workspace.service.WorkspaceAgentProtocol;
-import haxeon.rpc.RpcError;
+import std.rpc.RpcError;
 
 class AgentNameSyncTest {
  static function require(ok:Bool,why:String):Void {if(!ok) throw why;}
@@ -20,14 +20,14 @@ class AgentNameSyncTest {
   function read(callback:workspace.provider.AgentNameSync.NativeNameReadDone):Void {
    if(failRead) callback(null,Remote("disconnected", "offline", false));else callback(nativeName,null);
   }
-  function write(name:String,expected:Null<String>,callback:Null<haxeon.rpc.RpcError>->Void):Void {
+  function write(name:String,expected:Null<String>,callback:Null<std.rpc.RpcError>->Void):Void {
    require(record.nameMetadata!=null && metadata().pending!=null,"native write preceded durable intent");
    require(durable.nameMetadata!=null && durable.nameMetadata.pending!=null,"intent was not durable before native write");
    writes++;nativeName=name;
    callback(loseResponse ? Remote("timeout", "response lost", true) : null);
   }
   function success():Void done=true;
-  function failure(error:haxeon.rpc.RpcError):Void {code=error.code();ambiguous=error.mayHaveRun();}
+  function failure(error:std.rpc.RpcError):Void {code=error.code();ambiguous=error.mayHaveRun();}
   var sync=new AgentNameSync(record,save,read,write,function() return 0.0);
   sync.inspect(success,failure);
   require(done && writes==0 && record.name=="Existing local label" && record.nameMetadata!=null && metadata().source=="workbench","migration pushed or discarded local name");

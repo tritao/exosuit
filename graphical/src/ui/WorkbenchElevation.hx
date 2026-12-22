@@ -26,7 +26,7 @@ class WorkbenchElevation extends Decoration {
 
   override public function paint(canvas:Canvas, geometry:ResolvedLayoutItem, style:ComputedStyle):Void {
     if (geometry.width <= 2 || geometry.height <= 2) return;
-    var radius = style.getNumber(StyleProperty.RadiusTopLeft);
+    var radius = style.getRadii(StyleProperty.Radius).topLeft;
     var bounds = new Rect(0, 0, geometry.width, geometry.height);
     var offset = level >= 2 ? 8.0 : 3.0;
     var blur = level >= 2 ? 26.0 : 14.0;

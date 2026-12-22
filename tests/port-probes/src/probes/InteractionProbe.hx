@@ -24,10 +24,10 @@ class InteractionProbe {
 
 	static function probe(fonts:FontCollection):Void {
 		var sidebar = new SidebarModel();
-		sidebar.register("files", function() return new Button("Inside", null, function() {}, "inside"),
+		sidebar.register("files", function() return new Button("Inside", null, function() {}, styleId: "inside"),
 			new SidebarModeOptions("Files"));
 		var harness = new Harness(fonts, function(_:haxeon.ui.core.BuildContext):Array<View> {
-			return [new SidebarHost("sidebar-modes", sidebar, function(_:String):Void {}, null, true,
+			return [new SidebarHost(sidebar, function(_:String):Void {}, null, true,
 				function(_:String):Null<View> return new Text("ACTIONS"))];
 		});
 		var root = harness.submit();

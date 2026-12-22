@@ -1,8 +1,10 @@
 package ui;
 
 import haxeon.ui.Color;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
+import haxeon.ui.Length;
 import haxeon.ui.style.Decoration.BackgroundDecoration;
 import haxeon.ui.style.Decoration.BorderDecoration;
 import haxeon.ui.style.Decoration.DecorationChain;
@@ -58,7 +60,7 @@ class ExosuitPalette {
 		}
 		var tokens = result.tokens;
 		// Compact workbench chrome leaves content as the visual focus.
-		tokens.tabHeaderFontSize = 13.0;
+		tokens.tabHeaderFontSize = Length.px(13.0);
 		tokens.radiusSmall = 3.0;
 		tokens.radiusMedium = 5.0;
 		tokens.radiusLarge = 8.0;
@@ -97,25 +99,22 @@ class ExosuitPalette {
 
 		// Chrome actions stay quiet until hovered or selected; focus keeps the framework outline.
 		var transparent = Color.rgba(0, 0, 0, 0);
-		sheet.rule(StyleSelector.widget(Button.WidgetType).className(ChromeActionClass), [StyleValue.background(transparent)]);
-		sheet.rule(StyleSelector.widget(Button.WidgetType).className(ChromeActionClass).state(StyleState.Hovered), [StyleValue.background(tokens.surfaceHover)]);
-		sheet.rule(StyleSelector.widget(Button.WidgetType).className(ChromeActionClass).state(StyleState.Pressed), [StyleValue.background(tokens.surfaceSunken)]);
-		sheet.rule(StyleSelector.widget(Button.WidgetType).className(Button.NavigationClass).className(ChromeActionClass).state(StyleState.Selected), [StyleValue.background(tokens.surfaceHover)]);
-		sheet.rule(StyleSelector.widget(Button.WidgetType).className(ChromeActionClass).state(StyleState.Disabled), [StyleValue.background(transparent)]);
+		sheet.rule(StyleSelector.widget(Button.Kind).className(ChromeActionClass), [StyleValue.background(transparent)]);
+		sheet.rule(StyleSelector.widget(Button.Kind).className(ChromeActionClass).state(StyleState.Hovered), [StyleValue.background(tokens.surfaceHover)]);
+		sheet.rule(StyleSelector.widget(Button.Kind).className(ChromeActionClass).state(StyleState.Pressed), [StyleValue.background(tokens.surfaceSunken)]);
+		sheet.rule(StyleSelector.widget(Button.Kind).className(Button.NavigationClass).className(ChromeActionClass).state(StyleState.Selected), [StyleValue.background(tokens.surfaceHover)]);
+		sheet.rule(StyleSelector.widget(Button.Kind).className(ChromeActionClass).state(StyleState.Disabled), [StyleValue.background(transparent)]);
 
 		// Menu rows and tooltips keep the look they had before haxeon refined them (rows 8/4 padding, square, focus on
 		// the sunken surface; tooltips outlined).
-		sheet.rule(StyleSelector.widget(Button.WidgetType).className(Menu.ItemClass), [
+		sheet.rule(StyleSelector.widget(Button.Kind).className(Menu.ItemClass), [
 			StyleValue.height(LayoutAxis.fit()),
 			StyleValue.padding(new Insets(8.0, 4.0, 8.0, 4.0)),
-			StyleValue.radius(StyleProperty.RadiusTopLeft, 0.0),
-			StyleValue.radius(StyleProperty.RadiusTopRight, 0.0),
-			StyleValue.radius(StyleProperty.RadiusBottomRight, 0.0),
-			StyleValue.radius(StyleProperty.RadiusBottomLeft, 0.0)
+			StyleValue.radius(CornerRadii.all(0.0))
 		]);
-		sheet.rule(StyleSelector.widget(Button.WidgetType).className(Menu.ItemClass).state(StyleState.Focused),
+		sheet.rule(StyleSelector.widget(Button.Kind).className(Menu.ItemClass).state(StyleState.Focused),
 			[StyleValue.background(tokens.surfaceSunken)]);
-		sheet.rule(StyleSelector.widget(Tooltip.WidgetType), [
+		sheet.rule(StyleSelector.widget(Tooltip.Kind), [
 			StyleValue.borderColor(tokens.border), StyleValue.borderWidth(1.0),
 			StyleValue.decorations(DecorationChain.of([new BackgroundDecoration(), BorderDecoration.deviceHairline()]))
 		]);
@@ -126,42 +125,33 @@ class ExosuitPalette {
 		]);
 
 		// Selected tabs connect visually to the editor canvas.
-		sheet.rule(StyleSelector.widget(Button.WidgetType).className(Tabs.HeaderClass).state(StyleState.Selected), [
+		sheet.rule(StyleSelector.widget(Button.Kind).className(Tabs.HeaderClass).state(StyleState.Selected), [
 			StyleValue.background(hex(dark ? WorkbenchColors.darkEditorBackground : WorkbenchColors.lightEditorBackground))
 		]);
 		// Soften toolbar hover surfaces without changing their hit targets.
-		sheet.rule(StyleSelector.widget(Button.WidgetType).className(ViewportToolClass), [
-			StyleValue.radius(StyleProperty.RadiusTopLeft, tokens.radiusSmall),
-			StyleValue.radius(StyleProperty.RadiusTopRight, tokens.radiusSmall),
-			StyleValue.radius(StyleProperty.RadiusBottomLeft, tokens.radiusSmall),
-			StyleValue.radius(StyleProperty.RadiusBottomRight, tokens.radiusSmall)
+		sheet.rule(StyleSelector.widget(Button.Kind).className(ViewportToolClass), [
+			StyleValue.radius(CornerRadii.all(tokens.radiusSmall))
 		]);
 
 		// Status actions meet the window edge: explicit zero radii override button defaults.
-		sheet.rule(StyleSelector.widget(Button.WidgetType).className(StatusRemoteClass), [
+		sheet.rule(StyleSelector.widget(Button.Kind).className(StatusRemoteClass), [
 			StyleValue.background(tokens.surfaceRaised),
-			StyleValue.radius(StyleProperty.RadiusTopLeft, 0),
-			StyleValue.radius(StyleProperty.RadiusTopRight, 0),
-			StyleValue.radius(StyleProperty.RadiusBottomLeft, 0),
-			StyleValue.radius(StyleProperty.RadiusBottomRight, 0)
+			StyleValue.radius(CornerRadii.all(0.0))
 		]);
-		sheet.rule(StyleSelector.widget(Button.WidgetType).className(StatusRemoteClass).state(StyleState.Hovered),
+		sheet.rule(StyleSelector.widget(Button.Kind).className(StatusRemoteClass).state(StyleState.Hovered),
 			[StyleValue.background(tokens.surfaceHover)]);
-		sheet.rule(StyleSelector.widget(Button.WidgetType).className(StatusRemoteClass).state(StyleState.Pressed),
+		sheet.rule(StyleSelector.widget(Button.Kind).className(StatusRemoteClass).state(StyleState.Pressed),
 			[StyleValue.background(tokens.surfaceSunken)]);
 
 		// Problems rows are flat and square: only hover and selection fill them, selection over hover. A press keeps the
 		// hover fill while the pointer is over the row and shows none once it leaves; focus keeps the framework outline.
-		sheet.rule(StyleSelector.widget(Button.WidgetType).className(ProblemRowClass), [
+		sheet.rule(StyleSelector.widget(Button.Kind).className(ProblemRowClass), [
 			StyleValue.background(transparent),
-			StyleValue.radius(StyleProperty.RadiusTopLeft, 0),
-			StyleValue.radius(StyleProperty.RadiusTopRight, 0),
-			StyleValue.radius(StyleProperty.RadiusBottomLeft, 0),
-			StyleValue.radius(StyleProperty.RadiusBottomRight, 0)
+			StyleValue.radius(CornerRadii.all(0.0))
 		]);
-		sheet.rule(StyleSelector.widget(Button.WidgetType).className(ProblemRowClass).state(StyleState.Pressed), [StyleValue.background(transparent)]);
-		sheet.rule(StyleSelector.widget(Button.WidgetType).className(ProblemRowClass).state(StyleState.Hovered), [StyleValue.background(tokens.surfaceHover)]);
-		sheet.rule(StyleSelector.widget(Button.WidgetType).className(ProblemRowClass).state(StyleState.Selected), [StyleValue.background(tokens.selection)]);
+		sheet.rule(StyleSelector.widget(Button.Kind).className(ProblemRowClass).state(StyleState.Pressed), [StyleValue.background(transparent)]);
+		sheet.rule(StyleSelector.widget(Button.Kind).className(ProblemRowClass).state(StyleState.Hovered), [StyleValue.background(tokens.surfaceHover)]);
+		sheet.rule(StyleSelector.widget(Button.Kind).className(ProblemRowClass).state(StyleState.Selected), [StyleValue.background(tokens.selection)]);
 	}
 
 	public static function lightEditor():style.Theme {

@@ -5,7 +5,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.SearchField;
 
 /** Sessions of one workspace under group sections (docs/phone-ui/mockups/Main.dc.html, NestedGroups.dc.html). */
@@ -36,7 +36,7 @@ class SessionsScreen extends PhoneUi {
 			return s;
 		});
 
-		var headerRows:Array<KeyedView> = [
+		var headerRows:Array<Keyed> = [
 			PhoneUi.kv("header", PhoneChrome.switcher(host, core.workspaceName(state.workspace), subtitle, trailing, false))
 		];
 		if (searchActive) {
@@ -46,7 +46,7 @@ class SessionsScreen extends PhoneUi {
 			fieldStyle.padding = new Insets(12, 0, 12, 0);
 			fieldStyle.background = PhoneUi.CHIP;
 			fieldStyle = PhoneUi.radius(fieldStyle, 10);
-			var field = new SearchField("ws-session-search", state.sessionsSearchText, function(value) {
+			var field = new SearchField(state.sessionsSearchText, function(value) {
 				state.sessionsSearchText = value;
 				host.refresh();
 			}, fieldStyle, "Filter sessions in " + core.workspaceName(state.workspace));
@@ -57,7 +57,7 @@ class SessionsScreen extends PhoneUi {
 				return s;
 			})));
 		}
-		var chips:Array<KeyedView> = [
+		var chips:Array<Keyed> = [
 			PhoneUi.kv("group", PhoneChrome.groupChip(host)),
 			PhoneUi.kv("kind", PhoneChrome.kindChip(host)),
 			PhoneUi.kv("sections", PhoneChrome.sectionsPill(host, state.sessionsSectioning, false, false))

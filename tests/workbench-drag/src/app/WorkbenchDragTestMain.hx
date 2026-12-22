@@ -82,7 +82,7 @@ class WorkbenchDragTestMain {
   var drops=0,clicks=0;
   var scroll=new haxeon.ui.widgets.scroll.ScrollController();
   var treeController=new haxeon.ui.widgets.collections.TreeView.TreeController();
-  var tree=new TreeView("drag-tree",model,style,scroll,onItemClicked:function(_,_) clicks++,
+  var tree=new TreeView(model,style,scroll,onItemClicked:function(_,_) clicks++,
    canDragItem:function(_) return true,canDropItem:function(a,b) return dropPolicy(a,b),
    onItemDrop:function(a,b) {require(a=="t:|term" && b=="g:|two","wrong drop");drops++;},treeController:treeController);
   var frame=new haxeon.ui.LayoutFrame(300,300);
@@ -117,8 +117,9 @@ class WorkbenchDragTestMain {
   context.pointerUp(100,to.y+15,0);submit();require(drops==1,"release did not revalidate policy");
   dropPolicy=canDrop;
   context.pointerDown(100,from.y+15,0);context.pointerMove(100,to.y+15);submit();
-  var replacement=new TreeView("drag-tree",model,style,scroll,onItemClicked:tree.onItemClicked,
-   canDragItem:tree.canDragItem,canDropItem:tree.canDropItem,onItemDrop:tree.onItemDrop,treeController:treeController);
+  var replacement=new TreeView(model,style,scroll,onItemClicked:function(_,_) clicks++,
+   canDragItem:function(_) return true,canDropItem:function(a,b) return dropPolicy(a,b),
+   onItemDrop:function(a,b) {require(a=="t:|term" && b=="g:|two","wrong drop");drops++;},treeController:treeController);
   tree=replacement;submit();context.pointerUp(100,to.y+15,0);submit();
   require(drops==2,"declarative rebuild lost the drag gesture");
   catalog.groups.push({id:"nested",name:"Nested",parent:"two",cwd:null,revision:1});

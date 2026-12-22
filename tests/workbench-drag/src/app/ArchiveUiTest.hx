@@ -1,9 +1,9 @@
 package app;
 
 import haxe.Int64;
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcError;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
+import std.rpc.RpcError;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.widgets.overlays.Menu.MenuItem;
@@ -163,7 +163,7 @@ class ArchiveUiTest {
 		@:privateAccess panel.selectionMenu(multi, null);
 		var archItem = Lambda.find(lastMenu, function(m) return m.key == "archive-selection");
 		require(archItem != null && archItem.label == "Archive 3 Items", "Expected Archive 3 Items (outermost deduplication), got: " + (archItem == null ? "null" : archItem.label));
-		archItem.onSelect();
+		if (archItem != null && archItem.onSelect != null) archItem.onSelect.call();
 		// Pump batch steps until all 3 writes complete.
 		for (_ in 0...10) { pump(); panel.prepareBuild(); }
 		require(archivedGroupWrites.join(",") == "g2:true", "Group archive batch failed: " + archivedGroupWrites);
@@ -179,7 +179,7 @@ class ArchiveUiTest {
 		// Header actions at default 220px width must include the Show Archived toggle button right before More.
 		var headerRoot = ctx.submit(panel.headerActions(220), new haxeon.ui.LayoutFrame(220, 32));
 		var toggleNode:Null<RenderNode> = null;
-		headerRoot.walk(function(n) { if (n.styleKey == "workbench-toggle-archived") toggleNode = n; });
+		headerRoot.walk(function(n) { if (n.styleId == "workbench-toggle-archived") toggleNode = n; });
 		require(toggleNode != null, "Show/Hide Archived toggle button missing at 220px width");
 
 		// Toggle showArchived ON: archived items immediately reappear.
@@ -215,8 +215,8 @@ class ArchiveUiTest {
 		var headerArchived = ctx.submit(panel.headerActions(220), new haxeon.ui.LayoutFrame(220, 32));
 		var newTermDisabled = false, newAgentDisabled = false;
 		headerArchived.walk(function(n) {
-			if (n.styleKey == "workbench-new-terminal" && !n.enabled) newTermDisabled = true;
-			if (n.styleKey == "workbench-new-agent" && !n.enabled) newAgentDisabled = true;
+			if (n.styleId == "workbench-new-terminal" && !n.enabled) newTermDisabled = true;
+			if (n.styleId == "workbench-new-agent" && !n.enabled) newAgentDisabled = true;
 		});
 		require(newTermDisabled && newAgentDisabled, "Header create buttons were not disabled for archived group selection");
 
@@ -245,7 +245,7 @@ class ArchiveUiTest {
 		@:privateAccess panel.selectionMenu(["g:ws|g2", "t:ws|t1", "a:ws|a1"], null);
 		var unarchItem = Lambda.find(lastMenu, function(m) return m.key == "unarchive-selection");
 		require(unarchItem != null && unarchItem.label == "Unarchive 3 Items", "Expected Unarchive 3 Items, got: " + (unarchItem == null ? "null" : unarchItem.label));
-		unarchItem.onSelect();
+		if (unarchItem != null && unarchItem.onSelect != null) unarchItem.onSelect.call();
 		for (_ in 0...10) { pump(); panel.prepareBuild(); }
 		require(archivedGroupWrites.join(",") == "g2:true,g2:false", "Group unarchive batch failed: " + archivedGroupWrites);
 		require(archivedTermWrites.join(",") == "t1:true,t1:false", "Terminal unarchive batch failed: " + archivedTermWrites);
@@ -299,7 +299,7 @@ class ArchiveUiTest {
 		var agentGuidItem = Lambda.find(agentGuidMenu, function(m) return m.key == "copy-session-guid");
 		require(agentGuidItem != null && agentGuidItem.label == "Copy Session Guid" && agentGuidItem.enabled,
 			"Workbench agent row with GUID lacked enabled Copy Session Guid");
-		agentGuidItem.onSelect();
+		if (agentGuidItem != null && agentGuidItem.onSelect != null) agentGuidItem.onSelect.call();
 		require(copiedGuids.join(",") == "th1", "Workbench agent Copy Session Guid did not pass thread GUID: " + copiedGuids);
 		var agentMissingMenu = @:privateAccess panel.rowItems("ws", guidRows.groups.get("g2"), "a:ws|a3-child", null);
 		var agentMissingItem = Lambda.find(agentMissingMenu, function(m) return m.key == "copy-session-guid");

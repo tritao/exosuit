@@ -9,32 +9,34 @@ import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.TextStyle.ParagraphStyle;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.*;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.text.Text;
 
 /** A separate font collection previews a file without changing application fonts. */
-class SettingsFontPreview implements View {
-	final path:String;
-	final size:Float;
+struct SettingsFontPreview implements Stateful<PreviewFont> implements Equatable {
+	public static final Kind = new StyleType("settings-font-preview");
+	public final path:String;
+	public final size:Float;
 	public function new(path:String, size:Float) { this.path = path; this.size = size; }
-	public function build(context:BuildContext):ViewRoot {
-		if (path == "") return new Text("Font preview uses the application default when no file is selected.").build(context);
-		var resource = context.resourceState(context.id("settings-font-preview"),
-			function() return new PreviewFont(), function(font) font.dispose()).value;
-		resource.update(path, size);
-		if (resource.error != null) return new Text(resource.error).build(context);
+	public function kind():StyleType return Kind;
+	public function createState(context:BuildContext):PreviewFont return new PreviewFont();
+	public function updateState(state:PreviewFont):Void if (path != "") state.update(path, size);
+	public function body(context:BuildContext, state:PreviewFont):ViewRoot {
+		if (path == "") return context.build(new Text("Font preview uses the application default when no file is selected."));
+		if (state.error != null) return context.build(new Text(state.error));
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow(); style.height = LayoutAxis.fixed(size * 3.2 + 12);
 		style.clipHorizontal = true; style.clipVertical = true;
-		var node = new RenderNode(context.id("font-preview"), LayoutVisualKind.Custom, style);
-		resource.setColor(context.theme.tokens.textPrimary);
-		node.intrinsicContent = resource.content;
+		var node = context.createNode(context.rootId("font-preview"), LayoutVisualKind.Custom, style);
+		state.setColor(context.theme.tokens.textPrimary);
+		node.intrinsicContent = state.content;
 		node.semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Text,
 			"Font preview at " + size + " pixels: The quick brown fox. 0123456789 {} [] => !=");
 		return node;
 	}
 }
 
-private class PreviewFont {
+private class PreviewFont implements Disposable {
 	public var error:Null<String>;
 	public var content:Null<LayoutRenderableContent>;
 	var fonts:Null<FontCollection>;

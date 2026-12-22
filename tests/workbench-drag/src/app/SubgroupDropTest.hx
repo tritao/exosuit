@@ -2,8 +2,8 @@ package app;
 
 import testing.TestEndpoint;
 import haxe.Int64;
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.UiEvent.UiEventKind;
@@ -25,7 +25,7 @@ class SubgroupDropTest {
   var agent:AgentRecord={id:"agent",name:"Codex",group:"sub",cwd:"/workspace",thread:"thread",
    state:"disconnected",turn:null,workspaceRoot:"/workspace",provider:"codex"};
   var renames:Array<String>=[], moves:Array<String>=[];
-  var heldRename:Null<haxeon.rpc.RpcContext<TerminalRecord>>=null, holdRename=false;
+  var heldRename:Null<std.rpc.RpcContext<TerminalRecord>>=null, holdRename=false;
   server.register(WorkspaceAgentProtocol.LIST,function(q,ctx) {
    ctx.respond({instance:"owner",root:"/workspace",records:[agent],status:"",canMove:true,canRename:true});
   });
@@ -117,7 +117,7 @@ class SubgroupDropTest {
   // New terminal and New agent session create in the selected row's group, else at the workspace root.
   function press(styleKey:String):Void {
    var actions=context.submit(panel.headerActions(300),frame),found:RenderNode=null;
-   actions.walk(function(node) { if(node.styleKey==styleKey) found=node; });
+   actions.walk(function(node) { if(node.styleId==styleKey) found=node; });
    require(found!=null,"missing header action "+styleKey);
    var box=found.globalBounds();
    context.pointerDown(box.x+box.width/2,box.y+box.height/2,0);context.pointerUp(box.x+box.width/2,box.y+box.height/2,0);submit();

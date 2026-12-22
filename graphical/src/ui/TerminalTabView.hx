@@ -8,17 +8,17 @@ import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiEvent.UiEventPhase;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.View;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 
 /** Mounts an owned terminal in either host without recreating its session. */
 class TerminalTabView implements View {
 	final terminal:UiTerminalTab;
 	final activate:Void->Void;
-	final resolved:Rect->WidgetId->Void;
+	final resolved:Rect->NodeId->Void;
 	final contextMenu:Null<UiEvent->Void>;
 	final commandFilter:Null<String->Bool>;
 
-	public function new(terminal:UiTerminalTab, activate:Void->Void, resolved:Rect->WidgetId->Void,
+	public function new(terminal:UiTerminalTab, activate:Void->Void, resolved:Rect->NodeId->Void,
 			?contextMenu:UiEvent->Void, ?commandFilter:String->Bool) {
 		this.terminal = terminal;
 		this.activate = activate;

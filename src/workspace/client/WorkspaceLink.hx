@@ -1,6 +1,6 @@
 package workspace.client;
 
-import haxeon.rpc.*;
+import std.rpc.*;
 import haxeon.platform.event.EventPump;
 import workspace.client.OpenedService.ServiceOpener;
 import workspace.transport.ClockTimeSource;

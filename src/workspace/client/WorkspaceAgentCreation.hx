@@ -1,6 +1,6 @@
 package workspace.client;
 
-import haxeon.rpc.RpcConnection;
+import std.rpc.RpcConnection;
 import workspace.service.WorkspaceAgentProtocol;
 
 /** UI snapshot; transport and completion ownership remain in the client. */

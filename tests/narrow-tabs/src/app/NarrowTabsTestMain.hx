@@ -36,8 +36,8 @@ class NarrowTabsTestMain {
 			var selected = labels[0];
 			var items = [for (label in labels) new TabItem(label, label, new Text("page: " + label))];
 			function tabs():Tabs
-				return new Tabs("terminal-sessions", items, selected, function(key) selected = key, style,
-					selectionMode: TabsSelectionMode.Controlled);
+				return new Tabs(items, selected, function(key) selected = key, style,
+					selectionMode: TabsSelectionMode.Controlled, styleId: "terminal-sessions");
 			for (width in [180.0, 120.0, 700.0, 90.0, 320.0]) for (label in labels) {
 				selected = label;
 				var root = context.submit(tabs(), new LayoutFrame(width, 200));

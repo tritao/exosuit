@@ -13,7 +13,7 @@ class WorkspaceLinksTests {
 		The window's links: one per workspace, made on first use, reused after; a link not used for LINGER_MS closes; the
 		link of no workspace never asks for a service.
 	**/
-	public static function run(runtime:haxeon.platform.Runtime):Void {
+	public static function run(runtime:haxeon.platform.app.Runtime):Void {
 		var clockNow = 0.0;
 		var asked:Array<String> = [];
 		var all = new WorkspaceLinks(runtime.events, function() return clockNow, function(id, _) asked.push(id));

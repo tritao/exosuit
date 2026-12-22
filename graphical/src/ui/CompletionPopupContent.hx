@@ -1,8 +1,10 @@
 package ui;
 
 import completion.CompletionItem;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Length;
 import haxeon.ui.Insets;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
@@ -12,7 +14,7 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.TextStyleOverride;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.scroll.ScrollView;
@@ -43,7 +45,7 @@ class CompletionPopupContent implements View {
 	public function build(context:BuildContext):ViewRoot {
 		var tokens = context.theme.tokens;
 		var width = Math.max(1.0, Math.min(440.0, context.viewportWidth - 16.0));
-		var rows:Array<KeyedView> = [];
+		var rows:Array<Keyed> = [];
 		for (index in 0...items.length) {
 			var item = items[index], active = index == selected;
 			var style = new LayoutStyle();
@@ -52,24 +54,23 @@ class CompletionPopupContent implements View {
 			style.childGap = 8.0;
 			style.clipHorizontal = true; style.clipVertical = true;
 			style.background = active ? tokens.selection : tokens.surfaceRaised;
-			style.radiusTopLeft = 4.0; style.radiusTopRight = 4.0;
-			style.radiusBottomLeft = 4.0; style.radiusBottomRight = 4.0;
+			style.radius = CornerRadii.all(4.0);
 			var badge = new LayoutStyle(); badge.width = LayoutAxis.fixed(44.0);
 			var label = new LayoutStyle(); label.width = LayoutAxis.grow(); label.clipHorizontal = true;
 			var detail = new LayoutStyle(); detail.width = LayoutAxis.fixed(Math.min(160.0, width * 0.38)); detail.clipHorizontal = true;
 			var children = [
-				new KeyedView("kind", new Text(item.kindLabel(), badge, tokens.textSecondary, new TextStyleOverride(null, 11.0, null, TextWrap.None))),
-				new KeyedView("label", new Text(item.label, label, tokens.textPrimary, new TextStyleOverride(null, 13.0, null, TextWrap.None)))
+				new Keyed("kind", new Text(item.kindLabel(), badge, tokens.textSecondary, new TextStyleOverride(fontSize: Length.px(11.0), wrap: TextWrap.None))),
+				new Keyed("label", new Text(item.label, label, tokens.textPrimary, new TextStyleOverride(fontSize: Length.px(13.0), wrap: TextWrap.None)))
 			];
 			if (item.displayDetail().length > 0)
-				children.push(new KeyedView("detail", new Text(item.displayDetail(), detail, tokens.textSecondary, new TextStyleOverride(null, 12.0, null, TextWrap.None))));
-			rows.push(new KeyedView("row" + index, new CompletionRow(new Row("lang-row-" + index, children, style),
+				children.push(new Keyed("detail", new Text(item.displayDetail(), detail, tokens.textSecondary, new TextStyleOverride(fontSize: Length.px(12.0), wrap: TextWrap.None))));
+			rows.push(new Keyed("row" + index, new CompletionRow(new Row(children, style, styleId: "lang-row-" + index),
 				item, index, items.length, active, select, accept)));
 		}
 		var listStyle = new LayoutStyle(); listStyle.width = LayoutAxis.fixed(width);
 		listStyle.padding = new Insets(8.0, Padding, 8.0, Padding); listStyle.childGap = RowGap;
 		listStyle.background = tokens.surfaceRaised;
-		var list = new Column("lang-content", rows, listStyle);
+		var list = new Column(rows, listStyle, styleId: "lang-content");
 		var selectedItem = items[selected];
 		var description = selectedItem.displayDetail();
 		if (selectedItem.documentation.length > 0)
@@ -80,17 +81,17 @@ class CompletionPopupContent implements View {
 		var detailsHeight = description.length == 0 ? 0.0 : Math.min(64.0, availableHeight * 0.25);
 		var viewport = new LayoutStyle(); viewport.width = LayoutAxis.fixed(width);
 		viewport.height = LayoutAxis.fit(0.0, Math.max(1.0, Math.min(MaxListHeight, availableHeight - hintHeight - detailsHeight)));
-		var content:Array<KeyedView> = [new KeyedView("list", new ScrollView("language-scroll", list, viewport, ScrollAxis.Vertical, scroll))];
+		var content:Array<Keyed> = [new Keyed("list", new ScrollView(list, viewport, ScrollAxis.Vertical, scroll, styleId: "language-scroll"))];
 		if (description.length > 0) {
 			var details = new LayoutStyle(); details.width = LayoutAxis.grow(); details.height = LayoutAxis.fixed(detailsHeight);
 			details.padding = new Insets(12.0, 6.0, 12.0, 6.0); details.clipVertical = true; details.clipHorizontal = true;
-			content.push(new KeyedView("documentation", new Text(description, details, tokens.textSecondary, new TextStyleOverride(null, 12.0, null, TextWrap.WordCharacter))));
+			content.push(new Keyed("documentation", new Text(description, details, tokens.textSecondary, new TextStyleOverride(fontSize: Length.px(12.0), wrap: TextWrap.WordCharacter))));
 		}
 		var hint = new LayoutStyle(); hint.width = LayoutAxis.grow(); hint.height = LayoutAxis.fixed(hintHeight);
 		hint.padding = new Insets(12.0, 4.0, 12.0, 4.0); hint.clipHorizontal = true;
-		content.push(new KeyedView("hint", new Text("Up/Down select · Tab / Enter accept · Esc dismiss", hint, tokens.textSecondary, new TextStyleOverride(null, 11.0, null, TextWrap.None))));
+		content.push(new Keyed("hint", new Text("Up/Down select · Tab / Enter accept · Esc dismiss", hint, tokens.textSecondary, new TextStyleOverride(fontSize: Length.px(11.0), wrap: TextWrap.None))));
 		var panel = new LayoutStyle(); panel.width = LayoutAxis.fixed(width); panel.background = tokens.surfaceRaised;
-		return new Column("completion-panel", content, panel).build(context);
+		return new Column(content, panel, styleId: "completion-panel").build(context);
 	}
 }
 
@@ -108,10 +109,10 @@ private class CompletionRow implements View {
 	}
 	public function build(context:BuildContext):ViewRoot {
 		var row = new RootModifier();
-		var semantics = new Semantics(AccessibilityRole.ListItem, item.label + " " + item.kindLabel() + " " + item.displayDetail());
-		semantics.positionInSet = index + 1; semantics.setSize = count;
-		if (selected) semantics.states |= AccessibilityState.Selected;
-		row.semantics = semantics;
+		var labelText = item.label + " " + item.kindLabel() + " " + item.displayDetail();
+		row.semantics = selected
+			? new Semantics(AccessibilityRole.ListItem, labelText, states: AccessibilityState.Selected, setSize: count, positionInSet: index + 1)
+			: new Semantics(AccessibilityRole.ListItem, labelText, setSize: count, positionInSet: index + 1);
 		row.on(UiEventKind.HoverEnter, function(_) select(index));
 		row.on(UiEventKind.Click, function(event) { accept(index); event.preventDefault(); });
 		return context.build(child, row);

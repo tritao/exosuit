@@ -101,7 +101,7 @@ class ExosuitDiagnostics {
 	}
 	function findStyleNode(node:Null<RenderNode>, key:String):Null<RenderNode> {
 		if (node == null) return null;
-		if (node.styleKey == key) return node;
+		if (node.styleId == key) return node;
 		for (child in node.children) {
 			var found = findStyleNode(child, key);
 			if (found != null) return found;

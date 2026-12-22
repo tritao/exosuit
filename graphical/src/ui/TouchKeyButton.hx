@@ -4,10 +4,13 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.animation.Animation.DelayedAnimation;
 import haxeon.ui.animation.AnimationScheduler.AnimationHandle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Key;
 import haxeon.ui.core.RootModifier;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
 
@@ -53,10 +56,12 @@ class TouchKeyButton implements View {
 
 	public function build(context:BuildContext):ViewRoot {
 		var needsHold = repeatable || onLongPress != null;
-		var state:Null<TouchKeyHoldState> = needsHold
-			? context.resourceState(context.id("touch-key-hold-" + key), function() return new TouchKeyHoldState(),
-				function(s) s.cancel()).value
-			: null;
+		if (!needsHold) return buildButton(context, null);
+		return context.buildKeyed(Key("touch-key-hold-" + key), new TouchKeyHoldNode(this));
+	}
+
+	internal function buildButton(context:BuildContext, state:Null<TouchKeyHoldState>):ViewRoot {
+		var needsHold = repeatable || onLongPress != null;
 		if (state != null) {
 			state.onTap = onClick;
 			state.onLongPress = onLongPress;
@@ -69,8 +74,8 @@ class TouchKeyButton implements View {
 			}
 			onClick();
 		};
-		var button = new Button(label, style, clickHandler, key, enabled, variant, selected, null, null, null, null, null,
-			labelView, null, null, accessibilityLabel);
+		var button = new Button(label, style, clickHandler, enabled: enabled, variant: variant, selected: selected,
+			labelView: labelView, accessibilityLabel: accessibilityLabel, styleId: key);
 		var modifier = new RootModifier();
 		modifier.focusable = false;
 		if (needsHold && enabled && state != null) {
@@ -130,7 +135,18 @@ class TouchKeyButton implements View {
 	}
 }
 
-private class TouchKeyHoldState {
+private class TouchKeyHoldNode implements Stateful<TouchKeyHoldState> {
+	public static final Kind = StyleType("touch-key-hold");
+	final owner:TouchKeyButton;
+
+	public function new(owner:TouchKeyButton) this.owner = owner;
+	public function kind():StyleType return Kind;
+	public function createState(context:BuildContext):TouchKeyHoldState return new TouchKeyHoldState();
+	public function body(context:BuildContext, state:TouchKeyHoldState):ViewRoot
+		return owner.buildButton(context, state);
+}
+
+private class TouchKeyHoldState implements Disposable {
 	public var onTap:Void->Void = function() {};
 	public var onLongPress:Null<Void->Void> = null;
 	public var repeatable:Bool = false;
@@ -154,6 +170,8 @@ private class TouchKeyHoldState {
 		suppressNextClick = false;
 		stopHold();
 	}
+
+	public function dispose():Void cancel();
 }
 
 private class TouchKeyTimerAnimation implements DelayedAnimation {

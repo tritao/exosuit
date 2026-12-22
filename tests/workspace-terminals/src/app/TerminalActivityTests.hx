@@ -2,8 +2,8 @@ package app;
 
 import haxe.Int64;
 import haxe.io.Bytes;
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
 import std.wire.MessagePack;
 import terminalsession.TerminalEvent;
 import workspace.runtime.AgentTerminalIdentity;

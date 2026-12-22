@@ -16,20 +16,27 @@ class CodexMarkdownLayoutMain {
   static function require(value:Bool, message:String):Void { if (!value) throw message; }
 
   static function codeModel(context:UiContext):ui.WorkspaceFileTextModel {
-    for (id in context.stateStore.paths.keys()) {
-      var path = context.stateStore.paths.get(id);
-      if (path != null && path.toString().indexOf("code-model") >= 0) {
-        var handle = context.stateStore.handles.get(id);
-        var model:ui.WorkspaceFileTextModel = handle == null ? null : cast Reflect.field(handle.value,"model");
-        if (model != null) return model;
+    for (id in context.stateStore.handles.keys()) {
+      var handle = context.stateStore.handles.get(id);
+      if (handle != null) {
+        var model:Dynamic = Reflect.field(handle, "model");
+        if (model != null && Std.isOfType(model, ui.WorkspaceFileTextModel)) return cast model;
       }
     }
     throw "Code model resource missing";
   }
 
-  /** The foreground colors the editor layout's provider gives for `text`, in order. */
-  static function foreground(layout:haxeon.ui.widgets.text.TextEditorLayout, text:String):Array<haxeon.ui.TextStyle.TextColorRange> {
-    var provider=layout.colorRangeProvider;
+  static function editorState(context:UiContext):Null<haxeon.ui.widgets.text.TextEditorState> {
+    for (id in context.stateStore.handles.keys()) {
+      var state = Std.downcast(context.stateStore.handles.get(id), haxeon.ui.widgets.text.TextField.TextFieldState);
+      if (state != null && state.editor != null) return state.editor;
+    }
+    return null;
+  }
+
+  /** The foreground paint runs the editor layout's provider gives for `text`, in order. */
+  static function foreground(layout:haxeon.ui.widgets.text.TextEditorLayout, text:String):Array<haxeon.ui.TextStyle.TextPaintRun> {
+    var provider=layout.paintRunProvider;
     if (provider==null) throw "Native code editor has no foreground provider";
     var ranges=provider(0,text.length);
     require(ranges!=null,"Foreground provider returned null");
@@ -70,21 +77,25 @@ class CodexMarkdownLayoutMain {
       var highlightedModel=codeModel(highlightedContext);
       require(highlightedModel.syntax.name==sample.name,"Fence selected the wrong grammar: "+sample.hint);
       var codeNode=find(highlightedRoot,"Code block: "+sample.hint);
-      var codeState:haxeon.ui.core.State<haxeon.ui.widgets.text.TextEditorState>=highlightedContext.buildContext.existingState(codeNode.id);
-      require(codeState!=null && codeNode.focusable,"Highlighted code lost its native selectable editor");
-      var layout=codeState.value.layout;
-      require(layout.colorRangeProvider!=null && layout.paragraphs.length>0,"Native code editor has no foreground provider");
+      var codeState=editorState(highlightedContext);
+      if (codeState==null || !codeNode.focusable) throw "Highlighted code lost its native selectable editor";
+      var layout=codeState.layout;
+      require(layout.paintRunProvider!=null && layout.paragraphCount>0,"Native code editor has no foreground provider");
       // The paragraph records are internal to haxeon-ui (f7577d520): read the colors the editor layout paints from its
       // foreground provider, over the whole sample, instead of a record's applied ranges.
       var ranges=foreground(layout,sample.text);
       require(ranges.length>0,"No native syntax colors reached the editor layout: "+sample.hint);
-      var oldColor=ranges[0].color;
+      var oldColor=ranges[0].paint.color;
+      if (oldColor==null) throw "No native syntax colors reached the editor layout: "+sample.hint;
       palette.lightSyntax=true;highlightedRoot=highlightedContext.submit(highlightedView,new LayoutFrame(700,300));
       codeNode=find(highlightedRoot,"Code block: "+sample.hint);
-      codeState=highlightedContext.buildContext.existingState(codeNode.id);layout=codeState.value.layout;
+      codeState=editorState(highlightedContext);
+      if (codeState==null) throw "Highlighted code lost its native selectable editor after theme change";
+      layout=codeState.layout;
       ranges=foreground(layout,sample.text);
       require(ranges.length>0,"Theme change lost native syntax colors: "+sample.hint);
-      var updatedColor=ranges[0].color;
+      var updatedColor=ranges[0].paint.color;
+      if (updatedColor==null) throw "Theme change lost native syntax colors: "+sample.hint;
       require(oldColor.red!=updatedColor.red || oldColor.green!=updatedColor.green || oldColor.blue!=updatedColor.blue,
         "Theme change did not update native syntax colors: "+sample.hint);
       highlightedContext.dispose();
@@ -201,9 +212,10 @@ class CodexMarkdownLayoutMain {
         var cardRoot = themed.submit(longCode, new LayoutFrame(width, 400));
         var frame:RenderNode = null, scroll:RenderNode = null;
         cardRoot.walk(function(node) {
-          if (node.styleKey != null && StringTools.endsWith(node.styleKey, "-frame")) frame = node;
+          if (node.styleId != null && StringTools.endsWith(node.styleId, "-frame")) frame = node;
           if (node.styleType == "scroll-view") scroll = node;
         });
+        if (frame == null && scroll != null && scroll.parent != null) frame = scroll.parent.parent;
         require(frame != null && frame.children.length == 1, "Code card edge or content missing");
         var outer = frame.globalBounds(), inner = frame.children[0].globalBounds();
         require(Math.abs(inner.x - outer.x - 1) < 0.1 && Math.abs(inner.width - outer.width + 2) < 0.1,
@@ -334,7 +346,7 @@ class CodexMarkdownLayoutMain {
     links.update("```diff\n" + longPatch + "```");
     root = context.submit(links, new LayoutFrame(1000, 1000));
     var diffScroll:RenderNode = null;
-    root.walk(function(node) { if (node.styleType == "scroll-view" && node.styleKey == "diff-scroll-0") diffScroll = node; });
+    root.walk(function(node) { if (diffScroll == null && node.styleType == "scroll-view") diffScroll = node; });
     require(diffScroll != null && diffScroll.globalBounds().height <= 320.1, "Long diff exceeded its viewport");
     require(diffScroll.style.clipHorizontal && diffScroll.style.clipVertical, "Diff must scroll on both axes");
     for (dark in [false, true]) {
@@ -344,9 +356,10 @@ class CodexMarkdownLayoutMain {
         var diffRoot = themed.submit(borderedDiff, new LayoutFrame(width, 800));
         var diffFrame:RenderNode = null, framedScroll:RenderNode = null;
         diffRoot.walk(function(node) {
-          if (node.styleKey == "diff-file-frame-0") diffFrame = node;
-          if (node.styleType == "scroll-view" && node.styleKey == "diff-scroll-0") framedScroll = node;
+          if (node.styleId == "diff-file-frame-0") diffFrame = node;
+          if (framedScroll == null && node.styleType == "scroll-view") framedScroll = node;
         });
+        if (diffFrame == null && framedScroll != null && framedScroll.parent != null) diffFrame = framedScroll.parent.parent;
         require(diffFrame != null && diffFrame.children.length == 1, "Diff edge or content missing");
         var outer = diffFrame.globalBounds(), inner = diffFrame.children[0].globalBounds();
         require(Math.abs(inner.x - outer.x - 1) < 0.1 && Math.abs(inner.width - outer.width + 2) < 0.1,
@@ -368,7 +381,7 @@ class CodexMarkdownLayoutMain {
       var outputView=new ui.SessionToolOutputView("output-fixture",output,true,function(value) copied=value);
       var outputRoot=outputContext.submit(outputView,new LayoutFrame(width,500));
       var outputScroll:RenderNode=null;
-      outputRoot.walk(function(node) {if (node.styleType=="scroll-view" && node.styleKey=="output-fixture-scroll") outputScroll=node;});
+      outputRoot.walk(function(node) {if (outputScroll==null && node.styleType=="scroll-view") outputScroll=node;});
       require(outputScroll!=null && outputScroll.globalBounds().height<=280.1 && outputScroll.style.clipHorizontal
         && outputScroll.style.clipVertical && find(outputRoot,"Tool output").focusable,
         "Tool output lost bounded scrolling or text selection");

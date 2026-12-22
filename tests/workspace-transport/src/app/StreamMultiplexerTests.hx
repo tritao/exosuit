@@ -1,7 +1,7 @@
 package app;
 
 import haxe.io.Bytes;
-import haxeon.rpc.MemoryTransport;
+import std.rpc.MemoryTransport;
 import noisekit.NoiseSession;
 import workspace.service.MachineDirectoryProtocol.MachineStreamFrame;
 import workspace.transport.NoiseClientHandshake;

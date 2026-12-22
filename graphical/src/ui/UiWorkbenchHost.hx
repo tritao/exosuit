@@ -34,7 +34,7 @@ import haxeon.ui.docking.DockWorkspaceModel;
 import haxeon.ui.docking.DockNode.DockPanelDescriptor;
 import haxeon.ui.docking.DockNode.DockDropZone;
 import haxeon.ui.docking.DockNode;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 import workspace.ContextKey;
 import workspace.Workspace;
 import workspace.UnsupportedTextFile;
@@ -45,13 +45,14 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle.LayoutDirection;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.View as NkView;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.overlays.Popup;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.text.Text;
+import haxeon.ui.Length;
 import haxeon.ui.core.TextStyleOverride;
 
 /**
@@ -129,6 +130,13 @@ class UiWorkbenchHost implements WorkbenchHost {
 	public var welcomeActions(default, null):Null<WelcomeActions>;
 	public var restoreTerminal:Null<(String, String, String, Bool, String, String)->Null<UiTerminalTab>>;
 	public var onActiveTabChanged:Null<UiEditorTab->Void>;
+	/** Most-recently-active editor tabs for the current context (index 0 is current). */
+	var tabHistory:Null<Array<UiContextLayout.UiTabHistoryEntry>>;
+	static inline final TAB_HISTORY_LIMIT = 256;
+	function history():Array<UiContextLayout.UiTabHistoryEntry> {
+		if (tabHistory == null) tabHistory = [];
+		return tabHistory;
+	}
 	public final panelTerminals:Array<UiTerminalTab> = [];
 	public final hiddenTerminals:Array<UiTerminalTab> = [];
 	public var activePanelTerminalIndex:Int = -1;
@@ -386,11 +394,101 @@ class UiWorkbenchHost implements WorkbenchHost {
 		return tab == null ? null : contextKey + "|" + activePane.id + "|" + UiEditorTabs.key(tab);
 	}
 
+	function recordActiveTabHistory():Void {
+		var tab = activeTab();
+		if (tab == null) return;
+		var list = history();
+		var key = UiEditorTabs.key(tab);
+		var paneId = activePane.id;
+		var i = list.length;
+		while (i-- > 0) {
+			if (list[i].key == key && list[i].paneId == paneId) list.splice(i, 1);
+		}
+		list.unshift({paneId: paneId, key: key});
+		if (list.length > TAB_HISTORY_LIMIT) list.truncate(TAB_HISTORY_LIMIT);
+	}
+
 	function notifyActiveTabChanged():Void {
+		recordActiveTabHistory();
 		var identity = activeTabIdentity();
 		if (identity == notifiedActiveIdentity) return;
 		notifiedActiveIdentity = identity;
 		if (onActiveTabChanged != null) onActiveTabChanged(activeTab());
+	}
+
+	/** Most recently active open tabs in the current workspace (excluding the currently active tab), for Quick Open (`Ctrl+P`).
+		Pass `limit <= 0` for all open tabs, or a positive `limit` to cap the result. */
+	public function recentOpenTabs(limit:Int = 0):Array<{paneId:String, key:String, tab:UiEditorTab}> {
+		var result:Array<{paneId:String, key:String, tab:UiEditorTab}> = [];
+		var unlimited = limit <= 0;
+		var currentTab = activeTab();
+		var currentKey = currentTab == null ? null : UiEditorTabs.key(currentTab);
+		var currentPaneId = activePane.id;
+		var seenKeys:Map<String, Bool> = [];
+		inline function tryAdd(paneId:String, key:String, tab:UiEditorTab):Bool {
+			if (!unlimited && result.length >= limit) return false;
+			if (currentKey != null && key == currentKey && paneId == currentPaneId) return false;
+			var unique = paneId + "\t" + key;
+			if (seenKeys.exists(unique) || seenKeys.exists(key)) return false;
+			seenKeys.set(unique, true);
+			seenKeys.set(key, true);
+			result.push({paneId: paneId, key: key, tab: tab});
+			return true;
+		}
+		function findTabInPane(paneId:String, key:String):Null<UiEditorTab> {
+			var pane = paneById(paneId);
+			if (pane != null) for (item in pane.items) if (UiEditorTabs.key(item) == key) return item;
+			return null;
+		}
+		for (entry in history()) {
+			if (!unlimited && result.length >= limit) break;
+			var tab = findTabInPane(entry.paneId, entry.key);
+			if (tab != null) {
+				tryAdd(entry.paneId, entry.key, tab);
+				continue;
+			}
+			// Tab may have moved to another pane via drag/split.
+			for (pane in panes) {
+				var found = false;
+				for (item in pane.items) if (UiEditorTabs.key(item) == entry.key) {
+					tryAdd(pane.id, entry.key, item);
+					found = true;
+					break;
+				}
+				if (found) break;
+			}
+		}
+		// Fallback for restored/background tabs not yet visited in this session: prefer active pane neighbors first.
+		if (unlimited || result.length < limit) {
+			var i = activePane.items.length;
+			while (i-- > 0 && (unlimited || result.length < limit)) {
+				var item = activePane.items[i];
+				tryAdd(activePane.id, UiEditorTabs.key(item), item);
+			}
+			for (pane in panes) {
+				if (pane == activePane || (!unlimited && result.length >= limit)) continue;
+				var j = pane.items.length;
+				while (j-- > 0 && (unlimited || result.length < limit)) {
+					var item = pane.items[j];
+					tryAdd(pane.id, UiEditorTabs.key(item), item);
+				}
+			}
+		}
+		return result;
+	}
+
+	/** Activates a tab identified by `(paneId, key)` (falling back to any pane holding `key` if moved). */
+	public function activateRecentTab(paneId:String, key:String):Bool {
+		var pane = paneById(paneId);
+		if (pane != null) for (item in pane.items) if (UiEditorTabs.key(item) == key) {
+			activateEditorTab(key, pane.id, true);
+			return true;
+		}
+		for (candidate in panes) for (item in candidate.items) if (UiEditorTabs.key(item) == key) {
+			activateEditorTab(key, candidate.id, true);
+			return true;
+		}
+		return false;
 	}
 	public function canCloseActiveTab():Bool return activeTab() != null;
 
@@ -714,7 +812,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 
 	// -- core.WorkbenchHost: focus & navigation requests --
 
-	public function editorResolved(paneId:String, bounds:Rect, target:WidgetId):Void {
+	public function editorResolved(paneId:String, bounds:Rect, target:NodeId):Void {
 		var pane = paneById(paneId);
 		if (pane == null) return;
 		pane.bounds = bounds;
@@ -2353,7 +2451,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 		contextUse.remove(key);
 		var leaving = chromeLines(layoutLines());
 		contextLayouts.set(contextKey, new UiContextLayout(panes, activePane, panelTerminals, hiddenTerminals,
-			activePanelTerminalIndex, leaving));
+			activePanelTerminalIndex, leaving, history()));
 		beforeContextDetach();
 		clearZoom();
 		focus.activate(null);
@@ -2361,6 +2459,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 		closeCommandView();
 		for (pane in panes) dockActions.model.unregister(pane.id);
 		panes.truncate(0); panelTerminals.truncate(0); hiddenTerminals.truncate(0); activePanelTerminalIndex = -1;
+		history().truncate(0);
 		contextKey = key;
 		beforeContextRestore();
 		var saved = contextLayouts.get(key);
@@ -2378,6 +2477,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 			for (terminal in saved.panelTerminals) if (!terminal.disposed) panelTerminals.push(terminal);
 			for (terminal in saved.hiddenTerminals) if (!terminal.disposed) hiddenTerminals.push(terminal);
 			activePanelTerminalIndex = saved.activePanelTerminalIndex;
+			if (saved.tabHistory != null) for (entry in saved.tabHistory) history().push(entry);
 			registerContextPanes(); restoreChrome(saved.chrome);
 		} else {
 			var lines = pendingContextLayouts.get(key);
@@ -2807,7 +2907,7 @@ class UiWorkbenchHost implements WorkbenchHost {
 		// read after layout: the caret's rectangle now.
 		var provider = caretRectProvider;
 		var caret = provider == null ? null : provider();
-		return new Popup("language-popup", content, area == null ? 0.0 : area.x,
+		return new Popup(content, area == null ? 0.0 : area.x,
 			area == null ? 0.0 : area.y + area.height, null, dismissLanguagePopup, anchor: caret, modal: false);
 	}
 
@@ -2829,22 +2929,22 @@ class UiWorkbenchHost implements WorkbenchHost {
 				case LANG_SIGNATURE:
 					var help = languageSignature;
 					if (help != null) {
-						rows.push(new Text(help.label, null, Color.rgba(1.0, 1.0, 1.0, 1.0), TextStyleOverride.text(13.0)));
+						rows.push(new Text(help.label, null, Color.rgba(1.0, 1.0, 1.0, 1.0), TextStyleOverride.text(Length.px(13.0))));
 						if (help.documentation.length > 0)
-							rows.push(new Text(help.documentation, null, Color.rgba(0.75, 0.75, 0.78, 1.0), TextStyleOverride.text(12.0)));
+							rows.push(new Text(help.documentation, null, Color.rgba(0.75, 0.75, 0.78, 1.0), TextStyleOverride.text(Length.px(12.0))));
 					}
 				default:
-					rows.push(new Text(languageInfoText, null, Color.rgba(1.0, 1.0, 1.0, 1.0), TextStyleOverride.text(13.0)));
+					rows.push(new Text(languageInfoText, null, Color.rgba(1.0, 1.0, 1.0, 1.0), TextStyleOverride.text(Length.px(13.0))));
 			}
-			var keyed:Array<KeyedView> = [for (index in 0...rows.length) new KeyedView("row" + index, rows[index])];
-			var content = new Column("lang-content", keyed, panelStyle);
+			var keyed:Array<Keyed> = [for (index in 0...rows.length) new Keyed("row" + index, rows[index])];
+			var content = new Column(keyed, panelStyle);
 			var area = textInputArea();
 			if (area == null) area = languageArea;
 			var scrollStyle = new LayoutStyle();
 			scrollStyle.width = panelStyle.width;
 			var maxHeight = Math.max(1.0, context.viewportHeight - 16.0);
 			scrollStyle.height = LayoutAxis.fit(0.0, maxHeight);
-			var scroll = new ScrollView("language-scroll", content, scrollStyle, haxeon.ui.widgets.scroll.ScrollView.ScrollAxis.Vertical, languageScroll);
+			var scroll = new ScrollView(content, scrollStyle, haxeon.ui.widgets.scroll.ScrollView.ScrollAxis.Vertical, languageScroll);
 			return languagePopup(scroll);
 		});
 	}
@@ -2895,8 +2995,8 @@ private class OverlayBuilderView implements NkView {
  */
 typedef DockActions = {
 	model:DockWorkspaceModel,
-	focusEditor:WidgetId->Void,
-	editorPreedit:(WidgetId, haxeon.ui.core.UiEvent)->Void,
+	focusEditor:NodeId->Void,
+	editorPreedit:(NodeId, haxeon.ui.core.UiEvent)->Void,
 	toggleSidebar:Void->Bool,
 	activateExplorer:Void->Void,
 	activateProblems:Void->Void,

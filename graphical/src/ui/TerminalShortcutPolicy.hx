@@ -9,6 +9,7 @@ class TerminalShortcutPolicy {
 		"view.toggle-palette", "commands:open", "files:open",
 		"file.new", "file.open", "file.open-folder",
 		"view.terminal", "terminal:new", "terminal:browse",
+		"terminal:close", "terminal:archive",
 		"terminal:move-to-editor", "terminal:move-to-panel",
 		"preferences.open", "settings:open", "editor.toggle-tab-focus",
 		"view.zoom-in", "view.zoom-out", "view.zoom-reset",

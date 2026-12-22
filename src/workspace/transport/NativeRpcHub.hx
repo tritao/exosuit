@@ -1,8 +1,8 @@
 package workspace.transport;
 
-import haxeon.rpc.MessageTransport;
-import haxeon.rpc.RpcConnectAttempt;
-import haxeon.rpc.RpcError;
+import std.rpc.MessageTransport;
+import std.rpc.RpcConnectAttempt;
+import std.rpc.RpcError;
 import nativekit.ffi.NativeKit;
 import nativekit.ffi.NativeKitTypes;
 import nativekit.ffi.NativeKitTypes.Result as NativeResult;

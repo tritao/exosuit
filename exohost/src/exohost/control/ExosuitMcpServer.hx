@@ -2,8 +2,8 @@ package exohost.control;
 
 import haxe.Json;
 import haxe.io.Bytes;
-import haxeon.platform.Runtime;
-import haxeon.rpc.MessageTransport;
+import haxeon.platform.app.Runtime;
+import std.rpc.MessageTransport;
 import sys.thread.Mutex;
 import core.Threads;
 import exohost.ExohostControl;

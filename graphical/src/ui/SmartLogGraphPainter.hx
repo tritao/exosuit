@@ -3,10 +3,12 @@ package ui;
 import haxeon.ui.Canvas.LineCap;
 import haxeon.ui.Canvas.LineJoin;
 import haxeon.ui.Color;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Length;
 import haxeon.ui.Path.PathBuilder;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
@@ -14,6 +16,7 @@ import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.theme.Theme;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
@@ -56,22 +59,22 @@ class SmartLogGraphPainter {
 		var style = new LayoutStyle();
 		style.padding = new Insets(1.0, 6.0, 1.0, 6.0);
 		style.background = tint(fg, bgAlpha);
-		style.radiusTopLeft = style.radiusTopRight = style.radiusBottomLeft = style.radiusBottomRight = 4.0;
-		return new Text(text, style, fg, TextStyleOverride.text(fontSize));
+		style.radius = CornerRadii.all(4.0);
+		return new Text(text, style, fg, TextStyleOverride.text(Length.px(fontSize)));
 	}
 
 	public static function paddedMessage(text:String, color:Color, padV:Float = 10.0, padH:Float = 12.0):View {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow();
 		style.padding = new Insets(padV, padH, padV, padH);
-		return new Text(text, style, color, new TextStyleOverride(null, 12.5, null, TextWrap.WordCharacter));
+		return new Text(text, style, color, new TextStyleOverride(fontSize: Length.px(12.5), wrap: TextWrap.WordCharacter));
 	}
 
 	public static function scopeButton(label:String, active:Bool, key:String, onClick:Void->Void):Button {
 		var style = new LayoutStyle();
 		style.height = LayoutAxis.fixed(26.0);
 		style.padding = new Insets(4.0, 10.0, 4.0, 10.0);
-		return new Button(label, style, onClick, key, true, active ? ButtonVariant.Primary : ButtonVariant.Secondary);
+		return new Button(label, style, onClick, true, active ? ButtonVariant.Primary : ButtonVariant.Secondary);
 	}
 
 	public static function colorKey(c:Color):String
@@ -80,6 +83,7 @@ class SmartLogGraphPainter {
 
 /** Custom-painted graph gutter for a single SmartLog row (rails, smooth Bezier forks, elisions, commit nodes). */
 class SmartLogGraphGutter implements haxeon.ui.core.Component {
+	public static final Kind = new StyleType("smartlog-graph-gutter");
 	final row:SmartLogGraphRow;
 	final maxColumns:Int;
 	final compact:Bool;
@@ -97,14 +101,7 @@ class SmartLogGraphGutter implements haxeon.ui.core.Component {
 		};
 	}
 
-	public function scopeKey():String return "sl-gutter:" + row.key;
-
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is SmartLogGraphGutter)) return false;
-		var other:SmartLogGraphGutter = cast previous;
-		return row == other.row && maxColumns == other.maxColumns && compact == other.compact
-			&& selected == other.selected && rowHeight == other.rowHeight;
-	}
+	public function kind():StyleType return Kind;
 
 	public function body(context:BuildContext):ViewRoot {
 		var width = SmartLogGraphPainter.gutterWidth(maxColumns, compact);

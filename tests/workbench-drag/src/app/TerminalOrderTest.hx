@@ -1,8 +1,8 @@
 package app;
 
 import haxe.Int64;
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
 import workspace.runtime.WorkspaceTerminalManager;
 import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceTerminalPersistence;
@@ -19,7 +19,7 @@ class TerminalOrderTest {
    exitCode:0,available:false,revision:Int64.ofInt(1),workspaceRoot:root});
   var groups:Array<WorkspaceProtocol.WorkspaceGroup>=[{id:"work",name:"Work",cwd:null,revision:1},{id:"other",name:"Other",cwd:null,revision:1}];
   // No terminal is started here: the hosts' folder is never written.
-  var runtime=haxeon.platform.Runtime.start();
+  var runtime=haxeon.platform.app.Runtime.start();
   var hosts=function() return new workspace.runtime.TerminalHosts(runtime.events,root+"/terminal-state",root+"/terminal-host-runtime",Sys.programPath());
   var manager=new WorkspaceTerminalManager("w","owner",root,hosts(),65536,store,function() { return groups; });
   var clock=function() { return Sys.time()*1000; };

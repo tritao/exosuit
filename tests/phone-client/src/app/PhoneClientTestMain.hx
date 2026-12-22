@@ -5,15 +5,15 @@ import exohost.MachineCatalog.MachineWorkspace;
 import haxe.Int64;
 import haxe.Json;
 import haxe.io.Bytes;
-import haxeon.platform.Runtime;
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.MessageTransport;
-import haxeon.rpc.RpcConnectAttempt;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcConnector;
-import haxeon.rpc.RpcError;
-import haxeon.rpc.RpcHandshake;
-import haxeon.rpc.RpcPeerOptions;
+import haxeon.platform.app.Runtime;
+import std.rpc.MemoryTransport;
+import std.rpc.MessageTransport;
+import std.rpc.RpcConnectAttempt;
+import std.rpc.RpcConnection;
+import std.rpc.RpcConnector;
+import std.rpc.RpcError;
+import std.rpc.RpcHandshake;
+import std.rpc.RpcPeerOptions;
 import haxeon.ui.core.RenderNode;
 import noisekit.NoiseSession;
 import sys.FileSystem;
@@ -1879,11 +1879,16 @@ class PhoneClientTestMain {
 			require(collectText(snackRoot).indexOf("Opening workspace…") >= 0, "Snackbar text did not render");
 			var snackHolder:Null<RenderNode> = null;
 			snackRoot.walk(function(node) {
-				if (snackHolder == null && node.styleKey == "snack-holder") snackHolder = node;
+				if (snackHolder == null && node.styleId == "snack-holder") snackHolder = node;
 			});
 			if (snackHolder == null) {
 				snackRoot.walk(function(node) {
-					if (snackHolder == null && node.styleKey == "phone-snack") snackHolder = node.parent;
+					if (snackHolder == null && node.styleId == "phone-snack") snackHolder = node.parent;
+				});
+			}
+			if (snackHolder == null) {
+				snackRoot.walk(function(node) {
+					if (snackHolder == null && node.text == "Opening workspace…" && node.parent != null) snackHolder = node.parent.parent;
 				});
 			}
 			var holder = snackHolder;

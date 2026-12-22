@@ -2,6 +2,7 @@ package ui;
 
 import haxeon.ui.Rect;
 import haxeon.ui.LayoutAxis;
+import haxeon.ui.Length;
 import haxeon.ui.TextStyle.TextAlignment;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
@@ -24,7 +25,7 @@ class ResourceDecorationBadge implements View {
 	public function build(context:BuildContext):haxeon.ui.core.ViewRoot {
 		var color = colorFor(decoration, context.theme);
 		var anchor = new Text(decoration.badge, null, color,
-			new TextStyleOverride(null, fontSize, null, TextWrap.None, TextAlignment.Center));
+			new TextStyleOverride(fontSize: Length.px(fontSize), wrap: TextWrap.None, alignment: TextAlignment.Center));
 		var description = decoration.tooltip;
 		if (decoration.inherited) description += "\nFrom " + decoration.sourcePath;
 		var tooltip = new TabTooltip("resource-decoration:" + decoration.owner + ":" + decoration.id + ":" + decoration.path,

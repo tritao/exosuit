@@ -3,6 +3,7 @@ package ui;
 import command.CommandContext;
 import command.CommandRegistry;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
@@ -52,7 +53,7 @@ class CommandMenu implements View {
 				if (isCurrent()) registry.perform(entry.command, commandContext);
 			}, targetValid && registry.isValid(entry.command, commandContext)));
 		}
-		var menu = new Menu(surfaceKey, items, x, y, dismiss, onOutsideClick, selectFirstOnOpen);
-		return menu.build(context);
+		var menu = new Menu(items, x, y, dismiss, onOutsideClick, selectFirstOnOpen);
+		return context.buildKeyed(new Key(surfaceKey), menu);
 	}
 }

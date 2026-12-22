@@ -1,7 +1,7 @@
 package workspace.transport;
 
 import haxe.io.Bytes;
-import haxeon.rpc.MessageTransport;
+import std.rpc.MessageTransport;
 import noisekit.NoiseSession;
 
 /** Nonblocking responder handshake; no RPC transport exists before key pinning. */

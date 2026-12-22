@@ -2,8 +2,8 @@ package workspace.provider;
 
 import haxe.Json;
 import haxe.io.Bytes;
-import haxeon.rpc.RpcContext;
-import haxeon.rpc.RpcError;
+import std.rpc.RpcContext;
+import std.rpc.RpcError;
 import process.OwnedProcess;
 import process.ProcessManager;
 import workspace.provider.AcpTransport.AcpClientTransport;

@@ -7,7 +7,7 @@ import terminalsession.TerminalEvent;
 import terminalsession.TerminalSession;
 import terminalsession.LocalPtyBackend;
 import terminalsession.TerminalProfile;
-import haxeon.platform.Runtime;
+import haxeon.platform.app.Runtime;
 
 class FakeBackend implements TerminalBackend {
     public function id():String return "remote-test";
@@ -114,7 +114,7 @@ class Main {
             throw "bounded screen snapshot did not restore the live viewport";
         screenReplacement.close();
         var modeSource = Emulator.open(20, 4, 8);
-        modeSource.feedString("\x1b[?1049h\x1b[?1h\x1b=\x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b[?1004h\x1b[?2026h\x1b[?9001h\x1b[31mR\x1b[0m界e\u0301");
+        modeSource.feedString("\x1b[?1049h\x1b[?1h\x1b=\x1b[?1000h\x1b[?1006h\x1b[?2004h\x1b[?1004h\x1b[?2026h\x1b[?9001h\x1b[>5u\x1b[31mR\x1b[0m界e\u0301");
         modeSource.snapshot();
         var modeCopy = Emulator.open(10, 3, 8, "xterm-256color", false);
         modeCopy.restoreScreenSnapshot(modeSource.screenSnapshot());
@@ -122,6 +122,7 @@ class Main {
         if (!modeCopy.alternateScreen() || !modeCopy.synchronizedOutput()
                 || modeCopy.mouseMode() != modeSource.mouseMode()
                 || !modeCopy.focusReporting() || !modeCopy.win32InputMode()
+                || modeCopy.keyboardFlags() != 5
                 || modeCopy.rowText(0).indexOf("R界e\u0301") != 0
                 || modeCopy.rowCells(0)[0].style != modeSource.rowCells(0)[0].style)
             throw "screen snapshot lost styled Unicode cells or VT modes";

@@ -1,8 +1,8 @@
 package workspace.client;
 
 import haxe.Int64;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcError;
+import std.rpc.RpcConnection;
+import std.rpc.RpcError;
 import workspace.service.WorkspaceFileProtocol;
 import workspace.service.WorkspaceFileProtocol.FileRootsResult;
 import workspace.service.WorkspaceFileProtocol.FileStatResult;

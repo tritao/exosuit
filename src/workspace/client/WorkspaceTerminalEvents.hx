@@ -1,6 +1,6 @@
 package workspace.client;
 
-import haxeon.rpc.RpcConnection;
+import std.rpc.RpcConnection;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.service.WorkspaceTerminalProtocol.TerminalTarget;
 

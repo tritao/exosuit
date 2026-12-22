@@ -8,6 +8,8 @@ import haxeon.ui.FontCollection.FontFamily;
 import haxeon.ui.Path;
 
 import haxeon.ui.Color;
+import haxeon.ui.CornerRadii;
+import haxeon.ui.Length;
 import haxeon.ui.Rect;
 
 import haxeon.ui.Insets;
@@ -21,7 +23,10 @@ import sys.FileSystem;
 import sys.io.File;
 import haxeon.ui.core.Command;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Shared;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.Shortcut;
 import haxeon.ui.core.UiContext;
@@ -48,7 +53,7 @@ import haxeon.ui.semantics.Semantics.AccessibilityState;
 import haxeon.ui.theme.Theme;
 import haxeon.ui.style.StyleEnvironment.EnvironmentColorScheme;
 import haxeon.ui.style.StyleEnvironment.EnvironmentPointer;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.controls.Tabs.TabItem;
@@ -244,7 +249,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	var statusMessage:String = "Ready";
 	var explorerReturnPath:Null<String>;
 	var zoomOverlayUntil:Float = 0.0;
-	var settingsPanel:Null<haxeon.ui.settings.SettingsPanel>;
+	var settingsPanel:Null<ExosuitSettingsPanel>;
 	var settingsClosePending:Bool = false;
 	var closingSettingsTab:Null<UiSettingsTab>;
 	var contextMenu:Null<CommandMenu> = null;
@@ -323,7 +328,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			?createWorkspaceTerminal:(String, String, Bool, Void->Void, TerminalPalette, Null<String>, Null<String>)->TerminalPanel) {
 		this.createTerminal = createTerminal;
 		this.createWorkspaceTerminal = createWorkspaceTerminal;
-		rootView = new ExosuitRoot(view);
+		rootView = new ExosuitRoot(this);
 		workbenchActions = new WorkbenchActions(this);
 		sourceControl = new ScmPanelController(this);
 		agentTabs = new AgentTabs(this);
@@ -883,7 +888,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		ui.commands.register(new Command("view.zoom-reset", "Reset Zoom", function() setApplicationZoom(100), new Shortcut(UiKey.Value0, modifier)).addShortcut(new Shortcut(UiKey.Kp0, modifier)));
 		ui.commands.register(new Command("view.notifications", "Show Notifications", function() showNotifications()));
 		// Starts or pauses recording in a `haxeon run --profile` session; does nothing without one.
-		ui.commands.register(new Command("profiler.toggle-recording", "Profiler: Toggle Recording", function() haxeon.ProfileRecording.toggle()));
+		ui.commands.register(new Command("profiler.toggle-recording", "Profiler: Toggle Recording", function() std.profile.ProfileRecording.toggle()));
 		ui.commands.register(new Command("editor.toggle-tab-focus", "Toggle Tab Moves Focus", function() {
 			ui.events.tabMovesFocus = !ui.events.tabMovesFocus;
 			host.dismissLanguagePopup();
@@ -946,6 +951,10 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				function(_) return host.activePanelTerminal() != null);
 			application.commands.add("terminal:move-to-panel", function(_) terminalTabs.moveTerminalToPanel(),
 				function(_) { var tab = host.activeTab(); return tab != null && UiEditorTabs.terminal(tab) != null; });
+			application.commands.add("terminal:close", function(_) terminalTabs.closeActiveTerminal(),
+				function(_) return terminalTabs.canCloseActiveTerminal(), "Close Terminal");
+			application.commands.add("terminal:archive", function(_) terminalTabs.archiveActiveTerminal(),
+				function(_) return terminalTabs.canArchiveActiveTerminal(), "Archive Terminal");
 		}
 		application.commands.add("workspace:search", function(_) showSidebarMode("search"));
 		application.commands.add("sidebar:files", function(_) showSidebarMode("files"));
@@ -1097,6 +1106,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		CommandBridge.install(ui.commands, application.commands, application.keymap, application.context);
 		application.workbench.commandPaletteSource = new commandview.CommandPaletteSource(paletteEntries,
 			function(id) { ui.commands.executeContext(id, ui.commandContext); });
+		application.workbench.recentTabsSource = new commandview.RecentTabsSource(recentQuickOpenTabs, activateQuickOpenTab);
 	}
 
 	function resolveTrashConfirmation(confirmed:Bool):Void {
@@ -1308,8 +1318,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 						function() remoteFileTabs.refreshWorkspaceFile(current), application.settings.current.fontSize);
 					preview.showHeader = !isPhoneShell();
 					preview.wrapLines = application.settings.current.wordWrap;
-					return new Column("workspace-file-content:" + current.id, [
-						new KeyedView("preview", preview)
+					return new Column([
+						new Keyed("preview", preview)
 					], contentStyle);
 				});
 			}
@@ -1426,7 +1436,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			var height = Math.min(Math.max(64.0, notificationPanel.preferredHeight),
 				Math.min(520.0, Math.max(64.0, viewportHeight - TOOLBAR_HEIGHT - STATUS_HEIGHT - 16)));
 			var style = new LayoutStyle(); style.width = LayoutAxis.fixed(width); style.height = LayoutAxis.fixed(height);
-			var popup = new haxeon.ui.widgets.overlays.Popup("notifications-popup", notificationPanel,
+			var popup = new haxeon.ui.widgets.overlays.Popup(notificationPanel,
 				Math.max(0, viewportWidth - width - 8), Math.max(TOOLBAR_HEIGHT, viewportHeight - STATUS_HEIGHT - height - 4),
 				style, hideNotifications, label: "Notifications", dimBackdrop: false, menuSurface: true);
 			layers.push(new StackChild("notifications", popup, 0, 0, 45, LayoutAxis.grow(), LayoutAxis.grow()));
@@ -1437,7 +1447,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			else {
 				var dismiss = function() { agentAttach = null; requestFrame(); };
 				layers.push(new StackChild("attach-agent-dialog", new haxeon.ui.widgets.overlays.Dialog(
-					"attach-agent-dialog", "Attach Codex thread", agentAttach, dismiss,
+					"Attach Codex thread", agentAttach, dismiss,
 					Math.max(240, Math.min(560, viewportWidth - 48))), 0, 0, 60, LayoutAxis.grow(), LayoutAxis.grow()));
 			}
 		}
@@ -1452,13 +1462,13 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 				keepEditing();
 			};
 			var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.childGap = 8;
-			var content = new Column("settings-unsaved", [
-				new KeyedView("message", new Text("Lists have unsaved changes. Keep editing to apply them, or discard the drafts.", style, null,
+			var content = new Column([
+				new Keyed("message", new Text("Lists have unsaved changes. Keep editing to apply them, or discard the drafts.", style, null,
 					haxeon.ui.core.TextStyleOverride.paragraph(haxeon.ui.TextStyle.TextWrap.WordCharacter))),
-				new KeyedView("keep", new Button("Keep editing", null, keepEditing, "settings-keep-editing")),
-				new KeyedView("discard", new Button("Discard and close", null, discard, "settings-discard-close"))
+				new Keyed("keep", new Button("Keep editing", null, keepEditing)),
+				new Keyed("discard", new Button("Discard and close", null, discard))
 			], style);
-			var dialog = new haxeon.ui.widgets.overlays.Dialog("settings-close-dialog", "Unsaved settings changes", content, keepEditing,
+			var dialog = new haxeon.ui.widgets.overlays.Dialog("Unsaved settings changes", content, keepEditing,
 				Math.max(240, Math.min(560, viewportWidth - 48)));
 			layers.push(new StackChild("settings-confirmation", dialog, 0, 0, 50, LayoutAxis.grow(), LayoutAxis.grow()));
 		}
@@ -1473,54 +1483,54 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			contentStyle.childGap = 12;
 			var actionsStyle = new LayoutStyle();
 			actionsStyle.childGap = 8;
-			var content = new Column("trash-confirmation-content", [
-				new KeyedView("path", new Text(displayPath)),
-				new KeyedView("detail", new Text("This item and its contents will be moved to Exosuit’s recoverable trash.")),
-				new KeyedView("remember", new haxeon.ui.widgets.controls.Checkbox("trash-confirmation-remember",
+			var content = new Column([
+				new Keyed("path", new Text(displayPath)),
+				new Keyed("detail", new Text("This item and its contents will be moved to Exosuit’s recoverable trash.")),
+				new Keyed("remember", new haxeon.ui.widgets.controls.Checkbox(
 					"Do not ask me again", skipTrashConfirmation, function(value) { skipTrashConfirmation = value; requestFrame(); })),
-				new KeyedView("actions", new Row("trash-confirmation-actions", [
-					new KeyedView("cancel", new Button("Cancel", null, function() resolveTrashConfirmation(false), "trash-confirmation-cancel")),
-					new KeyedView("move", new Button("Move to Trash", null, function() resolveTrashConfirmation(true), "trash-confirmation-move"))
+				new Keyed("actions", new Row([
+					new Keyed("cancel", new Button("Cancel", null, function() resolveTrashConfirmation(false))),
+					new Keyed("move", new Button("Move to Trash", null, function() resolveTrashConfirmation(true)))
 				], actionsStyle))
 			], contentStyle);
-			var dialog = new haxeon.ui.widgets.overlays.Dialog("trash-confirmation",
+			var dialog = new haxeon.ui.widgets.overlays.Dialog(
 				'Move "' + haxe.io.Path.withoutDirectory(path) + '" to Trash?', content,
 				function() resolveTrashConfirmation(false), Math.max(240, Math.min(540, viewportWidth - 48)),
 				dismissOnOutside: false);
 			layers.push(new StackChild("trash-confirmation", dialog, 0, 0, 60, LayoutAxis.grow(), LayoutAxis.grow()));
 		}
 		if (saveConfirmation != null) {
-			var content = new Column("save-confirmation-content", [
-				new KeyedView("message", new Text('Do you want to save the changes you made to "' + saveConfirmation + '"?')),
-				new KeyedView("detail", new Text("Your changes will be lost if you don’t save them.")),
-				new KeyedView("actions", new Row("save-confirmation-actions", [
-					new KeyedView("discard", new Button("Don’t Save", null, function() resolveSaveConfirmation("discard"), "save-confirmation-discard")),
-					new KeyedView("cancel", new Button("Cancel", null, function() resolveSaveConfirmation("cancel"), "save-confirmation-cancel")),
-					new KeyedView("save", new Button("Save", null, function() resolveSaveConfirmation("save"), "save-confirmation-save"))
+			var content = new Column([
+				new Keyed("message", new Text('Do you want to save the changes you made to "' + saveConfirmation + '"?')),
+				new Keyed("detail", new Text("Your changes will be lost if you don’t save them.")),
+				new Keyed("actions", new Row([
+					new Keyed("discard", new Button("Don’t Save", null, function() resolveSaveConfirmation("discard"))),
+					new Keyed("cancel", new Button("Cancel", null, function() resolveSaveConfirmation("cancel"))),
+					new Keyed("save", new Button("Save", null, function() resolveSaveConfirmation("save")))
 				]))
 			]);
-			var dialog = new haxeon.ui.widgets.overlays.Dialog("save-confirmation", "Unsaved Changes", content,
+			var dialog = new haxeon.ui.widgets.overlays.Dialog("Unsaved Changes", content,
 				function() resolveSaveConfirmation("cancel"), Math.max(240, Math.min(540, viewportWidth - 48)),
 				dismissOnOutside: false);
 			layers.push(new StackChild("save-confirmation", dialog, 0, 0, 60, LayoutAxis.grow(), LayoutAxis.grow()));
 		}
 		if (saveAsHandler != null) {
-			var controls:Array<KeyedView> = [];
+			var controls:Array<Keyed> = [];
 			if (saveAsReplace) {
-				controls.push(new KeyedView("message", new Text('Replace "' + saveAsDestination + '"?')));
-				controls.push(new KeyedView("detail", new Text("The existing file will be overwritten.")));
+				controls.push(new Keyed("message", new Text('Replace "' + saveAsDestination + '"?')));
+				controls.push(new Keyed("detail", new Text("The existing file will be overwritten.")));
 			} else {
-				var field = new haxeon.ui.widgets.text.TextField("save-as-path", saveAsDestination, function(value) {
+				var field = new haxeon.ui.widgets.text.TextField(saveAsDestination, function(value) {
 					saveAsDestination = value;
 					requestFrame();
 				}, null, "File path", onSubmit:function(_) resolveSaveAs());
-				controls.push(new KeyedView("path", field));
+				controls.push(new Keyed("path", field));
 			}
-			controls.push(new KeyedView("actions", new Row("save-as-actions", [
-				new KeyedView("cancel", new Button("Cancel", null, function() resolveSaveAs(true), "save-as-cancel")),
-				new KeyedView("save", new Button(saveAsReplace ? "Replace" : "Save", null, function() resolveSaveAs(), "save-as-save"))
+			controls.push(new Keyed("actions", new Row([
+				new Keyed("cancel", new Button("Cancel", null, function() resolveSaveAs(true))),
+				new Keyed("save", new Button(saveAsReplace ? "Replace" : "Save", null, function() resolveSaveAs()))
 			])));
-			var dialog = new haxeon.ui.widgets.overlays.Dialog("save-as-dialog", "Save As", new Column("save-as-content", controls),
+			var dialog = new haxeon.ui.widgets.overlays.Dialog("Save As", new Column(controls),
 				function() resolveSaveAs(true), Math.max(240, Math.min(540, viewportWidth - 48)),
 				dismissOnOutside: false);
 			layers.push(new StackChild("save-as", dialog, 0, 0, 70, LayoutAxis.grow(), LayoutAxis.grow()));
@@ -1532,7 +1542,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			var shown:View = !host.isCommandViewActive() ? overlay : new RevisionScope("command-overlay", function() {
 				overlayTick.value;
 				var current = host.overlayView();
-				return current == null ? new Column("command-overlay-closed", []) : current;
+				return current == null ? new Column([]) : current;
 			}, "command:" + host.commandViewOpens);
 			layers.push(new StackChild("host-overlay", shown, 0.0, 0.0, 30));
 		}
@@ -1540,10 +1550,10 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			var style = new LayoutStyle();
 			style.padding = new Insets(16, 10, 16, 10);
 			style.background = theme.tokens.surfaceRaised;
-			style.radiusTopLeft = style.radiusTopRight = style.radiusBottomLeft = style.radiusBottomRight = 8;
+			style.radius = CornerRadii.all(8);
 			var label = new Text("Zoom " + application.settings.current.applicationZoom + "%", null,
 				theme.tokens.textPrimary);
-			layers.push(new StackChild("zoom-overlay", new Row("zoom-indicator", [new KeyedView("label", label)], style),
+			layers.push(new StackChild("zoom-overlay", new Row([new Keyed("label", label)], style),
 				Math.max(8, viewportWidth - 156), TOOLBAR_HEIGHT + 12, 80));
 		}
 		var menu = contextMenu;
@@ -1558,9 +1568,9 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		// tooltips, which TooltipOverlayHost would keep lifted with no anchor and fail the next layout.
 		var rootStyle = fillStyle();
 		if (hasSafeArea()) rootStyle.background = isPhoneShell() ? ui.shell.phone.PhoneUi.SURFACE : theme.tokens.surface;
-		var result:View = new LiftedTooltipHost(new Stack("exosuit-overlay-host", layers, rootStyle));
+		var result:View = new LiftedTooltipHost(new Stack(layers, rootStyle));
 		return hostContext != null && hostContext.windowControls != null
-			? new haxeon.ui.widgets.WindowFrame("exosuit-window", result, hostContext.windowControls) : result;
+			? new haxeon.ui.widgets.WindowFrame(result, hostContext.windowControls) : result;
 	}
 
 	/** Performance-counter ticks at the start and end of the last `submit` (build and layout), read by the switch trace's F mark. */
@@ -1569,13 +1579,15 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 
 	public function submit(frame:LayoutFrame):RenderNode {
 		var tracing = devtools.SwitchTrace.enabled();
-		if (tracing) submitStartTicks = haxeon.ProfileNativeTrace.ticks();
+		if (tracing) submitStartTicks = std.profile.ProfileNativeTrace.ticks();
 		var root = submitRoot(frame);
-		if (tracing) submitEndTicks = haxeon.ProfileNativeTrace.ticks();
+		if (tracing) submitEndTicks = std.profile.ProfileNativeTrace.ticks();
 		return root;
 	}
 
 	function submitRoot(frame:LayoutFrame):RenderNode {
+		if (application.workbench.recentTabsSource == null)
+			application.workbench.recentTabsSource = new commandview.RecentTabsSource(recentQuickOpenTabs, activateQuickOpenTab);
 		if (host.commandView.input.readClipboard == null) {
 			// A read that fails or is cancelled pastes nothing, as before haxeon answered reads with a Result (c2de68891).
 			host.commandView.input.readClipboard = function(handler) {
@@ -2541,7 +2553,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		ensureContextPanelViews();
 		var scope = contextScope();
 		return scope != null ? scopedSearch : sidebar.visible && sidebar.activeId == "search"
-			? new Text("Search is open in the sidebar.", null, theme.tokens.textSecondary, TextStyleOverride.text(12)) : searchPanel;
+			? new Text("Search is open in the sidebar.", null, theme.tokens.textSecondary, TextStyleOverride.text(Length.px(12))) : searchPanel;
 	}
 
 	function toolChangesPanel():View {
@@ -2592,8 +2604,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var style = new LayoutStyle();
 		style.childAlignY = LayoutAlignmentY.Center;
 		style.childGap = 2;
-		return new Row("context-tool-actions:" + closeIds.join(","), [
-			new KeyedView("close", bottomPanelButton("context-tool-close:" + closeIds.join(","),
+		return new Row([
+			new Keyed("close", bottomPanelButton("context-tool-close:" + closeIds.join(","),
 				"Return to Right Panel", IconName.Close, function() {
 					for (id in closeIds) dock.close(id);
 					if (dock.get("context-panel") != null && !dock.isOpen("context-panel")) layoutControls.restoreRight();
@@ -2878,7 +2890,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			: folders.length > 1 ? scope.label + " — " + folders.length + " folders" : scope.caption();
 		// Search here follows the scope; outside the Agents layout it is the workspace's Search, unless the sidebar shows it.
 		var searchContent:View = scope != null ? scopedSearch : sidebar.visible && sidebar.activeId == "search"
-			? new Text("Search is open in the sidebar.", null, theme.tokens.textSecondary, TextStyleOverride.text(12)) : searchPanel;
+			? new Text("Search is open in the sidebar.", null, theme.tokens.textSecondary, TextStyleOverride.text(Length.px(12))) : searchPanel;
 		// Icons go first and labels last as the panel narrows: Files, Search and Changes with their icons need about
 		// 252 px; the labels alone fit from about 200 px (plus ~36 px for the trailing minimize button).
 		var tabsWidth = (dock.isOpen("context-panel") ? contextPanelWidth() : 1000.0) - 36.0;
@@ -2890,19 +2902,19 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		if (!dock.isOpen("tool-search")) items.push(tab(ContextPanelTab.Search, "Search", IconName.Search, searchContent));
 		if (!dock.isOpen("tool-changes")) items.push(tab(ContextPanelTab.Changes, "Changes", IconName.Hierarchy, sourceControl.sourceControlPanel()));
 		if (items.length == 0) {
-			return new Column("context-panel-content", [
-				new KeyedView("scope", contextCaption(caption, true)),
-				new KeyedView("empty", new Text("Files, Search, and Changes are docked as standalone panels.", null,
-					theme.tokens.textSecondary, TextStyleOverride.text(12))),
-				new KeyedView("return", new Button("Return All to Right Panel", null, function() returnContextToolPanels(),
-					"return-context-panels", null, ButtonVariant.Secondary))
+			return new Column([
+				new Keyed("scope", contextCaption(caption, true)),
+				new Keyed("empty", new Text("Files, Search, and Changes are docked as standalone panels.", null,
+					theme.tokens.textSecondary, TextStyleOverride.text(Length.px(12)))),
+				new Keyed("return", new Button("Return All to Right Panel", null, function() returnContextToolPanels(),
+					variant: ButtonVariant.Secondary))
 			], style);
 		}
 		var selectedKey:String = contextTab;
 		var hasSelected = false;
 		for (item in items) if (item.key == selectedKey) { hasSelected = true; break; }
 		if (!hasSelected) selectedKey = items[0].key;
-		var tabs = new Tabs("context-panel-tabs", items, selectedKey,
+		var tabs = new Tabs(items, selectedKey,
 			function(next) {
 				var selected = ContextPanelTabs.fromKey(next);
 				if (selected != null) contextTab = selected;
@@ -2913,9 +2925,9 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			function(key, event) editorTabDrag.end("context-panel", key, event.pointerId, event.globalX, event.globalY),
 			function(key, event) editorTabDrag.cancel("context-panel", key, event.pointerId),
 			TabsSelectionMode.Controlled, null, null, rightPanelHeaderActions());
-		return new Column("context-panel-content", [
-			new KeyedView("scope", contextCaption(caption)),
-			new KeyedView("tabs", tabs)
+		return new Column([
+			new Keyed("scope", contextCaption(caption)),
+			new Keyed("tabs", tabs)
 		], style);
 	}
 
@@ -2923,28 +2935,28 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var style = new LayoutStyle();
 		style.childAlignY = LayoutAlignmentY.Center;
 		style.padding = new Insets(0, 0, 4, 0);
-		return new Row("right-panel-actions", [
-			new KeyedView("minimize", bottomPanelButton("right-panel-minimize", "Minimize Right Panel",
+		return new Row([
+			new Keyed("minimize", bottomPanelButton("right-panel-minimize", "Minimize Right Panel",
 				IconName.ArrowRight, function() { layoutControls.minimizeRight(); requestFrame(); }))
 		], style);
 	}
 
 	function contextCaption(caption:String, includeMinimize:Bool = false):View {
-		var text = new haxeon.ui.widgets.text.MiddleEllipsisText("context-panel-scope-text", caption, true,
-			new TextStyleOverride(null, 12, null, haxeon.ui.TextStyle.TextWrap.None, null, null, null, theme.tokens.textSecondary));
+		var text = new haxeon.ui.widgets.text.MiddleEllipsisText(caption, true,
+			new TextStyleOverride(fontSize: Length.px(12), wrap: haxeon.ui.TextStyle.TextWrap.None, color: theme.tokens.textSecondary));
 		if (includeMinimize) {
 			var rowStyle = new LayoutStyle();
 			rowStyle.padding = new Insets(10, 4, 4, 0);
 			rowStyle.width = LayoutAxis.grow();
 			rowStyle.childAlignY = LayoutAlignmentY.Center;
 			rowStyle.childGap = 4;
-			return new Row("context-panel-scope", [
-				new KeyedView("caption", text),
-				new KeyedView("actions", rightPanelHeaderActions())
+			return new Row([
+				new Keyed("caption", text),
+				new Keyed("actions", rightPanelHeaderActions())
 			], rowStyle);
 		}
 		var captionStyle = new LayoutStyle(); captionStyle.padding = new Insets(10, 6, 10, 0); captionStyle.width = LayoutAxis.grow();
-		return new Column("context-panel-scope", [new KeyedView("caption", text)], captionStyle);
+		return new Column([new Keyed("caption", text)], captionStyle);
 	}
 
 	/**
@@ -2955,12 +2967,12 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	function unscopedRemoteContextPanel():View {
 		var style = fillStyle(); style.childGap = 6;
 		var bodyStyle = new LayoutStyle(); bodyStyle.padding = new Insets(10, 0, 10, 0); bodyStyle.width = LayoutAxis.grow();
-		var text = new TextStyleOverride(null, 13.0, null, haxeon.ui.TextStyle.TextWrap.WordCharacter);
-		return new Column("context-panel-content", [
-			new KeyedView("scope", contextCaption("Not scoped for remote workspaces", true)),
-			new KeyedView("body", new Column("context-panel-remote", [
-				new KeyedView("reason", new Text("Files, Search and Changes follow the selected group only in local workspaces.", null, null, text)),
-				new KeyedView("hint", new Text("Use Files, Search and Source Control on the Activity Bar for the whole remote workspace.",
+		var text = new TextStyleOverride(fontSize: Length.px(13.0), wrap: haxeon.ui.TextStyle.TextWrap.WordCharacter);
+		return new Column([
+			new Keyed("scope", contextCaption("Not scoped for remote workspaces", true)),
+			new Keyed("body", new Column([
+				new Keyed("reason", new Text("Files, Search and Changes follow the selected group only in local workspaces.", null, null, text)),
+				new Keyed("hint", new Text("Use Files, Search and Source Control on the Activity Bar for the whole remote workspace.",
 					null, theme.tokens.textSecondary, text))
 			], bodyStyle))
 		], style);
@@ -3101,9 +3113,11 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	function layoutButton(region:String, label:String, command:String, selected:Bool):View {
 		var style = new LayoutStyle(); style.width = LayoutAxis.fixed(TOOLBAR_BUTTON_WIDTH); style.height = LayoutAxis.fixed(TOOLBAR_BUTTON_WIDTH);
 		style.padding = new Insets(6, 6, 6, 6);
-		var button = new Button("", style, function() { ui.commands.executeContext(command, ui.commandContext); requestFrame(); }, "layout-" + region,
-			null, ButtonVariant.Navigation, selected, [ExosuitPalette.ChromeActionClass], region == "menu" ? IconName.Grid : null, null,
-			region == "menu" ? null : new LayoutControlIcon(region, theme.tokens.textSecondary), null, null, null, null, label);
+		var button = new Button("", style, function() { ui.commands.executeContext(command, ui.commandContext); requestFrame(); },
+			variant: ButtonVariant.Navigation, selected: selected, classes: [ExosuitPalette.ChromeActionClass],
+			leadingIcon: region == "menu" ? IconName.Grid : null,
+			leadingView: region == "menu" ? null : new LayoutControlIcon(region, theme.tokens.textSecondary),
+			accessibilityLabel: label, styleId: "layout-" + region);
 		var shortcut = layoutShortcut(command);
 		return new TabTooltip("layout-tooltip-" + region, button, new Text(label + (shortcut.length == 0 ? "" : " (" + shortcut + ")")),
 			function() return new Rect(0, 0, viewportWidth, viewportHeight), application.settings.current.tabTooltipDelay);
@@ -3187,19 +3201,19 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		brandStyle.width = LayoutAxis.fixed(BRAND_WIDTH);
 		brandStyle.childGap = 6;
 		brandStyle.childAlignY = LayoutAlignmentY.Center;
-		var items:Array<KeyedView> = [
-			new KeyedView("brand", new Row("exosuit-brand", [
-				new KeyedView("icon", new BrandingIcon(theme.tokens.surfaceRaised)),
-				new KeyedView("name", new Text("EXOSUIT", titleStyle, theme.tokens.textPrimary,
-					TextStyleOverride.text(13.0, 0.5)))
+		var items:Array<Keyed> = [
+			new Keyed("brand", new Row([
+				new Keyed("icon", new BrandingIcon(theme.tokens.surfaceRaised)),
+				new Keyed("name", new Text("EXOSUIT", titleStyle, theme.tokens.textPrimary,
+					TextStyleOverride.text(Length.px(13.0), Length.px(0.5))))
 			], brandStyle))
 		];
 		// Commands stays available at every width. Drop optional shortcuts in
 		// priority order while retaining their usual order when there is room.
-		if (actions >= 4) items.push(new KeyedView("new", toolbarButton("New", IconName.NewFile, function() application.newDocument())));
-		if (actions >= 1) items.push(new KeyedView("open", toolbarButton("Open", IconName.FolderOpen, openFileDialog)));
-		if (actions >= 3) items.push(new KeyedView("open-folder", toolbarButton("Open Folder", IconName.FolderClosed, openFolderDialog)));
-		if (actions >= 2) items.push(new KeyedView("save", toolbarButton("Save", IconName.Save,
+		if (actions >= 4) items.push(new Keyed("new", toolbarButton("New", IconName.NewFile, function() application.newDocument())));
+		if (actions >= 1) items.push(new Keyed("open", toolbarButton("Open", IconName.FolderOpen, openFileDialog)));
+		if (actions >= 3) items.push(new Keyed("open-folder", toolbarButton("Open Folder", IconName.FolderClosed, openFolderDialog)));
+		if (actions >= 2) items.push(new Keyed("save", toolbarButton("Save", IconName.Save,
 			function() application.commands.perform("doc:save", application.context))));
 		var workspaceTitleStyle = new LayoutStyle(); workspaceTitleStyle.width = LayoutAxis.grow();
 		var workspaceTitle = workspaceTitleText();
@@ -3208,28 +3222,29 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		if (application.activeContext.kind == workspace.ContextKind.Group) {
 			var back = new Button("Back to Workspace", null, function() {
 				application.activeContext.useWorkspace(); requestFrame();
-			}, "context-back-to-workspace", null, ButtonVariant.Navigation);
-			items.push(new KeyedView("context-back", back));
+			}, variant: ButtonVariant.Navigation);
+			items.push(new Keyed("context-back", back));
 		}
 		if (custom) {
 			var caption = workspaceTitle + (workspaceStatus.length == 0 ? "" : (workspaceTitle.length == 0 ? "" : " · ") + workspaceStatus);
-			items.push(new KeyedView("workspace-title", new haxeon.ui.widgets.text.MiddleEllipsisText("toolbar-workspace-title", caption, true,
-				new TextStyleOverride(null, 12, null, haxeon.ui.TextStyle.TextWrap.None, null, null, null, theme.tokens.textSecondary))));
-		} else items.push(new KeyedView("workspace-title", new Text(workspaceTitle, workspaceTitleStyle, theme.tokens.textSecondary,
-			new TextStyleOverride(null, 12, null, haxeon.ui.TextStyle.TextWrap.None))));
+			items.push(new Keyed("workspace-title", new haxeon.ui.widgets.text.MiddleEllipsisText(caption, true,
+				new TextStyleOverride(fontSize: Length.px(12), wrap: haxeon.ui.TextStyle.TextWrap.None, color: theme.tokens.textSecondary))));
+		} else items.push(new Keyed("workspace-title", new Text(workspaceTitle, workspaceTitleStyle, theme.tokens.textSecondary,
+			new TextStyleOverride(fontSize: Length.px(12), wrap: haxeon.ui.TextStyle.TextWrap.None))));
 		if (!custom && !phoneLayoutActive && workspaceStatus.length > 0)
-			items.push(new KeyedView("workspace-status", new Text(workspaceStatus, null, theme.tokens.textSecondary, new TextStyleOverride(null, 12, null, haxeon.ui.TextStyle.TextWrap.None))));
-		items.push(new KeyedView("palette", toolbarButton("Commands", IconName.Search, togglePalette)));
+			items.push(new Keyed("workspace-status", new Text(workspaceStatus, null, theme.tokens.textSecondary,
+				new TextStyleOverride(fontSize: Length.px(12), wrap: haxeon.ui.TextStyle.TextWrap.None))));
+		items.push(new Keyed("palette", toolbarButton("Commands", IconName.Search, togglePalette)));
 		if (!phoneLayoutActive) {
-			items.push(new KeyedView("layout-left", layoutButton("left", "Toggle Left Sidebar", "exosuit.workbench:toggle-sidebar", dock.isOpen("explorer"))));
-			items.push(new KeyedView("layout-bottom", layoutButton("bottom", "Toggle Bottom Panel", "view.layout-bottom", layoutControls.bottomOpen())));
+			items.push(new Keyed("layout-left", layoutButton("left", "Toggle Left Sidebar", "exosuit.workbench:toggle-sidebar", dock.isOpen("explorer"))));
+			items.push(new Keyed("layout-bottom", layoutButton("bottom", "Toggle Bottom Panel", "view.layout-bottom", layoutControls.bottomOpen())));
 			if (capabilities.supports(HostCapability.Filesystem))
-				items.push(new KeyedView("layout-right", layoutButton("right", "Toggle Right Panel", "view.layout-right", layoutControls.rightOpen())));
-			items.push(new KeyedView("layout-menu", layoutButton("menu", "Layout", "view.layout-menu", false)));
+				items.push(new Keyed("layout-right", layoutButton("right", "Toggle Right Panel", "view.layout-right", layoutControls.rightOpen())));
+			items.push(new Keyed("layout-menu", layoutButton("menu", "Layout", "view.layout-menu", false)));
 		}
-		var toolbar:View = new Row("exosuit-toolbar", items, style);
+		var toolbar:View = new Row(items, style);
 		return new WorkbenchBoundary(hostContext != null && hostContext.windowControls != null
-			? new haxeon.ui.widgets.WindowTitleBar("exosuit-titlebar", toolbar, hostContext.windowControls, TOOLBAR_HEIGHT) : toolbar);
+			? new haxeon.ui.widgets.WindowTitleBar(toolbar, hostContext.windowControls, TOOLBAR_HEIGHT) : toolbar);
 	}
 
 	function toolbarActionCapacity():Int {
@@ -3245,9 +3260,11 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var custom = phoneLayoutActive || hostContext != null && (hostContext.touchPrimary || hostContext.windowControls != null);
 		var style = new LayoutStyle();
 		if (custom) { style.width = LayoutAxis.fixed(TOOLBAR_BUTTON_WIDTH); style.height = LayoutAxis.fixed(28); style.padding = new Insets(8, 0, 8, 0); }
-		var button = new Button(custom ? "" : label, style, action, "toolbar-" + label,
-			label == "Terminal" ? terminalTabs.canShowTerminal() : null, custom ? ButtonVariant.Navigation : ButtonVariant.Secondary,
-			null, custom ? [ExosuitPalette.ChromeActionClass] : null, icon, null, null, null, null, null, null, label);
+		var button = new Button(custom ? "" : label, style, action,
+			enabled: label == "Terminal" ? terminalTabs.canShowTerminal() : null,
+			variant: custom ? ButtonVariant.Navigation : ButtonVariant.Secondary,
+			classes: custom ? [ExosuitPalette.ChromeActionClass] : null,
+			leadingIcon: icon, accessibilityLabel: label, styleId: "toolbar-" + label);
 		return custom || label == "Terminal" ? new TabTooltip("toolbar-tooltip:" + label, button,
 			new Text(label == "Terminal" && !terminalTabs.canShowTerminal() ? terminalTabs.terminalCreationFailure() : label),
 			function() return new Rect(0, 0, viewportWidth, viewportHeight), application.settings.current.tabTooltipDelay) : button;
@@ -3443,10 +3460,10 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		style.childAlignY = LayoutAlignmentY.Center;
 		style.childGap = 2;
 		style.padding = new Insets(0, 4, 0, 4);
-		return new Row("bottom-panel-actions", [
-			new KeyedView("maximize", bottomPanelButton("bottom-panel-maximize", maximized ? "Restore Panel" : "Maximize Panel",
+		return new Row([
+			new Keyed("maximize", bottomPanelButton("bottom-panel-maximize", maximized ? "Restore Panel" : "Maximize Panel",
 				maximized ? IconName.ArrowDown : IconName.ArrowUp, function() { layoutControls.toggleBottomMaximized(); requestFrame(); })),
-			new KeyedView("hide", bottomPanelButton("bottom-panel-hide", "Hide Panel", IconName.Close,
+			new Keyed("hide", bottomPanelButton("bottom-panel-hide", "Hide Panel", IconName.Close,
 				function() { layoutControls.hideBottom(); requestFrame(); }))
 		], style);
 	}
@@ -3456,8 +3473,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		style.width = LayoutAxis.fixed(28); style.height = LayoutAxis.fixed(28);
 		style.padding = new Insets(6, 6, 6, 6);
 		style.childAlignY = LayoutAlignmentY.Center;
-		var button = new Button("", style, action, key, null, ButtonVariant.Navigation, null, null, icon, null, null, null, null, null,
-			16, label);
+		var button = new Button("", style, action, variant: ButtonVariant.Navigation, leadingIcon: icon,
+			iconSize: Length.px(16), accessibilityLabel: label, styleId: key);
 		return new TabTooltip(key + "-tooltip", button, new Text(label),
 			function() return new Rect(0, 0, viewportWidth, viewportHeight), application.settings.current.tabTooltipDelay);
 	}
@@ -3571,8 +3588,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 					// Stretch, as Tabs sets on the panel content it builds: when this scope runs alone, its new root keeps it.
 					contentStyle.width = LayoutAxis.stretch();
 					contentStyle.height = LayoutAxis.grow();
-					return new Column("workspace-file-content:" + workspaceFile.id, [
-						new KeyedView("preview", new WorkspaceFilePreviewView(workspaceFile, theme, editorPalette,
+					return new Column([
+						new Keyed("preview", new WorkspaceFilePreviewView(workspaceFile, theme, editorPalette,
 							function() remoteFileTabs.refreshWorkspaceFile(workspaceFile), application.settings.current.fontSize))
 					], contentStyle);
 				});
@@ -3659,7 +3676,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var active = editorPane.activeTab();
 		// Tabs can be reordered along their strip, dragged across panes, or dragged onto any edge to split.
 		editorTabDrag.beginPaneHeaders(paneId);
-		var widget = new Tabs("exosuit-editor-tabs:" + paneId, items, active == null ? "" : UiEditorTabs.key(active),
+		var widget = new Tabs(items, active == null ? "" : UiEditorTabs.key(active),
 			function(key) host.activateEditorTab(key, paneId), tabsStyle,
 			onTabDragStart: function(key, event) {
 				editorTabDrag.begin(paneId, key, event.pointerId, event.globalX, event.globalY, false);
@@ -3864,14 +3881,14 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		// Stretch, as Tabs sets on the panel content it builds: when this scope runs alone, its new root keeps it.
 		contentStyle.width = LayoutAxis.stretch();
 		contentStyle.height = LayoutAxis.grow();
-		var contentItems:Array<KeyedView> = [];
-		if (diffDocument == null) contentItems.push(new KeyedView("breadcrumbs", new EditorBreadcrumbs(document, breadcrumbRoot,
+		var contentItems:Array<Keyed> = [];
+		if (diffDocument == null) contentItems.push(new Keyed("breadcrumbs", new EditorBreadcrumbs(document, breadcrumbRoot,
 			theme.tokens.textSecondary, Color.fromBytes((editorPalette.editorBackground >>> 24) & 255,
 				(editorPalette.editorBackground >>> 16) & 255, (editorPalette.editorBackground >>> 8) & 255,
 				editorPalette.editorBackground & 255), darkPalette,
 			function(path, event) showBreadcrumbMenu(document, paneId, path, event))));
-		contentItems.push(new KeyedView("editor", pane));
-		return new Column("document-content:" + documentView.id, contentItems, contentStyle);
+		contentItems.push(new Keyed("editor", pane));
+		return new Column(contentItems, contentStyle);
 	}
 
 	function showBreadcrumbMenu(document:editor.Document, paneId:String, path:String, event:UiEvent):Void {
@@ -3924,7 +3941,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var x = ActivityBar.WIDTH, y = viewportHeight - STATUS_HEIGHT - 8;
 		if (ui.root != null) {
 			ui.root.walk(function(node) {
-				if (node.styleKey == "activity-manage" && node.resolved != null) {
+				if (node.styleId == "activity-manage" && node.resolved != null) {
 					var bounds = node.globalBounds();
 					x = bounds.x + bounds.width + 4;
 					y = bounds.y + bounds.height;
@@ -4023,42 +4040,43 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		style.padding = new Insets(24.0, 24.0, 24.0, 24.0);
 		style.childGap = 10.0;
 		var actions = host.welcomeActions;
-		var newButton = new Button("New File", null, function() application.newDocument(), "welcome-new", null, ButtonVariant.Primary);
-		var openButton = new Button("Open File...", null, openFileDialog, "welcome-open");
-		var items:Array<KeyedView> = [
-			new KeyedView("title", new Text("exosuit", null, theme.tokens.textPrimary,
-				TextStyleOverride.text(20.0))),
-			new KeyedView("subtitle", new Text("No documents are open.", null,
-				theme.tokens.textSecondary, TextStyleOverride.text(13.0))),
-			new KeyedView("new", newButton),
-			new KeyedView("open", openButton)
+		var newButton = new Button("New File", null, function() application.newDocument(), variant: ButtonVariant.Primary);
+		var openButton = new Button("Open File...", null, openFileDialog);
+		var items:Array<Keyed> = [
+			new Keyed("title", new Text("exosuit", null, theme.tokens.textPrimary,
+				TextStyleOverride.text(Length.px(20.0)))),
+			new Keyed("subtitle", new Text("No documents are open.", null,
+				theme.tokens.textSecondary, TextStyleOverride.text(Length.px(13.0)))),
+			new Keyed("new", newButton),
+			new Keyed("open", openButton)
 		];
 		if (capabilities.supports(HostCapability.Filesystem)) {
-			items.push(new KeyedView("add-folder", new Button("Add Folder to Workspace…", null, application.savedWorkspaces.addPicker, "welcome-add-folder")));
+			items.push(new Keyed("add-folder", new Button("Add Folder to Workspace…", null, application.savedWorkspaces.addPicker)));
 			if (application.savedWorkspaces.isOpen())
-				items.push(new KeyedView("close-workspace", new Button("Close Workspace", null, function() {
+				items.push(new Keyed("close-workspace", new Button("Close Workspace", null, function() {
 					application.savedWorkspaces.close(); requestFrame();
-				}, "welcome-close-workspace")));
+				})));
 		}
 		if (actions != null && actions.recentProjects.length > 0) {
 			var recentStyle = new LayoutStyle();
 			recentStyle.width = LayoutAxis.grow();
 			recentStyle.direction = LayoutDirection.TopToBottom;
 			recentStyle.childGap = 4.0;
-			var recentRows:Array<KeyedView> = [];
+			var recentRows:Array<Keyed> = [];
 			for (index in 0...actions.recentProjects.length) {
 				var path = actions.recentProjects[index];
 				// A folder path can be wider than the editor area: the button fills at most the panel and the path ellipsizes in the middle.
 				var buttonStyle = new LayoutStyle();
 				buttonStyle.width = LayoutAxis.grow(0, path.length * 8.0 + 32); buttonStyle.clipHorizontal = true;
-				var recent = new Button(path, buttonStyle, function() actions.openRecent(path), "welcome-recent-" + index, null, null, null,
-					null, null, null, null, null, new haxeon.ui.widgets.text.MiddleEllipsisText("welcome-recent-label", path, true,
-						new TextStyleOverride(null, null, null, haxeon.ui.TextStyle.TextWrap.None)), null, null, path);
-				recentRows.push(new KeyedView("recent" + index, recent));
+				var recent = new Button(path, buttonStyle, function() actions.openRecent(path),
+					labelView: new haxeon.ui.widgets.text.MiddleEllipsisText(path, true,
+						new TextStyleOverride(wrap: haxeon.ui.TextStyle.TextWrap.None)),
+					accessibilityLabel: path);
+				recentRows.push(new Keyed("recent" + index, recent));
 			}
-			items.push(new KeyedView("recent", new Column("welcome-recent", recentRows, recentStyle)));
+			items.push(new Keyed("recent", new Column(recentRows, recentStyle)));
 		}
-		return new Column("exosuit-welcome", items, style);
+		return new Column(items, style);
 	}
 
 	static function fillStyle():LayoutStyle {
@@ -4073,7 +4091,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		style.width = LayoutAxis.grow();
 		style.height = LayoutAxis.grow();
 		style.padding = new Insets(16.0, 16.0, 16.0, 16.0);
-		return new Text(message, style, theme.tokens.textSecondary, TextStyleOverride.text(13.0));
+		return new Text(message, style, theme.tokens.textSecondary, TextStyleOverride.text(Length.px(13.0)));
 	}
 
 	/**
@@ -4119,6 +4137,61 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			if (accepted && paths.length > 0) openArgument(paths[0]);
 			requestFrame();
 		});
+	}
+
+	function recentQuickOpenTabs(limit:Int):Array<commandview.RecentTabsSource.RecentTabItem> {
+		var items:Array<commandview.RecentTabsSource.RecentTabItem> = [];
+		for (entry in host.recentOpenTabs(limit)) {
+			var id = entry.paneId + "\t" + entry.key;
+			var item:Null<commandview.RecentTabsSource.RecentTabItem> = switch entry.tab {
+				case Document(view):
+					var diff = view.diffDocument;
+					if (diff != null) {
+						var diffName = haxe.io.Path.withoutDirectory(diff.path) + " (diff)";
+						{label: diffName, detail: "Diff · Recent", id: id, kind: "file", path: null,
+							searchText: diffName + " " + diff.path + " diff recent"};
+					} else {
+						var doc = view.document;
+						{label: doc.path != null ? doc.path : doc.title, detail: "Recent", id: id, kind: "file",
+							path: doc.path, searchText: (doc.path != null ? doc.path + " " + doc.title : doc.title) + " recent"};
+					}
+				case Terminal(term):
+					{label: term.title, detail: "Terminal · Recent", id: id, kind: "terminal",
+						searchText: term.title + " terminal recent"};
+				case Agent(agent):
+					{label: agent.title, detail: "Agent · Recent", id: id, kind: "agent",
+						searchText: agent.title + " agent chat recent"};
+				case MarkdownPreview(preview):
+					var title = preview.displayTitle();
+					{label: title, detail: "Markdown Preview · Recent", id: id, kind: "markdown",
+						searchText: title + " markdown preview recent"};
+				case WorkspaceFile(wf):
+					var rel = wf.rootName + "/" + wf.path;
+					{label: rel, detail: "Recent", id: id, kind: "file", searchText: rel + " recent"};
+				case Image(img):
+					{label: img.title, detail: "Image · Recent", id: id, kind: "image", path: img.path,
+						searchText: img.title + " image recent"};
+				case UnsupportedFile(uf):
+					{label: uf.title, detail: "Recent", id: id, kind: "file", path: uf.file.path,
+						searchText: uf.title + " recent"};
+				case Settings(_):
+					{label: "Settings", detail: "Recent", id: id, kind: "settings", searchText: "settings preferences recent"};
+				case SmartLog(_):
+					{label: "SmartLog", detail: "Recent", id: id, kind: "smartlog", searchText: "smartlog git recent"};
+			};
+			if (item != null) items.push(item);
+		}
+		return items;
+	}
+
+	function activateQuickOpenTab(encoded:String):Bool {
+		var sep = encoded.indexOf("\t");
+		if (sep <= 0) return false;
+		var paneId = encoded.substring(0, sep);
+		var key = encoded.substring(sep + 1);
+		var ok = host.activateRecentTab(paneId, key);
+		if (ok) requestFrame();
+		return ok;
 	}
 
 	function togglePalette():Void {
@@ -4211,20 +4284,19 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 	nothing its build read changed reuses the submitted one. haxeon removed submitCached, the keyed reuse ExosuitApp
 	submitted with before (4904057d8); its key never changed, so this keeps what it did.
 **/
-private class ExosuitRoot implements haxeon.ui.core.Component {
-	final make:Void->View;
+@:access(ui.ExosuitApp)
+private struct ExosuitRoot implements haxeon.ui.core.Component implements Equatable {
+	public static final Kind = new StyleType("exosuit-root");
+	final app:Shared<ExosuitApp>;
 
-	public function new(@:escaping make:Void->View)
-		this.make = make;
+	public function new(app:ExosuitApp)
+		this.app = new Shared(app);
 
-	public function scopeKey():String
-		return "exosuit-root";
-
-	public function inputsEqual(previous:View):Bool
-		return previous is ExosuitRoot && (cast previous:ExosuitRoot).make == make;
+	public function kind():StyleType
+		return Kind;
 
 	public function body(context:haxeon.ui.core.BuildContext):ViewRoot
-		return make().build(context);
+		return context.build(app.value.view());
 }
 
 /**
@@ -4234,7 +4306,8 @@ private class ExosuitRoot implements haxeon.ui.core.Component {
 	change only how nodes look, which haxeon updates without a build, so when entering, leaving, focusing or blurring
 	changes whether they show, the side bar asks for one.
 **/
-private class SidebarHoverRebuild implements View {
+private struct SidebarHoverRebuild implements Stateful<SidebarPointerState> {
+	public static final Kind = new StyleType("sidebar-hover-rebuild");
 	final sidebar:haxeon.ui.sidebar.SidebarModel;
 	final onSelect:String->Void;
 	final icons:String->Null<IconName>;
@@ -4250,11 +4323,13 @@ private class SidebarHoverRebuild implements View {
 		this.rebuild = rebuild;
 	}
 
-	public function build(context:haxeon.ui.core.BuildContext):ViewRoot {
-		var pointer = context.state(context.id("sidebar-header-pointer"), new SidebarPointerState()).value;
+	public function kind():StyleType return Kind;
+	public function createState(context:haxeon.ui.core.BuildContext):SidebarPointerState return new SidebarPointerState();
+
+	public function body(context:haxeon.ui.core.BuildContext, pointer:SidebarPointerState):ViewRoot {
 		var visible = function() return sidebar.activeId == "workbench" || pointer.hovered || pointer.focused;
 		var shown = visible();
-		var host = new haxeon.ui.sidebar.SidebarHost("sidebar-modes", sidebar, onSelect, icons, true, function(id) {
+		var host = new haxeon.ui.sidebar.SidebarHost(sidebar, onSelect, icons, true, function(id) {
 			var content = actions(id);
 			return content == null ? null : new SidebarHeaderActions(content, shown);
 		});

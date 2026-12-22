@@ -2,22 +2,22 @@ package probes;
 
 import std.reactive.Signal;
 import haxeon.ui.FontCollection;
-import haxeon.ui.component.BoundText;
+import haxeon.ui.component.LiveText;
 import haxeon.ui.widgets.text.Text;
 
 /**
 	Open point 8 (trap T20): the FPS title. A reuse frame runs no build; does it still return the tree (so the host counts
-	it as rendered)? A `BoundText` over a `Signal<String>` (plan D5): an equal
+	it as rendered)? A `LiveText` over a `Signal<String>` (plan D5): an equal
 	write asks for nothing, a new value asks for a frame and rewrites the text without a root build.
 **/
 class ReuseFrameProbe {
 	public static function run(fonts:FontCollection):Void {
-		Report.guard(8, "reuse frame and BoundText", () -> probe(fonts));
+		Report.guard(8, "reuse frame and LiveText", () -> probe(fonts));
 	}
 
 	static function probe(fonts:FontCollection):Void {
 		var fps = new Signal<String>("");
-		var harness = new Harness(fonts, function(_) return [new Text("title"), new BoundText("fps", function() return fps.value)]);
+		var harness = new Harness(fonts, function(_) return [new Text("title"), new LiveText("fps", function() return fps.value)]);
 		var first = harness.submit();
 		var builds = harness.rootBuilds;
 		var again = harness.submit();

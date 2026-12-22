@@ -4,17 +4,20 @@ import haxeon.ui.widgets.overlays.Tooltip.TooltipHoverGroup;
 
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Length;
 import haxeon.ui.Insets;
 import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiEvent.UiEventPhase;
 import haxeon.ui.icons.IconName;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.style.StyleType;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.widgets.collections.TreeView.TreeController;
 import haxeon.ui.widgets.controls.Button;
@@ -180,7 +183,7 @@ class WorkbenchPanel implements View {
 		model.groupEditor = function(key) return draft != null && key == WorkbenchRowKey.group(draftWorkspace, draft.id) ? inlineEditor : null;
 		model.agentEditor = function(key) return agentDraft != null && key == WorkbenchRowKey.agent(agentDraftWorkspace, agentDraft.id) ? agentEditor : null;
 		// TreeView's settings are final: given to its constructor by name.
-		tree = new TreeView("workbench-tree", model, style,
+		tree = new TreeView(model, style,
 			onSelectionChanged: function(key) {
 				// The user chose another row (a key, a click): the entered row's wish to be selected and focused is over, or the
 				// tree's next build would take the keyboard back to it (TreeView.focusItem holds for 2 s). The re-keyed tree's
@@ -638,12 +641,12 @@ class WorkbenchPanel implements View {
 		}
 		if (insertAt < list.length && !list[insertAt].separatorBefore) {
 			var next = list[insertAt];
-			list[insertAt] = new MenuItem(next.key, next.label, next.onSelect, next.enabled, next.shortcut, true);
+			list[insertAt] = new MenuItem(next.key, next.label, next.onSelect == null ? null : next.onSelect.call, next.enabled, next.shortcut, true);
 		}
 		for (i in 0...childItems.length) {
 			var item = childItems[i];
 			if (i == 0 && insertAt == 0 && item.separatorBefore)
-				item = new MenuItem(item.key, item.label, item.onSelect, item.enabled, item.shortcut, false);
+				item = new MenuItem(item.key, item.label, item.onSelect == null ? null : item.onSelect.call, item.enabled, item.shortcut, false);
 			list.insert(insertAt + i, item);
 		}
 	}
@@ -799,7 +802,7 @@ class WorkbenchPanel implements View {
 		var row = WorkbenchRowKey.parse(key);
 		if (row != null && liveRows(row.workspace) != null)
 			for (candidate in rowItems(row.workspace, groupFor(key), key, null)) if (candidate.key == item) {
-				if (candidate.enabled) { candidate.onSelect(); requestFrame(); return; }
+				if (candidate.enabled && candidate.onSelect != null) { candidate.onSelect.call(); requestFrame(); return; }
 				break;
 			}
 		reportError(label + " is not available for that row now");
@@ -1667,8 +1670,8 @@ class WorkbenchPanel implements View {
 	function toolbarButton(label:String, icon:IconName, action:Null<Void->Void>, key:String, enabled:Bool, ?onClickEvent:UiEvent->Void, selected:Bool = false):Button {
 		var style = new LayoutStyle(); style.width = LayoutAxis.fixed(24); style.height = LayoutAxis.fixed(24);
 		style.padding = new Insets(4, 4, 4, 4);
-		return new Button("", style, action, key, enabled, ButtonVariant.Navigation, selected, [ExosuitPalette.ChromeActionClass], icon,
-			null, null, null, null, null, null, label, onClickEvent);
+		return new Button("", style, action, enabled, ButtonVariant.Navigation, selected, [ExosuitPalette.ChromeActionClass], icon,
+			accessibilityLabel: label, onClickEvent: onClickEvent, styleId: key);
 	}
 
 	/**
@@ -1771,6 +1774,12 @@ class WorkbenchPanel implements View {
 
 	/** The header's buttons act in the selected row's workspace, else in the one the window shows. */
 	public function buildHeaderActions(context:BuildContext, availableWidth:Float):ViewRoot {
+		return headerActions(availableWidth).build(context);
+	}
+
+	internal function headerTooltipDelay():Float return tooltipDelay();
+
+	internal function buildHeaderActionsWithState(context:BuildContext, availableWidth:Float, tooltipState:WorkbenchHeaderTooltipState):ViewRoot {
 		var selectedKey = treeController.selectedKey, workspace = model.workspaceOfRow(selectedKey);
 		if (workspace == null) workspace = model.openWorkspace;
 		var id = workspace, here = id != null && id == model.openWorkspace, known = clientOf(workspace);
@@ -1813,29 +1822,25 @@ class WorkbenchPanel implements View {
 		var toolbarStyle = new LayoutStyle(); toolbarStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center; toolbarStyle.childGap = 2;
 		toolbarStyle.padding = new Insets(2, 0, 4, 0);
 		var delay = tooltipDelay();
-		var visibleTooltip = context.resourceState(context.id("workbench-tooltip-visible"),
-			function():Null<String> return null, function(_) {});
-		var hover = context.resourceState(context.id("workbench-tooltip-hover"),
-			function() return new TooltipHoverGroup(context.animations, function(key) visibleTooltip.update(key), delay),
-			function(value) value.dispose()).value;
+		var hover = tooltipState.hover;
 		hover.delaySeconds = delay;
 		function tip(key:String, anchor:View, label:String):View return new TabTooltip(key, anchor, new Text(label),
-			function() return new Rect(0, 0, context.viewportWidth, context.viewportHeight), delay, Below, hover, visibleTooltip.value == key);
-		var actions:Array<KeyedView> = [];
-		if (availableWidth >= 170) actions.push(new KeyedView("terminal", tip("new-terminal-tip", terminal,
+			function() return new Rect(0, 0, context.viewportWidth, context.viewportHeight), delay, Below, hover, tooltipState.visibleTooltip == key);
+		var actions:Array<Keyed> = [];
+		if (availableWidth >= 170) actions.push(new Keyed("terminal", tip("new-terminal-tip", terminal,
 				workspaceArchived ? "Unarchive workspace before creating a terminal"
 				: itemArchived ? "Unarchive group or item before creating a terminal"
 				: known == null ? "New terminal"
 				: !known.canReadTerminals() ? "Connect to a workspace with terminal read permission"
 				: !known.canControlTerminals() ? "Terminal creation requires terminal control permission"
 				: !known.canCreateGroupedTerminals() ? "This workspace does not support grouped terminals" : "New terminal")));
-		if (availableWidth >= 210) actions.push(new KeyedView("agent", tip("new-agent-tip", agent,
+		if (availableWidth >= 210) actions.push(new Keyed("agent", tip("new-agent-tip", agent,
 			workspaceArchived ? "Unarchive workspace before creating an agent session"
 			: itemArchived ? "Unarchive group or item before creating an agent session" : agentLabel)));
-		if (availableWidth >= 260) actions.push(new KeyedView("delete-agent", tip("delete-agent-tip", deleteAgent, "Remove from Workbench")));
-		if (availableWidth >= 195) actions.push(new KeyedView("archived", tip("toggle-archived-tip", archivedToggle, archivedLabel)));
-		actions.push(new KeyedView("more", tip("workbench-actions-tip", more, "Actions")));
-		return new Row("workbench-header-actions", actions, toolbarStyle).build(context);
+		if (availableWidth >= 260) actions.push(new Keyed("delete-agent", tip("delete-agent-tip", deleteAgent, "Remove from Workbench")));
+		if (availableWidth >= 195) actions.push(new Keyed("archived", tip("toggle-archived-tip", archivedToggle, archivedLabel)));
+		actions.push(new Keyed("more", tip("workbench-actions-tip", more, "Actions")));
+		return new Row(actions, toolbarStyle).build(context);
 	}
 
 	/** Whether the open workspace's row says it has nothing yet (a test seam for the automation snapshot). */
@@ -1845,13 +1850,13 @@ class WorkbenchPanel implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		var rows:Array<KeyedView> = [];
-		rows.push(new KeyedView("tree", tree));
+		var rows:Array<Keyed> = [];
+		rows.push(new Keyed("tree", tree));
 		var creation = client.agentService().agentCreation();
 		var progress = creation != null ? "Starting " + creation.name + " session…"
 			: client.agentService().agentBusy() || client.terminalCatalogBusy() ? "Session operation in progress…" : null;
-		if (progress != null) rows.push(new KeyedView("operation-pending", new Text(progress, null, null,
-			haxeon.ui.core.TextStyleOverride.text(12))));
+		if (progress != null) rows.push(new Keyed("operation-pending", new Text(progress, null, null,
+			haxeon.ui.core.TextStyleOverride.text(Length.px(12)))));
 
 		var style = new LayoutStyle(); style.width = LayoutAxis.stretch(); style.height = LayoutAxis.grow();
 		var panel = new RootModifier();
@@ -1954,7 +1959,7 @@ class WorkbenchPanel implements View {
 				if (open != null && liveRows(open) != null) menu(open, null, event);
 			}
 		});
-		return context.build(new Column("workbench", rows, style), panel);
+		return context.build(new Column(rows, style), panel);
 	}
 }
 
@@ -1979,7 +1984,7 @@ private class WorkbenchNameEditor implements View {
     public function build(context:BuildContext):ViewRoot {
         var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.fixed(28);
         style.padding = new Insets(4, 2, 4, 2);
-        var field = new haxeon.ui.widgets.text.TextField(kind + "-name-" + id, value, function(next) { value = next; change(next); }, style, label,
+        var field = new haxeon.ui.widgets.text.TextField(value, function(next) { value = next; change(next); }, style, label,
           placeholder:kind == "agent" ? "Session name" : "New group", enabled:enabled,
           onSelectionChange:function(value) selection = value, selectionProvider:function() return selection);
 		var blur = function(_:UiEvent) {
@@ -1989,7 +1994,7 @@ private class WorkbenchNameEditor implements View {
 		var editing = new RootModifier();
 		editing.on(haxeon.ui.core.UiEvent.UiEventKind.Blur, blur);
 		editing.on(haxeon.ui.core.UiEvent.UiEventKind.FocusLost, blur);
-		var inputId:Null<haxeon.ui.core.WidgetId> = null;
+		var inputId:Null<haxeon.ui.core.NodeId> = null;
 		editing.onRoot(function(root) inputId = root.id);
 		var input = context.build(field, editing);
 		// A field built this frame is not focusable until it is laid out: a request from its geometry callback is
@@ -2018,10 +2023,28 @@ private class WorkbenchNameEditor implements View {
     }
 }
 
+private class WorkbenchHeaderTooltipState implements Observable implements Disposable {
+	public var visibleTooltip:Null<String> = null;
+	@:unobservable public final hover:TooltipHoverGroup;
+
+	public function new(animations:haxeon.ui.animation.AnimationScheduler, delay:Float) {
+		hover = new TooltipHoverGroup(animations, function(key) visibleTooltip = key, delay);
+	}
+
+	public function dispose():Void {
+		hover.dispose();
+	}
+}
+
 /** Header actions share the panel selection and current service capabilities. */
-private class WorkbenchHeaderActions implements View {
+private class WorkbenchHeaderActions implements Stateful<WorkbenchHeaderTooltipState> {
+	static final Kind = new StyleType("workbench-header-actions");
 	final panel:WorkbenchPanel;
 	final width:Float;
 	public function new(panel:WorkbenchPanel, width:Float) { this.panel = panel; this.width = width; }
-	public function build(context:BuildContext):ViewRoot return panel.buildHeaderActions(context, width);
+	public function kind():StyleType return Kind;
+	public function createState(context:BuildContext):WorkbenchHeaderTooltipState
+		return new WorkbenchHeaderTooltipState(context.animations, panel.headerTooltipDelay());
+	public function body(context:BuildContext, state:WorkbenchHeaderTooltipState):ViewRoot
+		return panel.buildHeaderActionsWithState(context, width, state);
 }

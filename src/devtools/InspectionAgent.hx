@@ -3,7 +3,7 @@ package devtools;
 import haxe.io.Bytes;
 import haxeon.ui.core.UiContext;
 import haxeon.ui.core.RenderNode.UiDirtyFlag;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.host.UiHostContext.DesktopUiHostContext;
 import workspace.transport.NativeRpcHub;
 import workspace.transport.NativeRpcTransport;

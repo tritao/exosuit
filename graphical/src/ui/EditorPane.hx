@@ -14,7 +14,11 @@ import haxeon.ui.widgets.scroll.ScrollView.ScrollAxis;
 import haxeon.ui.Color;
 import haxeon.ui.Point;
 import haxeon.ui.Insets;
-import haxeon.ui.TextStyle.TextColorRange;
+import haxeon.ui.TextStyle.TextPaint;
+import haxeon.ui.TextStyle.TextPaintRun;
+import haxeon.ui.core.Key;
+import haxeon.ui.core.Shared;
+import haxeon.ui.style.StyleType;
 import editor.SyntaxPresentation;
 import editor.DecorationPresentation;
 import editor.EditorCoordinates;
@@ -34,7 +38,7 @@ import haxeon.ui.core.UiEvent.UiEventPhase;
 import haxeon.ui.core.UiEvent.UiModifier;
 import haxeon.ui.core.View;
 import haxeon.ui.theme.Theme;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.text.TextField;
@@ -88,7 +92,7 @@ class EditorPane implements View {
 
 	final onEdited:Void->Void;
 	public var caretRect(default, null):Null<Rect> = null;
-	public var onResolvedEditor:Null<Rect->haxeon.ui.core.WidgetId->Void> = null;
+	public var onResolvedEditor:Null<Rect->haxeon.ui.core.NodeId->Void> = null;
 	public var onActivated:Null<Void->Void> = null;
 	public var onNavigationKey:Null<haxeon.ui.core.UiEvent->Bool> = null;
 	public var onDefinition:Null<Void->Void> = null;
@@ -104,7 +108,7 @@ class EditorPane implements View {
 	public var onGutterMarkerClick:Null<PluginGutterMarker->Void>;
 	final searchMatches:Void->Array<SearchMatch>;
 	final searchRevision:Void->Int;
-	final foregroundProvider:(Int, Int)->Array<TextColorRange>;
+	final foregroundProvider:(Int, Int)->Array<TextPaintRun>;
 	final decorationProvider:(Int, Int)->Array<TextDecoration>;
 	final caretPresentation = new CaretPresentation();
 	var presentationRevision:Int = 0;
@@ -206,9 +210,9 @@ class EditorPane implements View {
 			(value >>> 8) & 255, value & 255);
 	}
 
-	function provideForeground(start:Int, end:Int):Array<TextColorRange> {
+	function provideForeground(start:Int, end:Int):Array<TextPaintRun> {
 		return [for (range in editor.SemanticPresentation.foreground(document, editorTheme, semanticSnapshot, start, end))
-			new TextColorRange(range.start, range.end, color(range.color))];
+			new TextPaintRun(range.start, range.end, TextPaint.colored(color(range.color)))];
 	}
 
 	function provideDecorations(start:Int, end:Int):Array<TextDecoration> {
@@ -381,7 +385,7 @@ class EditorPane implements View {
 	function findEditor(root:haxeon.ui.core.ViewRoot):Null<haxeon.ui.core.RenderNode> {
 		var found:Null<haxeon.ui.core.RenderNode> = null;
 		root.node().walk(function(child) {
-			if (found == null && child.focusable && child.styleKey == "editor:" + document.id) found = child;
+			if (found == null && child.focusable && child.styleId == "editor:" + document.id) found = child;
 		});
 		return found;
 	}
@@ -490,7 +494,7 @@ class EditorPane implements View {
 			presentationRevision++;
 			previousPresentation = current;
 		}
-		var area = new TextField("editor:" + document.id, "", null, editorStyle, null, new TextStyle(fontSize, FontFamily.Monospace),
+		var area = new TextField("", null, editorStyle, null, new TextStyle(fontSize, FontFamily.Monospace),
 			color(editorTheme.editorForeground), multiline:true, document:document.buffer.document, onEdit:handleEdit, readOnly:readOnly,
 			renderWhitespace:editSettings.renderWhitespace, whitespaceColor:color(editorTheme.foregroundSubtle),
 			tabWidth:Std.int(Math.max(1, editSettings.tabWidth)),
@@ -501,8 +505,9 @@ class EditorPane implements View {
 			onSelectionDragScroll:function(delta) return scrollController.jumpTo(scrollController.offsetX, scrollController.offsetY + delta),
 			onEditIntent:editIntentHandler, onTextPointerDown:textPointerDown, onTextPointerMove:textPointerMove,
 			selectionProvider:selectionProvider, additionalSelectionProvider:additionalProvider,
-			selectionTextProvider:selectedTextProvider, colorRangeProvider:foregroundProvider,
-			decorationProvider:decorationProvider, pageHeightProvider:function() return scrollController.viewportHeight);
+			selectionTextProvider:selectedTextProvider, paintRunProvider:foregroundProvider,
+			decorationProvider:decorationProvider, pageHeightProvider:function() return scrollController.viewportHeight,
+			styleId:"editor:" + document.id);
 		var scrollStyle = new LayoutStyle();
 		scrollStyle.width = LayoutAxis.grow();
 		scrollStyle.height = LayoutAxis.grow();
@@ -515,7 +520,7 @@ class EditorPane implements View {
 		containerStyle.clipVertical = true;
 		var container = new haxeon.ui.core.RenderNode(context.id("editor-container:" + document.id), LayoutVisualKind.Box, containerStyle);
 		container.setStyleIdentity(new haxeon.ui.style.StyleIdentity(new haxeon.ui.style.StyleType("editor-container"), "editor-container:" + document.id));
-		var viewport = new ScrollView("editor-scroll:" + document.id, area, scrollStyle, editSettings.wordWrap ? ScrollAxis.Vertical : ScrollAxis.Both, scrollController,
+		var viewport = new ScrollView(area, scrollStyle, editSettings.wordWrap ? ScrollAxis.Vertical : ScrollAxis.Both, scrollController,
 			fillViewport: true, contentExtentProvider: function(width, height) {
 				viewportGeometry.setViewport(width, height);
 				return {width: viewportGeometry.contentWidth, height: viewportGeometry.contentHeight};
@@ -569,51 +574,42 @@ class EditorPane implements View {
 		var node = context.build(viewport, scroll);
 		viewportNode = node;
 		editorNode = findEditor(node);
-		container.add(gutter.build(context));
+		container.add(context.buildKeyed(new Key("gutter:" + document.id), gutter));
 		container.add(node);
 		if (!minimapEnabled) return container;
 		minimap.applicationZoom = applicationZoom;
-		var preview = minimap.makeNode(context);
-		var previewStyle = preview.style;
-		previewStyle.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
-		previewStyle.zIndex = 10;
-		preview.style = previewStyle;
-		preview.placer = minimapPlacer;
-		container.add(preview);
-		container.add(new MinimapShadowView(document.id, editorTheme.lightSyntax, viewportGeometry, scrollController,
-			minimapShadowPlacer).build(context));
+		minimap.placer = minimapPlacer;
+		container.add(context.buildKeyed(new Key("editor-minimap:" + document.id), minimap));
+		container.add(context.buildKeyed(new Key("minimap-shadow:" + document.id),
+			new MinimapShadowView(document.id, editorTheme.lightSyntax, viewportGeometry, scrollController, this)));
 		return container;
 	}
 }
 
 /** Retained minimap edge shadow that repaints reactively when horizontal scroll moves. */
-private class MinimapShadowView implements haxeon.ui.core.Component {
+private struct MinimapShadowView implements haxeon.ui.core.Component implements Equatable {
+	public static final Kind = new StyleType("minimap-shadow");
+
 	final documentId:Int;
 	final lightSyntax:Bool;
-	final viewportGeometry:editor.EditorViewportGeometry;
-	final scrollController:haxeon.ui.widgets.scroll.ScrollController;
-	final placer:haxeon.ui.LayoutPlacer;
+	final viewportGeometry:Shared<editor.EditorViewportGeometry>;
+	final scrollController:Shared<haxeon.ui.widgets.scroll.ScrollController>;
+	final pane:Shared<EditorPane>;
 
 	public function new(documentId:Int, lightSyntax:Bool, viewportGeometry:editor.EditorViewportGeometry,
-			scrollController:haxeon.ui.widgets.scroll.ScrollController, placer:haxeon.ui.LayoutPlacer) {
+			scrollController:haxeon.ui.widgets.scroll.ScrollController, pane:EditorPane) {
 		this.documentId = documentId;
 		this.lightSyntax = lightSyntax;
-		this.viewportGeometry = viewportGeometry;
-		this.scrollController = scrollController;
-		this.placer = placer;
+		this.viewportGeometry = new Shared(viewportGeometry);
+		this.scrollController = new Shared(scrollController);
+		this.pane = new Shared(pane);
 	}
 
-	public function scopeKey():String return "minimap-shadow:" + documentId;
-
-	public function inputsEqual(previous:haxeon.ui.core.View):Bool {
-		if (!(previous is MinimapShadowView)) return false;
-		var other:MinimapShadowView = cast previous;
-		return documentId == other.documentId && lightSyntax == other.lightSyntax
-			&& viewportGeometry == other.viewportGeometry && scrollController == other.scrollController
-			&& placer == other.placer;
-	}
+	public function kind():StyleType return Kind;
 
 	public function body(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
+		var viewportGeometry = this.viewportGeometry.value;
+		var scrollController = this.scrollController.value;
 		var shadowStyle = new LayoutStyle();
 		shadowStyle.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
 		shadowStyle.width = LayoutAxis.fixed(8.0);
@@ -621,7 +617,7 @@ private class MinimapShadowView implements haxeon.ui.core.Component {
 		shadowStyle.zIndex = 9;
 		var shadow = context.createNode(context.rootId("minimap-shadow"), LayoutVisualKind.Custom, shadowStyle);
 		shadow.hitTestSelf = false;
-		shadow.placer = placer;
+		shadow.placer = @:privateAccess pane.value.minimapShadowPlacer;
 		shadow.onPaint(function(canvas, geometry) {
 			scrollController.revision;
 			if (!viewportGeometry.overlapsMinimap(scrollController.offsetX) || geometry.height <= 0) return;

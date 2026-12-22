@@ -4,7 +4,7 @@ import exohost.ExohostRecord.ExohostRecords;
 import haxe.Json;
 import haxe.io.Bytes;
 import haxe.io.Path;
-import haxeon.platform.Runtime;
+import haxeon.platform.app.Runtime;
 import haxeon.platform.event.PlatformEvent;
 import nativekit.ffi.NativeKitTypes;
 import std.fs.FileLock;

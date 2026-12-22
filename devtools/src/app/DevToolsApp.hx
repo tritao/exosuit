@@ -7,7 +7,7 @@ import haxeon.ui.host.UiApplication;
 import haxeon.ui.host.UiApplication.UiDiagnosticsProvider;
 import haxeon.ui.host.UiHostContext.DesktopUiHostContext;
 import haxeon.ui.theme.Theme;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.CanvasView;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
@@ -62,7 +62,7 @@ class DevToolsApp implements UiApplication implements UiDiagnosticsProvider {
 		if (height > 0) s.height = LayoutAxis.fixed(height);
 		return s;
 	}
-	static function key(id:String, view:View):KeyedView return new KeyedView(id, view);
+	static function key(id:String, view:View):Keyed return new Keyed(id, view);
 	static function text(value:String):Text return new Text(value);
 	static function ms(value:Float):String return Std.string(Math.round(value * 100) / 100) + " ms";
 	static function dirtyNames(flags:Int):String {
@@ -112,7 +112,7 @@ class DevToolsApp implements UiApplication implements UiDiagnosticsProvider {
 		});
 		var summary = current == null ? "Waiting for target frames" : "Frame " + current.id + "  ·  CPU " + ms(current.totalMs)
 			+ "  ·  " + current.nodes + " nodes  ·  heap " + Math.round(current.heapBytes / 1048576) + " MiB  ·  GC " + current.collections;
-		var timing:Array<KeyedView> = [];
+		var timing:Array<Keyed> = [];
 		var phases = ["viewMs", "styleMs", "layoutMs", "reconcileMs", "paintMs", "renderMs"];
 		var phaseNames = ["View", "Tree/style", "Layout", "Reconcile", "Custom paint", "Native render"];
 		var phaseColors = [Color.fromBytes(127, 167, 255), Color.fromBytes(178, 142, 238), Color.fromBytes(237, 180, 102),
@@ -134,7 +134,7 @@ class DevToolsApp implements UiApplication implements UiDiagnosticsProvider {
 		}, style(18), "Selected frame CPU phase durations", false);
 		var rows = [for (row in client.nodes) row];
 		rows.sort(function(a, b) return a.order - b.order);
-		var tree:Array<KeyedView> = [];
+		var tree:Array<Keyed> = [];
 		for (row in rows) {
 			var id:Int = row.id;
 			var indent = ""; for (_ in 0...Std.int(Math.min(row.depth, 20))) indent += "  ";
@@ -143,7 +143,7 @@ class DevToolsApp implements UiApplication implements UiDiagnosticsProvider {
 			}, "node-" + id, null, null, client.selected == id, null, null, null, null, null, null, true);
 			tree.push(key("node-" + id, button));
 		}
-		var properties:Array<KeyedView> = [key("notice", text("Properties describe the current UI tree. Frame timings can be historical."))];
+		var properties:Array<Keyed> = [key("notice", text("Properties describe the current UI tree. Frame timings can be historical."))];
 		properties.push(key("details", new Button(client.details ? "Stop tracking widget work" : "Track widget invalidations and paint", null,
 			function() { client.details = !client.details; host.requestFrame(); })));
 		var frameEvents:Dynamic = snapshot == null ? null : snapshot.frameEvents;
@@ -151,10 +151,10 @@ class DevToolsApp implements UiApplication implements UiDiagnosticsProvider {
 			properties.push(key("events-title", text("Widget work in frame " + frameEvents.id + (frameEvents.truncated == true ? " (truncated)" : ""))));
 			var events:Array<Dynamic> = frameEvents.events;
 			for (i in 0...events.length) {
-				var event = events[i]; var widgetId:Int = event.id;
-				properties.push(key("event-" + i, new Button("#" + widgetId + " " + event.kind + " "
+				var event = events[i]; var NodeId:Int = event.id;
+				properties.push(key("event-" + i, new Button("#" + NodeId + " " + event.kind + " "
 					+ (event.kind == "paint" ? ms(event.milliseconds) : dirtyNames(event.flags)), null,
-					function() { client.select(widgetId); client.picking = false; host.requestFrame(); })));
+					function() { client.select(NodeId); client.picking = false; host.requestFrame(); })));
 			}
 		}
 		if (profiler != null) {

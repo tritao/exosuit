@@ -1,12 +1,12 @@
 package workspace.client;
 
-import haxeon.rpc.MessageTransport;
-import haxeon.rpc.RpcClient;
-import haxeon.rpc.RpcConnectAttempt;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcConnector;
-import haxeon.rpc.RpcError;
-import haxeon.rpc.RpcPeerOptions;
+import std.rpc.MessageTransport;
+import std.rpc.RpcClient;
+import std.rpc.RpcConnectAttempt;
+import std.rpc.RpcConnection;
+import std.rpc.RpcConnector;
+import std.rpc.RpcError;
+import std.rpc.RpcPeerOptions;
 import workspace.service.MachineDirectoryProtocol;
 import workspace.service.MachineDirectoryProtocol.MachineDirectory;
 import workspace.service.MachineDirectoryProtocol.MachineStreamFrame;
@@ -265,7 +265,7 @@ class DeviceMachine {
 		}
 
 	/** Takes the channel a connect produced as the current one (closing the previous), and returns its machine stream. */
-	public function adopt(transport:MessageTransport):Null<haxeon.rpc.MessageTransport> {
+	public function adopt(transport:MessageTransport):Null<std.rpc.MessageTransport> {
 		if (disposed || !transport.isOpen())
 			return null;
 		var old = mux;

@@ -29,7 +29,7 @@ class MarkdownPreviewPerfProbe {
 	static function findByKeyPrefix(root:RenderNode, prefix:String):Null<RenderNode> {
 		var found:Null<RenderNode> = null;
 		root.walk(function(node) {
-			if (found == null && node.styleKey != null && StringTools.startsWith(node.styleKey, prefix))
+			if (found == null && node.styleId != null && StringTools.startsWith(node.styleId, prefix))
 				found = node;
 		});
 		return found;

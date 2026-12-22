@@ -1,7 +1,7 @@
 package workspace.transport;
 
 import haxe.io.Bytes;
-import haxeon.rpc.MessageTransport;
+import std.rpc.MessageTransport;
 import std.wire.MessagePackFrame;
 // HAXEON-BUG: MessagePackFrame defaults a parameter from MessagePackReader, which the compiler resolves in the importing module (C-handoffs.md).
 import std.wire.MessagePackReader;

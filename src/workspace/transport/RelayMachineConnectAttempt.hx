@@ -1,6 +1,6 @@
 package workspace.transport;
 
-import haxeon.rpc.RpcConnectAttempt;
+import std.rpc.RpcConnectAttempt;
 
 /** Cancels both the HTTPS ticket request and the subsequent WebSocket connect. */
 class RelayMachineConnectAttempt {

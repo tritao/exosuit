@@ -1,8 +1,8 @@
 package app;
 
 import haxe.Int64;
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
 import haxeon.ui.LayoutFrame;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiEvent.UiEventKind;
@@ -113,7 +113,7 @@ class CopySessionGuidTests {
 		var agyCopy = findMenuItem(agyMenu, "terminal-copy-guid");
 		require(agyCopy != null && agyCopy.label == "Copy Session Guid" && agyCopy.enabled,
 			"Agent-harness terminal with GUID must show enabled Copy Session Guid");
-		agyCopy.onSelect();
+		if (agyCopy != null && agyCopy.onSelect != null) agyCopy.onSelect.call();
 		require(calls.join(",") == "copy-guid", "Clicking terminal Copy Session Guid did not fire copy-guid action");
 
 		// Read-only, busy, and archived agent terminals keep Copy Session Guid enabled when GUID is known.
@@ -128,7 +128,7 @@ class CopySessionGuidTests {
 		var pendingCopy = findMenuItem(TerminalContextActions.build(codexPending, true, true, false, runAction), "terminal-copy-guid");
 		require(pendingCopy != null && pendingCopy.label == "Copy Session Guid" && !pendingCopy.enabled,
 			"Agent-harness terminal without GUID must show disabled Copy Session Guid");
-		pendingCopy.onSelect();
+		if (pendingCopy != null && pendingCopy.onSelect != null) pendingCopy.onSelect.call();
 		require(calls.length == 0, "Disabled Copy Session Guid must not fire action");
 
 		// 4. End-to-end ExosuitApp menu wiring + clipboard copy for Agent Chat tabs and catalog Terminals.
@@ -192,7 +192,7 @@ class CopySessionGuidTests {
 			var readyCopy = findMenuItem(readyEntries, "agent-copy-guid");
 			require(readyCopy != null && readyCopy.label == "Copy Session Guid" && readyCopy.enabled,
 				"Ready agent tab lacked enabled Copy Session Guid");
-			readyCopy.onSelect();
+			if (readyCopy != null && readyCopy.onSelect != null) readyCopy.onSelect.call();
 			require(copiedTexts.join(",") == "6995022c-b63e-4973-b66b-8fc23d073e7e",
 				"Agent tab Copy Session Guid wrote wrong clipboard value: " + copiedTexts.join(","));
 			require(app.statusMessage == "Copied session GUID: 6995022c-b63e-4973-b66b-8fc23d073e7e",
@@ -220,7 +220,7 @@ class CopySessionGuidTests {
 			var catCopy = findMenuItem(catItems, "terminal-copy-guid");
 			require(catCopy != null && catCopy.label == "Copy Session Guid" && catCopy.enabled,
 				"Catalog agent terminal lacked enabled Copy Session Guid");
-			catCopy.onSelect();
+			if (catCopy != null && catCopy.onSelect != null) catCopy.onSelect.call();
 			require(copiedTexts.join(",") == "6995022c-b63e-4973-b66b-8fc23d073e7e,11111111-2222-3333-4444-555555555555",
 				"Catalog terminal Copy Session Guid wrote wrong clipboard value: " + copiedTexts.join(","));
 			require(app.statusMessage == "Copied session GUID: 11111111-2222-3333-4444-555555555555",

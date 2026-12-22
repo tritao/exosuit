@@ -1,6 +1,6 @@
 package workspace.service;
 
-import haxeon.rpc.RpcConnection;
+import std.rpc.RpcConnection;
 
 /** Native runtime ownership stays behind this transport-independent service boundary. */
 interface WorkspaceTerminals {

@@ -2,10 +2,10 @@ package workspace.transport;
 
 import haxe.io.Bytes;
 import haxeon.platform.event.EventPump;
-import haxeon.rpc.MessageTransport;
-import haxeon.rpc.RpcConnectAttempt;
-import haxeon.rpc.RpcConnector;
-import haxeon.rpc.RpcError;
+import std.rpc.MessageTransport;
+import std.rpc.RpcConnectAttempt;
+import std.rpc.RpcConnector;
+import std.rpc.RpcError;
 
 private class CompletedDeviceAttempt implements RpcConnectAttempt {
 	public function new() {}

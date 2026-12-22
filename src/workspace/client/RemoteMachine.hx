@@ -4,7 +4,7 @@ import haxeon.platform.event.EventPump;
 import workspace.service.MachineDirectoryProtocol;
 import workspace.service.WorkspaceCatalogProtocol;
 import workspace.transport.DeviceRpcConnector;
-import haxeon.rpc.MessageTransport;
+import std.rpc.MessageTransport;
 import workspace.transport.NativeRpcHub;
 import workspace.transport.RelayMachineEndpoint;
 import workspace.transport.StreamMultiplexer;

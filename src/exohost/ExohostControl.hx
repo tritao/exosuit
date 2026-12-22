@@ -2,7 +2,7 @@ package exohost;
 
 import haxe.Json;
 import haxe.io.Bytes;
-import haxeon.platform.Runtime;
+import haxeon.platform.app.Runtime;
 import workspace.transport.NativeRpcHub;
 import workspace.transport.NativeRpcTransport;
 

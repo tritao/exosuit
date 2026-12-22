@@ -2,12 +2,12 @@ package app;
 
 import haxe.Json;
 import haxe.io.Bytes;
-import haxeon.platform.Runtime;
-import haxeon.rpc.MessageTransport;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcHandshake;
-import haxeon.rpc.RpcMethod;
-import haxeon.rpc.RpcPeerOptions;
+import haxeon.platform.app.Runtime;
+import std.rpc.MessageTransport;
+import std.rpc.RpcConnection;
+import std.rpc.RpcHandshake;
+import std.rpc.RpcMethod;
+import std.rpc.RpcPeerOptions;
 import nativekit.ffi.NativeKit;
 import noisekit.NoiseSession;
 import workspace.client.MachineClient;

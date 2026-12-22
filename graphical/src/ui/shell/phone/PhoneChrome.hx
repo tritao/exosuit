@@ -5,7 +5,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.scroll.ScrollView.ScrollAxis;
 import ui.shell.phone.PhoneSheet.PhoneChip;
@@ -15,7 +15,7 @@ import workspace.sessions.SessionIndex.SessionSectioning;
 /** The header, filter chips and screen frame the list screens share. */
 class PhoneChrome extends PhoneUi {
 	/** A screen: the children stacked, filling the stack's page on the ground colour. */
-	public static function screen(key:String, children:Array<KeyedView>, background = true):View
+	public static function screen(key:String, children:Array<Keyed>, background = true):View
 		return PhoneUi.column(key, children, function(s) {
 			s.width = LayoutAxis.stretch();
 			s.height = LayoutAxis.stretch();
@@ -42,7 +42,7 @@ class PhoneChrome extends PhoneUi {
 			inlineSubtitle:Bool = false):View {
 		var block:View;
 		if (inlineSubtitle) {
-			var lineParts:Array<KeyedView> = [
+			var lineParts:Array<Keyed> = [
 				PhoneUi.kv("t", PhoneUi.text(PhoneUi.clip(title, 18), 19, PhoneUi.TEXT)),
 				PhoneUi.kv("c", PhoneUi.icon("c", IconName.ChevronDown, 16, PhoneUi.SECONDARY))
 			];
@@ -71,7 +71,7 @@ class PhoneChrome extends PhoneUi {
 				s.childGap = 5;
 				return s;
 			});
-			var innerLines:Array<KeyedView> = [PhoneUi.kv("lbl", label)];
+			var innerLines:Array<Keyed> = [PhoneUi.kv("lbl", label)];
 			if (subtitle != null && subtitle.length > 0)
 				innerLines.push(PhoneUi.kv("sub", PhoneUi.text(PhoneUi.clip(subtitle, 52), 13, PhoneUi.SECONDARY, true)));
 			var innerBlock = PhoneUi.column("switch-inner", innerLines, function(s) {
@@ -178,7 +178,7 @@ class PhoneChrome extends PhoneUi {
 	}
 
 	/** Horizontally scrollable compact filter bar (48dp tall). */
-	public static function chipRow(key:String, chips:Array<KeyedView>):View {
+	public static function chipRow(key:String, chips:Array<Keyed>):View {
 		var inner = PhoneUi.row(key + "-inner", chips, function(s) {
 			s.width = LayoutAxis.fit();
 			s.padding = new Insets(16, 2, 16, 2);
@@ -189,6 +189,6 @@ class PhoneChrome extends PhoneUi {
 		scrollStyle.width = LayoutAxis.stretch();
 		scrollStyle.height = LayoutAxis.fixed(48.0);
 		scrollStyle.background = PhoneUi.SURFACE;
-		return new ScrollView(key + "-scroll", inner, scrollStyle, ScrollAxis.Horizontal, null, null, false);
+		return new ScrollView(inner, scrollStyle, ScrollAxis.Horizontal, null, null, false);
 	}
 }

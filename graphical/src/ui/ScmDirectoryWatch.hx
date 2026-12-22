@@ -1,8 +1,8 @@
 package ui;
 
 import haxeon.platform.event.EventPump;
-import haxeon.platform.FileWatch;
-import haxeon.platform.FileWatchEvent;
+import haxeon.platform.system.FileWatch;
+import haxeon.platform.system.FileWatchEvent;
 import std.fs.FileError;
 import scm.ScmService;
 

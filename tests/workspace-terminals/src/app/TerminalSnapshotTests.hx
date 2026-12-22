@@ -1,8 +1,8 @@
 package app;
 
 import haxe.io.Bytes;
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
 import terminalkit.Emulator;
 import workspace.service.TerminalSnapshotPages;
 import workspace.service.WorkspaceTerminalProtocol;

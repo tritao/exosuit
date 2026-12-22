@@ -1,6 +1,6 @@
 package app;
 
-import haxeon.rpc.*;
+import std.rpc.*;
 import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceService;
 import workspace.transport.RpcCalls;

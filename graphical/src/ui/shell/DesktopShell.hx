@@ -1,7 +1,7 @@
 package ui.shell;
 
 import haxeon.ui.core.View;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.docking.DockWorkspace.DockPanelContent;
 import haxeon.ui.docking.DockWorkspace;
 import haxeon.ui.widgets.layout.AppShell;
@@ -168,7 +168,7 @@ class DesktopShell implements Shell {
 		}
 		var surfaceInset = app.phoneLayoutActive ? 0.0 : WorkbenchSurface.INSET * 2;
 		// DockWorkspace's settings are final: given to its constructor by name.
-		var workspaceView:View = new DockWorkspace("exosuit-workspace", app.dock, app.dockPanelContents,
+		var workspaceView:View = new DockWorkspace(app.dock, app.dockPanelContents,
 			availableHeight: Math.max(0.0, app.viewportHeight - ExosuitApp.TOOLBAR_HEIGHT - ExosuitApp.STATUS_HEIGHT - surfaceInset),
 			availableWidth: app.workbenchAvailableWidth(),
 			headerActions: function(ids, _) {
@@ -187,21 +187,21 @@ class DesktopShell implements Shell {
 		activityBar.onContextMenu = app.showActivityBarMenu;
 		activityBar.onMove = app.activityMenu.move;
 		activityBar.hiddenIds = app.layoutModes.hiddenOnRail();
-		var workspaceItems:Array<KeyedView> = [
-			new KeyedView("activity-bar", activityBar),
-			new KeyedView("workspace:" + app.host.layoutContextKey,
+		var workspaceItems:Array<Keyed> = [
+			new Keyed("activity-bar", activityBar),
+			new Keyed("workspace:" + app.host.layoutContextKey,
 				app.phoneLayoutActive ? workspaceView : new WorkbenchSurface(workspaceView))
 		];
 		if (app.rightPanelMinimizedVisible())
-			workspaceItems.push(new KeyedView("right-panel-rail", app.rightPanelRail()));
-		var workspace:View = new Row("workspace-with-activity-bar", workspaceItems, ExosuitApp.fillStyle());
-		var body = new Column("exosuit-body", [
-			new KeyedView("workspace", workspace),
-			new KeyedView("status", app.statusBar())
+			workspaceItems.push(new Keyed("right-panel-rail", app.rightPanelRail()));
+		var workspace:View = new Row(workspaceItems, ExosuitApp.fillStyle());
+		var body = new Column([
+			new Keyed("workspace", workspace),
+			new Keyed("status", app.statusBar())
 		], ExosuitApp.fillStyle());
 		var shellStyle = ExosuitApp.fillStyle();
 		shellStyle.background = app.theme.tokens.surface;
-		return new AppShell("exosuit-shell", body, app.topBar(), null, null, shellStyle);
+		return new AppShell(body, app.topBar(), null, null, shellStyle);
 	}
 
 	public function dispose():Void {}

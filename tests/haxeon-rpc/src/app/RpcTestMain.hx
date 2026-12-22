@@ -1,7 +1,7 @@
 package app;
 
 import haxe.io.Bytes;
-import haxeon.rpc.MemoryTransport;
+import std.rpc.MemoryTransport;
 import std.wire.MessagePackFrame;
 import std.wire.MessagePackFrameReader;
 

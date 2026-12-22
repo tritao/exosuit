@@ -1,7 +1,7 @@
 package workspace.transport;
 
 import haxe.io.Bytes;
-import haxeon.rpc.MessageTransport;
+import std.rpc.MessageTransport;
 import workspace.service.MachineDirectoryProtocol.MachineStreamFrame;
 
 /** One stream of a `StreamMultiplexer`: an ordinary message transport for one RPC connection. */

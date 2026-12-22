@@ -4,13 +4,14 @@ import haxeon.ui.Color;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Length;
 import build.BuildLogLine;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.layout.Column;
@@ -47,16 +48,16 @@ class BuildOutputPanel implements View {
 		if (output == null || output.lines.length == 0) {
 			style.padding = new Insets(16.0, 16.0, 16.0, 16.0);
 			return new Text("No build has run. Use \"Run Task\" from the command palette.", style,
-				context.theme.tokens.textSecondary, TextStyleOverride.text(13.0)).build(context);
+				context.theme.tokens.textSecondary, TextStyleOverride.text(Length.px(13.0))).build(context);
 		}
-		var rows:Array<KeyedView> = [];
+		var rows:Array<Keyed> = [];
 		for (index in 0...output.lines.length)
-			rows.push(new KeyedView("line" + index,
+			rows.push(new Keyed("line" + index,
 				buildRow(output.lines[index], index, context.theme.tokens.textPrimary)));
 		var listStyle = new LayoutStyle();
 		listStyle.width = LayoutAxis.grow();
-		var list = new Column("build-output-list", rows, listStyle);
-		return new ScrollView("build-output-scroll", list, style).build(context);
+		var list = new Column(rows, listStyle, styleId: "build-output-list");
+		return new ScrollView(list, style, styleId: "build-output-scroll").build(context);
 	}
 
 	function buildRow(line:BuildLogLine, index:Int, foreground:Color):View {
@@ -64,9 +65,9 @@ class BuildOutputPanel implements View {
 		if (diagnostic == null) {
 			var style = new LayoutStyle();
 			style.width = LayoutAxis.grow();
-			return new Text(line.text, style, foreground, TextStyleOverride.text(12.0));
+			return new Text(line.text, style, foreground, TextStyleOverride.text(Length.px(12.0)));
 		}
-		return new Button(line.text, null, function() host.activateBuildDiagnostic(diagnostic), "build-line" + index, null,
-			ButtonVariant.Secondary);
+		return new Button(line.text, null, function() host.activateBuildDiagnostic(diagnostic),
+			variant: ButtonVariant.Secondary, styleId: "build-line" + index);
 	}
 }

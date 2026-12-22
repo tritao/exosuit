@@ -1,9 +1,11 @@
 package ui;
 
+import haxeon.ui.CornerRadii;
 import haxeon.ui.FontCollection.FontFamily;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.LayoutStyle.LayoutAlignmentY;
+import haxeon.ui.Length;
 import haxeon.ui.Insets;
 import haxeon.ui.TextStyle.TextWrap;
 import core.Application;
@@ -17,7 +19,7 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.style.StyleEnvironment.EnvironmentPointer;
 import haxeon.ui.theme.ThemeTokens;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.controls.SearchField;
@@ -97,9 +99,9 @@ class WorkspaceSearchPanel implements View {
 		style.width = LayoutAxis.fit(TOUCH_CHIP_HEIGHT);
 		style.height = LayoutAxis.fixed(TOUCH_CHIP_HEIGHT);
 		style.padding = new Insets(12.0, 0.0, 12.0, 0.0);
-		style.radiusTopLeft = style.radiusTopRight = style.radiusBottomLeft = style.radiusBottomRight = 8.0;
-		return new Button(label, style, onClick, key, true, selected ? ButtonVariant.Primary : ButtonVariant.Secondary,
-			selected, null, null, null, null, null, null, null, null, accessibilityLabel);
+		style.radius = CornerRadii.all(8.0);
+		return new Button(label, style, onClick, enabled: true, variant: selected ? ButtonVariant.Primary : ButtonVariant.Secondary,
+			selected: selected, accessibilityLabel: accessibilityLabel, styleId: key);
 	}
 
 	static function splitFileAndDir(path:String):{name:String, dir:String} {
@@ -112,13 +114,13 @@ class WorkspaceSearchPanel implements View {
 
 	static function mobileResultCard(key:String, primaryTitle:String, parentDir:String, snippetText:String,
 			tokens:ThemeTokens, onClick:Void->Void, accessibilityLabel:String):Button {
-		var line1Children:Array<KeyedView> = [
-			new KeyedView("file", new MiddleEllipsisText(key + "-file", primaryTitle, false,
-				new TextStyleOverride(null, 14.0, null, TextWrap.None, null, null, null, tokens.textPrimary)))
+		var line1Children:Array<Keyed> = [
+			new Keyed("file", new MiddleEllipsisText(primaryTitle, false,
+				new TextStyleOverride(fontSize: Length.px(14.0), wrap: TextWrap.None, color: tokens.textPrimary)))
 		];
 		if (parentDir.length > 0) {
-			line1Children.push(new KeyedView("dir", new MiddleEllipsisText(key + "-dir", parentDir, true,
-				new TextStyleOverride(null, 12.0, null, TextWrap.None, null, null, null, tokens.textSecondary))));
+			line1Children.push(new Keyed("dir", new MiddleEllipsisText(parentDir, true,
+				new TextStyleOverride(fontSize: Length.px(12.0), wrap: TextWrap.None, color: tokens.textSecondary))));
 		}
 		var line1Style = new LayoutStyle();
 		line1Style.width = LayoutAxis.grow();
@@ -127,8 +129,8 @@ class WorkspaceSearchPanel implements View {
 		line1Style.clipHorizontal = true;
 
 		var trimmedSnippet = StringTools.trim(snippetText);
-		var line2 = new MiddleEllipsisText(key + "-snippet", trimmedSnippet.length > 0 ? trimmedSnippet : parentDir, false,
-			new TextStyleOverride(FontFamily.Monospace, 12.0, null, TextWrap.None, null, null, null, tokens.textSecondary));
+		var line2 = new MiddleEllipsisText(trimmedSnippet.length > 0 ? trimmedSnippet : parentDir, false,
+			new TextStyleOverride(font: FontFamily.Monospace, fontSize: Length.px(12.0), wrap: TextWrap.None, color: tokens.textSecondary));
 
 		var cardStyle = new LayoutStyle();
 		cardStyle.width = LayoutAxis.grow();
@@ -136,17 +138,17 @@ class WorkspaceSearchPanel implements View {
 		cardStyle.padding = new Insets(10.0, 8.0, 10.0, 8.0);
 		cardStyle.childGap = 4.0;
 
-		var cardView = new Column(key + "-card", [
-			new KeyedView("line1", new Row(key + "-line1", line1Children, line1Style)),
-			new KeyedView("line2", line2)
-		], cardStyle);
+		var cardView = new Column([
+			new Keyed("line1", new Row(line1Children, line1Style, styleId: key + "-line1")),
+			new Keyed("line2", line2)
+		], cardStyle, styleId: key + "-card");
 
 		var buttonStyle = new LayoutStyle();
 		buttonStyle.width = LayoutAxis.grow();
 		buttonStyle.height = LayoutAxis.fixed(MOBILE_CARD_HEIGHT);
 		buttonStyle.padding = new Insets(0.0, 0.0, 0.0, 0.0);
-		return new Button("", buttonStyle, onClick, key, true, ButtonVariant.Navigation, false, null, null, null, null,
-			null, cardView, false, null, accessibilityLabel);
+		return new Button("", buttonStyle, onClick, enabled: true, variant: ButtonVariant.Navigation, selected: false,
+			labelView: cardView, ellipsizeLabel: false, accessibilityLabel: accessibilityLabel, styleId: key);
 	}
 
 	function withScrollKeyboardDismiss(context:BuildContext, list:View, touch:Bool):View {
@@ -196,12 +198,12 @@ class WorkspaceSearchPanel implements View {
 			sf.height = LayoutAxis.fixed(TOUCH_CHIP_HEIGHT);
 			searchFieldStyle = sf;
 		}
-		var input = new SearchField("workspace-search-query", queryValue, this.search, searchFieldStyle, "Search in projects");
+		var input = new SearchField(queryValue, this.search, searchFieldStyle, "Search in projects");
 		// The query's text field, found in its own root as the "Search in projects" field.
 		var queryRoot:Null<ViewRoot> = null;
 		var query = new RootModifier();
 		query.onRoot(function(root) queryRoot = root);
-		var rows:Array<KeyedView> = [new KeyedView("query", query.modify(input))];
+		var rows:Array<Keyed> = [new Keyed("query", query.modify(input))];
 		if (remoteActive) {
 			if (touch) {
 				var modeChip = touchChip(remoteSearch.mode == "content" ? "Contents" : "File names",
@@ -223,24 +225,24 @@ class WorkspaceSearchPanel implements View {
 				chipRowStyle.height = LayoutAxis.fixed(TOUCH_CHIP_HEIGHT);
 				chipRowStyle.childGap = 8.0;
 				chipRowStyle.childAlignY = LayoutAlignmentY.Center;
-				rows.push(new KeyedView("chips", new Row("workspace-search-chips", [
-					new KeyedView("mode", modeChip),
-					new KeyedView("case", caseChip)
-				], chipRowStyle)));
+				rows.push(new Keyed("chips", new Row([
+					new Keyed("mode", modeChip),
+					new Keyed("case", caseChip)
+				], chipRowStyle, styleId: "workspace-search-chips")));
 			} else {
 				var modeButton = new Button(remoteSearch.mode == "content" ? "Contents" : "File names", null, function() {
 					remoteSearch.toggleMode();
 					this.search(queryValue);
-				}, "workspace-search-remote-mode", null, null, null, null, null, null, null, null, null, null, null,
-					remoteSearch.mode == "content"
+				}, accessibilityLabel: remoteSearch.mode == "content"
 					? "Search file contents; activate to search file names"
-					: "Search file names; activate to search file contents");
-				rows.push(new KeyedView("remote-mode", modeButton));
+					: "Search file names; activate to search file contents",
+					styleId: "workspace-search-remote-mode");
+				rows.push(new Keyed("remote-mode", modeButton));
 			}
-			rows.push(new KeyedView("status", new Text(remoteStatus(), null, tokens.textSecondary,
-				touch ? TextStyleOverride.text(12.0) : null)));
-			if (remoteSearch.error != null) rows.push(new KeyedView("error", new Text(remoteSearch.error, null, tokens.danger)));
-			var list = new VirtualList("workspace-remote-search-results", remoteSearch.results.length, touch ? MOBILE_CARD_HEIGHT : 48,
+			rows.push(new Keyed("status", new Text(remoteStatus(), null, tokens.textSecondary,
+				touch ? TextStyleOverride.text(Length.px(12.0)) : null)));
+			if (remoteSearch.error != null) rows.push(new Keyed("error", new Text(remoteSearch.error, null, tokens.danger)));
+			var list = new VirtualList(remoteSearch.results.length, touch ? MOBILE_CARD_HEIGHT : 48,
 				function(index) {
 					var match = remoteSearch.results[index];
 					var location = match.line < 0 ? "" : ":" + (match.line + 1);
@@ -260,10 +262,9 @@ class WorkspaceSearchPanel implements View {
 						var snip = match.line < 0 ? (match.kind == "directory" ? "Folder" : path) : match.preview;
 						return mobileResultCard("workspace-remote-search-result-" + index, title, parentDir, snip, tokens, onOpen, label);
 					}
-					return new Button(label, rowStyle(48), onOpen, "workspace-remote-search-result-" + index, null, null, null, null, null, null, null, null, null, null, null,
-						label);
+					return new Button(label, rowStyle(48), onOpen, accessibilityLabel: label, styleId: "workspace-remote-search-result-" + index);
 				}, fill(), null, scroll);
-			rows.push(new KeyedView("results", withScrollKeyboardDismiss(context, list, touch)));
+			rows.push(new Keyed("results", withScrollKeyboardDismiss(context, list, touch)));
 		} else {
 			if (touch) {
 				var caseChip = touchChip("Aa", "workspace-search-case", application.search.options.caseSensitive,
@@ -281,18 +282,18 @@ class WorkspaceSearchPanel implements View {
 				chipRowStyle.height = LayoutAxis.fixed(TOUCH_CHIP_HEIGHT);
 				chipRowStyle.childGap = 8.0;
 				chipRowStyle.childAlignY = LayoutAlignmentY.Center;
-				rows.push(new KeyedView("chips", new Row("workspace-search-chips", [
-					new KeyedView("case", caseChip),
-					new KeyedView("replace", replaceChip)
-				], chipRowStyle)));
+				rows.push(new Keyed("chips", new Row([
+					new Keyed("case", caseChip),
+					new Keyed("replace", replaceChip)
+				], chipRowStyle, styleId: "workspace-search-chips")));
 			}
 			if (!touch || replaceExpanded) {
 				var replaceStyle = new LayoutStyle();
 				replaceStyle.width = LayoutAxis.grow();
 				if (touch) replaceStyle.height = LayoutAxis.fixed(TOUCH_CHIP_HEIGHT);
-				var replace = new TextField("workspace-search-replacement", replacement, function(value) {
+				var replace = new TextField(replacement, function(value) {
 					replacement = value; previewVisible = false; application.search.clearReplacementPreview(); requestFrame();
-				}, replaceStyle, placeholder:"Replace with…");
+				}, replaceStyle, placeholder:"Replace with…", styleId:"workspace-search-replacement");
 				var previewBtnStyle:Null<LayoutStyle> = null;
 				if (touch) {
 					var ps = new LayoutStyle();
@@ -300,23 +301,24 @@ class WorkspaceSearchPanel implements View {
 					ps.height = LayoutAxis.fixed(TOUCH_CHIP_HEIGHT);
 					previewBtnStyle = ps;
 				}
-				var previewButton = new Button("Preview replacement", previewBtnStyle, function() preview(replacement), "workspace-search-preview",
-					search.complete && !search.capped && search.errors.length == 0 && search.results.length > 0);
-				rows.push(new KeyedView("replacement", replace));
-				rows.push(new KeyedView("preview", previewButton));
+				var previewButton = new Button("Preview replacement", previewBtnStyle, function() preview(replacement),
+					enabled: search.complete && !search.capped && search.errors.length == 0 && search.results.length > 0,
+					styleId: "workspace-search-preview");
+				rows.push(new Keyed("replacement", replace));
+				rows.push(new Keyed("preview", previewButton));
 			}
 			var status = queryValue.length == 0 ? "Search the open projects" : search.complete
 				? search.results.length + " results" : "Searching… " + search.results.length + " results";
 			if (search.capped) status += " (limit reached)";
 			if (search.errors.length > 0) status += " — " + search.errors.length + " errors";
-			rows.push(new KeyedView("status", new Text(status, null, tokens.textSecondary,
-				touch ? TextStyleOverride.text(12.0) : null)));
-			if (search.errors.length > 0) rows.push(new KeyedView("error", new Text(search.errors[0], null, tokens.danger)));
+			rows.push(new Keyed("status", new Text(status, null, tokens.textSecondary,
+				touch ? TextStyleOverride.text(Length.px(12.0)) : null)));
+			if (search.errors.length > 0) rows.push(new Keyed("error", new Text(search.errors[0], null, tokens.danger)));
 		}
 		var snapshot = remoteActive ? null : application.search.replacementPreview;
 		if (!remoteActive && previewVisible && snapshot != null) {
 			if (observedPreview != snapshot) { observedPreview = snapshot; previewOffsets.clear(); }
-			rows.push(new KeyedView("summary", new Text(snapshot.matchCount + " replacements in " + snapshot.files.length + " files")));
+			rows.push(new Keyed("summary", new Text(snapshot.matchCount + " replacements in " + snapshot.files.length + " files")));
 			var applyBtnStyle:Null<LayoutStyle> = null;
 			if (touch) {
 				var as = new LayoutStyle();
@@ -324,23 +326,23 @@ class WorkspaceSearchPanel implements View {
 				as.height = LayoutAxis.fixed(TOUCH_CHIP_HEIGHT);
 				applyBtnStyle = as;
 			}
-			rows.push(new KeyedView("apply", new Button("Apply preview", applyBtnStyle, function() {
+			rows.push(new Keyed("apply", new Button("Apply preview", applyBtnStyle, function() {
 				if (application.search.replacementPreview != snapshot || search.generation != snapshot.searchGeneration) return;
 				application.search.applyWorkspaceReplacement(); previewVisible = false; this.search(queryValue);
-			}, "workspace-search-apply")));
-			var previewList = new VirtualList("workspace-replacement-files", snapshot.files.length, 96,
+			}, styleId: "workspace-search-apply")));
+			var previewList = new VirtualList(snapshot.files.length, 96,
 				function(index) {
 					var file = snapshot.files[index];
 					var known = previewOffsets.get(file.path);
 					var changed = known ?? firstDifference(file.originalText, file.proposedText);
 					if (known == null) previewOffsets.set(file.path, changed);
-					return new Column("preview-file-" + index, [new KeyedView("path", new Text(displayPath(file.path) + " (" + file.matchCount + ")")),
-						new KeyedView("before", new Text("- " + snippet(file.originalText, changed))),
-						new KeyedView("after", new Text("+ " + snippet(file.proposedText, changed)))], rowStyle(96));
+					return new Column([new Keyed("path", new Text(displayPath(file.path) + " (" + file.matchCount + ")")),
+						new Keyed("before", new Text("- " + snippet(file.originalText, changed))),
+						new Keyed("after", new Text("+ " + snippet(file.proposedText, changed)))], rowStyle(96), styleId: "preview-file-" + index);
 				}, fill(), null, scroll);
-			rows.push(new KeyedView("results", withScrollKeyboardDismiss(context, previewList, touch)));
+			rows.push(new Keyed("results", withScrollKeyboardDismiss(context, previewList, touch)));
 		} else if (!remoteActive) {
-			var localList = new VirtualList("workspace-search-results", host.workspaceSearchResults.length, touch ? MOBILE_CARD_HEIGHT : 48,
+			var localList = new VirtualList(host.workspaceSearchResults.length, touch ? MOBILE_CARD_HEIGHT : 48,
 				function(index) {
 					var match = host.workspaceSearchResults[index];
 					var path = displayPath(match.path);
@@ -358,12 +360,11 @@ class WorkspaceSearchPanel implements View {
 							split.name + ":" + (match.line + 1), split.dir, match.preview, tokens, onOpen, accLabel);
 					}
 					return new Button(path + ":" + (match.line + 1) + ":" + (match.column + 1) + "  " + match.preview,
-						rowStyle(48), onOpen, "workspace-search-result-" + index, null, null, null, null, null, null, null, null, null, null, null,
-						accLabel);
+						rowStyle(48), onOpen, accessibilityLabel: accLabel, styleId: "workspace-search-result-" + index);
 				}, fill(), null, scroll);
-			rows.push(new KeyedView("results", withScrollKeyboardDismiss(context, localList, touch)));
+			rows.push(new Keyed("results", withScrollKeyboardDismiss(context, localList, touch)));
 		}
-		var node = new Column("workspace-search-panel", rows, style).build(context);
+		var node = new Column(rows, style, styleId: "workspace-search-panel").build(context);
 		var built = queryRoot;
 		if (focusQuery && built != null) {
 			var inputNode = ViewRoots.firstWithRole(built, haxeon.ui.semantics.Semantics.AccessibilityRole.TextField);

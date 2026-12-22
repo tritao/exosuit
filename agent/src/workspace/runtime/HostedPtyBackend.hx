@@ -2,8 +2,8 @@ package workspace.runtime;
 
 import haxe.io.Bytes;
 import haxe.io.BytesOutput;
-import haxeon.rpc.MessageTransport;
-import haxeon.rpc.RpcConnectAttempt;
+import std.rpc.MessageTransport;
+import std.rpc.RpcConnectAttempt;
 import process.ChildProcesses;
 import std.process.Child;
 import terminalsession.TerminalEvent;

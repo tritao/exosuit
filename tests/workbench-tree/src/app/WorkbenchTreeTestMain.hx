@@ -407,7 +407,7 @@ class WorkbenchTreeTestMain {
 		var context = new UiContext(null, fonts);
 		var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.grow();
 		var controller = new haxeon.ui.widgets.collections.TreeView.TreeController();
-		var tree = new TreeView("workbench-tree", model, style, treeController: controller);
+		var tree = new TreeView(model, style, treeController: controller);
 		context.submit(tree, new haxeon.ui.LayoutFrame(320, 400));
 		controller.select("w:resume", false);
 		// The exo workspace is collapsed: its (would-be) rows are not in the tree.
@@ -448,7 +448,7 @@ class WorkbenchTreeTestMain {
 		fonts.add(testing.TestFonts.sans());
 		var context = new UiContext(null, fonts);
 		var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.grow();
-		var tree = new TreeView("workbench-tree", model, style);
+		var tree = new TreeView(model, style);
 		context.verifyRetentionEvery = 0;
 		var root:RenderNode = null;
 		for (_ in 0...3) root = context.submit(tree, new haxeon.ui.LayoutFrame(520, 300));
@@ -545,7 +545,7 @@ class WorkbenchTreeTestMain {
 		var frame = new haxeon.ui.LayoutFrame(320, 400);
 		var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.grow();
 		var controller = new haxeon.ui.widgets.collections.TreeView.TreeController();
-		var tree = new TreeView("nested-tree", model, style, treeController: controller);
+		var tree = new TreeView(model, style, treeController: controller);
 		context.submit(tree, frame);
 		controller.setExpanded("a:d|p1", true);
 		var treeRoot = context.submit(tree, frame);
@@ -622,7 +622,7 @@ class WorkbenchTreeTestMain {
 		fonts.add(testing.TestFonts.sans());
 		var ctx = new UiContext(null, fonts);
 		var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.height = LayoutAxis.grow();
-		var tree = new TreeView("arch-tree", model, style, hasChildrenHint: model.expandable);
+		var tree = new TreeView(model, style, hasChildrenHint: model.expandable);
 		var r:RenderNode = null;
 		for (_ in 0...2) r = ctx.submit(tree, new haxeon.ui.LayoutFrame(320, 400));
 		var foundNote = false;
@@ -644,7 +644,7 @@ class WorkbenchTreeTestMain {
 		// The tree takes its callbacks at construction (haxeon cfb2b3eec); onActivate records the keyboard check below.
 		var activated:Array<String> = [];
 		var controller = new haxeon.ui.widgets.collections.TreeView.TreeController();
-		var tree = new TreeView("workbench-tree", model, style,
+		var tree = new TreeView(model, style,
 			onActivate: function(key, _) { activated.push(key); return true; }, hasChildrenHint: model.expandable,
 			treeController: controller);
 		var root:RenderNode = null;
@@ -799,9 +799,9 @@ class WorkbenchTreeTestMain {
 		context.buildContext.environment.reducedMotion = false;
 		context.submit(new ActivityIndicator("ind-1", ActivityKind.Active, 14.0, "Agent"), frame);
 		require(context.buildContext.animations.activeCount == 1 && context.animationWaitSeconds() > 0.0, "re-enabled active indicator did not resume");
-		context.submit(new haxeon.ui.widgets.layout.Row("ind-row", [
-			new haxeon.ui.widgets.KeyedView("ind-1", new ActivityIndicator("ind-1", ActivityKind.Active, 14.0, "Agent 1")),
-			new haxeon.ui.widgets.KeyedView("ind-2", new ActivityIndicator("ind-2", ActivityKind.Active, 14.0, "Agent 2"))
+		context.submit(new haxeon.ui.widgets.layout.Row([
+			new haxeon.ui.widgets.Keyed("ind-1", new ActivityIndicator("ind-1", ActivityKind.Active, 14.0, "Agent 1")),
+			new haxeon.ui.widgets.Keyed("ind-2", new ActivityIndicator("ind-2", ActivityKind.Active, 14.0, "Agent 2"))
 		]), frame);
 		require(context.buildContext.animations.activeCount == 1, "multiple active indicators should share one 30 Hz clock, got " + context.buildContext.animations.activeCount);
 		context.submit(new ActivityIndicator("ind-1", ActivityKind.Active, 14.0, "Agent 1"), frame);
@@ -838,7 +838,7 @@ class WorkbenchTreeTestMain {
 		model.update(view([workspaceEntry("act", "act", [rootPath])], "act"), ["act" => lists(termCat, agentCat)]);
 		var treeStyle = new LayoutStyle(); treeStyle.width = LayoutAxis.grow(); treeStyle.height = LayoutAxis.grow();
 		var activityController = new haxeon.ui.widgets.collections.TreeView.TreeController();
-		var tree = new TreeView("activity-tree", model, treeStyle, hasChildrenHint: model.expandable, treeController: activityController);
+		var tree = new TreeView(model, treeStyle, hasChildrenHint: model.expandable, treeController: activityController);
 		var renderedRoot:RenderNode = null;
 		for (_ in 0...2) renderedRoot = context.submit(tree, new haxeon.ui.LayoutFrame(320, 400));
 		var texts:Array<String> = [];
@@ -925,7 +925,7 @@ class WorkbenchTreeTestMain {
 		model.update(view([workspaceEntry("ws", "ws", [rootPath])], "ws"), ["ws" => lists(termCat, agentCat)], null, null, true);
 		var treeStyle = new LayoutStyle(); treeStyle.width = LayoutAxis.grow(); treeStyle.height = LayoutAxis.grow();
 		var archController = new haxeon.ui.widgets.collections.TreeView.TreeController();
-		var tree = new TreeView("arch-lineage-tree", model, treeStyle, hasChildrenHint: model.expandable, treeController: archController);
+		var tree = new TreeView(model, treeStyle, hasChildrenHint: model.expandable, treeController: archController);
 		context.submit(tree, new haxeon.ui.LayoutFrame(320, 400));
 		archController.setExpanded("g:ws|work", true);
 		archController.setExpanded("a:ws|p1", true);

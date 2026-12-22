@@ -169,8 +169,59 @@ class TerminalKeyTests {
 		fixture.key(UiKey.Escape, UiModifier.NumLock);
 		require(backend.replies == "\x1b[27;1;27;1;0;1_\x1b[27;1;27;0;0;1_",
 			"Escape with Num Lock on in win32-input-mode reached the PTY as " + show(backend.replies));
+		// Under Kitty keyboard enhancement (agy / opencode push CSI > 5 u), modified Backspace sends CSI u
+		// even under DECSET 9001 because ConPTY flattens Win32 Ctrl+Backspace to plain BS (0x08) in VT input mode.
+		emulator.feedString("\x1b[>5u");
+		require(emulator.keyboardFlags() == 5, "Expected keyboardFlags == 5 after CSI > 5 u, got " + emulator.keyboardFlags());
+		backend.replies = "";
+		fixture.key(UiKey.Backspace, control);
+		require(backend.replies == "\x1b[127;5u",
+			"Ctrl+Backspace in win32+kitty(5) reached the PTY as " + show(backend.replies));
+		backend.replies = "";
+		fixture.key(UiKey.Backspace, alt);
+		require(backend.replies == "\x1b[127;3u",
+			"Alt+Backspace in win32+kitty(5) reached the PTY as " + show(backend.replies));
+		backend.replies = "";
+		fixture.key(UiKey.Backspace, shift);
+		require(backend.replies == "\x1b[127;2u",
+			"Shift+Backspace in win32+kitty(5) reached the PTY as " + show(backend.replies));
+		backend.replies = "";
+		fixture.key(UiKey.Backspace, control | shift);
+		require(backend.replies == "\x1b[127;6u",
+			"Ctrl+Shift+Backspace in win32+kitty(5) reached the PTY as " + show(backend.replies));
+		backend.replies = "";
+		fixture.key(UiKey.Backspace, control | alt);
+		require(backend.replies == "\x1b[127;7u",
+			"Ctrl+Alt+Backspace in win32+kitty(5) reached the PTY as " + show(backend.replies));
+		backend.replies = "";
+		fixture.key(UiKey.Backspace, UiModifier.empty());
+		require(backend.replies == "\x7f",
+			"Plain Backspace in win32+kitty(5) reached the PTY as " + show(backend.replies));
+		// With event types enabled (CSI > 7 u), modified Backspace includes :1 press event type.
+		emulator.feedString("\x1b[>7u");
+		backend.replies = "";
+		fixture.key(UiKey.Backspace, control);
+		require(backend.replies == "\x1b[127;5:1u",
+			"Ctrl+Backspace in win32+kitty(7) reached the PTY as " + show(backend.replies));
 		emulator.feedString("\x1b[<u");
+		// Screen snapshots preserve both win32InputMode and keyboardFlags across reattach.
+		var snapCopy = terminalkit.Emulator.open(80, 24, 8, "xterm-256color", false);
+		snapCopy.restoreScreenSnapshot(emulator.screenSnapshot());
+		require(snapCopy.win32InputMode() && snapCopy.keyboardFlags() == 5,
+			"Screen snapshot did not preserve win32InputMode/keyboardFlags: win32=" + snapCopy.win32InputMode() + " flags=" + snapCopy.keyboardFlags());
+		var snapBackend = new RecordingBackend();
+		var snapFixture = new Fixture(new TerminalSession(snapBackend, snapCopy), fonts);
+		snapFixture.key(UiKey.Backspace, control);
+		require(snapBackend.replies == "\x1b[127;5u",
+			"Ctrl+Backspace after screenSnapshot restore reached the PTY as " + show(snapBackend.replies));
+		snapFixture.dispose();
+		// Outside win32-input-mode (POSIX), Kitty keyboard mode also encodes Ctrl+Backspace as CSI 127;5u.
 		emulator.feedString("\x1b[?9001l");
+		backend.replies = "";
+		fixture.key(UiKey.Backspace, control);
+		require(backend.replies == "\x1b[127;5u",
+			"Ctrl+Backspace in POSIX+kitty(5) reached the PTY as " + show(backend.replies));
+		emulator.feedString("\x1b[<u\x1b[<u");
 		// Plain Backspace is DEL in every keyboard mode: BS would be read as Ctrl+Backspace and delete a word. Kitty's
 		// disambiguate mode (Claude Code turns it on) keeps the legacy byte; report-all-keys mode sends CSI 127 ; 1 u.
 		for (mode in [{flags: "\x1b[<u", bytes: "\x7f"}, {flags: "\x1b[>1u", bytes: "\x7f"}, {flags: "\x1b[>8u", bytes: "\x1b[127;1u"}]) {
@@ -432,10 +483,12 @@ class TerminalKeyTests {
 	}
 
 	/** Run a real child behind a pseudoterminal (ConPTY on Windows), press keys, and return what the child reported. */
-	static function child(fonts:haxeon.ui.FontCollection, program:String, script:String, keys:Array<{key:UiKey, modifiers:UiModifier}>):Array<String> {
-		var runtime = haxeon.platform.Runtime.start();
+	static function child(fonts:haxeon.ui.FontCollection, program:String, script:String, keys:Array<{key:UiKey, modifiers:UiModifier}>, ?extraArgs:Array<String>):Array<String> {
+		var runtime = haxeon.platform.app.Runtime.start();
+		var args = [script];
+		if (extraArgs != null) for (a in extraArgs) args.push(a);
 		var session = new TerminalSession(terminalsession.LocalPtyBackend.spawn(
-			new terminalsession.TerminalProfile(program, [script], Sys.getCwd()), 100, 30), terminalkit.Emulator.open(100, 30, 8));
+			new terminalsession.TerminalProfile(program, args, Sys.getCwd()), 100, 30), terminalkit.Emulator.open(100, 30, 8));
 		var fixture = new Fixture(session, fonts);
 		var screen = function() {
 			session.pollEvents();
@@ -498,12 +551,26 @@ class TerminalKeyTests {
 			for (index in 0...expectedEnter.length)
 				require(seenEnter.length > index && seenEnter[index] == "DATA " + expectedEnter[index],
 					"Node Enter key " + index + " arrived as " + (seenEnter.length > index ? seenEnter[index] : "nothing") + ", expected " + expectedEnter[index]);
+			var kittyKeys = [
+				{key: UiKey.Backspace, modifiers: control},
+				{key: UiKey.Backspace, modifiers: alt},
+				{key: UiKey.Backspace, modifiers: UiModifier.empty()},
+				{key: UiKey.Left, modifiers: control},
+				{key: UiKey.Right, modifiers: control},
+			];
+			var seenKitty = child(fonts, node, fixtures + "/raw_keys.js", kittyKeys, ["--kitty"]);
+			var expectedKitty = ["1b5b3132373b3575", "1b5b3132373b3375", "7f", "1b5b313b3544", "1b5b313b3543"];
+			for (index in 0...expectedKitty.length)
+				require(seenKitty.length > index && seenKitty[index] == "DATA " + expectedKitty[index],
+					"Node Kitty key " + index + " arrived as " + (seenKitty.length > index ? seenKitty[index] : "nothing") + ", expected " + expectedKitty[index]);
 		} else Sys.println("SKIP: node is not on PATH");
 		var python = find("python");
 		if (Sys.systemName() == "Windows" && python != null) {
-			var seen = child(fonts, python, fixtures + "/console_keys.py", keys);
+			var consoleKeys = keys.concat([{key: UiKey.Backspace, modifiers: control}]);
+			var seen = child(fonts, python, fixtures + "/console_keys.py", consoleKeys);
 			var expected = ["vk=37 ctrl=1 shift=0 alt=0", "vk=39 ctrl=1 shift=0 alt=0", "vk=37 ctrl=0 shift=1 alt=0", "vk=37 ctrl=0 shift=0 alt=1",
-				"vk=36 ctrl=1 shift=0 alt=0", "vk=46 ctrl=1 shift=0 alt=0", "vk=33 ctrl=0 shift=1 alt=0", "vk=37 ctrl=0 shift=0 alt=0"];
+				"vk=36 ctrl=1 shift=0 alt=0", "vk=46 ctrl=1 shift=0 alt=0", "vk=33 ctrl=0 shift=1 alt=0", "vk=37 ctrl=0 shift=0 alt=0",
+				"vk=8 ctrl=1 shift=0 alt=0 ch=127"];
 			for (index in 0...expected.length)
 				require(seen.length > index && StringTools.startsWith(seen[index], "KEY " + expected[index]),
 					"Console key event " + index + " was " + (seen.length > index ? seen[index] : "missing") + ", expected " + expected[index]);

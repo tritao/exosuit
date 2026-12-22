@@ -1,11 +1,11 @@
 package app;
 
 import haxe.io.Bytes;
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.MessageTransport;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcHandshake;
-import haxeon.rpc.RpcPeerOptions;
+import std.rpc.MemoryTransport;
+import std.rpc.MessageTransport;
+import std.rpc.RpcConnection;
+import std.rpc.RpcHandshake;
+import std.rpc.RpcPeerOptions;
 import exohost.MachineCatalog;
 import exohost.remote.MachineDeviceSession;
 import exohost.remote.MachineDeviceStore;

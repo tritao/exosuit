@@ -3,9 +3,9 @@ package app;
 import testing.TestEndpoint;
 import haxe.Int64;
 import haxe.io.Bytes;
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcError;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
+import std.rpc.RpcError;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.client.RpcWorkspaceWorkbenchClient;
 import workspace.client.RpcTerminalBackend;
@@ -17,7 +17,7 @@ class TerminalRestartTests {
   var clock=function() return Sys.time()*1000;
   var pair=MemoryTransport.pair(),connection=new RpcConnection(pair.client,new ClockTimeSource(clock)),server=new RpcConnection(pair.server,new ClockTimeSource(clock));
   var endpoint=new TestEndpoint(connection);endpoint.root="/tmp";endpoint.generation="owner";endpoint.events=false;
-  var state="exited", supported=false, requests=0, opens=0, mode="", pendingOpen:Null<haxeon.rpc.RpcContext<TerminalInfo>>=null;
+  var state="exited", supported=false, requests=0, opens=0, mode="", pendingOpen:Null<std.rpc.RpcContext<TerminalInfo>>=null;
   var record:TerminalRecord={id:"ended",name:"Saved terminal",cwd:"/tmp",workspaceRoot:"/tmp",group:"work",instance:"owner",
    revision:Int64.ofInt(1),state:state,exitCode:0,available:true};
   function info():TerminalInfo return {id:"ended",name:record.name,cwd:record.cwd,state:state,exitCode:0,columns:80,rows:24,

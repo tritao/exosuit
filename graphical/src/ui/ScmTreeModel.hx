@@ -4,6 +4,7 @@ import haxe.io.Bytes;
 import haxeon.ui.LayoutStyle.LayoutAlignmentY;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Length;
 import haxeon.ui.Insets;
 import haxeon.ui.TextStyle.TextAlignment;
 import haxeon.ui.TextStyle.TextWrap;
@@ -14,7 +15,7 @@ import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.layout.SizedBox;
 import haxeon.ui.widgets.text.MiddleEllipsisText;
 import haxeon.ui.widgets.text.Text;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.Icon;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.widgets.overlays.Tooltip;
@@ -136,9 +137,9 @@ class ScmTreeModel implements TreeViewModel implements Observable {
 		// compression in the layout engine and lets long names displace actions.
 		// The tree's overlay scrollbar owns the last 12 pixels of the viewport.
 		style.padding = new Insets(0.0, 0.0, 16.0, 0.0);
-		var children:Array<KeyedView> = [];
-		var actionChildren:Array<KeyedView> = [];
-		var syncChildren:Array<KeyedView> = [];
+		var children:Array<Keyed> = [];
+		var actionChildren:Array<Keyed> = [];
+		var syncChildren:Array<Keyed> = [];
 		var foreground = theme.tokens.textPrimary;
 		var label = "";
 		var badge = "";
@@ -157,23 +158,23 @@ class ScmTreeModel implements TreeViewModel implements Observable {
 					var description = count + (count == 1 ? " commit " : " commits ") + direction
 						+ (direction == "ahead" ? " of " : " ") + head.head.upstream;
 					var counter = new ScmSyncCount(direction, count, description, theme.tokens.textSecondary);
-					syncChildren.push(new KeyedView(direction, new Tooltip("sync-" + direction, counter, new Text(description), 0.0, 28.0)));
+					syncChildren.push(new Keyed(direction, new Tooltip(counter, new Text(description), 0.0, 28.0)));
 				}
 			}
 			if (head != null && head.head.operation != null) detail += (detail.length > 0 ? "  " : "") + operationLabel(head.head.operation);
 			if (!repo.trusted) {
 				var statusStyle = new LayoutStyle();
 				statusStyle.width = LayoutAxis.fixed(68.0);
-				actionChildren.push(new KeyedView("trust-status", new Text("Restricted", statusStyle,
-					theme.tokens.warning, TextStyleOverride.text(12.0))));
+				actionChildren.push(new Keyed("trust-status", new Text("Restricted", statusStyle,
+					theme.tokens.warning, TextStyleOverride.text(Length.px(12.0)))));
 				if (!source.isRemote() && trustAction != null) {
 					var trustStyle = new LayoutStyle();
 					trustStyle.width = LayoutAxis.fixed(58.0);
 					trustStyle.height = LayoutAxis.fixed(22.0);
-					var trust = new Button("Trust", trustStyle, function() trustAction(repo), "scm-trust:" + repo.id, null,
-						haxeon.ui.widgets.controls.Button.ButtonVariant.Secondary, null, null, null, null, null, null, null, null, null,
-						"Trust repository " + repo.root);
-					actionChildren.push(new KeyedView("trust-action", trust));
+					var trust = new Button("Trust", trustStyle, function() trustAction(repo),
+						variant: haxeon.ui.widgets.controls.Button.ButtonVariant.Secondary,
+						accessibilityLabel: "Trust repository " + repo.root);
+					actionChildren.push(new Keyed("trust-action", trust));
 				}
 			}
 			if (mutationAction != null && source.canWrite(repo.id) && head != null &&
@@ -210,38 +211,37 @@ class ScmTreeModel implements TreeViewModel implements Observable {
 				}
 			}
 		}
-		var textStyle = new TextStyleOverride(null, 13.0, null, TextWrap.None, null, null, null, foreground);
+		var textStyle = new TextStyleOverride(fontSize: Length.px(13.0), wrap: TextWrap.None, color: foreground);
 		if (repo == null && detail.length > 0) label = detail + label;
 		// A no-wrap text node cannot shrink along a row's main axis. Give it a
 		// bounded box so ellipsis leaves room for the fixed status/action columns.
 		var clipped = new LayoutStyle();
 		clipped.clipHorizontal = true;
-		var labelBox = new SizedBox("label-box", new MiddleEllipsisText("label", label, true, textStyle), style: clipped);
-		children.push(new KeyedView("label", labelBox));
+		var labelBox = new SizedBox(new MiddleEllipsisText(label, true, textStyle), style: clipped);
+		children.push(new Keyed("label", labelBox));
 		if (repo != null && detail.length > 0) {
-			var branch = new SizedBox("branch-box", new MiddleEllipsisText("branch", detail, true,
-				new TextStyleOverride(null, 12.0, null, TextWrap.None, null, null, null, theme.tokens.textSecondary)),
+			var branch = new SizedBox(new MiddleEllipsisText(detail, true,
+				new TextStyleOverride(fontSize: Length.px(12.0), wrap: TextWrap.None, color: theme.tokens.textSecondary)),
 				LayoutAxis.grow(0.0, 120.0), style: clipped);
-			children.push(new KeyedView("branch", branch));
+			children.push(new Keyed("branch", branch));
 		}
 		for (counter in syncChildren) children.push(counter);
 		if (badge.length > 0) {
 			var badgeStyle = new LayoutStyle();
 			badgeStyle.width = LayoutAxis.fixed(24.0);
-			children.push(new KeyedView("badge", new Text(badge, badgeStyle, badgeColor,
-				new TextStyleOverride(null, 12.0, null, TextWrap.None, TextAlignment.Center))));
+			children.push(new Keyed("badge", new Text(badge, badgeStyle, badgeColor,
+				new TextStyleOverride(fontSize: Length.px(12.0), wrap: TextWrap.None, alignment: TextAlignment.Center))));
 		}
 		for (action in actionChildren) children.push(action);
-		return new Row("scm-tree-row", children, style);
+		return new Row(children, style);
 	}
 
-	function mutationButton(key:String, label:String, description:String, action:Void->Void):KeyedView {
+	function mutationButton(key:String, label:String, description:String, action:Void->Void):Keyed {
 		var buttonStyle = new LayoutStyle();
 		buttonStyle.width = LayoutAxis.fixed(64.0);
 		buttonStyle.height = LayoutAxis.fixed(22.0);
 		buttonStyle.padding = new Insets(4.0, 0.0, 4.0, 0.0);
-		return new KeyedView(key, new Button(label, buttonStyle, action, "scm-row-action:" + key, null, null, null, null, null, null,
-			null, null, null, null, null, description));
+		return new Keyed(key, new Button(label, buttonStyle, action, accessibilityLabel: description));
 	}
 
 	static function hasGroupResources(snapshot:ScmSnapshot, ids:Array<ScmGroupId>):Bool {
@@ -394,12 +394,12 @@ private class ScmSyncCount implements View {
     style.childGap = 3.0;
     style.padding = new Insets(3.0, 0.0, 3.0, 0.0);
     // The row reads as one text, the description; the arrow has no label and the count drops its own.
-    var countText = new Text(Std.string(count), null, color, TextStyleOverride.text(12.0));
+    var countText = new Text(Std.string(count), null, color, TextStyleOverride.text(Length.px(12.0)));
     var summary = new haxeon.ui.core.RootModifier();
     summary.semantics = new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Text, description);
-    return context.build(new Row("scm-sync-count", [
-      new KeyedView("direction", new Icon("arrow", direction == "ahead" ? IconName.ArrowUp : IconName.ArrowDown, 14.0, color)),
-      new KeyedView("count", new UnlabeledText(countText))
+    return context.build(new Row([
+      new Keyed("direction", new Icon(direction == "ahead" ? IconName.ArrowUp : IconName.ArrowDown, Length.px(14.0), color)),
+      new Keyed("count", new UnlabeledText(countText))
     ], style), summary);
   }
 }

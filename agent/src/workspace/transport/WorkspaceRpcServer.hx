@@ -1,6 +1,6 @@
 package workspace.transport;
 
-import haxeon.rpc.*;
+import std.rpc.*;
 import workspace.service.WorkspaceService;
 import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceTerminals;
@@ -68,7 +68,7 @@ class WorkspaceRpcServer {
 			options.maxMessageBytes, options.maxCalls, options.maxQueuedBytes);
 	}
 
-	function registerFolders(connection:haxeon.rpc.RpcConnection, grants:Array<String>, localAdmin:Bool):Void {
+	function registerFolders(connection:std.rpc.RpcConnection, grants:Array<String>, localAdmin:Bool):Void {
 		var setter = setFolders;
 		if (!localAdmin || setter == null || grants.indexOf(workspace.service.WorkspaceFoldersProtocol.CAPABILITY) < 0) return;
 		connection.register(workspace.service.WorkspaceFoldersProtocol.SET, function(request, context) {
@@ -77,7 +77,7 @@ class WorkspaceRpcServer {
 	}
 
 	static function answerFolders(change:Array<String>->Array<String>, request:workspace.service.WorkspaceFoldersProtocol.FoldersSetRequest,
-			context:haxeon.rpc.RpcContext<workspace.service.WorkspaceFoldersProtocol.FoldersSetResult>):Void {
+			context:std.rpc.RpcContext<workspace.service.WorkspaceFoldersProtocol.FoldersSetResult>):Void {
 		if (request == null || request.folders == null) {
 			context.fail(Remote(WorkspaceErrorCodes.INVALID_INPUT, "Invalid folder list", false));
 			return;

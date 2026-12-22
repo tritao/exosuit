@@ -2,11 +2,11 @@ package app;
 
 import haxe.io.Bytes;
 import std.async.Future;
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcContext;
-import haxeon.rpc.RpcError;
-import haxeon.rpc.RpcMethod;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
+import std.rpc.RpcContext;
+import std.rpc.RpcError;
+import std.rpc.RpcMethod;
 import std.time.ManualTime;
 import std.wire.MessagePack;
 import std.wire.WireError;
@@ -66,7 +66,7 @@ class RpcDispatchTests {
 		var success = function(value:Answer):Void {
 			results.push(value.text);
 		};
-		var failure = function(error:haxeon.rpc.RpcError) {
+		var failure = function(error:std.rpc.RpcError) {
 			errors.push(error.code());
 			ambiguous.push(error.mayHaveRun());
 		};

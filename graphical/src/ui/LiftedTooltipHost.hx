@@ -4,9 +4,12 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Child;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
+import haxeon.ui.style.StyleType;
 
 /**
 	haxeon's TooltipOverlayHost, which lifts every tooltip out of its anchor to the end of the window's tree so a clipped
@@ -19,13 +22,15 @@ import haxeon.ui.core.ViewRoot;
 	"A layout anchor must name a node before the anchored node" (tests/tab-tooltip, OverlayLiftFuzz). Here, after a component
 	ran again, a lifted tooltip whose anchor is no longer in the window's tree leaves the overlay.
 **/
-class LiftedTooltipHost implements View {
-	final content:View;
+struct LiftedTooltipHost implements Stateful<Array<LiftedTooltip>> implements Equatable {
+	public static final Kind = new StyleType("lifted-tooltip-host");
+	public final content:Child;
 
-	public function new(content:View) this.content = content;
+	public function new(content:View) this.content = new Child(content);
+	public function kind():StyleType return Kind;
+	public function createState(context:BuildContext):Array<LiftedTooltip> return [];
 
-	public function build(context:BuildContext):ViewRoot {
-		var lifted = context.lazyState(context.id("lifted-tooltips"), () -> new Array<LiftedTooltip>()).value;
+	public function body(context:BuildContext, lifted:Array<LiftedTooltip>):ViewRoot {
 		// Retained anchors must recover their tooltip before being reused.
 		for (entry in lifted) entry.anchor.add(entry.tip.detach());
 		lifted.truncate(0);
@@ -42,7 +47,7 @@ class LiftedTooltipHost implements View {
 		var root = context.createNode(context.id("lifted-tooltip-host"), LayoutVisualKind.Box, overlayStyle);
 		root.hitTestSelf = false;
 		outer.add(root);
-		root.add(content.build(context));
+		root.add(context.build(content.view));
 		var tooltips:Array<RenderNode> = [];
 		root.walk(function(node:RenderNode) if (node.styleType == "tooltip") tooltips.push(node));
 		for (tip in tooltips) {

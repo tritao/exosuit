@@ -9,8 +9,9 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle.LayoutAlignmentY;
+import haxeon.ui.Length;
 import haxeon.ui.TextStyle.TextWrap;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.layout.SizedBox;
 import haxeon.ui.core.View;
@@ -238,8 +239,8 @@ class DirectoryTreeModel implements ExplorerTreeModel {
 
 	public function buildItem(key:String):View {
 		track();
-		return new MiddleEllipsisText("filename", rowLabel(key), false,
-			new TextStyleOverride(null, fontSize, null, TextWrap.None, null, null, null, theme.tokens.textPrimary));
+		return new MiddleEllipsisText(rowLabel(key), false,
+			new TextStyleOverride(fontSize: Length.px(fontSize), wrap: TextWrap.None, color: theme.tokens.textPrimary));
 	}
 
 	function centeredTouchRow(id:String, content:View, height:Float):View {
@@ -247,7 +248,7 @@ class DirectoryTreeModel implements ExplorerTreeModel {
 		rowStyle.width = LayoutAxis.grow();
 		rowStyle.height = LayoutAxis.fixed(height);
 		rowStyle.childAlignY = LayoutAlignmentY.Center;
-		return new Row(id, [new KeyedView("label", content)], rowStyle);
+		return new Row([new Keyed("label", content)], rowStyle, styleId: id);
 	}
 
 	public function buildItemWithIcons(key:String, expanded:Bool, atlas:SetiIconAtlas, dark:Bool):View {
@@ -258,8 +259,8 @@ class DirectoryTreeModel implements ExplorerTreeModel {
 			return touchPrimary ? centeredTouchRow("explorer-unavailable", unavailableView, height) : unavailableView;
 		}
 		if (isSyntheticRow(key)) {
-			var labelView = new MiddleEllipsisText("filename", rowLabel(key), false,
-				new TextStyleOverride(null, fontSize, null, TextWrap.None, null, null, null, theme.tokens.textSecondary));
+			var labelView = new MiddleEllipsisText(rowLabel(key), false,
+				new TextStyleOverride(fontSize: Length.px(fontSize), wrap: TextWrap.None, color: theme.tokens.textSecondary));
 			return touchPrimary ? centeredTouchRow("explorer-synthetic", labelView, height) : labelView;
 		}
 		var name = baseName(key), directory = isKnownDirectory(key);
@@ -270,27 +271,27 @@ class DirectoryTreeModel implements ExplorerTreeModel {
 		style.padding = new Insets(0.0, 0.0, 16.0, 0.0);
 		style.childAlignY = LayoutAlignmentY.Center;
 		style.childGap = touchPrimary ? 6.0 : 2.0;
-		var children:Array<KeyedView> = [];
-		if (directory) children.push(new KeyedView("icon", new haxeon.ui.widgets.Icon("folder-icon",
-			expanded ? haxeon.ui.icons.IconName.FolderOpen : haxeon.ui.icons.IconName.FolderClosed, 16, theme.tokens.textSecondary)));
-		else children.push(new KeyedView("icon", new SetiFileIcon(atlas, name, dark, true)));
+		var children:Array<Keyed> = [];
+		if (directory) children.push(new Keyed("icon", new haxeon.ui.widgets.Icon(
+			expanded ? haxeon.ui.icons.IconName.FolderOpen : haxeon.ui.icons.IconName.FolderClosed, Length.px(16), theme.tokens.textSecondary)));
+		else children.push(new Keyed("icon", new SetiFileIcon(atlas, name, dark, true)));
 		var decoration = decorationProvider == null ? null : decorationProvider.forPath(key);
 		var foreground = decoration == null ? theme.tokens.textPrimary : decorationColor(decoration);
 		var filenameStyle = new LayoutStyle();
 		filenameStyle.clipHorizontal = true;
-		var filename = new SizedBox("filename-box", new MiddleEllipsisText("filename", name, false,
-			new TextStyleOverride(null, fontSize, null, TextWrap.None, null, null, null, foreground)), style: filenameStyle);
-		children.push(new KeyedView("name", filename));
+		var filename = new SizedBox(new MiddleEllipsisText(name, false,
+			new TextStyleOverride(fontSize: Length.px(fontSize), wrap: TextWrap.None, color: foreground)), style: filenameStyle, styleId: "filename-box");
+		children.push(new Keyed("name", filename));
 		if (busyExpansions.exists(key)) {
 			var indicatorStyle = new LayoutStyle();
 			indicatorStyle.width = LayoutAxis.fixed(16.0);
 			indicatorStyle.height = LayoutAxis.fixed(3.0);
-			var indicator = new haxeon.ui.widgets.controls.ProgressBar("folder-loading", 0.0, 0.0, 1.0, "Loading folder", indicatorStyle,
-				haxeon.ui.widgets.controls.ProgressBar.ProgressMode.Indeterminate);
-			children.push(new KeyedView("loading", indicator));
+			var indicator = new haxeon.ui.widgets.controls.ProgressBar(0.0, 0.0, 1.0, "Loading folder", indicatorStyle,
+				haxeon.ui.widgets.controls.ProgressBar.ProgressMode.Indeterminate, styleId: "folder-loading");
+			children.push(new Keyed("loading", indicator));
 		}
-		if (decoration != null) children.push(new KeyedView("decoration", new ResourceDecorationBadge(decoration, fontSize)));
-		return new Row("explorer-item", children, style);
+		if (decoration != null) children.push(new Keyed("decoration", new ResourceDecorationBadge(decoration, fontSize)));
+		return new Row(children, style, styleId: "explorer-item");
 	}
 
 	public function revision():Int return listRevision;

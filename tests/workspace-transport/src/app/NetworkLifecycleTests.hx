@@ -1,8 +1,8 @@
 package app;
 
 import haxe.io.Bytes;
-import haxeon.platform.Runtime;
-import haxeon.rpc.*;
+import haxeon.platform.app.Runtime;
+import std.rpc.*;
 import std.wire.MessagePack;
 import workspace.service.*;
 import workspace.service.WorkspaceProtocol;

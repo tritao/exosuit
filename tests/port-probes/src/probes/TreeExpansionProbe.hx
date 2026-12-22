@@ -10,6 +10,7 @@ import haxeon.ui.core.UiKey;
 import haxeon.ui.core.View;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.widgets.collections.TreeView;
+import haxeon.ui.widgets.collections.TreeView.TreeController;
 
 /**
 	Open point 3 (trap T11): keyboard (Right/Left) and pointer (disclosure) expansion in a `TreeView` whose
@@ -36,16 +37,17 @@ class TreeExpansionProbe {
 	static function probe(fonts:FontCollection, retained:Bool):Void {
 		var shape = retained ? "retained" : "per-build";
 		var model = new ProbeTreeModel();
-		var tree:Null<TreeView> = null;
+		var controller:Null<TreeController> = null;
 		var expandedCalls = 0;
 		var make = function():TreeView {
-			var made = new TreeView("tree", model, treeStyle(), onExpandedChanged: function(_, _) expandedCalls++);
-			tree = made;
-			return made;
+			return new TreeView(model, treeStyle(), onExpandedChanged: function(_, _) expandedCalls++,
+				onStateReady: function(c:TreeController) controller = c);
 		};
-		var persistent = retained ? make() : null;
-		var wrapper = retained ? new TrackedScope("pane", function() return persistent) : null;
-		var harness = new Harness(fonts, function(_) return [retained ? (wrapper : View) : make()]);
+		var wrapper:Null<View> = if (retained) {
+			var persistent:View = make();
+			new TrackedScope("pane", function() return persistent);
+		} else null;
+		var harness = new Harness(fonts, function(_) return [wrapper != null ? wrapper : (make() : View)]);
 		var root = harness.submit();
 		Report.check(3, shape + ": fixture starts with group collapsed",
 			Harness.hasText(root, "group") && !Harness.hasText(root, "a"), "group=" + Harness.hasText(root, "group"));
@@ -59,7 +61,7 @@ class TreeExpansionProbe {
 		root = harness.submit();
 		Report.check(3, shape + ": Right expands visibly in the next frame without requestFrame",
 			Harness.hasText(root, "a"), "children shown=" + Harness.hasText(root, "a") + " expanded="
-			+ tree.isExpanded("group") + " onExpandedChanged=" + expandedCalls + " rootBuilds+="
+			+ (controller != null && controller.isExpanded("group")) + " onExpandedChanged=" + expandedCalls + " rootBuilds+="
 			+ (harness.rootBuilds - builds) + " selfFrames+=" + (harness.selfFrames - frames));
 
 		builds = harness.rootBuilds;
@@ -86,7 +88,8 @@ class TreeExpansionProbe {
 
 		builds = harness.rootBuilds;
 		frames = harness.selfFrames;
-		tree.setExpanded("group", false);
+		if (controller == null) throw "No TreeController";
+		controller.setExpanded("group", false);
 		var asked = harness.selfFrames - frames;
 		Report.check(3, shape + ": setExpanded from code (no input event) asks the host for a frame itself (26149e7de)",
 			asked > 0, "selfFrames+=" + asked + " isDirty=" + harness.ui.isDirty());

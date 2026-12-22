@@ -69,6 +69,53 @@ class TerminalTabs {
 		var terminal = activeTerminal();
 		return terminal != null && (!terminal.remote || (app.workbenchClient != null && app.workbenchClient.canControlTerminals()));
 	}
+	public function canCloseActiveTerminal():Bool {
+		var terminal = activeTerminal();
+		if (terminal == null || terminal.disposed) return false;
+		if (!terminal.remote) return true;
+		var client = terminalClient(terminal);
+		var record = terminalRecord(terminal);
+		return client != null && record != null && client.canControlTerminals() && !client.terminalCatalogBusy();
+	}
+	public function closeActiveTerminal():Void {
+		var terminal = activeTerminal();
+		if (terminal == null || terminal.disposed) return;
+		if (terminal.remote) {
+			var client = terminalClient(terminal);
+			var record = terminalRecord(terminal);
+			if (client != null && record != null && client.canControlTerminals() && !client.terminalCatalogBusy())
+				closeCatalogTerminal(client, record);
+			return;
+		}
+		try {
+			var state = terminal.panel.status();
+			if (state == "running" || state == "starting") terminal.panel.terminate(true);
+			terminal.retainOnClose = false;
+			closeTerminalView(terminal);
+		} catch (failure:Dynamic) app.application.reportError("terminal", Std.string(failure));
+	}
+	public function canArchiveActiveTerminal():Bool {
+		var terminal = activeTerminal();
+		if (terminal == null || terminal.disposed || !terminal.remote) return false;
+		var client = terminalClient(terminal);
+		var record = terminalRecord(terminal);
+		if (client == null || record == null || !client.canControlTerminals() || !client.canArchive() || client.terminalCatalogBusy())
+			return false;
+		return !WorkbenchActions.isItemArchivedWithLineage(client, workspace.service.SessionLineage.terminalRef(record.id));
+	}
+	public function archiveActiveTerminal():Void {
+		var terminal = activeTerminal();
+		if (terminal == null || terminal.disposed || !terminal.remote) return;
+		var client = terminalClient(terminal);
+		var record = terminalRecord(terminal);
+		if (client == null || record == null || !client.canControlTerminals() || !client.canArchive() || client.terminalCatalogBusy())
+			return;
+		var ref = workspace.service.SessionLineage.terminalRef(record.id);
+		if (WorkbenchActions.isItemArchivedWithLineage(client, ref)) return;
+		client.renameTerminal(record, record.name, record.group, null, true);
+		app.workbenchActions.closeTabsForArchivedItem(client, ref);
+		app.requestFrame();
+	}
 	public function newTerminal():Void {
 		var terminal = newTerminalTab();
 		if (terminal == null) return;
@@ -288,7 +335,7 @@ class TerminalTabs {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow();
 		style.height = LayoutAxis.grow();
-		return new Tabs("terminal-sessions", items, active == null ? "" : "terminal:" + active.id, function(key) {
+		return new Tabs(items, active == null ? "" : "terminal:" + active.id, function(key) {
 			for (index in 0...app.host.panelTerminals.length) if (key == "terminal:" + app.host.panelTerminals[index].id) {
 				app.host.activePanelTerminalIndex = index;
 				app.pendingTerminalFocus = true;
@@ -462,7 +509,7 @@ class TerminalTabs {
 		var pane = terminalPaneOf(terminal);
 		if (pane != null && pane.selectedText() != null) {
 			var clipboard = app.ui.buildContext.clipboard;
-			if (items.length > 0) items[0] = new MenuItem(items[0].key, items[0].label, items[0].onSelect, items[0].enabled, items[0].shortcut, true);
+			if (items.length > 0) items[0] = new MenuItem(items[0].key, items[0].label, items[0].onSelect == null ? null : items[0].onSelect.call, items[0].enabled, items[0].shortcut, true);
 			items.unshift(new MenuItem("terminal-copy", "Copy Selection", function() pane.copySelection(clipboard), true, "Ctrl+Shift+C"));
 		}
 		var selectedRecord = record;

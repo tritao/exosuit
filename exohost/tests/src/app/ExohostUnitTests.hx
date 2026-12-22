@@ -681,6 +681,16 @@ class ExohostUnitTests {
 		var decoded = workspace.service.TerminalSnapshotDecoder.decodeSnapshotPayload(combined, histBytes.length);
 		check(decoded.scrollback.join("|") == "hist-line-1|hist-line-2", "scrollback decode wrong: " + decoded.scrollback.join("|"));
 		check(decoded.screen != null && decoded.screen.lines.join("|") == "OK|GO", "screen decode wrong");
+		// PTSMVTS v3 header (72 bytes, adds Kitty keyboard_flags).
+		var out3 = new haxe.io.BytesOutput();
+		function u32v3(v:Int):Void { out3.writeByte(v & 255); out3.writeByte((v >>> 8) & 255); out3.writeByte((v >>> 16) & 255); out3.writeByte((v >>> 24) & 255); }
+		out3.write(haxe.io.Bytes.ofString("PTSMVTS")); out3.writeByte(0);
+		u32v3(3); u32v3(2); u32v3(1); u32v3(0); u32v3(0); // v3, 2x1
+		for (_ in 0...10) u32v3(0);
+		u32v3(5); // keyboard_flags = 5
+		for (ch in ["H", "I"]) { u32v3(1); u32v3(1); u32v3(0); u32v3(0); out3.writeString(ch); }
+		var decoded3 = workspace.service.TerminalSnapshotDecoder.decodeScreen(out3.getBytes());
+		check(decoded3 != null && decoded3.lines.join("|") == "HI", "v3 screen decode wrong");
 
 		// 4. ExosuitMcpServer JSON-RPC lifecycle, default env injection, and buffered event wakeup.
 		var lastCallMethod = "";

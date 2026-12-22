@@ -16,15 +16,15 @@ import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.animation.AnimationScheduler.AnimationHandle;
 import haxeon.ui.core.BuildCallbacks;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.Component;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.State;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.semantics.Semantics.AccessibilityState;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.theme.ThemeTokens;
 
 /** Visual state of an agent session or terminal activity indicator. */
@@ -121,60 +121,47 @@ class ActivityIndicator implements View {
 	public function build(context:BuildContext):ViewRoot {
 		var animating = kind == ActivityKind.Active && !context.environment.reducedMotion;
 		var resolvedColor = color != null ? color : resolveColor(kind, context.theme.tokens);
-		return new ActivityIndicatorNode(key, kind, size, label, resolvedColor, animating).build(context);
+		return context.buildKeyed(Key(key), new ActivityIndicatorNode(kind, size, label, resolvedColor, animating));
 	}
 }
 
 /** Retained component so unrelated parent rebuilds reuse the RenderNode and its cached DisplayList with zero repaint. */
-private class ActivityIndicatorNode implements Component {
-	final key:String;
-	final kind:ActivityKind;
+private struct ActivityIndicatorNode implements Stateful<ActivityIndicatorPainter> implements Equatable {
+	public static final Kind = StyleType("activity-indicator");
+
+	final indicatorKind:ActivityKind;
 	final size:Float;
 	final label:Null<String>;
 	final color:Color;
 	final animating:Bool;
 
-	public function new(key:String, kind:ActivityKind, size:Float, label:Null<String>, color:Color, animating:Bool) {
-		this.key = key;
-		this.kind = kind;
+	public function new(indicatorKind:ActivityKind, size:Float, label:Null<String>, color:Color, animating:Bool) {
+		this.indicatorKind = indicatorKind;
 		this.size = size;
 		this.label = label;
 		this.color = color;
 		this.animating = animating;
 	}
 
-	public function scopeKey():String return key;
+	public function kind():StyleType return Kind;
 
-	public function inputsEqual(previous:View):Bool {
-		if (!(previous is ActivityIndicatorNode)) return false;
-		var other:ActivityIndicatorNode = cast previous;
-		return key == other.key && kind == other.kind && size == other.size && label == other.label
-			&& animating == other.animating && color.red == other.color.red && color.green == other.color.green
-			&& color.blue == other.color.blue && color.alpha == other.color.alpha;
-	}
+	public function createState(context:BuildContext):ActivityIndicatorPainter
+		return new ActivityIndicatorPainter(context.animations, color, indicatorKind);
 
-	public function body(context:BuildContext):ViewRoot {
+	public function body(context:BuildContext, painter:ActivityIndicatorPainter):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.fixed(size);
 		style.height = LayoutAxis.fixed(size);
 		var node = context.createNode(context.rootId("activity-indicator"), LayoutVisualKind.Custom, style);
 		node.hitTestSelf = false;
 		if (label != null && label.length > 0) {
-			var semantics = new Semantics(
-				kind == ActivityKind.Active ? AccessibilityRole.ProgressBar : AccessibilityRole.Status,
-				label,
-				ActivityIndicator.statusWord(kind)
-			);
-			if (kind == ActivityKind.Active) semantics.states = AccessibilityState.Busy;
-			node.semantics = semantics;
+			var role = indicatorKind == ActivityKind.Active ? AccessibilityRole.ProgressBar : AccessibilityRole.Status;
+			var valueText = ActivityIndicator.statusWord(indicatorKind);
+			node.semantics = indicatorKind == ActivityKind.Active
+				? new Semantics(role, label, valueText, states: AccessibilityState.Busy)
+				: new Semantics(role, label, valueText);
 		}
-		var stored:State<ActivityIndicatorPainter> = context.resourceState(
-			node.id,
-			function() return new ActivityIndicatorPainter(context.animations, color, kind),
-			function(painter:ActivityIndicatorPainter) painter.dispose()
-		);
-		var painter = stored.value;
-		painter.configure(node, kind, color, animating);
+		painter.configure(node, indicatorKind, color, animating);
 		// Reused across non-step frames via Component retention; SharedActivityClock invalidates paintRevision on step.
 		node.onPaint(painter.paintCallback);
 		return node;
@@ -182,7 +169,7 @@ private class ActivityIndicatorNode implements Component {
 }
 
 /** Owns pre-built native paths, solid paint, and animation handle for one ActivityIndicator node. */
-private class ActivityIndicatorPainter implements BuildCallbacks {
+private class ActivityIndicatorPainter implements Disposable implements BuildCallbacks {
 	static inline final TWO_PI:Float = 6.283185307179586;
 
 	final scheduler:AnimationScheduler;
@@ -350,7 +337,7 @@ private class ActivityIndicatorPainter implements BuildCallbacks {
 	}
 
 	static function sameColor(left:Color, right:Color):Bool
-		return haxeon.Equality.equals(left, right);
+		return std.Equality.equals(left, right);
 
 	static function createCircle(cx:Float, cy:Float, r:Float):Path {
 		var k = 0.5522847498 * r;

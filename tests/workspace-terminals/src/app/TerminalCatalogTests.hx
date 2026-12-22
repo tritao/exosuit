@@ -1,6 +1,6 @@
 package app;
 
-import haxeon.rpc.*;
+import std.rpc.*;
 import workspace.runtime.WorkspaceTerminalManager;
 import workspace.storage.WorkspaceSqliteStore;
 import workspace.service.WorkspaceTerminalProtocol;

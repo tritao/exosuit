@@ -1,8 +1,8 @@
 package ui;
 
 import haxeon.platform.event.EventPump;
-import haxeon.platform.FileWatch;
-import haxeon.platform.FileWatchEvent;
+import haxeon.platform.system.FileWatch;
+import haxeon.platform.system.FileWatchEvent;
 
 /** Observes visited directories so stable explorers need no filesystem scans. */
 class ExplorerDirectoryWatch {

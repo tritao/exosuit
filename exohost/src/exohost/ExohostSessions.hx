@@ -1,9 +1,9 @@
 package exohost;
 
-import haxeon.rpc.RpcClient;
-import haxeon.rpc.RpcClientState;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcPeerOptions;
+import std.rpc.RpcClient;
+import std.rpc.RpcClientState;
+import std.rpc.RpcConnection;
+import std.rpc.RpcPeerOptions;
 import std.time.MonotonicTime;
 import exohost.MachineCatalog.MachineState;
 import exohost.remote.DeferredReply;

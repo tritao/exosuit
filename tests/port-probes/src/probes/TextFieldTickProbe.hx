@@ -21,10 +21,10 @@ class TextFieldTickProbe {
 		var text = "";
 		var harness:Harness = null;
 		harness = new Harness(fonts, function(_) return [
-			new TextField("field", text, function(value) {
+			new TextField(text, function(value) {
 				text = value;
 				harness.requestFrame();
-			}, null, "Query"),
+			}, null, "Query", styleId: "field"),
 			new Text("echo:" + text)
 		]);
 		var root = harness.submit();
@@ -53,10 +53,10 @@ class TextFieldTickProbe {
 		var text = "";
 		var revision = 0;
 		var harness = new Harness(fonts, function(_) return [
-			new TextField("field", text, function(value) {
+			new TextField(text, function(value) {
 				text = value;
 				revision++;
-			}, null, "Query"),
+			}, null, "Query", styleId: "field"),
 			new Text("echo:" + text)
 		]);
 		var root = harness.submitKeyed("k" + revision);

@@ -27,9 +27,9 @@ class FontListEditor implements PropertyEditorExtension {
 	public function validate(context:CommandContext, descriptor:PropertyDescriptor, value:Dynamic):Null<String>
 		return list.validate(context, descriptor, value);
 
-	public function build(key:String, descriptor:PropertyDescriptor, value:PropertyValue, context:BuildContext, enabled:Bool,
-			apply:PropertyValue->Void):View
-		return list.build(key, descriptor, retyped(value, ListPropertyEditor.TYPE), context, enabled,
+	public function build(descriptor:PropertyDescriptor, value:PropertyValue, context:BuildContext, enabled:Bool,
+			@:escaping apply:PropertyValue->Void):View
+		return list.build(descriptor, retyped(value, ListPropertyEditor.TYPE), context, enabled,
 			function(edited) apply(retyped(edited, TYPE)));
 
 	static function retyped(value:PropertyValue, typeId:String):PropertyValue

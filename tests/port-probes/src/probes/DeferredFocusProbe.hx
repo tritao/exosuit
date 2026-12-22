@@ -5,7 +5,7 @@ import haxeon.ui.core.Command;
 import haxeon.ui.core.Shortcut;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.text.TextField;
@@ -21,14 +21,14 @@ class DeferredFocusProbe {
 
 	static function probe(fonts:FontCollection):Void {
 		var bumpTick = false;
-		var target:Null<WidgetId> = null;
+		var target:Null<NodeId> = null;
 		var harness:Harness = null;
 		harness = new Harness(fonts, function(_) return [
-			new Button("Start", null, function() {}, "start"),
-			new TextField("target", "", null, null, "Target")
+			new Button("Start", null, function() {}, styleId: "start"),
+			new TextField("", null, null, "Target", styleId: "target")
 		]);
 		harness.ui.commands.register(new Command("probe.focus-target", "Focus target", function() {
-			harness.ui.buildContext.requestFocusAfterLayout(target);
+			if (target != null) harness.ui.buildContext.requestFocusAfterLayout(target);
 			if (bumpTick) harness.requestFrame();
 		}, new Shortcut(UiKey.F6)));
 		var root = harness.submit();

@@ -11,7 +11,7 @@ import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.icons.IconName;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.layout.Row;
@@ -88,7 +88,7 @@ class MachinesScreen extends PhoneUi implements View {
 	}
 
 	public function build(context:BuildContext):ViewRoot {
-		var cards:Array<KeyedView> = [];
+		var cards:Array<Keyed> = [];
 		var devices = remote();
 		var pairedList:Null<Array<PairedMachineCard>> = devices == null ? null : devices.pairedMachines();
 		if (devices == null || pairedList == null) cards.push(PhoneUi.kv("this-machine", thisMachine()));
@@ -110,11 +110,11 @@ class MachinesScreen extends PhoneUi implements View {
 		return PhoneChrome.screen("machines-screen", [
 			PhoneUi.kv("heading", PhoneChrome.heading("Machines")),
 			PhoneUi.kv("rule", PhoneUi.rule("rule")),
-			PhoneUi.kv("scroll", new ScrollView("machines-scroll", list, viewport))
+			PhoneUi.kv("scroll", new ScrollView(list, viewport))
 		]).build(context);
 	}
 
-	static function card(key:String, children:Array<KeyedView>, ?pad:Insets, gap:Float = 0.0):View
+	static function card(key:String, children:Array<Keyed>, ?pad:Insets, gap:Float = 0.0):View
 		return PhoneUi.borderedColumn(key, children, PhoneUi.CARD_BORDER, 1.0, function(s) {
 			s.width = LayoutAxis.stretch();
 			s.background = PhoneUi.SURFACE;
@@ -127,7 +127,7 @@ class MachinesScreen extends PhoneUi implements View {
 		});
 
 	static function cardHeader(key:String, name:String, online:Bool, ?onMenu:Void->Void):View {
-		var parts:Array<KeyedView> = [
+		var parts:Array<Keyed> = [
 			PhoneUi.kv("dot", PhoneUi.dot("dot", online ? PhoneUi.ONLINE : PhoneUi.MUTED, 10.0)),
 			PhoneUi.kv("name", PhoneUi.text(PhoneUi.clip(name, 28), 17, PhoneUi.TEXT, true)),
 			PhoneUi.kv("state", PhoneUi.badge("state", online ? "Online" : "Offline",
@@ -200,7 +200,7 @@ class MachinesScreen extends PhoneUi implements View {
 	function machineCard(devices:MachinesPanelSource, machine:PairedMachineCard, key:String):View {
 		var online = machine.online;
 		var machineId = machine.machineId, deviceId = machine.deviceId;
-		var rows:Array<KeyedView> = [
+		var rows:Array<Keyed> = [
 			PhoneUi.kv("head", cardHeader("head", machine.name, online, function() host.machineMenu(devices, machine)))
 		];
 		if (!online) {
@@ -209,7 +209,7 @@ class MachinesScreen extends PhoneUi implements View {
 			var retry = new Button("Retry", touchButtonStyle(), function() {
 				devices.retryMachine(machineId, deviceId);
 				host.refresh();
-			}, "retry-" + key);
+			});
 			var banner = PhoneUi.row("offline-banner", [
 				PhoneUi.kv("t", PhoneUi.column("offline-txt", [PhoneUi.kv("m", PhoneUi.wrapText(msg, 13, PhoneUi.SECONDARY))], function(s) {
 					s.width = LayoutAxis.grow(0.0);
@@ -268,7 +268,7 @@ class MachinesScreen extends PhoneUi implements View {
 		var forget = new Button("Forget", touchButtonStyle(), function() {
 			devices.forget(machine.machineId, machine.deviceId);
 			host.refresh();
-		}, "forget-" + key, true, ButtonVariant.Secondary);
+		}, enabled: true, variant: ButtonVariant.Secondary);
 		return PhoneUi.borderedRow("dead", [
 			PhoneUi.kv("ring", PhoneUi.ringDot("ring", 10, PhoneUi.DANGER, PhoneUi.SURFACE, 2.0)),
 			PhoneUi.kv("texts", texts),
@@ -307,7 +307,7 @@ class MachinesScreen extends PhoneUi implements View {
 		var keyChanged = devices.pairingMachineKeyChanged();
 		var keyVerified = devices.pairingMachineKeyVerified();
 		var open = pairingOpen || pairingNow || code != null;
-		var outerRows:Array<KeyedView> = [];
+		var outerRows:Array<Keyed> = [];
 		var status = devices.panelStatus(), error = devices.panelError();
 
 		if (!open) {
@@ -331,7 +331,7 @@ class MachinesScreen extends PhoneUi implements View {
 			if (status != "") outerRows.push(PhoneUi.kv("status", PhoneUi.wrapText(status, 13, PhoneUi.SECONDARY)));
 			if (error != null) outerRows.push(PhoneUi.kv("error", errorBanner(error)));
 		} else {
-			var rows:Array<KeyedView> = [];
+			var rows:Array<Keyed> = [];
 			if (code != null) {
 				rows.push(PhoneUi.kv("title", PhoneUi.text("Verify pairing code", 17, PhoneUi.TEXT)));
 				rows.push(PhoneUi.kv("instruction", PhoneUi.wrapText("Compare this code with the machine, then confirm.", 14, PhoneUi.SECONDARY)));
@@ -356,15 +356,15 @@ class MachinesScreen extends PhoneUi implements View {
 					rows.push(PhoneUi.kv("confirm", new Button(keyChanged ? "The code matches: replace the old pairing" : "The code matches", touchButtonStyle(false, true), function() {
 						devices.confirmCode();
 						host.refresh();
-					}, "phone-pairing-confirm", true, ButtonVariant.Primary)));
+					}, enabled: true, variant: ButtonVariant.Primary, styleId: "phone-pairing-confirm")));
 			} else if (!pairingNow) {
 				var fieldStyle = ui.TextFieldStyles.singleLine(LayoutAxis.grow(0.0));
 				fieldStyle.height = LayoutAxis.fixed(44.0);
 				fieldStyle.clipHorizontal = true;
-				var address = new TextField("phone-pairing-url", pairingUrl, function(value) {
+				var address = new TextField(pairingUrl, function(value) {
 					pairingUrl = value;
 					host.refresh();
-				}, fieldStyle, label:"One-time pairing URL", placeholder:"wss://…/pair/…?secret=…", ellipsizeWhenUnfocused:true);
+				}, fieldStyle, label:"One-time pairing URL", placeholder:"wss://…/pair/…?secret=…", ellipsizeWhenUnfocused:true, styleId:"phone-pairing-url");
 				var paste = new Button("Paste", touchButtonStyle(), function() {
 					try context.clipboard.readText(function(answer) {
 						var pasted = switch answer {
@@ -375,26 +375,26 @@ class MachinesScreen extends PhoneUi implements View {
 						if (trimmed.length > 0) pairingUrl = trimmed;
 						host.refresh();
 					}) catch (_:Dynamic) {}
-				}, "phone-pairing-paste");
-				var fieldRow = new Row("pairing-row", [PhoneUi.kv("field", address), PhoneUi.kv("paste", paste)], rowStyle());
+				});
+				var fieldRow = new Row([PhoneUi.kv("field", address), PhoneUi.kv("paste", paste)], rowStyle());
 				rows.push(PhoneUi.kv("title", PhoneUi.text("Pair a machine", 17, PhoneUi.TEXT)));
 				var hint = status != "" ? status : "Paste the one-time pairing URL from Exosuit on your computer.";
 				rows.push(PhoneUi.kv("label", PhoneUi.wrapText(hint, 13.5, PhoneUi.SECONDARY)));
 				rows.push(PhoneUi.kv("url", fieldRow));
-				var actionButtons:Array<KeyedView> = [
+				var actionButtons:Array<Keyed> = [
 					PhoneUi.kv("go", new Button("Pair", touchButtonStyle(true), function() {
 						// Keep pairingUrl intact if pairing fails so the user can inspect or edit it without re-pasting.
 						devices.beginPairing(pairingUrl);
 						host.refresh();
-					}, "phone-pairing-start", StringTools.trim(pairingUrl).length > 0, ButtonVariant.Primary))
+					}, enabled: StringTools.trim(pairingUrl).length > 0, variant: ButtonVariant.Primary, styleId: "phone-pairing-start"))
 				];
 				if (devices.pairedMachines().length > 0) {
 					actionButtons.push(PhoneUi.kv("close", new Button("Cancel", touchButtonStyle(), function() {
 						pairingOpen = false;
 						host.refresh();
-					}, "phone-pairing-close")));
+					})));
 				}
-				rows.push(PhoneUi.kv("actions", new Row("pairing-actions", actionButtons, rowStyle())));
+				rows.push(PhoneUi.kv("actions", new Row(actionButtons, rowStyle())));
 			} else {
 				rows.push(PhoneUi.kv("title", PhoneUi.text("Pairing…", 17, PhoneUi.TEXT)));
 			}
@@ -404,7 +404,7 @@ class MachinesScreen extends PhoneUi implements View {
 				devices.cancelPairing();
 				pairingOpen = false;
 				host.refresh();
-			}, "phone-pairing-cancel")));
+			})));
 			outerRows.push(PhoneUi.kv("card", card("pairing-card", rows, new Insets(16, 16, 16, 16), 12)));
 		}
 

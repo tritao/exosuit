@@ -1,6 +1,6 @@
 package workspace.client;
 
-import haxeon.rpc.RpcConnection;
+import std.rpc.RpcConnection;
 
 /** Minimal authenticated workspace connection used by RPC-backed terminal sessions.
  * The root is service-owned and must not be canonicalized against the client's filesystem.

@@ -9,10 +9,13 @@ import haxeon.ui.Rect;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Length;
 import haxeon.ui.TextStyle.TextWrap;
+import haxeon.ui.animation.AnimationScheduler;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.RootModifier;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
@@ -22,16 +25,19 @@ import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.Point;
 import haxeon.ui.icons.IconName;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.style.StyleType;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.sidebar.SidebarModel;
 import haxeon.ui.widgets.text.Text;
+import std.reactive.Signal;
 
 /** Destinations come from the sidebar registry; selection and order stay in its model.
 	Dragging an icon reorders the destinations; a secondary click asks for the rail's menu. */
-class ActivityBar implements View {
+class ActivityBar implements Stateful<ActivityBarState> {
+	public static final Kind = StyleType("activity-bar");
 	public static inline final WIDTH = 56.0;
 	/** Style key prefix of a destination's button; the destination id follows it. */
 	public static inline final BUTTON_KEY_PREFIX:String = "activity:";
@@ -53,16 +59,15 @@ class ActivityBar implements View {
 		this.manageOpen = manageOpen;
 		this.model = model; this.icons = icons; this.activate = activate; this.tooltipDelay = tooltipDelay;
 	}
-	public function build(context:BuildContext):ViewRoot {
-		var visibleTooltip = context.resourceState(context.id("activity-tooltip-visible"),
-			function():Null<String> return null, function(_) {});
-		var hover = context.resourceState(context.id("activity-tooltip-hover"),
-			function() return new TooltipHoverGroup(context.animations, function(key) visibleTooltip.update(key), tooltipDelay),
-			function(value) value.dispose()).value;
+	public function kind():StyleType return Kind;
+	public function createState(context:BuildContext):ActivityBarState
+		return new ActivityBarState(context.animations, tooltipDelay);
+	public function body(context:BuildContext, state:ActivityBarState):ViewRoot {
+		var visibleTooltip = state.visibleTooltip;
+		var hover = state.hover;
 		hover.delaySeconds = tooltipDelay;
-		var drag = context.resourceState(context.id("activity-drag"),
-			function() return new ActivityBarDrag(), function(value) value.dispose()).value;
-		drag.bind(context);
+		var drag = state.drag;
+		drag.bind();
 		drag.items.clear();
 		var order:Array<String> = [];
 		for (mode in model.modes) if (mode.visible && hiddenIds.indexOf(mode.id) < 0) order.push(mode.id);
@@ -72,7 +77,7 @@ class ActivityBar implements View {
 		style.padding = new Insets(0, 8, 0, 8);
 		style.childGap = 6;
 		style.background = context.theme.tokens.surfaceRaised;
-		var items:Array<KeyedView> = [];
+		var items:Array<Keyed> = [];
 		for (mode in model.modes) {
 			if (!mode.visible || hiddenIds.indexOf(mode.id) >= 0) continue;
 			var id = mode.id;
@@ -83,22 +88,25 @@ class ActivityBar implements View {
 			buttonStyle.width = LayoutAxis.fixed(40);
 			buttonStyle.height = LayoutAxis.fixed(40);
 			var icon = icons.get(id);
-			var button = new Button("", buttonStyle, function() activate(id), BUTTON_KEY_PREFIX + id, true, ButtonVariant.Navigation,
-				model.visible && model.activeId == id, [ExosuitPalette.ChromeActionClass], icon == null ? IconName.FolderOpen : icon,
-				null, null, null, null, null, 20, mode.label);
-			items.push(new KeyedView(id, new ActivityBarItem(new TabTooltip("activity-tooltip:" + id, button,
+			var button = new Button("", buttonStyle, function() activate(id), enabled: true, variant: ButtonVariant.Navigation,
+				selected: model.visible && model.activeId == id, classes: [ExosuitPalette.ChromeActionClass],
+				leadingIcon: icon == null ? IconName.FolderOpen : icon, iconSize: Length.px(20),
+				accessibilityLabel: mode.label, styleId: BUTTON_KEY_PREFIX + id);
+			items.push(new Keyed(id, new ActivityBarItem(new TabTooltip("activity-tooltip:" + id, button,
 				new Text(mode.label, null, null, TextStyleOverride.paragraph(TextWrap.None)),
 				function() return new Rect(0, 0, context.viewportWidth, context.viewportHeight), tooltipDelay, Right,
 				hover, visibleTooltip.value == "activity-tooltip:" + id), button.selected, marker,
 				function(node) drag.items.set(id, node))));
 		}
-		items.push(new KeyedView("space", new haxeon.ui.widgets.layout.Spacer("activity-space")));
+		items.push(new Keyed("space", new haxeon.ui.widgets.layout.Spacer()));
 		var manageStyle = new LayoutStyle();
 		manageStyle.width = LayoutAxis.fixed(40);
 		manageStyle.height = LayoutAxis.fixed(40);
-		var gear = new Button("", manageStyle, null, "activity-manage", true, ButtonVariant.Navigation, manageOpen, [ExosuitPalette.ChromeActionClass],
-			IconName.Settings, null, null, null, null, null, 22, "Manage", function(event) { hover.cancel(); manage(event); });
-		items.push(new KeyedView("manage", new ActivityBarItem(new TabTooltip("activity-tooltip:manage", gear,
+		var gear = new Button("", manageStyle, enabled: true, variant: ButtonVariant.Navigation, selected: manageOpen,
+			classes: [ExosuitPalette.ChromeActionClass], leadingIcon: IconName.Settings, iconSize: Length.px(22),
+			accessibilityLabel: "Manage", onClickEvent: function(event) { hover.cancel(); manage(event); },
+			styleId: "activity-manage");
+		items.push(new Keyed("manage", new ActivityBarItem(new TabTooltip("activity-tooltip:manage", gear,
 			new Text("Manage"),
 			function() return new Rect(0, 0, context.viewportWidth, context.viewportHeight), tooltipDelay, Right,
 			hover, visibleTooltip.value == "activity-tooltip:manage"), manageOpen, DropMarker.None, null)));
@@ -108,7 +116,23 @@ class ActivityBar implements View {
 		var rail = new RootModifier();
 		drag.attach(rail, order, model, move, context, onContextMenu, hover.cancel);
 		rail.add(WorkbenchBoundary.rightLine(context));
-		return context.build(new Column("activity-bar", items, style), rail);
+		return context.build(new Column(items, style, styleId: "activity-bar"), rail);
+	}
+}
+
+private class ActivityBarState implements Disposable {
+	public final visibleTooltip:Signal<Null<String>> = new Signal(null);
+	public final hover:TooltipHoverGroup;
+	public final drag:ActivityBarDrag;
+
+	public function new(animations:AnimationScheduler, tooltipDelay:Float) {
+		hover = new TooltipHoverGroup(animations, function(key) visibleTooltip.value = key, tooltipDelay);
+		drag = new ActivityBarDrag();
+	}
+
+	public function dispose():Void {
+		hover.dispose();
+		drag.dispose();
 	}
 }
 
@@ -160,7 +184,7 @@ private class ActivityBarItem implements View {
 			line.hitTestSelf = false;
 			item.add(line);
 		}
-		var node = context.build(new haxeon.ui.widgets.layout.Row("activity-item", [new KeyedView("content", child)], style), item);
+		var node = context.build(new haxeon.ui.widgets.layout.Row([new Keyed("content", child)], style, styleId: "activity-item"), item);
 		if (built != null) built(node);
 		return node;
 	}
@@ -172,7 +196,7 @@ private class ActivityBarDrag {
 	/** Visible index the dragged icon would land before, or -1 when the drop would not move it. */
 	public var insertion(default, null):Int = -1;
 	var order:Array<String> = [];
-	var revision:Null<haxeon.ui.core.State<Int>>;
+	final revision:Signal<Int> = new Signal(0);
 	/** The repaint counter as the last build read it. */
 	var painted:Int = 0;
 	var source:Null<String>;
@@ -186,19 +210,17 @@ private class ActivityBarDrag {
 		source = null; pointer = -1; dragging = false; insertion = -1;
 	}
 	public function dispose():Void {
-		clear(); items.clear(); revision = null;
+		clear(); items.clear();
 	}
 	/**
-		Takes this build's repaint counter and reads it, so the rail's build depends on it: `repaint()` from a pointer
-		or key handler then rebuilds the rail (a State write rebuilds only what read it).
+		Reads the repaint counter so the rail's build depends on it: `repaint()` from a pointer or key handler then
+		rebuilds the rail.
 	**/
-	public function bind(context:BuildContext):Void {
-		var state = context.state(context.id("activity-drag-revision"), 0);
-		revision = state;
-		painted = state.value;
+	public function bind():Void {
+		painted = revision.value;
 	}
 	function repaint():Void {
-		if (revision != null) revision.update(painted + 1);
+		revision.value = painted + 1;
 	}
 	function itemAt(x:Float, y:Float):Null<String> {
 		var point = new Point(x, y);

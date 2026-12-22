@@ -1,14 +1,14 @@
 package app;
 
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcClient;
-import haxeon.rpc.RpcConnectAttempt;
-import haxeon.rpc.MessageTransport;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcConnector;
-import haxeon.rpc.RpcHandshake;
-import haxeon.rpc.RpcPeerOptions;
-import haxeon.rpc.RpcError;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcClient;
+import std.rpc.RpcConnectAttempt;
+import std.rpc.MessageTransport;
+import std.rpc.RpcConnection;
+import std.rpc.RpcConnector;
+import std.rpc.RpcHandshake;
+import std.rpc.RpcPeerOptions;
+import std.rpc.RpcError;
 import workspace.client.WorkspaceCatalogMirror;
 import workspace.client.WorkspaceCatalogWatch;
 import workspace.client.CatalogSnapshots;

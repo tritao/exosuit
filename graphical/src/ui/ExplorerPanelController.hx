@@ -11,12 +11,13 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle.LayoutAlignmentY;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Length;
 import sys.FileSystem;
 import sys.io.File;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.collections.TreeView;
@@ -58,16 +59,16 @@ class ExplorerPanelController {
 		style.childAlignY = LayoutAlignmentY.Center;
 		style.childGap = 2;
 		style.padding = new Insets(2, 0, 6, 0);
-		return new Row("explorer-header-actions", [
-			new KeyedView("scope", explorerHeaderButton("Files scope and workspace", IconName.ChevronDown, app.showFilesScope, true, false,
+		return new Row([
+			new Keyed("scope", explorerHeaderButton("Files scope and workspace", IconName.ChevronDown, app.showFilesScope, true, false,
 				function(event) app.workbenchActions.showWorkbenchMenu(filesMenuItems(), event, function() return true))),
-			new KeyedView("new-file", explorerHeaderButton("New File", IconName.NewFile,
+			new Keyed("new-file", explorerHeaderButton("New File", IconName.NewFile,
 				function() createExplorerEntry(false), available && !remote, remote)),
-			new KeyedView("new-folder", explorerHeaderButton("New Folder", IconName.NewFolder,
+			new Keyed("new-folder", explorerHeaderButton("New Folder", IconName.NewFolder,
 				function() createExplorerEntry(true), available && !remote, remote)),
-			new KeyedView("refresh", explorerHeaderButton("Refresh", IconName.Reset, refreshExplorer, available)),
-			new KeyedView("collapse", explorerHeaderButton("Collapse All", IconName.CollapseAll, collapseAllExplorer, available))
-		], style);
+			new Keyed("refresh", explorerHeaderButton("Refresh", IconName.Reset, refreshExplorer, available)),
+			new Keyed("collapse", explorerHeaderButton("Collapse All", IconName.CollapseAll, collapseAllExplorer, available))
+		], style, styleId: "explorer-header-actions");
 	}
 	function explorerHeaderButton(label:String, icon:IconName, action:Void->Void, enabled:Bool, readOnly:Bool = false,
 			?onEvent:UiEvent->Void):View {
@@ -79,8 +80,9 @@ class ExplorerPanelController {
 		style.padding = new Insets(4, 4, 4, 4);
 		style.childDistribution = haxeon.ui.LayoutStyle.LayoutDistribution.Center;
 		style.childAlignY = LayoutAlignmentY.Center;
-		var button = new Button("", style, action, "explorer-action:" + label, enabled, ButtonVariant.Navigation, null, null,
-			icon, null, null, null, null, null, touch ? 20 : 16, label, onEvent);
+		var button = new Button("", style, action, enabled: enabled, variant: ButtonVariant.Navigation,
+			leadingIcon: icon, iconSize: Length.px(touch ? 20 : 16), accessibilityLabel: label,
+			onClickEvent: onEvent, styleId: "explorer-action:" + label);
 		return new TabTooltip("explorer-action-tooltip:" + label, button,
 			new Text(readOnly ? label + " (remote files are read-only)" : label),
 			function() return new Rect(0, 0, app.viewportWidth, app.viewportHeight), app.application.settings.current.tabTooltipDelay);
@@ -157,12 +159,12 @@ class ExplorerPanelController {
 	}
 	function explorerPanel():View {
 		if (app.explorerRoot == null) {
-			var open = new Button("Open", null, app.openFolderDialog, "explorer-open-folder", null, ButtonVariant.Secondary, null, null,
-				IconName.FolderOpen);
+			var open = new Button("Open", null, app.openFolderDialog, variant: ButtonVariant.Secondary,
+				leadingIcon: IconName.FolderOpen, styleId: "explorer-open-folder");
 			var compact = new LayoutStyle();
 			compact.width = LayoutAxis.grow();
 			compact.padding = new Insets(4.0, 8.0, 4.0, 8.0);
-			return new Column("explorer-empty", [new KeyedView("open", open)], compact);
+			return new Column([new Keyed("open", open)], compact, styleId: "explorer-empty");
 		}
 		var attachment = app.workspaceAttachment;
 		var remoteFiles = attachment != null && !attachment.hasLocalFileAccess();
@@ -293,7 +295,7 @@ class ExplorerPanelController {
 			], event, function() return app.explorerRoot == menuRoot && app.host.focusedFilePath() == path && FileSystem.exists(path));
 		};
 		var items = new ExplorerItemBuilder(app.explorerModel);
-		var tree = new TreeView("exosuit-explorer-tree", app.explorerModel, viewportStyle, app.filesScroll, 640.0,
+		var tree = new TreeView(app.explorerModel, viewportStyle, app.filesScroll, 640.0,
 			null, [for (index in 0...app.explorerModel.rootCount()) app.explorerModel.rootKeyAt(index)], function(key) {
 				if (localModel == null || !localModel.isSyntheticRow(key)) app.host.setSelectedExplorerPath(key);
 			}, function(key) {

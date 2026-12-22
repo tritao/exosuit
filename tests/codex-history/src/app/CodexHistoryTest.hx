@@ -1,8 +1,8 @@
 package app;
 
 import haxe.Json;
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
 import process.ProcessManager;
 import workspace.provider.CodexProvider;
 import workspace.provider.WorkspaceAgentService;

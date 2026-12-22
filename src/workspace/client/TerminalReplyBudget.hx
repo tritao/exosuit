@@ -1,6 +1,6 @@
 package workspace.client;
 
-import haxeon.rpc.RpcConnection;
+import std.rpc.RpcConnection;
 
 /**
   How many bytes of terminal replies (replay batches, snapshot pages) one connection may have asked for and not yet

@@ -1,17 +1,21 @@
 package ui;
 
+import haxeon.ui.CornerRadii;
 import haxeon.ui.FontCollection.FontFamily;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.LayoutStyle.LayoutAlignmentY;
+import haxeon.ui.Length;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.icons.IconName;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.style.StyleType;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.layout.Column;
@@ -34,12 +38,49 @@ typedef SmartLogDiffState = {
 	var focusedFilePath:Null<String>;
 }
 
+private class SmartLogDiffInspectorState implements Observable implements Disposable {
+	public var copied:Bool = false;
+	@:unobservable public final copyTimer = new OneShotUiTimer();
+	@:unobservable public final scrollCtrl = new ScrollController();
+	@:unobservable final commitBodyExpanded:Map<String, Bool> = [];
+	@:unobservable final fileCollapsed:Map<String, Bool> = [];
+	var toggleVersion:Int = 0;
+
+	public function new() {}
+
+	public function isCommitBodyExpanded(hash:String, defaultOpen:Bool):Bool {
+		var _ = toggleVersion;
+		var v = commitBodyExpanded.get(hash);
+		return v == null ? defaultOpen : v;
+	}
+
+	public function setCommitBodyExpanded(hash:String, value:Bool):Void {
+		commitBodyExpanded.set(hash, value);
+		toggleVersion++;
+	}
+
+	public function isFileCollapsed(key:String):Bool {
+		var _ = toggleVersion;
+		return fileCollapsed.get(key) == true;
+	}
+
+	public function setFileCollapsed(key:String, value:Bool):Void {
+		fileCollapsed.set(key, value);
+		toggleVersion++;
+	}
+
+	public function dispose():Void {
+		copyTimer.cancel();
+	}
+}
+
 /**
 	Right-hand diff inspector for SmartLog.
 	Supports viewing a single commit, cumulative stack (`base..commit`), full stack (`base..tip`),
 	arbitrary commit range (`older..newer`), or working copy — either all files at once or focused on one file.
 **/
-class SmartLogDiffInspector implements View {
+class SmartLogDiffInspector implements Stateful<SmartLogDiffInspectorState> {
+	public static final Kind = new StyleType("smartlog-diff-inspector");
 	static inline final MAX_LINES_PER_FILE = 400;
 
 	final state:SmartLogDiffState;
@@ -55,60 +96,60 @@ class SmartLogDiffInspector implements View {
 		this.onOpenFile = onOpenFile;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function kind():StyleType return Kind;
+
+	public function createState(context:BuildContext):SmartLogDiffInspectorState
+		return new SmartLogDiffInspectorState();
+
+	public function body(context:BuildContext, uiState:SmartLogDiffInspectorState):ViewRoot {
 		var tokens = context.theme.tokens;
-		var copiedState = context.state(context.id("sl-diff-copied"), false);
-		var copyTimer = context.resourceState(context.id("sl-diff-copy-timer"),
-			function() return new OneShotUiTimer(), function(t) t.cancel()).value;
 
-		var sections:Array<KeyedView> = [];
+		var sections:Array<Keyed> = [];
 
-		sections.push(new KeyedView("scope-bar", buildScopeBar(context, copiedState.value == true, function() {
+		sections.push(new Keyed("scope-bar", buildScopeBar(context, uiState.copied, function() {
 			if (state.diffResult != null && state.diffResult.rawPatch.length > 0) {
 				context.clipboard.writeText(state.diffResult.rawPatch);
-				copiedState.update(true);
-				copyTimer.schedule(context.animations, 1.8, function() copiedState.update(false));
+				uiState.copied = true;
+				uiState.copyTimer.schedule(context.animations, 1.8, function() uiState.copied = false);
 			}
 		})));
 
-		sections.push(new KeyedView("summary-header", buildSummaryHeader(context)));
+		sections.push(new Keyed("summary-header", buildSummaryHeader(context)));
 
 		if (state.loading && state.diffResult == null) {
-			sections.push(new KeyedView("loading", SmartLogGraphPainter.paddedMessage("Loading diff…", tokens.textSecondary)));
+			sections.push(new Keyed("loading", SmartLogGraphPainter.paddedMessage("Loading diff…", tokens.textSecondary)));
 		} else if (state.errorMessage != null) {
-			sections.push(new KeyedView("error", SmartLogGraphPainter.paddedMessage(state.errorMessage, tokens.danger)));
+			sections.push(new Keyed("error", SmartLogGraphPainter.paddedMessage(state.errorMessage, tokens.danger)));
 		} else if (state.diffResult == null) {
-			sections.push(new KeyedView("empty", SmartLogGraphPainter.paddedMessage(
+			sections.push(new Keyed("empty", SmartLogGraphPainter.paddedMessage(
 				"Select a commit or the Working Copy row in the SmartLog graph to inspect changes.", tokens.textSecondary)));
 		} else {
 			var diff = state.diffResult;
 			if (diff.files.length > 0) {
-				sections.push(new KeyedView("file-bar", buildFileFilterBar(context, diff.files)));
+				sections.push(new Keyed("file-bar", buildFileFilterBar(context, diff.files)));
 			}
-			var scrollCtrl = context.resourceState(context.id("sl-diff-scroll-ctrl"),
-				function() return new ScrollController(), function(_) {}).value;
-			var bodyRows:Array<KeyedView> = [];
+			var bodyRows:Array<Keyed> = [];
 
 			// Put multi-line commit body inside the scrollable diff area as a collapsible card so files stay on screen!
 			var commitForBody = state.selectedCommit;
 			switch state.activeScope {
 				case SingleCommit(h) if (commitForBody != null && commitForBody.hash == h && commitForBody.body.length > 0):
-					bodyRows.push(new KeyedView("commit-body", buildCommitBodyCard(context, commitForBody.hash, commitForBody.body)));
+					bodyRows.push(new Keyed("commit-body", buildCommitBodyCard(context, uiState, commitForBody.hash, commitForBody.body)));
 				case _:
 			}
 
 			if (diff.truncated) {
-				bodyRows.push(new KeyedView("truncated", SmartLogGraphPainter.paddedMessage(
+				bodyRows.push(new Keyed("truncated", SmartLogGraphPainter.paddedMessage(
 					"Diff exceeded preview limits and was truncated. Inspect individual commits or open files directly.", tokens.warning)));
 			}
 			if (diff.files.length == 0 && !diff.truncated) {
-				bodyRows.push(new KeyedView("no-changes", SmartLogGraphPainter.paddedMessage(
+				bodyRows.push(new Keyed("no-changes", SmartLogGraphPainter.paddedMessage(
 					"No file changes in this diff scope.", tokens.textSecondary)));
 			} else {
 				for (i in 0...diff.files.length) {
 					var file = diff.files[i];
 					if (state.focusedFilePath != null && file.path != state.focusedFilePath) continue;
-					bodyRows.push(new KeyedView("file:" + i + ":" + file.path, buildFileCard(context, file, i)));
+					bodyRows.push(new Keyed("file:" + i + ":" + file.path, buildFileCard(context, uiState, file, i)));
 				}
 			}
 			var colStyle = new LayoutStyle();
@@ -120,8 +161,8 @@ class SmartLogDiffInspector implements View {
 			scrollStyle.width = LayoutAxis.stretch();
 			scrollStyle.height = LayoutAxis.grow();
 			scrollStyle.clipHorizontal = true;
-			sections.push(new KeyedView("diff-scroll", new ScrollView("sl-diff-body-scroll",
-				new Column("sl-diff-body-col", bodyRows, colStyle), scrollStyle, ScrollAxis.Vertical, scrollCtrl, fillViewport: true)));
+			sections.push(new Keyed("diff-scroll", new ScrollView(
+				new Column(bodyRows, colStyle), scrollStyle, ScrollAxis.Vertical, uiState.scrollCtrl, fillViewport: true)));
 		}
 
 		var rootStyle = new LayoutStyle();
@@ -129,42 +170,41 @@ class SmartLogDiffInspector implements View {
 		rootStyle.height = LayoutAxis.grow();
 		rootStyle.clipHorizontal = true;
 		rootStyle.childGap = 0.0;
-		return new Column("sl-diff-inspector", sections, rootStyle).build(context);
+		return new Column(sections, rootStyle).build(context);
 	}
 
-	function buildCommitBodyCard(context:BuildContext, hash:String, bodyText:String):View {
+	function buildCommitBodyCard(context:BuildContext, uiState:SmartLogDiffInspectorState, hash:String, bodyText:String):View {
 		var tokens = context.theme.tokens;
 		var lineCount = bodyText.split("\n").length;
-		var expanded = context.state(context.id("sl-cbody-exp:" + hash), lineCount <= 3);
-		var isOpen = expanded.value == true;
+		var isOpen = uiState.isCommitBodyExpanded(hash, lineCount <= 3);
 
 		var toggleStyle = new LayoutStyle();
 		toggleStyle.width = LayoutAxis.stretch();
 		toggleStyle.height = LayoutAxis.fixed(24.0);
 		toggleStyle.padding = new Insets(2.0, 6.0, 2.0, 6.0);
 		var label = (isOpen ? "▾ " : "▸ ") + "Commit description (" + lineCount + (lineCount == 1 ? " line)" : " lines)");
-		var items:Array<KeyedView> = [
-			new KeyedView("toggle", new Button(label, style: toggleStyle, onClick: function() expanded.update(!isOpen),
-				key: "sl-cbody-btn:" + hash, variant: ButtonVariant.Navigation))
+		var items:Array<Keyed> = [
+			new Keyed("toggle", new Button(label, style: toggleStyle, onClick: function() uiState.setCommitBodyExpanded(hash, !isOpen),
+				variant: ButtonVariant.Navigation))
 		];
 		if (isOpen) {
 			var txtStyle = new LayoutStyle();
 			txtStyle.width = LayoutAxis.stretch();
 			txtStyle.padding = new Insets(4.0, 8.0, 8.0, 8.0);
-			items.push(new KeyedView("body", new Text(bodyText, txtStyle, tokens.textSecondary,
-				new TextStyleOverride(null, 12.0, null, TextWrap.WordCharacter))));
+			items.push(new Keyed("body", new Text(bodyText, txtStyle, tokens.textSecondary,
+				new TextStyleOverride(fontSize: Length.px(12.0), wrap: TextWrap.WordCharacter))));
 		}
 		var cardStyle = new LayoutStyle();
 		cardStyle.width = LayoutAxis.stretch();
 		cardStyle.clipHorizontal = true;
 		cardStyle.background = tokens.surfaceSunken;
-		cardStyle.radiusTopLeft = cardStyle.radiusTopRight = cardStyle.radiusBottomLeft = cardStyle.radiusBottomRight = 5.0;
-		return new Column("sl-cbody-card:" + hash, items, cardStyle);
+		cardStyle.radius = CornerRadii.all(5.0);
+		return new Column(items, cardStyle);
 	}
 
 	function buildScopeBar(context:BuildContext, isCopied:Bool, onCopy:Void->Void):View {
 		var tokens = context.theme.tokens;
-		var buttons:Array<KeyedView> = [];
+		var buttons:Array<Keyed> = [];
 
 		var isSingle = false, isStackTo = false, isFullStack = false, isWc = false, rangeLabel:Null<String> = null;
 		switch state.activeScope {
@@ -178,35 +218,35 @@ class SmartLogDiffInspector implements View {
 		var commit = state.selectedCommit;
 		var stack = state.selectedStack;
 		if (commit != null) {
-			buttons.push(new KeyedView("scope-single", SmartLogGraphPainter.scopeButton("Commit " + commit.shortHash,
+			buttons.push(new Keyed("scope-single", SmartLogGraphPainter.scopeButton("Commit " + commit.shortHash,
 				isSingle, "sl-scope-single", function() onSelectScope(SmartLogDiffScope.SingleCommit(commit.hash)))));
 			if (stack != null && stack.baseHash != null && !commit.isPublic) {
 				var base = stack.baseHash;
 				var tip = stack.tipHash;
 				if (commit.hash != tip) {
-					buttons.push(new KeyedView("scope-cumul", SmartLogGraphPainter.scopeButton("Base → Here",
+					buttons.push(new Keyed("scope-cumul", SmartLogGraphPainter.scopeButton("Base → Here",
 						isStackTo, "sl-scope-cumul", function() onSelectScope(SmartLogDiffScope.StackToCommit(base, commit.hash)))));
 				}
 				var stackLabel = stack.size > 1 ? "Entire Stack (" + stack.size + ")" : "Entire Stack";
-				buttons.push(new KeyedView("scope-stack", SmartLogGraphPainter.scopeButton(stackLabel,
+				buttons.push(new Keyed("scope-stack", SmartLogGraphPainter.scopeButton(stackLabel,
 					isFullStack, "sl-scope-stack", function() onSelectScope(SmartLogDiffScope.FullStack(base, tip)))));
 			}
 		}
 		if (rangeLabel != null) {
-			buttons.push(new KeyedView("scope-range", SmartLogGraphPainter.scopeButton(rangeLabel, true, "sl-scope-range", function() {})));
+			buttons.push(new Keyed("scope-range", SmartLogGraphPainter.scopeButton(rangeLabel, true, "sl-scope-range", function() {})));
 		}
-		buttons.push(new KeyedView("scope-wc", SmartLogGraphPainter.scopeButton("Working Copy",
+		buttons.push(new Keyed("scope-wc", SmartLogGraphPainter.scopeButton("Working Copy",
 			isWc, "sl-scope-wc", function() onSelectScope(SmartLogDiffScope.WorkingCopy))));
 
-		buttons.push(new KeyedView("spacer", new Spacer("sl-scope-spacer")));
+		buttons.push(new Keyed("spacer", new Spacer()));
 
 		if (state.diffResult != null && state.diffResult.rawPatch.length > 0) {
 			var copyStyle = new LayoutStyle();
 			copyStyle.height = LayoutAxis.fixed(26.0);
 			copyStyle.padding = new Insets(4.0, 10.0, 4.0, 10.0);
-			buttons.push(new KeyedView("copy", new Button(isCopied ? "Copied" : "Copy Patch", style: copyStyle, onClick: onCopy,
-				key: "sl-copy-patch", enabled: true, variant: ButtonVariant.Secondary,
-				leadingIcon: isCopied ? IconName.Check : IconName.Copy, iconSize: 14.0)));
+			buttons.push(new Keyed("copy", new Button(isCopied ? "Copied" : "Copy Patch", style: copyStyle, onClick: onCopy,
+				enabled: true, variant: ButtonVariant.Secondary,
+				leadingIcon: isCopied ? IconName.Check : IconName.Copy, iconSize: Length.px(14.0))));
 		}
 
 		var barStyle = new LayoutStyle();
@@ -217,12 +257,12 @@ class SmartLogDiffInspector implements View {
 		barStyle.childGap = 6.0;
 		barStyle.childAlignY = LayoutAlignmentY.Center;
 		barStyle.background = tokens.surfaceSunken;
-		return new Row("sl-scope-bar", buttons, barStyle);
+		return new Row(buttons, barStyle);
 	}
 
 	function buildSummaryHeader(context:BuildContext):View {
 		var tokens = context.theme.tokens;
-		var rows:Array<KeyedView> = [];
+		var rows:Array<Keyed> = [];
 
 		var titleText = state.diffResult != null ? state.diffResult.title
 			: (state.selectedCommit != null ? state.selectedCommit.subject : "Diff Inspector");
@@ -230,26 +270,26 @@ class SmartLogDiffInspector implements View {
 
 		var titleStyle = new LayoutStyle();
 		titleStyle.width = LayoutAxis.grow();
-		var titleRowItems:Array<KeyedView> = [
-			new KeyedView("title", new Text(titleText, titleStyle, tokens.textPrimary, new TextStyleOverride(null, 14.5, null, TextWrap.WordCharacter)))
+		var titleRowItems:Array<Keyed> = [
+			new Keyed("title", new Text(titleText, titleStyle, tokens.textPrimary, new TextStyleOverride(fontSize: Length.px(14.5), wrap: TextWrap.WordCharacter)))
 		];
 		if (state.diffResult != null) {
 			var diff = state.diffResult;
 			var statsText = diff.files.length + (diff.files.length == 1 ? " file" : " files");
-			titleRowItems.push(new KeyedView("fcount", new Text(statsText, null, tokens.textSecondary, TextStyleOverride.text(12.0))));
-			titleRowItems.push(new KeyedView("adds", new Text("+" + diff.totalAdditions, null, tokens.success, TextStyleOverride.text(12.0, null, null, FontFamily.Monospace))));
-			titleRowItems.push(new KeyedView("dels", new Text("-" + diff.totalDeletions, null, tokens.danger, TextStyleOverride.text(12.0, null, null, FontFamily.Monospace))));
+			titleRowItems.push(new Keyed("fcount", new Text(statsText, null, tokens.textSecondary, TextStyleOverride.text(Length.px(12.0)))));
+			titleRowItems.push(new Keyed("adds", new Text("+" + diff.totalAdditions, null, tokens.success, TextStyleOverride.text(Length.px(12.0), null, null, FontFamily.Monospace))));
+			titleRowItems.push(new Keyed("dels", new Text("-" + diff.totalDeletions, null, tokens.danger, TextStyleOverride.text(Length.px(12.0), null, null, FontFamily.Monospace))));
 		}
 		var titleRowStyle = new LayoutStyle();
 		titleRowStyle.width = LayoutAxis.stretch();
 		titleRowStyle.clipHorizontal = true;
 		titleRowStyle.childGap = 8.0;
 		titleRowStyle.childAlignY = LayoutAlignmentY.Center;
-		rows.push(new KeyedView("top", new Row("sl-sum-top", titleRowItems, titleRowStyle)));
+		rows.push(new Keyed("top", new Row(titleRowItems, titleRowStyle)));
 
 		if (subText.length > 0) {
-			rows.push(new KeyedView("sub", new Text(subText, null, tokens.textSecondary,
-				new TextStyleOverride(null, 11.5, null, TextWrap.WordCharacter))));
+			rows.push(new Keyed("sub", new Text(subText, null, tokens.textSecondary,
+				new TextStyleOverride(fontSize: Length.px(11.5), wrap: TextWrap.WordCharacter))));
 		}
 
 		var style = new LayoutStyle();
@@ -257,14 +297,14 @@ class SmartLogDiffInspector implements View {
 		style.clipHorizontal = true;
 		style.padding = new Insets(8.0, 12.0, 6.0, 12.0);
 		style.childGap = 4.0;
-		return new Column("sl-sum-header", rows, style);
+		return new Column(rows, style);
 	}
 
 	function buildFileFilterBar(context:BuildContext, files:Array<SmartLogFileDiff>):View {
 		var tokens = context.theme.tokens;
-		var items:Array<KeyedView> = [];
+		var items:Array<Keyed> = [];
 		var allActive = state.focusedFilePath == null;
-		items.push(new KeyedView("all", SmartLogGraphPainter.scopeButton("All Files (" + files.length + ")",
+		items.push(new Keyed("all", SmartLogGraphPainter.scopeButton("All Files (" + files.length + ")",
 			allActive, "sl-file-all", function() onFocusFile(null))));
 		var maxPills = Std.int(Math.min(files.length, 24));
 		for (i in 0...maxPills) {
@@ -273,12 +313,12 @@ class SmartLogDiffInspector implements View {
 			var isFocused = state.focusedFilePath == fPath;
 			var shortName = SmartLogWorkspaceIndex.baseName(fPath);
 			var label = f.shortCode() + " " + shortName + " (+" + f.additions + " -" + f.deletions + ")";
-			items.push(new KeyedView("f-" + i, SmartLogGraphPainter.scopeButton(label, isFocused, "sl-file-pill-" + i, function() {
+			items.push(new Keyed("f-" + i, SmartLogGraphPainter.scopeButton(label, isFocused, "sl-file-pill-" + i, function() {
 				onFocusFile(isFocused ? null : fPath);
 			})));
 		}
 		if (files.length > maxPills) {
-			items.push(new KeyedView("more", new Text("+" + (files.length - maxPills) + " more", null, tokens.textSecondary, TextStyleOverride.text(11.5))));
+			items.push(new Keyed("more", new Text("+" + (files.length - maxPills) + " more", null, tokens.textSecondary, TextStyleOverride.text(Length.px(11.5)))));
 		}
 		var totalPillEst = 110.0;
 		for (i in 0...maxPills) {
@@ -295,15 +335,15 @@ class SmartLogDiffInspector implements View {
 		scrollStyle.height = LayoutAxis.fixed(36.0);
 		scrollStyle.clipHorizontal = true;
 		var estW = totalPillEst;
-		return new ScrollView("sl-file-pills-scroll", new Row("sl-file-pills", items, rowStyle), scrollStyle,
+		return new ScrollView(new Row(items, rowStyle), scrollStyle,
 			ScrollAxis.Horizontal, fillViewport: false,
 			contentExtentProvider: function(vw, vh) return {width: Math.max(vw, estW), height: vh});
 	}
 
-	function buildFileCard(context:BuildContext, file:SmartLogFileDiff, index:Int):View {
+	function buildFileCard(context:BuildContext, uiState:SmartLogDiffInspectorState, file:SmartLogFileDiff, index:Int):View {
 		var tokens = context.theme.tokens;
-		var collapsed = context.state(context.id("sl-file-collapsed:" + file.path + ":" + index), false);
-		var isCollapsed = collapsed.value == true;
+		var fileKey = file.path + ":" + index;
+		var isCollapsed = uiState.isFileCollapsed(fileKey);
 
 		var statusColor = switch file.status {
 			case Added, Untracked: tokens.success;
@@ -326,14 +366,14 @@ class SmartLogDiffInspector implements View {
 		toggleStyle.height = LayoutAxis.fixed(28.0);
 		toggleStyle.padding = new Insets(4.0, 6.0, 4.0, 6.0);
 		var toggle = new Button((isCollapsed ? "▸ " : "▾ ") + displayPath, toggleStyle, function() {
-			collapsed.update(!isCollapsed);
-		}, "sl-file-toggle:" + index, true, ButtonVariant.Navigation, null, null, null, null, null, null, null, true);
+			uiState.setFileCollapsed(fileKey, !isCollapsed);
+		}, true, ButtonVariant.Navigation, ellipsizeLabel: true);
 
-		var headerItems:Array<KeyedView> = [
-			new KeyedView("badge", SmartLogGraphPainter.pill(statusLabel, statusColor, 0.16, 10.5)),
-			new KeyedView("toggle", toggle),
-			new KeyedView("adds", new Text("+" + file.additions, null, tokens.success, TextStyleOverride.text(11.5, null, null, FontFamily.Monospace))),
-			new KeyedView("dels", new Text("-" + file.deletions, null, tokens.danger, TextStyleOverride.text(11.5, null, null, FontFamily.Monospace)))
+		var headerItems:Array<Keyed> = [
+			new Keyed("badge", SmartLogGraphPainter.pill(statusLabel, statusColor, 0.16, 10.5)),
+			new Keyed("toggle", toggle),
+			new Keyed("adds", new Text("+" + file.additions, null, tokens.success, TextStyleOverride.text(Length.px(11.5), null, null, FontFamily.Monospace))),
+			new Keyed("dels", new Text("-" + file.deletions, null, tokens.danger, TextStyleOverride.text(Length.px(11.5), null, null, FontFamily.Monospace)))
 		];
 		if (onOpenFile != null && file.status != SmartLogFileStatus.Deleted) {
 			var pathToOpen = file.path;
@@ -341,8 +381,8 @@ class SmartLogDiffInspector implements View {
 			var openStyle = new LayoutStyle();
 			openStyle.height = LayoutAxis.fixed(24.0);
 			openStyle.padding = new Insets(2.0, 8.0, 2.0, 8.0);
-			headerItems.push(new KeyedView("open", new Button("Open", openStyle, function() openCb(pathToOpen),
-				"sl-open-file:" + index, true, ButtonVariant.Secondary)));
+			headerItems.push(new Keyed("open", new Button("Open", openStyle, function() openCb(pathToOpen),
+				true, ButtonVariant.Secondary)));
 		}
 
 		var headerStyle = new LayoutStyle();
@@ -351,17 +391,17 @@ class SmartLogDiffInspector implements View {
 		headerStyle.childGap = 6.0;
 		headerStyle.childAlignY = LayoutAlignmentY.Center;
 
-		var cardRows:Array<KeyedView> = [
-			new KeyedView("header", new Row("sl-file-header:" + index, headerItems, headerStyle))
+		var cardRows:Array<Keyed> = [
+			new Keyed("header", new Row(headerItems, headerStyle))
 		];
 
 		if (!isCollapsed) {
 			if (file.binary) {
-				cardRows.push(new KeyedView("bin", SmartLogGraphPainter.paddedMessage(
+				cardRows.push(new Keyed("bin", SmartLogGraphPainter.paddedMessage(
 					file.status == SmartLogFileStatus.Untracked ? "Binary or large untracked file (>64 KiB)" : "Binary file changed",
 					tokens.textSecondary)));
 			} else if (file.lines.length == 0) {
-				cardRows.push(new KeyedView("empty-hunks", SmartLogGraphPainter.paddedMessage(
+				cardRows.push(new Keyed("empty-hunks", SmartLogGraphPainter.paddedMessage(
 					file.isSubmodule ? "Submodule pointer updated." : "File mode or metadata changed.", tokens.textSecondary)));
 			} else {
 				var diffLines = file.lines;
@@ -369,7 +409,7 @@ class SmartLogDiffInspector implements View {
 				var limit = Std.int(Math.min(diffLines.length, MAX_LINES_PER_FILE));
 				for (li in 0...limit) if (diffLines[li].text.length > longest) longest = diffLines[li].text.length;
 				var contentWidth = Math.max(360.0, longest * 7.8 + 100.0);
-				var lineRows:Array<KeyedView> = [];
+				var lineRows:Array<Keyed> = [];
 
 				for (li in 0...limit) {
 					var line = diffLines[li];
@@ -406,15 +446,15 @@ class SmartLogDiffInspector implements View {
 
 					var oldNum = padLeft(line.oldLine < 0 ? "" : Std.string(line.oldLine), 4);
 					var newNum = padLeft(line.newLine < 0 ? "" : Std.string(line.newLine), 4);
-					lineRows.push(new KeyedView("l-" + li, new Row("sl-dr:" + index + ":" + li, [
-						new KeyedView("nums", new Text(oldNum + " " + newNum, numStyle, accentColor,
-							new TextStyleOverride(FontFamily.Monospace, 11.0, null, TextWrap.None))),
-						new KeyedView("txt", new Text(line.text, textStyle, isHunk ? tokens.accent : tokens.textPrimary,
-							new TextStyleOverride(FontFamily.Monospace, 12.5, null, TextWrap.None)))
+					lineRows.push(new Keyed("l-" + li, new Row([
+						new Keyed("nums", new Text(oldNum + " " + newNum, numStyle, accentColor,
+							new TextStyleOverride(FontFamily.Monospace, Length.px(11.0), wrap: TextWrap.None))),
+						new Keyed("txt", new Text(line.text, textStyle, isHunk ? tokens.accent : tokens.textPrimary,
+							new TextStyleOverride(FontFamily.Monospace, Length.px(12.5), wrap: TextWrap.None)))
 					], lineStyle)));
 				}
 				if (diffLines.length > limit) {
-					lineRows.push(new KeyedView("cap", SmartLogGraphPainter.paddedMessage(
+					lineRows.push(new Keyed("cap", SmartLogGraphPainter.paddedMessage(
 						"Showing first " + limit + " of " + diffLines.length + " lines (use Copy Patch or Open for full file).",
 						tokens.textSecondary, 6.0, 10.0)));
 				}
@@ -429,8 +469,8 @@ class SmartLogDiffInspector implements View {
 				svStyle.clipHorizontal = true;
 				var cW = contentWidth;
 				var cH = totalLinesHeight;
-				cardRows.push(new KeyedView("lines", new ScrollView("sl-file-sv:" + index,
-					new Column("sl-file-lines:" + index, lineRows, bodyStyle), svStyle, ScrollAxis.Horizontal, fillViewport: true,
+				cardRows.push(new Keyed("lines", new ScrollView(
+					new Column(lineRows, bodyStyle), svStyle, ScrollAxis.Horizontal, fillViewport: true,
 					contentExtentProvider: function(vw, _) return {width: Math.max(vw, cW), height: cH})));
 			}
 		}
@@ -439,17 +479,17 @@ class SmartLogDiffInspector implements View {
 		innerStyle.width = LayoutAxis.stretch();
 		innerStyle.clipHorizontal = true;
 		innerStyle.background = tokens.surfaceSunken;
-		innerStyle.radiusTopLeft = innerStyle.radiusTopRight = innerStyle.radiusBottomLeft = innerStyle.radiusBottomRight = 5.0;
+		innerStyle.radius = CornerRadii.all(5.0);
 
 		var frameStyle = new LayoutStyle();
 		frameStyle.width = LayoutAxis.stretch();
 		frameStyle.clipHorizontal = true;
 		frameStyle.padding = new Insets(1.0, 1.0, 1.0, 1.0);
 		frameStyle.background = WorkbenchBoundary.color(context);
-		frameStyle.radiusTopLeft = frameStyle.radiusTopRight = frameStyle.radiusBottomLeft = frameStyle.radiusBottomRight = 6.0;
+		frameStyle.radius = CornerRadii.all(6.0);
 
-		return new Column("sl-file-frame:" + index, [
-			new KeyedView("inner", new Column("sl-file-inner:" + index, cardRows, innerStyle))
+		return new Column([
+			new Keyed("inner", new Column(cardRows, innerStyle))
 		], frameStyle);
 	}
 

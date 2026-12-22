@@ -1,13 +1,13 @@
 package app;
 
 import haxe.io.Bytes;
-import haxeon.platform.Runtime;
+import haxeon.platform.app.Runtime;
 import nativekit.ffi.NativeKit;
 import workspace.transport.*;
 import workspace.service.*;
 import workspace.service.WorkspaceProtocol;
 import workspace.runtime.WorkspaceRelayHost;
-import haxeon.rpc.*;
+import std.rpc.*;
 import workspace.transport.RpcCalls;
 import workspace.transport.ClockTimeSource;
 

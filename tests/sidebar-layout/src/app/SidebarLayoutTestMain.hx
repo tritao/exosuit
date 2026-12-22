@@ -153,8 +153,9 @@ class SidebarLayoutTestMain {
  static function checkHeaderAlignment(fonts:haxeon.ui.FontCollection):Void {
   for (dark in [false, true]) for (width in [180.0, 300.0]) for (height in [36.0, 44.0]) {
    var theme = ui.ExosuitPalette.theme(dark);
-   theme.tokens.tabHeaderHeight = height;
-   theme.tokens.tabHeaderFontSize = height == 36 ? 14 : 18;
+   var expectedFontSize = height == 36 ? 14.0 : 18.0;
+   theme.tokens.tabHeaderHeight = haxeon.ui.Length.px(height);
+   theme.tokens.tabHeaderFontSize = haxeon.ui.Length.px(expectedFontSize);
    var context = new haxeon.ui.core.UiContext(null, fonts, theme);
    var fixture = new AlignedHeadersFixture(width);
    var frame = new haxeon.ui.LayoutFrame(width * 3, 240);
@@ -174,7 +175,7 @@ class SidebarLayoutTestMain {
       "tab background does not fill its header");
      tab.walk(function(label) {
       if (label.text == null || label.text.length == 0) return;
-      require(label.textStyle.fontSize == theme.tokens.tabHeaderFontSize, "tab font diverged from shared metrics");
+      require(label.textStyle.fontSize == expectedFontSize, "tab font diverged from shared metrics");
       var text = label.globalBounds();
       require(Math.abs(text.y + text.height / 2 - button.y - button.height / 2) < 0.1, "tab text is not vertically centered");
      });
@@ -182,12 +183,19 @@ class SidebarLayoutTestMain {
    });
    require(panes == 3, "missing header alignment coverage");
    var selected:haxeon.ui.core.RenderNode = null;
-   root.walk(function(node) { if (node.styleKey == "editor-Terminal 9") selected = node; });
+   root.walk(function(node) {
+    if (node.styleId == "editor-Terminal 9" || (node.semantics != null
+     && node.semantics.role == haxeon.ui.semantics.Semantics.AccessibilityRole.Tab
+     && node.semantics.label != null && node.semantics.label.indexOf("Terminal 9") >= 0)) selected = node;
+   });
    var selectedBounds = selected.globalBounds();
    context.pointerMove(selectedBounds.x + selectedBounds.width / 2, selectedBounds.y + selectedBounds.height / 2);
    for (_ in 0...2) root = context.submit(fixture, frame);
    var close:haxeon.ui.core.RenderNode = null;
-   root.walk(function(node) { if (node.styleKey == "tab-close:editor-Terminal 9") close = node; });
+   root.walk(function(node) {
+    if (node.styleId == "tab-close:editor-Terminal 9"
+     || (node.semantics != null && node.semantics.label == "Close Terminal 9")) close = node;
+   });
    var closeGeometry = close == null ? null : close.resolved;
    require(closeGeometry != null && closeGeometry.visible, "tab close target did not appear on hover");
    var closeBounds = close.globalBounds();
@@ -214,7 +222,7 @@ class SidebarLayoutTestMain {
    require(Math.abs(rootBounds.width - ui.RightPanelRail.WIDTH) < 0.1, "RightPanelRail width mismatch");
    function findKey(key:String):Null<haxeon.ui.core.RenderNode> {
     var found:Null<haxeon.ui.core.RenderNode> = null;
-    root.walk(function(node) { if (node.styleKey == key) found = node; });
+    root.walk(function(node) { if (node.styleId == key) found = node; });
     return found;
    }
    var previousBottom = -1.0;
@@ -258,7 +266,7 @@ class SidebarLayoutTestMain {
   var model = new haxeon.ui.sidebar.SidebarModel();
   for (name in ["Files", "Search", "Workbench"])
    model.register(name, function() return new haxeon.ui.widgets.text.Text("Long content extending well beyond this narrow sidebar"), new haxeon.ui.sidebar.SidebarModel.SidebarModeOptions(name));
-  var host = new haxeon.ui.sidebar.SidebarHost("narrow-sidebar", model, function(id) model.select(id));
+  var host = new haxeon.ui.sidebar.SidebarHost(model, function(id) model.select(id));
   for (width in [124.0, 240.0, 90.0]) {
    for (name in ["Files", "Search", "Workbench"]) {
     model.select(name);
@@ -273,7 +281,7 @@ class SidebarLayoutTestMain {
       require(!node.containsGlobalPoint(new haxeon.ui.Point(width + 1, 60)), "sidebar hit testing escaped pane");
       // Fully clipped floating accents may retain an offscreen origin with no area.
      if (clip.width > 0 && clip.height > 0)
-      require(clip.x >= -0.1 && clip.x + clip.width <= width + 0.1, "sidebar descendant clip escaped pane: " + node.styleKey);
+      require(clip.x >= -0.1 && clip.x + clip.width <= width + 0.1, "sidebar descendant clip escaped pane: " + node.styleId);
      }
      if (node.semantics != null && node.semantics.label == name) {
       var bounds = node.globalBounds();
@@ -295,9 +303,9 @@ class SidebarLayoutTestMain {
    var context=new haxeon.ui.core.UiContext(null,fonts,ui.ExosuitPalette.theme(dark));
    for (width in [90.0,120.0,180.0,220.0,320.0]) {
     var style=new haxeon.ui.LayoutStyle();style.width=haxeon.ui.LayoutAxis.stretch();
-    var view=new haxeon.ui.widgets.layout.Column("session-rows",[
-     new haxeon.ui.widgets.KeyedView("terminal",new ui.WorkbenchSessionLabel(name,"lost","session ended")),
-     new haxeon.ui.widgets.KeyedView("agent",new ui.WorkbenchSessionLabel(name,"reconnect-failed","Session unavailable"))
+    var view=new haxeon.ui.widgets.layout.Column([
+     new haxeon.ui.widgets.Keyed("terminal",new ui.WorkbenchSessionLabel(name,"lost","session ended")),
+     new haxeon.ui.widgets.Keyed("agent",new ui.WorkbenchSessionLabel(name,"reconnect-failed","Session unavailable"))
     ],style);
     var root:haxeon.ui.core.RenderNode=null;
     for (_ in 0...4) root=context.submit(view,new haxeon.ui.LayoutFrame(width,120));
@@ -352,20 +360,20 @@ private class AlignedHeadersFixture implements haxeon.ui.core.View {
  function action(key:String):haxeon.ui.core.View {
   var style = new haxeon.ui.LayoutStyle();
   style.width = haxeon.ui.LayoutAxis.fixed(24); style.height = haxeon.ui.LayoutAxis.fixed(24);
-  return new haxeon.ui.widgets.controls.IconButton(key, haxeon.ui.icons.IconName.Plus, "Header action", null, style);
+  return new haxeon.ui.widgets.controls.IconButton(haxeon.ui.icons.IconName.Plus, "Header action", null, style, styleId: key);
  }
  public function build(context:haxeon.ui.core.BuildContext):haxeon.ui.core.ViewRoot {
-  var sidebarView = new haxeon.ui.sidebar.SidebarHost("aligned-sidebar", sidebar, function(id) sidebar.select(id),
+  var sidebarView = new haxeon.ui.sidebar.SidebarHost(sidebar, function(id) sidebar.select(id),
    headerActions: function(_) return action("sidebar-action"));
-  var editor = new haxeon.ui.widgets.controls.Tabs("aligned-editor", items("editor-"), "editor-Terminal 9");
+  var editor = new haxeon.ui.widgets.controls.Tabs(items("editor-"), "editor-Terminal 9");
   var editorView = new ui.EditorTabsView(editor, new Map<String, String>(), false);
-  var bottom = new haxeon.ui.widgets.controls.Tabs("aligned-bottom", items("bottom-"), "bottom-Terminal 9",
+  var bottom = new haxeon.ui.widgets.controls.Tabs(items("bottom-"), "bottom-Terminal 9",
    headerTrailing: action("bottom-action"));
   var views:Array<haxeon.ui.core.View> = [sidebarView, editorView, bottom];
   var style = new haxeon.ui.LayoutStyle();
   style.width = haxeon.ui.LayoutAxis.grow(); style.height = haxeon.ui.LayoutAxis.grow();
-  return new haxeon.ui.widgets.layout.Row("aligned-headers", [for (i in 0...views.length)
-   new haxeon.ui.widgets.KeyedView("pane-" + i, new haxeon.ui.widgets.layout.SizedBox("pane", views[i],
+  return new haxeon.ui.widgets.layout.Row([for (i in 0...views.length)
+   new haxeon.ui.widgets.Keyed("pane-" + i, new haxeon.ui.widgets.layout.SizedBox(views[i],
     haxeon.ui.LayoutAxis.fixed(width), haxeon.ui.LayoutAxis.grow()))], style).build(context);
  }
 }

@@ -66,11 +66,11 @@ class SessionChatUiTestMain {
 			"Setting menu lost its accessible value or popup state: "+label);
 	}
 	static function selectMenu(items:Array<haxeon.ui.widgets.overlays.Menu.MenuItem>,label:String):Void {
-		if (items != null) for (item in items) if (item.label==label && item.enabled) {item.onSelect();return;}
+		if (items != null) for (item in items) if (item.label==label && item.enabled) {if (item.onSelect != null) item.onSelect.call();return;}
 		throw "Missing menu item: "+label;
 	}
 	static function chooseMenu(items:Array<haxeon.ui.widgets.overlays.Menu.MenuItem>, label:String):Void {
-		if (items != null) for (item in items) if (item.label == label && item.enabled) { item.onSelect(); return; }
+		if (items != null) for (item in items) if (item.label == label && item.enabled) { if (item.onSelect != null) item.onSelect.call(); return; }
 		throw "Missing menu action: " + label;
 	}
 	static function checkHorizontalBounds(root:RenderNode, width:Float):Void {
@@ -223,8 +223,10 @@ class SessionChatUiTestMain {
 			context.key(UiEventKind.KeyDown, UiKey.Enter);
 			require(client.actions.indexOf("prompt:First line\nSecond line:null") >= 0, "Enter/Shift+Enter lost multiline prompt");
 			root = build();
-			var promptSemantics:haxeon.ui.semantics.Semantics = cast find(root, provider == "pi" ? "Pi prompt" : "Claude prompt").semantics;
-			require(promptSemantics.value == "First line\nSecond line", "Rejected prompt was cleared");
+			var promptNode = find(root, provider == "pi" ? "Pi prompt" : "Claude prompt");
+			var promptValue = haxeon.ui.semantics.Semantics.LiveSemantics.readValue(promptNode.liveSemantics,
+				promptNode.semantics != null ? promptNode.semantics.value : null);
+			require(promptValue == "First line\nSecond line", "Rejected prompt was cleared");
 			if (provider == "pi") {
 				client.record.state = "working"; client.view.supportsQueue = true; client.view.supportsSteering = true; client.view.inputToken = "token";
 				root = build();
@@ -554,9 +556,9 @@ class SessionChatUiTestMain {
           footerClient.control=true;footerPanel.prompt="";footerRoot=footerBuild();
           var joinedFrame:RenderNode=null,draftSurface:RenderNode=null,joinedFooter:RenderNode=null;
           footerRoot.walk(function(node) {
-            if(node.styleKey=="codex-composer-frame") joinedFrame=node;
-            if(node.styleKey=="codex-composer") draftSurface=node;
-            if(node.styleKey=="agent-workspace-strip") joinedFooter=node;
+            if(node.styleId=="codex-composer-frame") joinedFrame=node;
+            if(node.styleId=="codex-composer") draftSurface=node;
+            if(node.styleId=="agent-workspace-strip") joinedFooter=node;
           });
           require(joinedFrame!=null && draftSurface!=null && joinedFooter!=null
             && joinedFrame.children.indexOf(draftSurface)>=0 && joinedFrame.children.indexOf(joinedFooter)>=0,
@@ -569,9 +571,9 @@ class SessionChatUiTestMain {
           if (footerWidth>=1920) {
             var composer:RenderNode=null,strip:RenderNode=null,message:RenderNode=null;
             footerRoot.walk(function(node) {
-              if(node.styleKey=="codex-composer-frame") composer=node;
-              if(node.styleKey=="agent-workspace-strip") strip=node;
-              if(node.styleKey=="codex-message-turn:user") message=node;
+              if(node.styleId=="codex-composer-frame") composer=node;
+              if(node.styleId=="agent-workspace-strip") strip=node;
+              if(node.styleId=="codex-message-turn:user") message=node;
             });
             require(composer!=null && strip!=null && message!=null,"Wide session reading regions are missing");
             var cb=composer.globalBounds(),sb=strip.globalBounds(),mb=message.globalBounds();
@@ -718,7 +720,7 @@ class SessionChatUiTestMain {
           var statePath = draftContext.stateStore.paths.get(stateId);
           var handle = draftContext.stateStore.handles.get(stateId);
           if (statePath != null && statePath.toString().indexOf("draft-thumbnail") >= 0 && handle != null)
-            firstThumbnail = cast Reflect.field(handle.value, "image");
+            firstThumbnail = cast Reflect.field(handle, "image");
         }
         require(firstThumbnail != null && !firstThumbnail.isDisposed(), "Thumbnail texture was not created");
         require(draftContext.focusWidget(find(draftRoot, "Codex prompt").id), "Cannot focus context draft");
@@ -756,7 +758,7 @@ class SessionChatUiTestMain {
           var statePath = draftContext.stateStore.paths.get(stateId);
           var handle = draftContext.stateStore.handles.get(stateId);
           if (statePath != null && statePath.toString().indexOf("draft-thumbnail") >= 0 && handle != null)
-            removedThumbnail = cast Reflect.field(handle.value, "image");
+            removedThumbnail = cast Reflect.field(handle, "image");
         }
         require(removedThumbnail != null && !removedThumbnail.isDisposed(), "Remove test thumbnail missing");
         click(draftContext, find(draftRoot, "Remove image"), 1000, 1000); draftRoot = draftBuild();
@@ -767,7 +769,7 @@ class SessionChatUiTestMain {
           var statePath = draftContext.stateStore.paths.get(stateId);
           var handle = draftContext.stateStore.handles.get(stateId);
           if (statePath != null && statePath.toString().indexOf("draft-thumbnail") >= 0 && handle != null)
-            unmountedThumbnail = cast Reflect.field(handle.value, "image");
+            unmountedThumbnail = cast Reflect.field(handle, "image");
         }
         require(unmountedThumbnail != null && !unmountedThumbnail.isDisposed(), "Unmount test thumbnail missing");
         draftContext.dispose();

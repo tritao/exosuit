@@ -1,7 +1,7 @@
 package workspace.client;
 
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcError;
+import std.rpc.RpcConnection;
+import std.rpc.RpcError;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.transport.RpcCalls;
 import workspace.transport.RpcFailures;

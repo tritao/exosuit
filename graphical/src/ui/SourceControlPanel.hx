@@ -4,6 +4,7 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutStyle.LayoutAlignmentY;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Length;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
@@ -12,7 +13,7 @@ import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.View;
 import haxeon.ui.theme.Theme;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.collections.TreeView;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
@@ -47,6 +48,7 @@ class SourceControlPanel implements View {
 	final openSmartLog:Null<Void->Void>;
 	final miniSmartLog:Null<Void->Null<View>>;
 	final model:ScmTreeModel;
+	final scroll = new ScrollController();
 	var disposed:Bool = false;
 	var commitFocusRequested:Bool = false;
 
@@ -106,29 +108,29 @@ class SourceControlPanel implements View {
 
 	public function build(context:BuildContext):ViewRoot {
 		var tokens = context.theme.tokens;
-		var rows:Array<KeyedView> = [];
+		var rows:Array<Keyed> = [];
 		var headerStyle = new LayoutStyle();
 		headerStyle.width = LayoutAxis.grow();
 		headerStyle.height = LayoutAxis.fixed(40.0);
 		headerStyle.padding = new Insets(4.0, 10.0, 4.0, 10.0);
 		headerStyle.childAlignY = LayoutAlignmentY.Center;
 		headerStyle.childGap = 8.0;
-		var title = new Text("Source Control", null, tokens.textPrimary, TextStyleOverride.text(15.0));
-		var refresh = new Button("Refresh", null, function() { model.refresh(); }, "scm-refresh", null, ButtonVariant.Secondary);
-		var headerItems:Array<KeyedView> = [
-			new KeyedView("title", title),
-			new KeyedView("spacer", new haxeon.ui.widgets.layout.Spacer("scm-header-spacer"))
+		var title = new Text("Source Control", null, tokens.textPrimary, TextStyleOverride.text(Length.px(15.0)));
+		var refresh = new Button("Refresh", null, function() { model.refresh(); }, null, ButtonVariant.Secondary);
+		var headerItems:Array<Keyed> = [
+			new Keyed("title", title),
+			new Keyed("spacer", new haxeon.ui.widgets.layout.Spacer())
 		];
 		if (openSmartLog != null && !source.isRemote()) {
 			var openCb = openSmartLog;
-			headerItems.push(new KeyedView("smartlog", new Button("SmartLog", null, openCb, "scm-open-smartlog", null, ButtonVariant.Secondary)));
+			headerItems.push(new Keyed("smartlog", new Button("SmartLog", null, openCb, null, ButtonVariant.Secondary)));
 		}
-		headerItems.push(new KeyedView("refresh", refresh));
-		rows.push(new KeyedView("header", new Row("scm-header", headerItems, headerStyle)));
+		headerItems.push(new Keyed("refresh", refresh));
+		rows.push(new Keyed("header", new Row(headerItems, headerStyle)));
 
 		if (miniSmartLog != null) {
 			var mini = miniSmartLog();
-			if (mini != null) rows.push(new KeyedView("mini-smartlog", mini));
+			if (mini != null) rows.push(new Keyed("mini-smartlog", mini));
 		}
 
 		if (!source.connected()) rows.push(message("connection", "Source control is disconnected", tokens.textSecondary));
@@ -136,8 +138,8 @@ class SourceControlPanel implements View {
 			rows.push(message("loading", "Loading repositories…", tokens.textSecondary));
 		if (model.rootError != null) {
 			rows.push(message("error", model.rootError, tokens.danger));
-			var retry = new Button("Retry", null, function() { model.refresh(); retryAction(); }, "scm-retry", null, ButtonVariant.Secondary);
-			rows.push(new KeyedView("retry", retry));
+			var retry = new Button("Retry", null, function() { model.refresh(); retryAction(); }, null, ButtonVariant.Secondary);
+			rows.push(new Keyed("retry", retry));
 		} else if (!model.isLoading && model.repositoriesSnapshot().length == 0) {
 			rows.push(message("empty", "No Git repository found in this folder", tokens.textSecondary));
 		}
@@ -152,9 +154,9 @@ class SourceControlPanel implements View {
 			if (failure != null) {
 				rows.push(message("error:" + repository.id, failure.message, tokens.danger));
 				var repoId = repository.id;
-				var retryRepository = new Button("Retry", null, function() source.refreshNow(repoId), "scm-retry:" + repoId, null,
+				var retryRepository = new Button("Retry", null, function() source.refreshNow(repoId), null,
 					ButtonVariant.Secondary);
-				rows.push(new KeyedView("retry:" + repository.id, retryRepository));
+				rows.push(new Keyed("retry:" + repository.id, retryRepository));
 			}
 
 			var snapshot = model.snapshot(repository.id);
@@ -166,9 +168,8 @@ class SourceControlPanel implements View {
 		treeStyle.width = LayoutAxis.grow();
 		treeStyle.height = LayoutAxis.grow();
 		treeStyle.clipHorizontal = true;
-		var scroll = context.resourceState(context.id("scm-scroll:" + source.identity()), function() return new ScrollController(), function(_) {}).value;
 		// TreeView's settings are final: given to its constructor by name.
-		var tree = new TreeView("scm-tree:" + source.identity(), model, treeStyle, scroll, 560.0,
+		var tree = new TreeView(model, treeStyle, scroll, 560.0,
 			// Expanding or collapsing writes nothing the tree's build reads as tracked state: rebuild to show it.
 			onExpandedChanged: function(_, _) changed(),
 			onActivate: function(key, event) {
@@ -188,29 +189,28 @@ class SourceControlPanel implements View {
 				else if (group != null && resource != null && contextMenu != null) contextMenu(repository, group, resource, event);
 			},
 			indentWidth: 10.0, verticalGuidesOnly: true, guidesOnInteraction: true, compactLeafIndent: true);
-		rows.push(new KeyedView("tree", tree));
+		rows.push(new Keyed("tree", tree));
 		var commitRepo = commitRepository == null ? null : commitRepository();
 		if (commitRepo != null && source.canWrite(commitRepo.id) && commitDraft != null && changeCommitDraft != null && commitAction != null) {
 			var message = commitDraft(commitRepo), commitStyle = new LayoutStyle();
 			commitStyle.width = LayoutAxis.grow();
 			commitStyle.height = LayoutAxis.fixed(92.0);
 			commitStyle.padding = new Insets(6.0, 8.0, 6.0, 8.0);
-			var editor = new TextField("scm-commit-message:" + commitRepo.id, message,
+			var editor = new TextField(message,
 				function(value) changeCommitDraft(commitRepo, value), commitStyle, "Commit message", multiline:true,
 				placeholder:"Commit message");
 			var subject = message.split("\n")[0];
 			var subjectLabel = new Text("Subject: " + subject.length + "/72", null,
-				subject.length > 72 ? tokens.warning : tokens.textSecondary, TextStyleOverride.text(11.0));
+				subject.length > 72 ? tokens.warning : tokens.textSecondary, TextStyleOverride.text(Length.px(11.0)));
 			var canSubmit = canCommit == null || canCommit(commitRepo);
-			var commit = new Button("Commit Staged", null, function() commitAction(commitRepo, false, false), "scm-commit-staged",
+			var commit = new Button("Commit Staged", null, function() commitAction(commitRepo, false, false),
 				canSubmit && StringTools.trim(message).length > 0, ButtonVariant.Primary);
-			var actionViews = [new KeyedView("staged", commit)];
+			var actionViews = [new Keyed("staged", commit)];
 			if (commitMenu != null) {
-				var more = new Button("More…", null, null, "scm-commit-more", null, null, null, null, null, null, null, null, null, null,
-					null, null, function(event) commitMenu(commitRepo, event));
-				actionViews.push(new KeyedView("more", more));
+				var more = new Button("More…", onClickEvent: function(event) commitMenu(commitRepo, event));
+				actionViews.push(new Keyed("more", more));
 			}
-			var commitActions = new Row("scm-commit-actions", actionViews);
+			var commitActions = new Row(actionViews);
 			var commitColumnStyle = new LayoutStyle();
 			commitColumnStyle.width = LayoutAxis.grow();
 			commitColumnStyle.direction = haxeon.ui.LayoutStyle.LayoutDirection.TopToBottom;
@@ -234,21 +234,21 @@ class SourceControlPanel implements View {
 				});
 				editorView = focus.modify(editor);
 			}
-			rows.push(new KeyedView("commit", new Column("scm-commit", [new KeyedView("editor", editorView),
-				new KeyedView("subject", subjectLabel), new KeyedView("actions", commitActions)], commitColumnStyle)));
+			rows.push(new Keyed("commit", new Column([new Keyed("editor", editorView),
+				new Keyed("subject", subjectLabel), new Keyed("actions", commitActions)], commitColumnStyle)));
 		}
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow();
 		style.height = LayoutAxis.grow();
 		style.direction = haxeon.ui.LayoutStyle.LayoutDirection.TopToBottom;
 		style.childGap = 2.0;
-		return new Column("source-control-panel", rows, style).build(context);
+		return new Column(rows, style).build(context);
 	}
 
-	function message(key:String, value:String, color:haxeon.ui.Color):KeyedView {
+	function message(key:String, value:String, color:haxeon.ui.Color):Keyed {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.grow();
 		style.padding = new Insets(6.0, 10.0, 6.0, 10.0);
-		return new KeyedView(key, new Text(value, style, color, new TextStyleOverride(null, 13.0, null, TextWrap.WordCharacter)));
+		return new Keyed(key, new Text(value, style, color, new TextStyleOverride(fontSize: Length.px(13.0), wrap: TextWrap.WordCharacter)));
 	}
 }

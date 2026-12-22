@@ -40,24 +40,24 @@ class ButtonThemeTestMain {
 				require(Theme.contrastRatio(t.textSecondary, surface) >= 4.5, "Secondary text lacks contrast");
 			}
 			require(Theme.contrastRatio(t.textOnAccent, t.accent) >= 4.5, "Accent label lacks contrast");
-			var tab = styles(palette, ExosuitPalette.styleSheet(palette, dark)).resolveStyle(new StyleTarget(new StyleType("button"), "tab", "tab", [new StyleClass("tab-header")], StyleState.Selected), null);
+			var tab = styles(palette, ExosuitPalette.styleSheet(palette, dark)).resolveStyle(new StyleTarget(new StyleType("button"), "tab", [new StyleClass("tab-header")], StyleState.Selected), null);
 			var fill = tab.getColor(StyleProperty.Background);
 			var expected = ExosuitPalette.hex(dark ? style.WorkbenchColors.darkEditorBackground : style.WorkbenchColors.lightEditorBackground);
 			require(fill.red == expected.red && fill.green == expected.green && fill.blue == expected.blue,
 				"Selected tab does not match editor canvas (dark=" + dark + "): " + [fill.red, fill.green, fill.blue] + " expected " + [expected.red, expected.green, expected.blue]);
 			var resolver = styles(palette, ExosuitPalette.styleSheet(palette, dark));
 			var chromeClasses = [new StyleClass("navigation"), new StyleClass("chrome-action")];
-			var quiet = resolver.resolveStyle(new StyleTarget(new StyleType("button"), "chrome", "chrome", chromeClasses, StyleState.empty()), null);
-			var hovered = resolver.resolveStyle(new StyleTarget(new StyleType("button"), "chrome", "chrome", chromeClasses, StyleState.Hovered), null);
-			var selectedChrome = resolver.resolveStyle(new StyleTarget(new StyleType("button"), "chrome", "chrome", chromeClasses, StyleState.Selected), null);
-			var focused = resolver.resolveStyle(new StyleTarget(new StyleType("button"), "chrome", "chrome", chromeClasses, StyleState.Focused), null);
+			var quiet = resolver.resolveStyle(new StyleTarget(new StyleType("button"), "chrome", chromeClasses, StyleState.empty()), null);
+			var hovered = resolver.resolveStyle(new StyleTarget(new StyleType("button"), "chrome", chromeClasses, StyleState.Hovered), null);
+			var selectedChrome = resolver.resolveStyle(new StyleTarget(new StyleType("button"), "chrome", chromeClasses, StyleState.Selected), null);
+			var focused = resolver.resolveStyle(new StyleTarget(new StyleType("button"), "chrome", chromeClasses, StyleState.Focused | StyleState.FocusVisible), null);
 			require(quiet.getColor(StyleProperty.Background).alpha == 0 && hovered.getColor(StyleProperty.Background).alpha > 0,
 				"Chrome action must be quiet until hovered");
 			require(focused.getNumber(StyleProperty.BorderWidth) > 0, "Chrome action lost keyboard focus outline");
 			var selectedFill = selectedChrome.getColor(StyleProperty.Background);
 			require(selectedFill.red == t.surfaceHover.red && selectedFill.green == t.surfaceHover.green && selectedFill.blue == t.surfaceHover.blue,
 				"Chrome selection should use a neutral surface");
-			var popup = resolver.resolveStyle(new StyleTarget(new StyleType("selection-popup"), "options", "options", null, StyleState.empty()), null);
+			var popup = resolver.resolveStyle(new StyleTarget(new StyleType("selection-popup"), "options", null, StyleState.empty()), null);
 			var popupDeco = popup.getDecorations();
 			require(popupDeco != null && popupDeco.decorations.length > 0, "Selection popup lost elevation");
 		}
@@ -69,7 +69,7 @@ class ButtonThemeTestMain {
 			ExosuitPalette.theme(dark, live);
 			liveContext.setTheme(live);
 			liveContext.setStyleSheet(ExosuitPalette.styleSheet(live, dark));
-			var chrome = new Button("Action", null, function() {}, "live-chrome", null, ButtonVariant.Navigation, true, [new StyleClass("chrome-action")]);
+			var chrome = new Button("Action", null, function() {}, null, ButtonVariant.Navigation, true, [new StyleClass("chrome-action")], styleId: "live-chrome");
 			var node = liveContext.submit(chrome, new haxeon.ui.LayoutFrame(200, 80));
 			var background = node.computedStyle.getColor(StyleProperty.Background);
 			require(background.red == live.tokens.surfaceHover.red && background.green == live.tokens.surfaceHover.green
@@ -97,6 +97,7 @@ class ButtonThemeTestMain {
 				"Terminal theme switching retained old colors or changed font size");
 		}
 		var states = [StyleState.empty(), StyleState.Hovered, StyleState.Pressed, StyleState.Focused,
+			StyleState.Focused | StyleState.FocusVisible,
 			StyleState.Selected, StyleState.Focused | StyleState.Hovered,
 			StyleState.Selected | StyleState.Focused, StyleState.Disabled];
 		var count = 0;
@@ -109,25 +110,26 @@ class ButtonThemeTestMain {
 				var host = new UiContext(null, fonts, theme);
 				var frame = new LayoutFrame(200, 40);
 				var buttonVariant = variant == "primary" ? ButtonVariant.Primary : variant == "secondary" ? ButtonVariant.Secondary : ButtonVariant.Navigation;
-				var button = new Button("Probe", null, function() {}, "actual-button", null, buttonVariant);
+				var button = new Button("Probe", null, function() {}, null, buttonVariant, styleId: "actual-button");
 				var buttonId = host.submit(button, frame).id;
-				var normal = resolver.resolveStyle(new StyleTarget(new StyleType("button"), "normal", "normal", classes, StyleState.empty()), null);
+				var normal = resolver.resolveStyle(new StyleTarget(new StyleType("button"), "normal", classes, StyleState.empty()), null);
 				for (state in states) {
-					var computed = resolver.resolveStyle(new StyleTarget(new StyleType("button"), "probe", "probe", classes, state), null);
+					var computed = resolver.resolveStyle(new StyleTarget(new StyleType("button"), "probe", classes, state), null);
 					var background = computed.getColor(StyleProperty.Background);
 					var disabled = state == StyleState.Disabled;
 					var foreground = theme.buttonLabelColor(!disabled, background,
 						variant == "primary" ? theme.tokens.textOnAccent : theme.tokens.textPrimary);
 					if (!disabled) require(Theme.contrastRatio(foreground, background) >= 4.5,
 						variant + " state " + state + " has unreadable foreground");
-					if (state == StyleState.Focused) {
+					if (state == StyleState.Focused || state == (StyleState.Focused | StyleState.FocusVisible)) {
 						var base = normal.getColor(StyleProperty.Background);
 						require(background.red == base.red && background.green == base.green && background.blue == base.blue && background.alpha == base.alpha, "Focus replaced " + variant + " background");
-						require(computed.getNumber(StyleProperty.BorderWidth) > 0,
-							"Focus outline is missing for " + variant);
+						if (state == (StyleState.Focused | StyleState.FocusVisible))
+							require(computed.getNumber(StyleProperty.BorderWidth) > 0,
+								"Focus outline is missing for " + variant);
 					}
 					host.buildContext.interactionStates.set(buttonId, state);
-					var stateButton = new Button("Probe", null, function() {}, "actual-button", !disabled, buttonVariant, state.contains(StyleState.Selected));
+					var stateButton = new Button("Probe", null, function() {}, !disabled, buttonVariant, state.contains(StyleState.Selected), styleId: "actual-button");
 					var actual = host.submit(stateButton, frame);
 					if (!disabled) require(Theme.contrastRatio(actual.children[0].textColor, actual.style.background) >= 4.5,
 						"Button widget ignored foreground contrast for " + variant + " state " + state);

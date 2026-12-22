@@ -6,26 +6,30 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.style.StyleType;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.text.Text;
 
 /** Opaque session attachment: fetch only on explicit preview/open. */
-class SessionMessageImageView implements View {
+class SessionMessageImageView implements Stateful<SentImageState> {
+ static final Kind = StyleType("session-message-image-view");
  final key:String; final identity:String; final load:((Null<Bytes>,Null<String>)->Void)->Void;
  final open:Null<Bytes->Void>; final frame:Void->Void;
  public function new(key:String,identity:String,load:((Null<Bytes>,Null<String>)->Void)->Void,open:Null<Bytes->Void>,frame:Void->Void) {
   this.key=key;this.identity=identity;this.load=load;this.open=open;this.frame=frame;
  }
- public function build(context:BuildContext):ViewRoot return context.withScope(new Key(key),function() {
-  var state=context.resourceState(context.id("sent-image"),function() return new SentImageState(),function(value) value.dispose()).value;
-  state.target(identity);
+ public function kind():StyleType return Kind;
+ public function createState(context:BuildContext):SentImageState return new SentImageState();
+ public function updateState(state:SentImageState):Void state.target(identity);
+ public function body(context:BuildContext, state:SentImageState):ViewRoot {
+  state.revision.value;
   function request(forOpen:Bool):Void {
    if(state.loading) return;
    state.loading=true;state.error=null;var generation=++state.generation, finished=false;
@@ -45,40 +49,44 @@ class SessionMessageImageView implements View {
       if(state.image!=null) state.image.dispose();state.image=image;
      }
     } catch(problem:Dynamic) state.error=Std.string(problem);
+    state.bump();
     frame();
    }) catch(problem:Dynamic) {state.loading=false;state.error=Std.string(problem);}
+   state.bump();
    frame();
   }
-  var controls:Array<KeyedView>=[];
+  var controls:Array<Keyed>=[];
   if(state.image==null) {
-   var preview=new Button(state.loading ? "Loading image…" : state.error==null ? "Preview image" : "Retry image preview",null,function() request(false),key+"-preview",
-    !state.loading);
-   controls.push(new KeyedView("preview",preview));
+   var preview=new Button(state.loading ? "Loading image…" : state.error==null ? "Preview image" : "Retry image preview",null,function() request(false),
+    enabled: !state.loading);
+   controls.push(new Keyed("preview",preview));
   }
   if(open!=null) {
-   var openButton=new Button("Open image",null,function() request(true),key+"-open",!state.loading);
-   controls.push(new KeyedView("open",openButton));
+   var openButton=new Button("Open image",null,function() request(true),enabled: !state.loading);
+   controls.push(new Keyed("open",openButton));
   }
-  var rows:Array<KeyedView>=[new KeyedView("caption",new Text("Sent image"))];
+  var rows:Array<Keyed>=[new Keyed("caption",new Text("Sent image"))];
   if(state.image!=null) {
    var image:Image=cast state.image,style=new LayoutStyle();style.width=LayoutAxis.grow();style.height=LayoutAxis.fixed(160);
    style.clipHorizontal=true;style.clipVertical=true;style.background=context.theme.tokens.surfaceSunken;
    var raster=new RenderNode(context.id("raster"),LayoutVisualKind.Custom,style);
    raster.semantics=new haxeon.ui.semantics.Semantics(haxeon.ui.semantics.Semantics.AccessibilityRole.Image,"Sent image, "+image.width+" by "+image.height+" pixels");
    raster.onPaint(function(canvas,geometry) {if(!image.isDisposed()) canvas.drawImage(image,ImagePreviewView.fittedBounds(image.width,image.height,geometry.width,geometry.height));});
-   rows.push(new KeyedView("image",new SentRaster(raster)));
+   rows.push(new Keyed("image",new SentRaster(raster)));
   }
-  if(state.error!=null) rows.push(new KeyedView("error",new Text(state.error)));
+  if(state.error!=null) rows.push(new Keyed("error",new Text(state.error)));
   var bar=new LayoutStyle();bar.width=LayoutAxis.grow();bar.childGap=8;
-  if(controls.length>0) rows.push(new KeyedView("controls",new Row(key+"-controls",controls,bar)));
+  if(controls.length>0) rows.push(new Keyed("controls",new Row(controls,bar)));
   var layout=new LayoutStyle();layout.width=LayoutAxis.grow();layout.childGap=6;
-  return new Column(key+"-attachment",rows,layout).build(context);
- });
+  return new Column(rows,layout).build(context);
+ }
 }
-private class SentImageState {
+private class SentImageState implements Disposable {
+ public final revision = new std.reactive.Signal<Int>(0);
  public var image:Null<Image>;public var error:Null<String>;public var loading=false;public var closed=false;public var generation=0;
  var identity:Null<String>;
  public function new() {}
+ public function bump():Void revision.value = revision.value + 1;
  public function target(value:String):Void {
   if(identity==value) return;identity=value;generation++;loading=false;error=null;
   if(image!=null) image.dispose();image=null;

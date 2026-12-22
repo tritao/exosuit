@@ -1,8 +1,8 @@
 package workspace.transport;
 
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcError;
-import haxeon.rpc.RpcMethod;
+import std.rpc.RpcConnection;
+import std.rpc.RpcError;
+import std.rpc.RpcMethod;
 
 /**
  * `RpcConnection.call` with an answer and an error callback, as the workspace clients use it. Haxeon's call returns a

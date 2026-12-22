@@ -4,7 +4,8 @@ import editor.SyntaxPresentation;
 import editor.TextBuffer;
 import haxeon.editor.TextDocument;
 import haxeon.ui.Color;
-import haxeon.ui.TextStyle.TextColorRange;
+import haxeon.ui.TextStyle.TextPaint;
+import haxeon.ui.TextStyle.TextPaintRun;
 import style.Theme;
 import syntax.Highlighter;
 import syntax.SyntaxDefinition;
@@ -22,7 +23,7 @@ class WorkspaceFileTextModel {
 	public final buffer:TextBuffer;
 	public final syntax:SyntaxDefinition;
 	public final highlighter:Highlighter;
-	public final foregroundProvider:(Int, Int)->Array<TextColorRange>;
+	public final foregroundProvider:(Int, Int)->Array<TextPaintRun>;
 	public final presentation = new std.reactive.Signal<Int>(0);
 	public var presentationRevision(default, null):Int = 0;
 	var editorTheme:Theme;
@@ -78,9 +79,9 @@ class WorkspaceFileTextModel {
 		editorTheme = theme;
 	}
 
-	function provideForeground(start:Int, end:Int):Array<TextColorRange> {
+	function provideForeground(start:Int, end:Int):Array<TextPaintRun> {
 		return [for (range in SyntaxPresentation.foregroundText(buffer.document, highlighter, editorTheme, start, end))
-			new TextColorRange(range.start, range.end, color(range.color))];
+			new TextPaintRun(range.start, range.end, TextPaint.colored(color(range.color)))];
 	}
 
 	static function color(value:Int):Color

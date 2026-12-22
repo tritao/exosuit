@@ -2,8 +2,8 @@ package app;
 
 import haxe.Int64;
 import haxe.io.Bytes;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcError;
+import std.rpc.RpcConnection;
+import std.rpc.RpcError;
 import workspace.service.TerminalSnapshotPages;
 import workspace.service.WorkspaceTerminalProtocol;
 

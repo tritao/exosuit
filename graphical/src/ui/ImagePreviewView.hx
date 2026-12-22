@@ -14,9 +14,9 @@ import haxeon.ui.core.View;
 class ImagePreviewView implements View {
 	final tab:UiImageTab;
 	final activate:Void->Void;
-	final resolved:Null<(Rect, haxeon.ui.core.WidgetId)->Void>;
+	final resolved:Null<(Rect, haxeon.ui.core.NodeId)->Void>;
 
-	public function new(tab:UiImageTab, activate:Void->Void, ?resolved:(Rect, haxeon.ui.core.WidgetId)->Void) {
+	public function new(tab:UiImageTab, activate:Void->Void, ?resolved:(Rect, haxeon.ui.core.NodeId)->Void) {
 		this.tab = tab;
 		this.activate = activate;
 		this.resolved = resolved;

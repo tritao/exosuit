@@ -73,7 +73,7 @@ class SyntheticInput {
 			case TextInput(source, _): source;
 			case PointerMove(source, _, _): source;
 			case PointerButton(source, _, _, _, _, _): source;
-			case PointerScroll(source, _, _): source;
+			case PointerScroll(source, _, _, _): source;
 			default: null;
 		}
 		if (source != null && source.rawValue == window.rawValue)
@@ -135,7 +135,7 @@ class SyntheticInput {
 	public function scroll(x:Float, y:Float, notches:Int, done:(Null<Dynamic>, Null<ControlError>) -> Void):Void {
 		var steps:Array<Array<PlatformEvent>> = [[PointerMove(source(), x, y)]];
 		for (_ in 0...Std.int(Math.abs(notches)))
-			steps.push([PointerScroll(source(), 0, notches > 0 ? -WHEEL_NOTCH : WHEEL_NOTCH)]);
+			steps.push([PointerScroll(source(), 0, notches > 0 ? -WHEEL_NOTCH : WHEEL_NOTCH, ScrollSource.Wheel)]);
 		enqueue(steps, done);
 	}
 

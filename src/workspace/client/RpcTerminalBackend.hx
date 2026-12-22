@@ -5,7 +5,7 @@ import terminalsession.TerminalEvent;
 
 import haxe.io.Bytes;
 import haxe.Int64;
-import haxeon.rpc.RpcConnection;
+import std.rpc.RpcConnection;
 import workspace.service.WorkspaceTerminalProtocol;
 import workspace.transport.RpcCalls;
 import workspace.transport.RpcFailures;
@@ -1055,7 +1055,7 @@ class RpcTerminalBackend implements TerminalBackend {
   /** Set while a page request waits for the connection's reply budget: tried again on every poll. */
   var resumePages:Null<Void->Bool>;
 
-  function snapshotFailed(c:RpcConnection, epoch:Int, error:haxeon.rpc.RpcError):Void {
+  function snapshotFailed(c:RpcConnection, epoch:Int, error:std.rpc.RpcError):Void {
       if (!current(c, epoch)) return;
       pending = false;
       replayDirty = true;

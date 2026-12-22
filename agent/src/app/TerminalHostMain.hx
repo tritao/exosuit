@@ -3,7 +3,7 @@ package app;
 import haxe.Json;
 import haxe.io.Bytes;
 import haxe.io.Path;
-import haxeon.platform.Runtime;
+import haxeon.platform.app.Runtime;
 import sys.FileSystem;
 import core.LocalFiles;
 import sys.io.File;

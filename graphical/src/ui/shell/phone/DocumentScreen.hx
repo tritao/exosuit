@@ -4,7 +4,7 @@ import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 
 /**
 	Full-screen file or image viewer on PhoneShell (P0-8): pressable 44x44 Back + filename + relative directory subtitle
@@ -34,7 +34,7 @@ class DocumentScreen extends PhoneUi {
 		var back = PhoneUi.tappableFit("doc-back",
 			PhoneUi.tile("doc-back-tile", 44, 10, PhoneUi.SURFACE, PhoneUi.icon("back", IconName.ArrowLeft, 22, PhoneUi.TEXT)),
 			host.back, "Back", 10.0);
-		var titleLines:Array<KeyedView> = [
+		var titleLines:Array<Keyed> = [
 			PhoneUi.kv("name", PhoneUi.text(PhoneUi.clip(title, 40), 15.5, PhoneUi.TEXT, true))
 		];
 		if (subtitle != null && subtitle.length > 0)

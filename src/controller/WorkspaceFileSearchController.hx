@@ -239,7 +239,7 @@ class WorkspaceFileSearchController {
 	}
 
 	/** The service says the root is not attached (it was detached mid-search); any other error is a real failure. */
-	static function rootGone(rpcError:Null<haxeon.rpc.RpcError>):Bool
+	static function rootGone(rpcError:Null<std.rpc.RpcError>):Bool
 		return rpcError != null && rpcError.code() == "unknown_root";
 
 	/**

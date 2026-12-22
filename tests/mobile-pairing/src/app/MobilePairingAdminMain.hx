@@ -1,10 +1,10 @@
 package app;
 
 import haxe.Json;
-import haxeon.platform.Runtime;
-import haxeon.rpc.RpcClient;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcPeerOptions;
+import haxeon.platform.app.Runtime;
+import std.rpc.RpcClient;
+import std.rpc.RpcConnection;
+import std.rpc.RpcPeerOptions;
 import nativekit.ffi.NativeKit;
 import workspace.service.WorkspaceAgentProtocol;
 import workspace.service.WorkspaceCatalogProtocol;
@@ -249,7 +249,7 @@ class MobilePairingAdminMain {
 			if (id == null) throw "the seed names no group " + name;
 			return id;
 		}
-		function done(error:haxeon.rpc.RpcError):Void failure = error.code() + " " + RpcFailures.message(error);
+		function done(error:std.rpc.RpcError):Void failure = error.code() + " " + RpcFailures.message(error);
 		var total = groups.length + sessions.length + terminals.length, deadline = clock() + SEED_DEADLINE_MS;
 		while (failure == null && step < total && clock() < deadline) {
 			pump(runtime, client);

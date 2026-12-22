@@ -1,7 +1,7 @@
 package app;
 import workspace.client.WorkspaceLink;
 import workspace.service.WorkspaceTerminalProtocol;
-import haxeon.platform.Runtime;
+import haxeon.platform.app.Runtime;
 import nativekit.ffi.NativeKit;
 import workspace.transport.RpcCalls;
 

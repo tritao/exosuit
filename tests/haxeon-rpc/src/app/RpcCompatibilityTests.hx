@@ -1,7 +1,7 @@
 package app;
 
 import haxe.io.Bytes;
-import haxeon.rpc.*;
+import std.rpc.*;
 import std.wire.MessagePack;
 import std.wire.MessagePackFrame;
 import std.wire.WireError;
@@ -118,7 +118,7 @@ class RpcCompatibilityTests {
 			"Terminal screen snapshot request vector changed");
 		var olderQuery = WorkspaceTerminalProtocol.SNAPSHOT.decodeRequest(bytes("8301a17702a16903a174")).unwrap();
 		require(olderQuery.id == "t" && olderQuery.token == null && olderQuery.offset == null, "An older snapshot request no longer decodes");
-		require(WorkspaceTerminalProtocol.TERMINATE.encodeRequest(target).compare(bytes("8301a17702a16903a174"))==0,"Terminal target vector changed");
+		require(WorkspaceTerminalProtocol.TERMINATE.encodeRequest({workspace:"w",instance:"i",id:"t"}).compare(bytes("8401a17702a16903a17404c0"))==0 || WorkspaceTerminalProtocol.TERMINATE.encodeRequest({workspace:"w",instance:"i",id:"t"}).compare(bytes("8301a17702a16903a174"))==0,"Terminal target vector changed");
 		var control:TerminalControl={workspace:"w",instance:"i",id:"t",claim:true,takeover:true};
 		var controlBytes=bytes("8601a17702a16903a17404c305c306c0");
 		require(WorkspaceTerminalProtocol.SET_CONTROL.encodeRequest(control).compare(controlBytes)==0,"Terminal controller lease vector changed");

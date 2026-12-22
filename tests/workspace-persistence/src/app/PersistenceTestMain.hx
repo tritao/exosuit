@@ -1,6 +1,6 @@
 package app;
 
-import haxeon.rpc.*;
+import std.rpc.*;
 import sqlitekit.Database;
 import workspace.storage.WorkspaceSqliteStore;
 import workspace.service.WorkspaceService;

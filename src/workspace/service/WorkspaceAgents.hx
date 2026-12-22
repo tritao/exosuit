@@ -1,6 +1,6 @@
 package workspace.service;
 
-import haxeon.rpc.RpcConnection;
+import std.rpc.RpcConnection;
 
 interface WorkspaceAgents {
 	/** Serves the agents on `connection`; `maxMessageBytes` is its message bound, which an agent view is fitted to. */

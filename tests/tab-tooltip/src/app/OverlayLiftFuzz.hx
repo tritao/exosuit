@@ -6,9 +6,12 @@ import haxeon.ui.Rect;
 import haxeon.ui.component.TrackedScope;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.Component;
+import haxeon.ui.core.Shared;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.View;
 import haxeon.ui.core.ViewRoot;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.style.StyleType;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.layout.Stack;
@@ -87,24 +90,23 @@ private class FuzzState {
 }
 
 /** The window root: a component, equal to the last while its revision is (ExosuitRoot). */
-private class FuzzRoot implements Component {
-	final state:FuzzState;
+private struct FuzzRoot implements Component implements Equatable {
+	public static final Kind = StyleType("fuzz-root");
+	final state:Shared<FuzzState>;
 	public final revision:Int;
 	final haxeonHost:Bool;
 	public function new(state:FuzzState, revision:Int, haxeonHost:Bool) {
-		this.state = state;
+		this.state = new Shared(state);
 		this.revision = revision;
 		this.haxeonHost = haxeonHost;
 	}
-	public function scopeKey():String return "fuzz-root";
-	public function inputsEqual(previous:View):Bool
-		return previous is FuzzRoot && (cast previous : FuzzRoot).revision == revision;
+	public function kind():StyleType return Kind;
 	public function body(context:BuildContext):ViewRoot {
-		var rows:Array<KeyedView> = [];
-		for (index in 0...state.panels.length) rows.push(new KeyedView("panel-" + index, new FuzzPanel(state.panels[index], index)));
-		var main = new Column("fuzz-main", rows);
+		var rows:Array<Keyed> = [];
+		for (index in 0...state.value.panels.length) rows.push(new Keyed("panel-" + index, new FuzzPanel(state.value.panels[index], index)));
+		var main = new Column(rows);
 		var layers = [new StackChild("main", main, 0, 0, 0, LayoutAxis.grow(), LayoutAxis.grow())];
-		var stack = new Stack("fuzz-overlay-host", layers);
+		var stack = new Stack(layers);
 		var host:View = haxeonHost ? new TooltipOverlayHost(stack) : new ui.LiftedTooltipHost(stack);
 		return host.build(context);
 	}
@@ -124,31 +126,41 @@ private class FuzzPanel implements View {
 	}
 }
 
-private class FuzzPanelBody implements View {
-	final state:PanelState;
+private class FuzzHoverState implements Disposable {
+	public final hover:TooltipHoverGroup;
+	public function new(hover:TooltipHoverGroup) this.hover = hover;
+	public function dispose():Void hover.dispose();
+}
+
+private struct FuzzPanelBody implements Stateful<FuzzHoverState> implements Equatable {
+	public static final Kind = StyleType("fuzz-panel-body");
+	final state:Shared<PanelState>;
 	final index:Int;
 	public function new(state:PanelState, index:Int) {
-		this.state = state;
+		this.state = new Shared(state);
 		this.index = index;
 	}
-	public function build(context:BuildContext):ViewRoot {
-		state.revision.value;
-		var count = state.count.value, shown = state.shown.value, message = state.message.value;
-		var hover = context.resourceState(context.id("hover"),
-			function() return new TooltipHoverGroup(context.animations, function(_) {}, 0.0), function(value) value.dispose()).value;
+	public function kind():StyleType return Kind;
+	public function createState(context:BuildContext):FuzzHoverState
+		return new FuzzHoverState(new TooltipHoverGroup(context.animations, function(_) {}, 0.0));
+	public function body(context:BuildContext, hoverState:FuzzHoverState):ViewRoot {
+		var panelState = state.value;
+		panelState.revision.value;
+		var count = panelState.count.value, shown = panelState.shown.value, message = panelState.message.value;
+		var hover = hoverState.hover;
 		var bounds = function() return new Rect(0, 0, context.viewportWidth, context.viewportHeight);
-		var items:Array<KeyedView> = [];
+		var items:Array<Keyed> = [];
 		for (item in 0...count) {
 			var key = "tip-" + item;
-			items.push(new KeyedView(key, new TabTooltip(key, new Text("item " + item), new Text("tooltip " + item), bounds, 0.0,
+			items.push(new Keyed(key, new TabTooltip(key, new Text("item " + item), new Text("tooltip " + item), bounds, 0.0,
 				Below, hover, shown == key)));
 		}
 		// As the status bar's message slot: one key or another in the same place.
 		var slot = message ? new TabTooltip("notification", new Text("note"), new Text("a notification"), bounds, 0.0, Above,
 			fillAnchor: true) : new TabTooltip("language", new Text("lang"), new Text("the language"), bounds, 0.0, Above,
 			fillAnchor: true);
-		items.push(new KeyedView("slot", slot));
-		items.push(new KeyedView("plain", new Tooltip("plain-" + index, new Text("plain"), new Text("plain tooltip"), 0.0, 28.0)));
-		return new Row("fuzz-row-" + index, items).build(context);
+		items.push(new Keyed("slot", slot));
+		items.push(new Keyed("plain", new Tooltip(new Text("plain"), new Text("plain tooltip"), 0.0, 28.0)));
+		return new Row(items).build(context);
 	}
 }

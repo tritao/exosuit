@@ -38,7 +38,7 @@ class SwitchTrace {
 		if (!enabled()) return;
 		var target = path;
 		if (target == null) return;
-		var ticks = haxe.Int64.toStr(haxe.Int64.fromFloat(haxeon.ProfileNativeTrace.ticks()));
+		var ticks = haxe.Int64.toStr(haxe.Int64.fromFloat(std.profile.ProfileNativeTrace.ticks()));
 		try sys.io.File.appendContent(target, kind + " " + ticks + " " + text + "\n") catch (_:Dynamic) {}
 	}
 }

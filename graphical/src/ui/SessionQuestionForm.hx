@@ -4,13 +4,14 @@ import haxe.Json;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Length;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.style.StyleEnvironment.EnvironmentPointer;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Checkbox;
 import haxeon.ui.widgets.controls.Radio;
@@ -64,7 +65,7 @@ class SessionQuestionForm implements View {
   return encoded;
  }
  public function build(context:BuildContext):ViewRoot {
-  var tokens=context.theme.tokens, rows:Array<KeyedView> = [];
+  var tokens=context.theme.tokens, rows:Array<Keyed> = [];
   var isTouch = touch || context.environment.pointer == EnvironmentPointer.Coarse;
   var optionStyle:Null<LayoutStyle> = null;
   if (isTouch) {
@@ -76,54 +77,54 @@ class SessionQuestionForm implements View {
   }
   if (questions != null) for (index in 0...questions.length) {
    var question=questions[index], draft:QuestionDraft=cast drafts.get(question.id);
-   var children:Array<KeyedView> = [];
-   if (question.header != "") children.push(new KeyedView("header",new Text(question.header,null,tokens.textSecondary,TextStyleOverride.text(12))));
+   var children:Array<Keyed> = [];
+   if (question.header != "") children.push(new Keyed("header",new Text(question.header,null,tokens.textSecondary,TextStyleOverride.text(Length.px(12)))));
    var questionStyle=new LayoutStyle(); questionStyle.width=LayoutAxis.grow();
-   children.push(new KeyedView("question",new Text(question.question,questionStyle,tokens.textPrimary)));
-   if (question.secret) children.push(new KeyedView("secret",new Text("Secret answers require a client with a protected input field.",questionStyle,tokens.textSecondary)));
+   children.push(new Keyed("question",new Text(question.question,questionStyle,tokens.textPrimary)));
+   if (question.secret) children.push(new Keyed("secret",new Text("Secret answers require a client with a protected input field.",questionStyle,tokens.textSecondary)));
    else {
     for (optionIndex in 0...question.options.length) {
      var option=question.options[optionIndex], selected=draft.selected.indexOf(option.label) >= 0;
      if (question.multiple) {
-      var check=new Checkbox("question-"+index+"-option-"+optionIndex,option.label,selected,function(value) {
+      var check=new Checkbox(option.label,selected,function(value) {
        if (value && draft.selected.indexOf(option.label) < 0) draft.selected.push(option.label);
        else if (!value) draft.selected.remove(option.label);
        frame();
       }, optionStyle, enabled:enabled);
-      children.push(new KeyedView("option-"+optionIndex,check));
+      children.push(new Keyed("option-"+optionIndex,check));
      } else {
-      var radio=new Radio("question-"+index+"-option-"+optionIndex,option.label,option.label,selected,
+      var radio=new Radio(option.label,option.label,selected,
        function(_) { draft.selected=[option.label]; draft.other=false; frame(); },optionStyle,enabled);
-      children.push(new KeyedView("option-"+optionIndex,radio));
+      children.push(new Keyed("option-"+optionIndex,radio));
      }
      if (option.description != "") {
       var description=new LayoutStyle(); description.width=LayoutAxis.grow(); description.padding=new Insets(30,0,0,4);
-      children.push(new KeyedView("description-"+optionIndex,new Text(option.description,description,tokens.textSecondary,TextStyleOverride.text(12))));
+      children.push(new Keyed("description-"+optionIndex,new Text(option.description,description,tokens.textSecondary,TextStyleOverride.text(Length.px(12)))));
      }
     }
     if (question.allowOther) {
      if (question.options.length > 0) {
       if (question.multiple) {
-       var other=new Checkbox("question-"+index+"-other","Other",draft.other,function(value) { draft.other=value; frame(); },
+       var other=new Checkbox("Other",draft.other,function(value) { draft.other=value; frame(); },
         optionStyle, enabled:enabled);
-       children.push(new KeyedView("other",other));
+       children.push(new Keyed("other",other));
       } else {
-       var other=new Radio("question-"+index+"-other","Other","other",draft.other,
+       var other=new Radio("Other","other",draft.other,
         function(_) { draft.selected=[]; draft.other=true; frame(); },optionStyle,enabled);
-       children.push(new KeyedView("other",other));
+       children.push(new Keyed("other",other));
       }
      }
      if (question.options.length == 0 || draft.other) {
       var inputStyle=new LayoutStyle(); inputStyle.width=LayoutAxis.grow(); inputStyle.height=LayoutAxis.fixed(isTouch ? 44 : 36);
-      var input=new TextField("question-"+index+"-answer",draft.custom,function(value) { draft.custom=value; frame(); },inputStyle,
+      var input=new TextField(draft.custom,function(value) { draft.custom=value; frame(); },inputStyle,
        "Answer for "+(question.header == "" ? question.question : question.header),placeholder:"Type your answer",enabled:enabled);
-      children.push(new KeyedView("custom",input));
+      children.push(new Keyed("custom",input));
      }
     }
    }
    var questionLayout=new LayoutStyle(); questionLayout.width=LayoutAxis.grow(); questionLayout.childGap=isTouch ? 6 : 3;
-   children.push(new KeyedView("space",new Text("")));
-   rows.push(new KeyedView("question-"+index,new Column("question-"+index,children,questionLayout)));
+   children.push(new Keyed("space",new Text("")));
+   rows.push(new Keyed("question-"+index,new Column(children,questionLayout)));
   }
   var answer=payload();
   var submitStyle:Null<LayoutStyle> = null;
@@ -133,10 +134,10 @@ class SessionQuestionForm implements View {
    s.height = LayoutAxis.fixed(44.0);
    submitStyle = s;
   }
-  var button=new Button("Submit answers",submitStyle,function() { var current=payload(); if (current != null) submit(current); },key+"-submit",answer != null);
-  rows.push(new KeyedView("submit",button));
-  if (enabled && answer == null) rows.push(new KeyedView("hint",new Text(oversized ? "Answers exceed the 8 KiB limit." : commaRestricted ? "Claude multiple-choice answers cannot contain commas." : "Answer each question to continue.",null,tokens.textSecondary,TextStyleOverride.text(12))));
+  var button=new Button("Submit answers",submitStyle,function() { var current=payload(); if (current != null) submit(current); }, enabled: answer != null);
+  rows.push(new Keyed("submit",button));
+  if (enabled && answer == null) rows.push(new Keyed("hint",new Text(oversized ? "Answers exceed the 8 KiB limit." : commaRestricted ? "Claude multiple-choice answers cannot contain commas." : "Answer each question to continue.",null,tokens.textSecondary,TextStyleOverride.text(Length.px(12)))));
   var layout=new LayoutStyle(); layout.width=LayoutAxis.grow(); layout.childGap=8;
-  return new Column(key,rows,layout).build(context);
+  return new Column(rows,layout).build(context);
  }
 }

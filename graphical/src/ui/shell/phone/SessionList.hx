@@ -6,7 +6,7 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.scroll.ScrollView;
 import workspace.sessions.SessionIndex.SessionEntry;
 import workspace.sessions.SessionIndex.SessionKind;
@@ -103,7 +103,7 @@ class SessionList extends PhoneUi {
 	**/
 	public static function build(host:PhoneHost, sections:Array<SessionSection>, sectioning:SessionSectioning, tiles:Bool):View {
 		var nowMs = Date.now().getTime();
-		var children:Array<KeyedView> = [];
+		var children:Array<Keyed> = [];
 		var collapsible = sectioning == SessionSectioning.Group;
 		for (section in sections) {
 			var folded = collapsible && host.state().collapsed.exists(section.id);
@@ -129,7 +129,7 @@ class SessionList extends PhoneUi {
 		var viewport = new LayoutStyle();
 		viewport.width = LayoutAxis.stretch();
 		viewport.height = LayoutAxis.grow();
-		return new ScrollView("list-scroll", content, viewport);
+		return new ScrollView(content, viewport);
 	}
 
 	/** Centered flagship empty states for unpaired, offline, filtered, and empty states. */
@@ -179,7 +179,7 @@ class SessionList extends PhoneUi {
 	}
 
 	static function header(host:PhoneHost, section:SessionSection, sectioning:SessionSectioning, collapsible:Bool, folded:Bool):View {
-		var parts:Array<KeyedView> = [];
+		var parts:Array<Keyed> = [];
 		var title = section.title.length == 0 ? ["Ungrouped"] : section.title;
 		if (collapsible) parts.push(PhoneUi.kv("chev", PhoneUi.icon("chev", folded ? IconName.ChevronRight : IconName.ChevronDown, 14, PhoneUi.SECTION)));
 		if (sectioning == SessionSectioning.Group && title.length > 1) {
@@ -216,7 +216,7 @@ class SessionList extends PhoneUi {
 		var ageText = PhoneUi.age(entry.lastActive, nowMs);
 		var badgeText = stateLabel(entry.state);
 
-		var topLineParts:Array<KeyedView> = [
+		var topLineParts:Array<Keyed> = [
 			PhoneUi.kv("name", PhoneUi.text(PhoneUi.clip(entry.name, 48), 15.5, PhoneUi.TEXT, true))
 		];
 		if (ageText.length > 0)
@@ -227,7 +227,7 @@ class SessionList extends PhoneUi {
 			return s;
 		});
 
-		var botLineParts:Array<KeyedView> = [
+		var botLineParts:Array<Keyed> = [
 			PhoneUi.kv("last", PhoneUi.text(PhoneUi.clip(secondLine(entry), 60), 13, PhoneUi.SECONDARY, true))
 		];
 		if (badgeText.length > 0)
@@ -248,7 +248,7 @@ class SessionList extends PhoneUi {
 			return s;
 		});
 
-		var rowParts:Array<KeyedView> = [
+		var rowParts:Array<Keyed> = [
 			PhoneUi.kv("tile", PhoneUi.tile("tile", 40, 11, tc.fill, PhoneUi.icon("i", kindIcon(entry.kind), 20, tc.ink))),
 			PhoneUi.kv("texts", texts)
 		];
@@ -279,7 +279,7 @@ class SessionList extends PhoneUi {
 	static function dotRow(host:PhoneHost, entry:SessionEntry, nowMs:Float, showDivider:Bool):View {
 		var isAttention = entry.state == SessionState.Attention;
 		var ageText = PhoneUi.age(entry.lastActive, nowMs);
-		var topLineParts:Array<KeyedView> = [
+		var topLineParts:Array<Keyed> = [
 			PhoneUi.kv("name", PhoneUi.text(PhoneUi.clip(entry.name, 48), 15, PhoneUi.TEXT, true))
 		];
 		if (ageText.length > 0)
@@ -290,7 +290,7 @@ class SessionList extends PhoneUi {
 			return s;
 		});
 
-		var botLineParts:Array<KeyedView> = [
+		var botLineParts:Array<Keyed> = [
 			PhoneUi.kv("where", PhoneUi.text(PhoneUi.clip(whereLine(entry), 60), 13, PhoneUi.SECONDARY, true))
 		];
 		if (isAttention) {
@@ -342,7 +342,7 @@ class SessionList extends PhoneUi {
 	}
 
 	static function entryView(host:PhoneHost, entry:SessionEntry, line:View, showDivider:Bool, dividerInset:Float):View {
-		var parts:Array<KeyedView> = [
+		var parts:Array<Keyed> = [
 			PhoneUi.kv("tap", PhoneUi.tappable("tap", line, function() host.openSession(entry), function() host.sessionMenu(entry), entry.name))
 		];
 		if (showDivider)

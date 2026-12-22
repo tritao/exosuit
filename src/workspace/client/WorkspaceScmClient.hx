@@ -1,8 +1,8 @@
 package workspace.client;
 
 import haxe.io.Bytes;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcError;
+import std.rpc.RpcConnection;
+import std.rpc.RpcError;
 import workspace.service.WorkspaceScmProtocol;
 import workspace.service.WorkspaceScmProtocol.ScmApplyRequest;
 import workspace.service.WorkspaceScmProtocol.ScmApplyResult;

@@ -1,7 +1,7 @@
 package workspace.transport;
 
 import haxe.io.Bytes;
-import haxeon.rpc.MessageTransport;
+import std.rpc.MessageTransport;
 
 /** Bounded logical channel carried through one machine-to-relay WebSocket. */
 class RelayChannel implements MessageTransport {

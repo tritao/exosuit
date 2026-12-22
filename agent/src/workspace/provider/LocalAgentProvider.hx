@@ -1,6 +1,6 @@
 package workspace.provider;
 
-import haxeon.rpc.RpcContext;
+import std.rpc.RpcContext;
 import workspace.service.WorkspaceAgentProtocol;
 
 /** Small daemon-owned provider surface. Native protocol details stay in each implementation. */

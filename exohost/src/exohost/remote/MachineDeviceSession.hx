@@ -1,11 +1,11 @@
 package exohost.remote;
 
 import haxe.io.Bytes;
-import haxeon.rpc.MessageTransport;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcHandshake;
-import haxeon.rpc.RpcPeerOptions;
-import haxeon.rpc.RpcError;
+import std.rpc.MessageTransport;
+import std.rpc.RpcConnection;
+import std.rpc.RpcHandshake;
+import std.rpc.RpcPeerOptions;
+import std.rpc.RpcError;
 import workspace.service.MachineDirectoryProtocol;
 import workspace.service.MachineDirectoryProtocol.MachineDirectory;
 import workspace.service.MachineDirectoryProtocol.MachineStreamFrame;

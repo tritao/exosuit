@@ -34,7 +34,7 @@ class SessionDiffRegressionMain {
     root.walk(function(node) {
       var semantics = node.semantics;
       if (semantics != null) {
-        var value = semantics.value;
+        var value = haxeon.ui.semantics.Semantics.LiveSemantics.readValue(node.liveSemantics, semantics.value);
         if (value != null && value.indexOf("+new second") >= 0) rawPresent = true;
       }
     });

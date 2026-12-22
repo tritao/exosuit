@@ -18,7 +18,7 @@ import terminalsession.TerminalProfileRegistry;
 import terminalsession.TerminalSession;
 import terminalsession.LocalPtyBackend;
 import terminalkit.Emulator;
-import haxeon.platform.Runtime;
+import haxeon.platform.app.Runtime;
 
 class SampleCompletionProvider implements CompletionProvider {
 	public function new() {}

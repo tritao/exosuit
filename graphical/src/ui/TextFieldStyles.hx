@@ -1,5 +1,6 @@
 package ui;
 
+import haxeon.ui.CornerRadii;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
@@ -15,8 +16,7 @@ class TextFieldStyles {
 		style.width = width;
 		style.height = LayoutAxis.fixed(40.0);
 		style.padding = new Insets(10.0, 8.0, 10.0, 8.0);
-		style.radiusTopLeft = style.radiusTopRight = 5.0;
-		style.radiusBottomLeft = style.radiusBottomRight = 5.0;
+		style.radius = CornerRadii.all(5.0);
 		style.clipHorizontal = true;
 		return style;
 	}

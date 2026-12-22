@@ -1,9 +1,9 @@
 package app;
 
 import haxe.io.Bytes;
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcHandshake;
-import haxeon.rpc.RpcPeerOptions;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcHandshake;
+import std.rpc.RpcPeerOptions;
 import noisekit.NoiseSession;
 import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceService;

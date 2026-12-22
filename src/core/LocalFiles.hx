@@ -10,8 +10,8 @@ import sys.FileSystem;
 	public `Files.create` writes the final path in place, so it is bound here as Exosuit binds other runtime natives.
 **/
 @:hlNative("haxeon_runtime", "__fs_write_atomic")
-extern function nativeWriteAtomic(root:Null<hl.Abstract<"realtime_fs_root">>, path:String, content:Bytes,
-	replace:Bool):Bool;
+extern function nativeWriteAtomic(root:Null<runtime.NativeHandle<"hx_fs_root">>, path:String,
+	content:std.bytes.Bytes, replace:Bool):Bool;
 
 /**
 	What Exosuit read and wrote through haxeon's additions to `sys.FileSystem` and `sys.io.AtomicFile`, which haxeon took

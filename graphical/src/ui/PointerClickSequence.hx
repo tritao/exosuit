@@ -1,7 +1,7 @@
 package ui;
 
 import haxeon.ui.core.UiEvent;
-import haxeon.platform.PlatformClock;
+import haxeon.platform.app.PlatformClock;
 
 /**
 	Counts a primary-button click on the same key within half a second and 5 px of the last as a double click, for the

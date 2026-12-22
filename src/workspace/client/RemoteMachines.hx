@@ -1,7 +1,7 @@
 package workspace.client;
 
 import haxeon.platform.event.EventPump;
-import haxeon.rpc.RpcConnection;
+import std.rpc.RpcConnection;
 import scm.ScmSource;
 import workspace.client.DevicePairing.PairedMachine;
 import workspace.client.RemoteViewSource.RemoteReopen;
@@ -164,7 +164,7 @@ class RemoteMachines implements WorkspaceAttachment implements WorkspaceRpcEndpo
 	}
 
 	/** A pairing finished: its machine connects over the channel the pairing used, and older pairings of that machine go. */
-	function paired(device:PairedMachine, transport:haxeon.rpc.MessageTransport, older:Array<PairedMachine>):Void {
+	function paired(device:PairedMachine, transport:std.rpc.MessageTransport, older:Array<PairedMachine>):Void {
 		var created:RemoteMachine;
 		try created = new RemoteMachine(events, hub, clock, device, transport) catch (_:Dynamic) {
 			transport.close();

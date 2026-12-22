@@ -1,19 +1,22 @@
 package ui;
 
 import haxeon.ui.Color;
+import haxeon.ui.CornerRadii;
 import haxeon.ui.FontCollection.FontFamily;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.Length;
 import haxeon.ui.TextStyle;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.style.StyleEnvironment.EnvironmentPointer;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
-import haxeon.ui.core.View;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.icons.IconName;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.layout.Column;
@@ -27,7 +30,8 @@ import workspace.client.SessionDiff.SessionDiffFile;
 import workspace.service.WorkspaceAgentProtocol.AgentFileChange;
 
 /** Unified diff presentation; the raw input is retained for exact copying. */
-class SessionDiffView implements View {
+class SessionDiffView implements Stateful<SessionDiffState> {
+  static final Kind = StyleType("session-diff-view");
   var source:String;
   var copySource:String;
   var reportedFiles:Null<Array<AgentFileChange>>;
@@ -39,8 +43,10 @@ class SessionDiffView implements View {
   public function update(source:String, ?reportedFiles:Array<AgentFileChange>, ?copySource:String):Void {
     this.source = source; this.copySource = copySource == null ? source : copySource; this.reportedFiles = reportedFiles;
   }
+  public function kind():StyleType return Kind;
+  public function createState(context:BuildContext):SessionDiffState return new SessionDiffState();
 
-  static function action(label:String, handler:Void->Void, key:String, ?leadingIcon:IconName, ?iconSize:Float, ?accessibilityLabel:String,
+  static function action(label:String, handler:Void->Void, ?leadingIcon:IconName, ?iconSize:Float, ?accessibilityLabel:String,
       ?ellipsizeLabel:Bool, ?width:LayoutAxis, touch:Bool = false):Button {
     // A button's style is final: callers give its width here rather than editing it afterwards.
     var style = new LayoutStyle();
@@ -48,26 +54,25 @@ class SessionDiffView implements View {
     style.padding = new Insets(touch ? 10 : 8, 4, touch ? 10 : 8, 4);
     if (width != null) style.width = width;
     else if (touch && label == "") style.width = LayoutAxis.fixed(44);
-    return new Button(label, style, handler, key, null, ButtonVariant.Navigation, null, [ExosuitPalette.ViewportToolClass], leadingIcon, null, null, null, null,
-      ellipsizeLabel, iconSize, accessibilityLabel);
+    return new Button(label, style, handler, variant: ButtonVariant.Navigation, classes: [ExosuitPalette.ViewportToolClass],
+      leadingIcon: leadingIcon, ellipsizeLabel: ellipsizeLabel, iconSize: iconSize == null ? null : Length.px(iconSize),
+      accessibilityLabel: accessibilityLabel);
   }
 
-  public function build(context:BuildContext):ViewRoot {
-    var tokens = context.theme.tokens, rows:Array<KeyedView> = [];
+  public function body(context:BuildContext, state:SessionDiffState):ViewRoot {
+    var tokens = context.theme.tokens, rows:Array<Keyed> = [];
     var isTouch = touch || context.environment.pointer == EnvironmentPointer.Coarse;
-    var copiedState = context.state(context.id("diff-copied"), false);
-    var copyTimer = context.resourceState(context.id("diff-copy-timer"), function() return new OneShotUiTimer(), function(t) t.cancel()).value;
-    var isCopied = copiedState.value == true;
+    var isCopied = state.copied.value;
     var copy = action("", function() {
       context.clipboard.writeText(copySource);
-      copiedState.update(true);
-      copyTimer.schedule(context.animations, 2.0, function() copiedState.update(false));
-    }, "copy-diff", isCopied ? IconName.Check : IconName.Copy, 16, isCopied ? "Copied diff" : "Copy diff", null, null, isTouch);
+      state.copied.value = true;
+      state.copyTimer.schedule(context.animations, 2.0, function() state.copied.value = false);
+    }, isCopied ? IconName.Check : IconName.Copy, 16, isCopied ? "Copied diff" : "Copy diff", null, null, isTouch);
     var top = new LayoutStyle(); top.width = LayoutAxis.grow(); top.childGap = 8;
     var title = new LayoutStyle(); title.width = LayoutAxis.grow();
-    rows.push(new KeyedView("heading", new Row("diff-heading", [
-      new KeyedView("label", new Text("Changes", title, tokens.textSecondary, TextStyleOverride.text(12))),
-      new KeyedView("copy", copy)
+    rows.push(new Keyed("heading", new Row([
+      new Keyed("label", new Text("Changes", title, tokens.textSecondary, TextStyleOverride.text(Length.px(12)))),
+      new Keyed("copy", copy)
     ], top)));
     var files:Array<SessionDiffFile> = [];
     var truncations:Array<Bool> = [];
@@ -88,25 +93,25 @@ class SessionDiffView implements View {
     if (files.length == 0) files = SessionDiff.parse(source);
     for (index in 0...files.length) {
       var file = files[index];
-      var collapsed = context.state(context.id("diff-collapsed-" + index), false);
+      var collapsed = state.collapsedSignal(index);
       var additions = 0, removals = 0;
       for (line in file.lines) { if (line.kind == "added") additions++; else if (line.kind == "removed") removals++; }
-      var fileRows:Array<KeyedView> = [];
+      var fileRows:Array<Keyed> = [];
       var fileHeader = new LayoutStyle(); fileHeader.width = LayoutAxis.grow(); fileHeader.childGap = 6;
-      var toggle = action((collapsed.value == true ? "▸ " : "▾ ") + file.title, function() {
-        collapsed.update(collapsed.value != true);
-      }, "diff-file-toggle-" + index, null, null, null, true, LayoutAxis.grow(), isTouch);
-      var header:Array<KeyedView> = [new KeyedView("toggle", toggle),
-        new KeyedView("counts", new Text("+" + additions + "  −" + removals
-          + (index < truncations.length && truncations[index] ? " · partial" : ""), null, tokens.textSecondary, TextStyleOverride.text(12)))];
+      var toggle = action((collapsed.value ? "▸ " : "▾ ") + file.title, function() {
+        collapsed.value = !collapsed.value;
+      }, null, null, null, true, LayoutAxis.grow(), isTouch);
+      var header:Array<Keyed> = [new Keyed("toggle", toggle),
+        new Keyed("counts", new Text("+" + additions + "  −" + removals
+          + (index < truncations.length && truncations[index] ? " · partial" : ""), null, tokens.textSecondary, TextStyleOverride.text(Length.px(12))))];
       if (file.path != null && openLink != null) {
         var path = file.path;
         var navigate:String->Void = cast openLink;
-        header.push(new KeyedView("open", action("Open file", function() navigate(path), "diff-open-" + index, null, null, null, null, null, isTouch)));
+        header.push(new Keyed("open", action("Open file", function() navigate(path), null, null, null, null, null, isTouch)));
       }
-      fileRows.push(new KeyedView("header", new Row("diff-file-header-" + index, header, fileHeader)));
-      if (collapsed.value != true) {
-        var lineRows:Array<KeyedView> = [], longest = 0;
+      fileRows.push(new Keyed("header", new Row(header, fileHeader)));
+      if (!collapsed.value) {
+        var lineRows:Array<Keyed> = [], longest = 0;
         for (line in file.lines) if (line.text.length > longest) longest = line.text.length;
         var contentWidth = Math.max(320, longest * 8 + 95);
         var limit = Std.int(Math.min(file.lines.length, 500));
@@ -117,37 +122,53 @@ class SessionDiffView implements View {
           var lineStyle = new LayoutStyle(); lineStyle.width = LayoutAxis.grow(contentWidth); lineStyle.height = LayoutAxis.fixed(24); lineStyle.background = tint;
           var numberStyle = new LayoutStyle(); numberStyle.width = LayoutAxis.fixed(72); numberStyle.padding = new Insets(6, 3, 4, 3);
           var lineTextStyle = new LayoutStyle(); lineTextStyle.width = LayoutAxis.grow(); lineTextStyle.height = LayoutAxis.fixed(24); lineTextStyle.padding = new Insets(2, 3, 4, 3); lineTextStyle.background = tint;
-          var field = new TextField("diff-line-" + index + "-" + lineIndex, line.text, null, lineTextStyle,
+          var field = new TextField(line.text, null, lineTextStyle,
             "Diff line " + (lineIndex + 1), new TextStyle(13, FontFamily.Monospace), tokens.textPrimary, multiline:true, readOnly:true);
-          lineRows.push(new KeyedView("line-" + lineIndex, new Row("diff-row-" + index + "-" + lineIndex, [
-            new KeyedView("numbers", new Text((line.oldLine < 0 ? "" : Std.string(line.oldLine)) + "  " + (line.newLine < 0 ? "" : Std.string(line.newLine)), numberStyle, color, TextStyleOverride.text(11, null, null, FontFamily.Monospace))),
-            new KeyedView("text", field)
+          lineRows.push(new Keyed("line-" + lineIndex, new Row([
+            new Keyed("numbers", new Text((line.oldLine < 0 ? "" : Std.string(line.oldLine)) + "  " + (line.newLine < 0 ? "" : Std.string(line.newLine)), numberStyle, color, TextStyleOverride.text(Length.px(11), null, null, FontFamily.Monospace))),
+            new Keyed("text", field)
           ], lineStyle)));
         }
-        if (file.lines.length > limit) lineRows.push(new KeyedView("limit", new Text("Additional lines are available by copying the diff.", null, tokens.textSecondary)));
+        if (file.lines.length > limit) lineRows.push(new Keyed("limit", new Text("Additional lines are available by copying the diff.", null, tokens.textSecondary)));
         var body = new LayoutStyle(); body.width = LayoutAxis.grow(contentWidth); body.childGap = 0;
         var scroll = new LayoutStyle(); scroll.width = LayoutAxis.grow();
         scroll.height = LayoutAxis.fixed(Math.min(320, limit * 24 + (file.lines.length > limit ? 24 : 0)));
-        var viewport = new ScrollView("diff-scroll-" + index, new Column("diff-lines-" + index, lineRows, body), scroll, ScrollAxis.Both,
+        var viewport = new ScrollView(new Column(lineRows, body), scroll, ScrollAxis.Both,
           fillViewport: true);
-        fileRows.push(new KeyedView("body", viewport));
-        if (index < truncations.length && truncations[index]) fileRows.push(new KeyedView("truncated", new Text("Diff preview truncated.", null, tokens.textSecondary)));
+        fileRows.push(new Keyed("body", viewport));
+        if (index < truncations.length && truncations[index]) fileRows.push(new Keyed("truncated", new Text("Diff preview truncated.", null, tokens.textSecondary)));
       }
       var fileStyle = new LayoutStyle(); fileStyle.width = LayoutAxis.grow(); fileStyle.childGap = 2;
       fileStyle.background = tokens.surfaceSunken;
-      fileStyle.radiusTopLeft = fileStyle.radiusTopRight = fileStyle.radiusBottomLeft = fileStyle.radiusBottomRight = 5;
+      fileStyle.radius = CornerRadii.all(5);
       var frameStyle = new LayoutStyle(); frameStyle.width = LayoutAxis.grow();
       frameStyle.padding = new Insets(1, 1, 1, 1); frameStyle.background = WorkbenchBoundary.color(context);
-      frameStyle.radiusTopLeft = frameStyle.radiusTopRight = frameStyle.radiusBottomLeft = frameStyle.radiusBottomRight = 6;
-      rows.push(new KeyedView("file-" + index, new Column("diff-file-frame-" + index, [
-        new KeyedView("content", new Column("diff-file-" + index, fileRows, fileStyle))
+      frameStyle.radius = CornerRadii.all(6);
+      rows.push(new Keyed("file-" + index, new Column([
+        new Keyed("content", new Column(fileRows, fileStyle))
       ], frameStyle)));
     }
     if (invalidSlice && truncations.length > 0) {
-      rows.push(new KeyedView("unassociated-label", new Text("Full patch · file metadata incomplete", null, tokens.textSecondary)));
-      rows.push(new KeyedView("unassociated-patch", new SessionDiffView(source, null, null, null, isTouch)));
+      rows.push(new Keyed("unassociated-label", new Text("Full patch · file metadata incomplete", null, tokens.textSecondary)));
+      rows.push(new Keyed("unassociated-patch", new SessionDiffView(source, null, null, null, isTouch)));
     }
     var style = new LayoutStyle(); style.width = LayoutAxis.grow(); style.childGap = 4;
-    return new Column("session-diff", rows, style).build(context);
+    return new Column(rows, style).build(context);
   }
+}
+
+private class SessionDiffState implements Disposable {
+  public final copied = new std.reactive.Signal<Bool>(false);
+  public final copyTimer = new OneShotUiTimer();
+  final collapsed:Map<Int, std.reactive.Signal<Bool>> = [];
+  public function new() {}
+  public function collapsedSignal(index:Int):std.reactive.Signal<Bool> {
+    var signal = collapsed.get(index);
+    if (signal == null) {
+      signal = new std.reactive.Signal<Bool>(false);
+      collapsed.set(index, signal);
+    }
+    return signal;
+  }
+  public function dispose():Void copyTimer.cancel();
 }

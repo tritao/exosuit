@@ -4,7 +4,7 @@ import haxe.Json;
 import haxe.io.Bytes;
 import haxe.io.Path;
 import haxeon.platform.event.EventPump;
-import haxeon.rpc.MessageTransport;
+import std.rpc.MessageTransport;
 import exohost.ExohostServices;
 import noisekit.NoiseSession;
 import sys.FileSystem;

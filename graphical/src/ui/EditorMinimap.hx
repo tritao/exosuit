@@ -13,10 +13,12 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.core.View;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.widgets.scroll.ScrollController;
 import haxeon.ui.core.UiKey;
 import haxeon.ui.widgets.text.TextEditorLayout;
@@ -27,7 +29,8 @@ import editor.MinimapDensity;
 import editor.MinimapLineMap;
 
 /** Fixed right-hand preview sharing the editor's resolved paragraph positions. */
-class EditorMinimap implements View {
+class EditorMinimap implements Stateful<EditorMinimapState> {
+	public static final Kind = new StyleType("editor-minimap");
 	/** How long the preview may show the text from before an edit (see onPaint). */
 	static inline final EDIT_REFRESH_SECONDS = 0.15;
 	final document:Document;
@@ -37,6 +40,8 @@ class EditorMinimap implements View {
 	final viewportGeometry:Null<editor.EditorViewportGeometry>;
 	/** Workbench zoom factor, separate from the editor font size and layout coordinates. */
 	public var applicationZoom:Float = 1.0;
+	/** Optional layout placer when positioned over the editor pane. */
+	public var placer:Null<haxeon.ui.LayoutPlacer> = null;
 	var lineMap:Null<MinimapLineMap>;
 	var positionRevision:Int = 0;
 	var resolvedLayout:Null<TextEditorLayout>;
@@ -76,10 +81,12 @@ class EditorMinimap implements View {
 			viewportGeometry.minimapGeometry(height, applicationZoom, lineMap);
 	}
 
-	public function build(context:BuildContext):ViewRoot return makeNode(context);
+	public function kind():StyleType return Kind;
 
-	/** The minimap's node itself, for the editor pane, which places it over the text. */
-	public function makeNode(context:BuildContext):RenderNode {
+	public function createState(context:BuildContext):EditorMinimapState
+		return new EditorMinimapState();
+
+	public function body(context:BuildContext, state:EditorMinimapState):ViewRoot {
 		if (resolvedLayout == null) model.update(document);
 		var layoutStyle = new LayoutStyle();
 		layoutStyle.width = LayoutAxis.fixed(88);
@@ -87,16 +94,20 @@ class EditorMinimap implements View {
 		layoutStyle.background = color(theme.editorBackground);
 		layoutStyle.clipHorizontal = true;
 		layoutStyle.clipVertical = true;
-		var built = new RenderNode(context.id("editor-minimap:" + document.id), LayoutVisualKind.Custom, layoutStyle);
-		built.setStyleIdentity(new haxeon.ui.style.StyleIdentity(new haxeon.ui.style.StyleType("editor-minimap"), "editor-minimap:" + document.id));
+		if (placer != null) {
+			layoutStyle.positioning = haxeon.ui.LayoutStyle.LayoutPositioning.Absolute;
+			layoutStyle.zIndex = 10;
+		}
+		var built = context.createNode(context.rootId("editor-minimap"), LayoutVisualKind.Custom, layoutStyle);
+		built.setStyleIdentity(new haxeon.ui.style.StyleIdentity(Kind, "editor-minimap:" + document.id));
+		if (placer != null) built.placer = placer;
 		node = built;
 		built.focusable = true;
 		// The overlay and the preview tile are painted from the scroll offset and the overlay's opacity, read when the node
 		// paints. A scroll or fade invalidates this node's paint, as haxeon's PlotView does for its data, so it rebuilds
 		// nothing and changes no layout.
 		var repaint = function() RenderNode.latest(built).invalidatePaint();
-		var visibility = context.resourceState(context.id("minimap-viewport-visibility:" + document.id),
-			function() return new MinimapViewportFade(), function(value) value.dispose()).value;
+		var visibility = state.visibility;
 		// While building, the node is not submitted yet and paints the current opacity: only later changes repaint it.
 		visibility.attach(context.animations, function() {});
 		visibility.configure(context.environment.reducedMotion);
@@ -120,7 +131,7 @@ class EditorMinimap implements View {
 			repaint();
 			event.preventDefault(); event.stopPropagation();
 		});
-		var painting = context.resourceState(built.id, function() return new MinimapPainting(), function(value) value.release()).value;
+		var painting = state.painting;
 		built.onPaint(function(canvas, geometry) {
 			if (geometry.width <= 0 || geometry.height <= 0) return;
 			var height = geometry.height;
@@ -209,6 +220,17 @@ class EditorMinimap implements View {
 			event.stopPropagation();
 		});
 		return built;
+	}
+}
+
+/** Retained fade and bitmap state for one mounted minimap. */
+private class EditorMinimapState implements Disposable {
+	public final visibility = new MinimapViewportFade();
+	public final painting = new MinimapPainting();
+	public function new() {}
+	public function dispose():Void {
+		visibility.dispose();
+		painting.release();
 	}
 }
 

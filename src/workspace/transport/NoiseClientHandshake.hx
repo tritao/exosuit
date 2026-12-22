@@ -1,7 +1,7 @@
 package workspace.transport;
 
 import haxe.io.Bytes;
-import haxeon.rpc.MessageTransport;
+import std.rpc.MessageTransport;
 import noisekit.NoiseSession;
 
 /** Nonblocking initiator handshake that pins the machine key before exposing RPC. */

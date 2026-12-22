@@ -5,6 +5,7 @@ package ui;
 
 
 import sys.io.File;
+import haxeon.ui.Length;
 import haxeon.ui.core.UiEvent;
 import haxeon.ui.core.View;
 import haxeon.ui.core.TextStyleOverride;
@@ -297,7 +298,7 @@ class ScmPanelController {
 			clearSourceControlPanel();
 			suppressNextCommitFocus = false;
 			return new Text(app.explorerRoot == null && app.contextScope() == null ? "Open a folder to view source control" : "Source control access is unavailable",
-				null, app.theme.tokens.textSecondary, new TextStyleOverride(null, 13.0, null, haxeon.ui.TextStyle.TextWrap.WordCharacter));
+				null, app.theme.tokens.textSecondary, new TextStyleOverride(fontSize: Length.px(13.0), wrap: haxeon.ui.TextStyle.TextWrap.WordCharacter));
 		}
 		// Compare the source itself: the local source cache replaces a disposed source with one of the same identity, and a
 		// panel kept on the disposed one shows "disconnected" and "Loading repositories…" for good.

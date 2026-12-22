@@ -1,6 +1,6 @@
 package app;
 
-import haxeon.rpc.*;
+import std.rpc.*;
 import haxe.io.Bytes;
 import std.wire.WireError;
 import workspace.transport.RpcCalls;

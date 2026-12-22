@@ -1,8 +1,8 @@
 package app;
 
 import haxe.Json;
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
 import language.JsonRpcResponse;
 import process.ProcessManager;
 import sys.FileSystem;

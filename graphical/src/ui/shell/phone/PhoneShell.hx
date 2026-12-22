@@ -7,7 +7,7 @@ import haxeon.ui.LayoutStyle.LayoutDistribution;
 import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.View;
 import haxeon.ui.icons.IconName;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.layout.Stack;
@@ -284,10 +284,10 @@ class PhoneShell implements Shell implements PhoneHost {
 		// ExosuitApp already lays the shell out inside the safe area; insetting the bar again would pad it twice (and
 		// make it grow while the keyboard is up).
 		BottomBar.defaultBottomInset = 0.0;
-		var page = new NavigationStack("phone-stack", controller, grow(), back);
-		var main:Array<KeyedView> = [new KeyedView("stack", page)];
-		if (controller.depth == 1 && !keyboardOpen()) main.push(new KeyedView("bar", bottomBar()));
-		var layers = [new StackChild("main", new haxeon.ui.widgets.layout.Column("phone-main", main, grow()), 0.0, 0.0, 0, LayoutAxis.grow(), LayoutAxis.grow())];
+		var page = new NavigationStack(controller, grow(), back);
+		var main:Array<Keyed> = [new Keyed("stack", page)];
+		if (controller.depth == 1 && !keyboardOpen()) main.push(new Keyed("bar", bottomBar()));
+		var layers = [new StackChild("main", new haxeon.ui.widgets.layout.Column(main, grow()), 0.0, 0.0, 0, LayoutAxis.grow(), LayoutAxis.grow())];
 		var current = sheet;
 		if (current != null) {
 			var hFn = current.headerAction;
@@ -301,7 +301,7 @@ class PhoneShell implements Shell implements PhoneHost {
 		var message = snack;
 		if (message != null && Sys.time() <= message.until)
 			layers.push(new StackChild("snack", snackbar(message), 0.0, 0.0, 20, LayoutAxis.grow(), LayoutAxis.grow()));
-		return new Stack("phone-layers", layers, grow());
+		return new Stack(layers, grow());
 	}
 
 	public function dispose():Void {
@@ -773,11 +773,13 @@ class PhoneShell implements Shell implements PhoneHost {
 
 	function rootFor(id:String):NavigationEntry {
 		switch id {
-			case "files": return {id: "files", build: function() return panelScreen("Files", "files")};
-			case "search": return {id: "search", build: function() return panelScreen("Search", "search")};
-			case "machines": return {id: "machines", build: function() return machinesScreen};
+			case "files": return {id: "files", build: function(_) return panelScreen("Files", "files")};
+			case "search": return {id: "search", build: function(_) return panelScreen("Search", "search")};
+			case "machines": return {id: "machines", build: function(_) return machinesScreen};
 			default:
-				return phoneState.workspace == null ? {id: "all-sessions", build: allScreen.build} : {id: "sessions", build: sessionsScreen.build};
+				return phoneState.workspace == null
+					? {id: "all-sessions", build: function(_) return allScreen.build()}
+					: {id: "sessions", build: function(_) return sessionsScreen.build()};
 		}
 	}
 
@@ -878,7 +880,7 @@ class PhoneShell implements Shell implements PhoneHost {
 		}
 		var meta = documentMeta(view);
 		var screen = new DocumentScreen(this, view.title, view.build, view.refresh, meta.subtitle, meta.fullPath, meta.readContents);
-		controller.push({id: key, build: screen.build});
+		controller.push({id: key, build: function(_) return screen.build()});
 		app.requestFrame();
 	}
 
@@ -888,7 +890,7 @@ class PhoneShell implements Shell implements PhoneHost {
 		if (controller.top.id == key) return;
 		var screen = new TerminalScreen(this, title, entry, panel, dismissKeyboard);
 		if (phoneCore.panelLive(panel)) tabScreens.set(key, panel); else tabScreens.remove(key);
-		controller.push({id: key, build: screen.build});
+		controller.push({id: key, build: function(_) return screen.build()});
 		app.requestFrame();
 	}
 
@@ -903,7 +905,7 @@ class PhoneShell implements Shell implements PhoneHost {
 		}
 		var screen = new TerminalScreen(this, title, entry, panel, dismissKeyboard);
 		if (phoneCore.panelLive(panel)) tabScreens.set(key, panel); else tabScreens.remove(key);
-		controller.push({id: key, build: screen.build});
+		controller.push({id: key, build: function(_) return screen.build()});
 		app.requestFrame();
 	}
 
@@ -935,12 +937,12 @@ class PhoneShell implements Shell implements PhoneHost {
 		var rm = remoteMachines;
 		if (rm != null) for (m in rm.pairedMachines()) if (m.refusal != null) refusals++;
 		var items:Array<BottomBarItem> = [
-			{id: "sessions", icon: IconName.Terminal, label: "Sessions", badge: attention > 0 ? attention : null},
-			{id: "files", icon: IconName.FolderClosed, label: "Files"},
-			{id: "search", icon: IconName.Search, label: "Search"},
-			{id: "machines", icon: IconName.Remote, label: "Machines", badge: refusals > 0 ? refusals : null}
+			new BottomBarItem("sessions", IconName.Terminal, "Sessions", attention > 0 ? attention : null),
+			new BottomBarItem("files", IconName.FolderClosed, "Files"),
+			new BottomBarItem("search", IconName.Search, "Search"),
+			new BottomBarItem("machines", IconName.Remote, "Machines", refusals > 0 ? refusals : null)
 		];
-		return new BottomBar("phone-bar", items, tab, showTab);
+		return new BottomBar(items, tab, showTab);
 	}
 
 	// ---- sheets
@@ -997,7 +999,7 @@ class PhoneShell implements Shell implements PhoneHost {
 			s.clipHorizontal = true;
 			return s;
 		});
-		var parts:Array<KeyedView> = [PhoneUi.kv("text", textCol)];
+		var parts:Array<Keyed> = [PhoneUi.kv("text", textCol)];
 		if (message.label != null && message.label.length > 0) {
 			var actionText = PhoneUi.row("snack-action-row", [
 				PhoneUi.kv("t", PhoneUi.text(message.label, 14.0, PhoneUi.SNACK_ACTION))
@@ -1026,13 +1028,12 @@ class PhoneShell implements Shell implements PhoneHost {
 			? PhoneUi.borderedRow("phone-snack", parts, PhoneUi.CARD_BORDER, 1.0, barStyle)
 			: PhoneUi.row("phone-snack", parts, barStyle);
 		var bottomPad = controller.depth > 1 || keyboardOpen() ? 12.0 : 84.0;
-		var holder = PhoneUi.column("snack-holder", [new KeyedView("bar", bar)], function(s) {
-			s.width = LayoutAxis.stretch();
-			s.height = LayoutAxis.stretch();
-			s.childDistribution = LayoutDistribution.End;
-			s.padding = new Insets(12, 0, 12, bottomPad);
-			return s;
-		});
+		var holderStyle = new LayoutStyle();
+		holderStyle.width = LayoutAxis.stretch();
+		holderStyle.height = LayoutAxis.stretch();
+		holderStyle.childDistribution = LayoutDistribution.End;
+		holderStyle.padding = new Insets(12, 0, 12, bottomPad);
+		var holder = new haxeon.ui.widgets.layout.Column([new Keyed("bar", bar)], holderStyle, styleId: "snack-holder");
 		// Never swallow touches outside the snackbar itself (P0-10).
 		var passthrough = new RootModifier();
 		passthrough.hitTestSelf = false;
@@ -1069,7 +1070,7 @@ class PhoneShell implements Shell implements PhoneHost {
 	}
 
 	function renameSheet(entry:SessionEntry):View {
-		var field = new TextField("rename-field", renameText, function(value) {
+		var field = new TextField(renameText, function(value) {
 			renameText = value;
 			app.requestFrame();
 		}, ui.TextFieldStyles.singleLine(LayoutAxis.stretch()), "Name");
@@ -1081,7 +1082,7 @@ class PhoneShell implements Shell implements PhoneHost {
 		var save = new Button("Save", saveStyle, function() {
 			closeSheet(false);
 			notice(phoneCore.rename(entry, renameText) ? "Renamed" : "Could not rename.");
-		}, "rename-save", StringTools.trim(renameText) != "", ButtonVariant.Primary);
+		}, enabled: StringTools.trim(renameText) != "", variant: ButtonVariant.Primary);
 		return PhoneUi.column("rename-content", [PhoneUi.kv("field", field), PhoneUi.kv("save", save)], function(s) {
 			s.width = LayoutAxis.stretch();
 			s.padding = new Insets(16, 8, 16, 16);

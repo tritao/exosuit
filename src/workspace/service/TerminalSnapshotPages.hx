@@ -2,7 +2,7 @@ package workspace.service;
 
 import haxe.Int64;
 import haxe.io.Bytes;
-import haxeon.rpc.RpcConnection;
+import std.rpc.RpcConnection;
 import workspace.service.WorkspaceTerminalProtocol;
 
 private typedef StoredSnapshot = {

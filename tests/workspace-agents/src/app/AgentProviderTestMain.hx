@@ -6,9 +6,9 @@ import workspace.storage.WorkspaceSqliteStore;
 import workspace.service.WorkspaceAgentProtocol;
 import workspace.service.WorkspaceProtocol;
 import workspace.service.WorkspaceService;
-import haxeon.rpc.MemoryTransport;
-import haxeon.rpc.RpcConnection;
-import haxeon.rpc.RpcError;
+import std.rpc.MemoryTransport;
+import std.rpc.RpcConnection;
+import std.rpc.RpcError;
 import process.ProcessManager;
 import platform.Platform;
 import workspace.transport.RpcCalls;
@@ -18,7 +18,7 @@ import workspace.service.WorkspaceErrorCodes;
 
 class AgentProviderTestMain {
 	/** A client's connection to a service that grants agent reading and control. */
-	static function agentEndpoint(connection:haxeon.rpc.RpcConnection):TestEndpoint {
+	static function agentEndpoint(connection:std.rpc.RpcConnection):TestEndpoint {
 		var endpoint = new TestEndpoint(connection);
 		endpoint.root = "C:/work"; endpoint.generation = "test-generation"; endpoint.epoch = null; endpoint.groups = false;
 		endpoint.grants = [WorkspaceAgentProtocol.READ, WorkspaceAgentProtocol.CONTROL];
@@ -29,7 +29,7 @@ class AgentProviderTestMain {
 		var pair = MemoryTransport.pair();
 		var clientConnection = new RpcConnection(pair.client, new ClockTimeSource(clock));
 		var serverConnection = new RpcConnection(pair.server, new ClockTimeSource(clock));
-		var pendingRead:Null<haxeon.rpc.RpcContext<WorkspaceAgentProtocol.AgentView>> = null;
+		var pendingRead:Null<std.rpc.RpcContext<WorkspaceAgentProtocol.AgentView>> = null;
 		serverConnection.register(WorkspaceAgentProtocol.ACTION, function(q, ctx) {
 			if (q.action == "read") pendingRead = ctx;
 			else ctx.respond({
@@ -134,9 +134,9 @@ class AgentProviderTestMain {
 		var now:Float=1000,creates=0,opened=0;
 		var clock=function() return now;
 		var pair=MemoryTransport.pair(),connection=new RpcConnection(pair.client,new ClockTimeSource(clock)),server=new RpcConnection(pair.server,new ClockTimeSource(clock));
-		var pages:Array<haxeon.rpc.RpcContext<AgentCatalog>>=[];
+		var pages:Array<std.rpc.RpcContext<AgentCatalog>>=[];
 		var saved:Array<AgentRecord>=[];
-		var prompt:Null<haxeon.rpc.RpcContext<AgentView>>=null;
+		var prompt:Null<std.rpc.RpcContext<AgentView>>=null;
 		server.register(WorkspaceAgentProtocol.LIST,function(q,ctx) {pages.push(ctx);});
 		server.register(WorkspaceAgentProtocol.CREATE,function(q,ctx) {
 			creates++;
@@ -182,7 +182,7 @@ class AgentProviderTestMain {
 		var now:Float=1000,calls=0,opened=0;
 		var clock=function() return now;
 		var pair=MemoryTransport.pair(),connection=new RpcConnection(pair.client,new ClockTimeSource(clock)),server=new RpcConnection(pair.server,new ClockTimeSource(clock));
-		var held:Null<haxeon.rpc.RpcContext<AgentRecord>>=null;
+		var held:Null<std.rpc.RpcContext<AgentRecord>>=null;
 		var query:Null<AgentCreate>=null;
 		var id="",mode="starting";
 		server.register(WorkspaceAgentProtocol.CREATE,function(q,ctx) {

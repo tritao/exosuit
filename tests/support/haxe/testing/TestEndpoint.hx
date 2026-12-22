@@ -1,6 +1,6 @@
 package testing;
 
-import haxeon.rpc.RpcConnection;
+import std.rpc.RpcConnection;
 import workspace.client.WorkspaceRpcEndpoint;
 import workspace.client.WorkspaceTerminalEvents;
 

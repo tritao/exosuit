@@ -8,18 +8,20 @@ import haxeon.ui.core.RenderNode.LayoutVisualKind;
 import haxeon.ui.Path;
 import haxeon.ui.Path.PathBuilder;
 import haxeon.ui.core.BuildContext;
-import haxeon.ui.core.Key;
 import haxeon.ui.core.RenderNode;
+import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
-import haxeon.ui.widgets.KeyedView;
+import haxeon.ui.style.StyleType;
+import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.layout.Column;
 import haxeon.ui.widgets.text.Text;
 import workspace.client.SessionSvg;
 
 /** Opt-in SVG geometry preview; unsupported content is never partially rendered. */
-class SessionSvgView implements View {
+class SessionSvgView implements Stateful<SvgState> {
+ static final Kind = StyleType("session-svg-view");
  final key:String; final source:String; final frame:Void->Void;
  var cachedDigest:Null<String> = null;
  public function new(key:String, source:String, frame:Void->Void) {this.key=key;this.source=source;this.frame=frame;}
@@ -27,18 +29,20 @@ class SessionSvgView implements View {
   if (cachedDigest == null) cachedDigest = Sha256.encode(source);
   return cachedDigest;
  }
- public function build(context:BuildContext):ViewRoot {
-  return context.withScope(new Key(key), function() {
-   var digest = sourceDigest();
-   var state = context.resourceState(context.id("svg:" + digest), function() return new SvgState(), function(v) v.dispose()).value;
-   var rows:Array<KeyedView> = [];
-   if (state.document == null && state.error == null) rows.push(new KeyedView("show",new Button("Preview SVG",null,function() {
-    var doc = SessionSvg.parse(source);
-    if (doc == null) state.error = "SVG preview supports basic shapes and paths only. View source for this SVG.";
-    else try { state.load(doc); } catch (_:Dynamic) { state.dispose(); state.error = "Unable to render this SVG. View source instead."; }
-    frame();
-   }, key + "-preview")));
-   if (state.error != null) rows.push(new KeyedView("error",new Text(state.error)));
+ public function kind():StyleType return Kind;
+ public function createState(context:BuildContext):SvgState return new SvgState();
+ public function updateState(state:SvgState):Void state.target(sourceDigest());
+ public function body(context:BuildContext, state:SvgState):ViewRoot {
+  state.revision.value;
+  var rows:Array<Keyed> = [];
+  if (state.document == null && state.error == null) rows.push(new Keyed("show",new Button("Preview SVG",null,function() {
+   var doc = SessionSvg.parse(source);
+   if (doc == null) state.error = "SVG preview supports basic shapes and paths only. View source for this SVG.";
+   else try { state.load(doc); } catch (_:Dynamic) { state.dispose(); state.error = "Unable to render this SVG. View source instead."; }
+   state.bump();
+   frame();
+  })));
+   if (state.error != null) rows.push(new Keyed("error",new Text(state.error)));
    if (state.document != null) {
     var doc = state.document, style = new LayoutStyle(); style.width=LayoutAxis.grow();style.height=LayoutAxis.fixed(240);
     style.background=context.theme.tokens.surfaceSunken;style.clipHorizontal=true;style.clipVertical=true;
@@ -56,19 +60,27 @@ class SessionSvgView implements View {
      }
      canvas.restore();
     });
-    rows.push(new KeyedView("image",new SvgNode(node)));
+    rows.push(new Keyed("image",new SvgNode(node)));
    }
    var layout=new LayoutStyle();layout.width=LayoutAxis.grow();layout.childGap=8;
-   return new Column(key+"-svg",rows,layout).build(context);
-  });
+   return new Column(rows,layout).build(context);
  }
  static function rgb(value:Int):Color return Color.fromBytes((value >> 16)&255,(value >> 8)&255,value&255);
 }
-private class SvgState {
+private class SvgState implements Disposable {
+ public final revision = new std.reactive.Signal<Int>(0);
  public var document:Null<workspace.client.SessionSvg.SvgDocument>;
  public var paths:Array<Path> = [];
  public var error:Null<String>;
+ var digest:Null<String>;
  public function new() {}
+ public function bump():Void revision.value = revision.value + 1;
+ public function target(nextDigest:String):Void {
+  if (digest == nextDigest) return;
+  digest = nextDigest;
+  dispose();
+  error = null;
+ }
  public function load(doc:workspace.client.SessionSvg.SvgDocument):Void {
   for (shape in doc.shapes) {
    var builder=new PathBuilder();

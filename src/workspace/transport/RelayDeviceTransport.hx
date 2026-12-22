@@ -1,7 +1,7 @@
 package workspace.transport;
 
 import haxe.io.Bytes;
-import haxeon.rpc.MessageTransport;
+import std.rpc.MessageTransport;
 
 /** Browser/device side of a Worker route: frames one channel over its WebSocket. */
 class RelayDeviceTransport implements MessageTransport {

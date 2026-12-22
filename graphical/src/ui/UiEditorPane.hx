@@ -1,7 +1,7 @@
 package ui;
 
 import haxeon.ui.Rect;
-import haxeon.ui.core.WidgetId;
+import haxeon.ui.core.NodeId;
 
 /** One editor pane owns tab order and active view, while documents stay shared. */
 class UiEditorPane {
@@ -19,7 +19,7 @@ class UiEditorPane {
 	}
 	public var activeIndex:Int = -1;
 	public var bounds:Null<Rect> = null;
-	public var focusTarget:Null<WidgetId> = null;
+	public var focusTarget:Null<NodeId> = null;
 
 	public function new(id:String) this.id = id;
 
