@@ -1,0 +1,18 @@
+version = 1
+compat = ["haxe"]
+entry = "app.GraphicalMain"
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-graphical"
+
+[dependencies]
+exosuit-ui-native = { path = "../uikit-native" }
+haxeon-editor = { path = "../haxeon/packages/editor" }
+haxeon-ui = { path = "../haxeon/packages/ui" }
+pragtical_hx = { path = ".." }
+terminalsession = { path = "../native-packages/terminal/session" }

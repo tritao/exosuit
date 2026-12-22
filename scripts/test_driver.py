@@ -59,7 +59,7 @@ def runtime_paths(root: Path) -> tuple[Path, Path]:
     if not runtime.is_file():
         raise FileNotFoundError(f"HashLink runtime not found: {runtime}")
     if not bytecode.is_file():
-        raise FileNotFoundError(f"Workspace agent bytecode not found: {bytecode}; build agent/haxeon.json")
+        raise FileNotFoundError(f"Workspace agent bytecode not found: {bytecode}; build agent/haxeon.toml")
     return runtime.resolve(), bytecode.resolve()
 
 
@@ -161,7 +161,7 @@ def haxeon(arguments: list[str], environment: dict[str, str] | None = None, time
 
 def build_test(name: str) -> list[str]:
     """Builds tests/<name> and returns the command that starts the built program (arguments follow it)."""
-    project = ROOT / "tests" / name / "haxeon.json"
+    project = ROOT / "tests" / name / "haxeon.toml"
     haxeon(["build", "--project", str(project), *MODE])
     return [str(HL), str(project.parent / "build" / "host" / "main.hl")]
 

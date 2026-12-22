@@ -1,0 +1,14 @@
+version = 1
+compat = ["haxe"]
+entry = "app.DocumentTestMain"
+sourceRoots = ["src"]
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-document-test"
+
+[dependencies]
+exosuit-model-tests = { path = "../support" }
+pragtical_hx = { path = "../.." }

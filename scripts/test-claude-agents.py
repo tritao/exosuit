@@ -16,7 +16,7 @@ from test_driver import HL, MODE, ROOT, agent_homes, haxeon, run_tree, signed_in
 real = '--real' in sys.argv[1:]
 if real:
     signed_in_home('CLAUDE_CONFIG_DIR')
-project = ROOT / ('tests/claude-agents/real.haxeon.json' if real else 'tests/claude-agents/haxeon.json')
+project = ROOT / ('tests/claude-agents/real.haxeon.toml' if real else 'tests/claude-agents/haxeon.toml')
 haxeon(['build', '--project', str(project), *MODE])
 output = project.parent / ('build-real/host' if real else 'build/host')
 # The test starts the fake with EXOSUIT_TEST_PYTHON, and reads graphical/assets relative to the checkout.

@@ -1,7 +1,0 @@
-{
- "version":1,
- "nullSafety": "off","package":{"name":"exosuit-workbench-drag-test"},
- "entry":"app.WorkbenchDragTestMain","sourceRoots":["src"],"scopeSourceRoots":false,
- "dependencies":{"exosuit-graphical":{"path":"../../graphical"},"exosuit-agent":{"path":"../../agent"},"exosuit-model-tests":{"path":"../support"}},
- "target":"host","outputDir":"build"
-}

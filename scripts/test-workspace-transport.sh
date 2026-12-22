@@ -54,7 +54,7 @@ with tempfile.TemporaryDirectory(prefix="exosuit-rpc-") as temporary:
     if time.monotonic() >= deadline:
      worker_log.flush(); raise RuntimeError('local relay Worker did not become ready:\n'+worker_log.read())
     time.sleep(0.2)
-  completed=subprocess.run([haxeon,'run','--project',str(root/'tests/workspace-transport/haxeon.json'),*compiler_mode,'--',str(directory/'agent.sock'),str(relay_config)],cwd=root,timeout=120)
+  completed=subprocess.run([haxeon,'run','--project',str(root/'tests/workspace-transport/haxeon.toml'),*compiler_mode,'--',str(directory/'agent.sock'),str(relay_config)],cwd=root,timeout=120)
   if completed.returncode != 0:
    worker_log.flush(); print('Local relay Worker log:\n'+worker_log.read(),file=sys.stderr)
    raise RuntimeError(f'workspace transport test exited with status {completed.returncode}')

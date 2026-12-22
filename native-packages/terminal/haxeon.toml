@@ -1,0 +1,16 @@
+version = 1
+compat = ["haxe"]
+sourceRoots = ["haxe"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+
+[package]
+name = "terminalkit"
+
+[native]
+cmake = { target = "terminalkit", inputs = ["CMakeLists.txt", "include/terminalkit.h", "include/terminalkit_cells.h", "src/terminalkit.c", "vendor/pragtical/terminal_emulator.h", "vendor/pragtical/terminal_emulator_libtsm.c", "vendor/libtsm/src", "vendor/libtsm/external"], library = "terminalkit", source = "." }
+
+[ffi]
+interfaces = ["bindings/terminalkit.hxi"]
+projections = ["bindings/terminalkit.hxmap"]

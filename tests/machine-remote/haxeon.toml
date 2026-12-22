@@ -1,0 +1,14 @@
+version = 1
+compat = ["haxe"]
+entry = "app.MachineRemoteTestMain"
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-machine-remote-test"
+
+[dependencies]
+exosuit-agent = { path = "../../agent" }

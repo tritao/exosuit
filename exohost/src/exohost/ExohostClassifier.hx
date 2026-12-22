@@ -100,7 +100,11 @@ class ExohostClassifier {
 		if (exe != "hl.exe" && exe != "hl" || programIndex(arguments, ["haxeon-cli.hl"]) < 0 || arguments.indexOf("run") < 0)
 			return null;
 		var project = arguments.indexOf("--project");
-		return project < 0 ? null : checkoutOf(at(arguments, project + 1), "/graphical/haxeon.json");
+		if (project < 0)
+			return null;
+		var target = at(arguments, project + 1);
+		var root = checkoutOf(target, "/graphical/haxeon.toml");
+		return root != null ? root : checkoutOf(target, "/graphical/haxeon.json");
 	}
 
 	/** The Exosuit checkout an editor runs from: `<ROOT>/graphical/build/host/main.hl` or its live form `live.hl`. */

@@ -3,7 +3,7 @@
 
     python scripts/exohost.py list            every exosuit process, grouped by editor
     python scripts/exohost.py kill --orphans  stop processes whose editor is gone
-    python scripts/exohost.py build           build exohost/haxeon.json
+    python scripts/exohost.py build           build exohost/haxeon.toml
 
     python scripts/exohost.py --ctl list      exosuitctl: the open windows (scripts/exosuitctl.cmd runs this)
     python scripts/exohost.py --ctl open F    open a folder or file in the running editor
@@ -51,7 +51,7 @@ def main() -> int:
     if sys.argv[1:2] == ["build"]:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
         from haxeon_cli import run_cli
-        return run_cli(ROOT, ["build", "--project", str(ROOT / "exohost" / "haxeon.json"), *sys.argv[2:]])
+        return run_cli(ROOT, ["build", "--project", str(ROOT / "exohost" / "haxeon.toml"), *sys.argv[2:]])
     haxeon = Path(os.environ.get("HAXEON_ROOT", ROOT / "haxeon"))
     runtime = haxeon_paths.hl(haxeon)
     bytecode = ROOT / "exohost" / "build" / "host" / "main.hl"

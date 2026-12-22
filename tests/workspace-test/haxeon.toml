@@ -1,0 +1,14 @@
+version = 1
+compat = ["haxe"]
+entry = "app.WorkspaceTestMain"
+sourceRoots = ["src"]
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-workspace-test"
+
+[dependencies]
+exosuit-model-tests = { path = "../support" }
+pragtical_hx = { path = "../.." }

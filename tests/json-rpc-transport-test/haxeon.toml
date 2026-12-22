@@ -1,0 +1,13 @@
+version = 1
+compat = ["haxe"]
+entry = "app.JsonRpcTransportTestMain"
+sourceRoots = ["src"]
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-json-rpc-transport-test"
+
+[dependencies]
+pragtical_hx = { path = "../.." }

@@ -1,0 +1,14 @@
+version = 1
+compat = ["haxe"]
+entry = "app.ScmGitTestMain"
+sourceRoots = ["src", "../scm-fake/src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-scm-git-test"
+
+[dependencies]
+pragtical_hx = { path = "../.." }

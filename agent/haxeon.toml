@@ -1,0 +1,22 @@
+version = 1
+compat = ["haxe"]
+entry = "app.AgentMain"
+sourceRoots = ["src", "../src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-agent"
+
+[dependencies]
+agenthost = { path = "../native-packages/agent-host" }
+haxeon-credentials = { path = "../haxeon/packages/credentials" }
+haxeon-filesystem = { path = "../native-packages/filesystem" }
+haxeon-gpu = { path = "../haxeon/packages/gpu" }
+haxeon-http = { path = "../haxeon/packages/http" }
+haxeon-platform = { path = "../haxeon/packages/platform" }
+noisekit = { path = "../native-packages/noise" }
+sqlitekit = { path = "../native-packages/sqlite" }
+terminalsession = { path = "../native-packages/terminal/session" }

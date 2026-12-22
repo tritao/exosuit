@@ -1,0 +1,12 @@
+version = 1
+compat = ["haxe"]
+sourceRoots = ["haxe"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+
+[package]
+name = "exosuit-model-tests"
+
+[dependencies]
+pragtical_hx = { path = "../.." }

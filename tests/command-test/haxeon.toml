@@ -1,0 +1,14 @@
+version = 1
+compat = ["haxe"]
+entry = "app.CommandTestMain"
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-command-test"
+
+[dependencies]
+exosuit-ui-tests = { path = "../ui-support" }

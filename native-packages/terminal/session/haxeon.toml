@@ -1,0 +1,14 @@
+version = 1
+compat = ["haxe"]
+sourceRoots = ["haxe"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+
+[package]
+name = "terminalsession"
+
+[dependencies]
+haxeon-gpu = { path = "../../../haxeon/packages/gpu" }
+haxeon-platform = { path = "../../../haxeon/packages/platform" }
+terminalkit = { path = ".." }

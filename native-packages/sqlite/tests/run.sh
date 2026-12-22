@@ -14,5 +14,5 @@ self_hosted=()
 if [[ ${HAXEON_SELF_HOSTED:-0} == 1 ]]; then
     self_hosted+=(--self-hosted)
 fi
-"$haxeon_root/scripts/haxeon" run --project "$package_dir/tests/haxeon.json" \
+"$haxeon_root/scripts/haxeon" run --project "$package_dir/tests/haxeon.toml" \
     ${self_hosted[@]+"${self_hosted[@]}"} -- "$package_dir/tests/build/haxe-smoke.db"

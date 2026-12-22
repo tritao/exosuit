@@ -1,0 +1,14 @@
+version = 1
+compat = ["haxe"]
+entry = "app.Main"
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "processkit-tests"
+
+[dependencies]
+processkit = { path = ".." }

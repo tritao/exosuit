@@ -1,0 +1,16 @@
+version = 1
+compat = ["haxe"]
+sourceRoots = ["haxe"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+
+[package]
+name = "processkit"
+
+[native]
+cmake = { target = "processkit", inputs = ["CMakeLists.txt", "include/processkit.h", "src/processkit.c"], library = "processkit", source = "." }
+
+[ffi]
+interfaces = ["bindings/processkit.hxi"]
+projections = ["bindings/processkit.hxmap"]

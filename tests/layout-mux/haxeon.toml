@@ -1,0 +1,15 @@
+version = 1
+compat = ["haxe"]
+entry = "app.LayoutMuxTestMain"
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-layout-mux-test"
+
+[dependencies]
+exosuit-graphical = { path = "../../graphical" }
+exosuit-model-tests = { path = "../support" }

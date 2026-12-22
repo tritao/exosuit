@@ -39,7 +39,7 @@ def main() -> int:
     variable = "PATH" if os.name == "nt" else "DYLD_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH"
     environment[variable] = os.pathsep.join([*(str(p) for p in libraries), os.environ.get(variable, "")])
     if "--launch-exosuit" in sys.argv[1:]:
-        status = run_cli(root, ["build", "--project", str(root / "graphical/haxeon.json")], environment)
+        status = run_cli(root, ["build", "--project", str(root / "graphical/haxeon.toml")], environment)
         if status != 0:
             return status
         with socket.socket() as reserve:
@@ -60,7 +60,7 @@ def main() -> int:
         build_bridge(root, home, bridge)
         environment.update(HAXEON_DEVTOOLS_BRIDGE=str(bridge), HAXEON_DEVTOOLS_RUNTIME=str(hl(home)))
         environment["HAXEON_DEVTOOLS_PROFILER_TOOL"] = str(vm_dir(home) / ("hlprof-live" + suffix))
-    return run_cli(root, ["run", "--gc-concurrent-mark", "--project", str(root / "devtools/haxeon.json"), "--", *sys.argv[1:]], environment)
+    return run_cli(root, ["run", "--gc-concurrent-mark", "--project", str(root / "devtools/haxeon.toml"), "--", *sys.argv[1:]], environment)
 
 
 if __name__ == "__main__":

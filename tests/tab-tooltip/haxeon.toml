@@ -1,0 +1,14 @@
+version = 1
+compat = ["haxe"]
+entry = "app.TabTooltipTestMain"
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-tab-tooltip-test"
+
+[dependencies]
+exosuit-graphical = { path = "../../graphical" }

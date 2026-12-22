@@ -56,7 +56,7 @@ def configure_pi(fixture, environment, multiple_models=False):
 
 real='--real' in sys.argv[1:]
 inputs='--inputs' in sys.argv[1:]
-project=ROOT/'tests/pi-agents'/('real-inputs.haxeon.json' if real and inputs else 'real.haxeon.json' if real else 'inputs.haxeon.json' if inputs else 'haxeon.json')
+project=ROOT/'tests/pi-agents'/('real-inputs.haxeon.toml' if real and inputs else 'real.haxeon.toml' if real else 'inputs.haxeon.toml' if inputs else 'haxeon.toml')
 binary=os.environ.get('EXOSUIT_PI_BIN') or shutil.which('pi')
 if real and not binary:
  raise SystemExit('Install Pi or set EXOSUIT_PI_BIN before running --real')

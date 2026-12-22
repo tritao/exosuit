@@ -84,7 +84,7 @@ def main() -> int:
     _enable_windows_console()
     root_dir = Path(__file__).resolve().parent.parent
     self_hosted = os.environ.get("HAXEON_SELF_HOSTED", "0") == "1"
-    agent_arguments = ["build", "--project", str(root_dir / "agent" / "haxeon.json")]
+    agent_arguments = ["build", "--project", str(root_dir / "agent" / "haxeon.toml")]
     if self_hosted:
         agent_arguments.append("--self-hosted")
     try:
@@ -127,7 +127,7 @@ def main() -> int:
         "run",
         "--gc-concurrent-mark",
         "--project",
-        str(root_dir / "graphical" / "haxeon.json"),
+        str(root_dir / "graphical" / "haxeon.toml"),
     ]
     if self_hosted:
         arguments.append("--self-hosted")

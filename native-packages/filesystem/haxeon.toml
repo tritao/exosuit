@@ -1,0 +1,20 @@
+version = 1
+compat = ["haxe"]
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+
+[package]
+name = "haxeon-filesystem"
+
+[dependencies]
+haxeon-nativekit = { path = "../../haxeon/packages/nativekit" }
+haxeon-platform = { path = "../../haxeon/packages/platform" }
+
+[native]
+cmake = { target = "nativekit_filesystem", library = "nativekit_filesystem", source = "native" }
+
+[ffi]
+interfaces = ["bindings/nativekit-filesystem.hxi"]
+projections = ["bindings/nativekit-filesystem.hxmap"]

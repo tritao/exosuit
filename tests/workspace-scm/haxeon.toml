@@ -1,0 +1,14 @@
+version = 1
+compat = ["haxe"]
+entry = "app.WorkspaceScmTestMain"
+sourceRoots = ["src", "../scm-fake/src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-workspace-scm-test"
+
+[dependencies]
+exosuit-agent = { path = "../../agent" }

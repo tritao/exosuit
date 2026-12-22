@@ -49,7 +49,7 @@ def main() -> int:
         builds = [part for project in projects for part in ([project, "agent/terminal-host"] if project == "agent" else [project])]
 
         def arguments_for(project: str) -> list[str]:
-            arguments = ["build", "--project", str(root_dir / project / "haxeon.json")]
+            arguments = ["build", "--project", str(root_dir / project / "haxeon.toml")]
             if self_hosted:
                 arguments.append("--self-hosted")
             return arguments + passed
@@ -77,9 +77,9 @@ def build_in_parallel(root_dir: Path, builds: list[str], arguments_for, beside=N
     graphical, the longest, starts first. `--serial` builds one after another instead. `beside`, when given, runs at the
     same time (the naming adapter's npm install): it is called with a function that relays one line of its output, under
     the prefix `agent/naming`, and the run waits for it before it reports."""
-    # Every CLI start checks that the CLI itself is up to date (scripts/haxeon runs cmake for it). Do that once, alone,
-    # so the parallel starts never race to rebuild it in the same CMake tree.
-    status = run_cli(root_dir, ["--version"], None) if os.name != "nt" else 0
+    # Every CLI start checks that the CLI itself is up to date (scripts/haxeon on POSIX, haxeon_cli.py on Windows). Do
+    # that once, alone, so the parallel starts never race to rebuild it in the same CMake tree.
+    status = run_cli(root_dir, ["--version"], None)
     if status != 0:
         return status
     order = sorted(builds, key=lambda project: project != "graphical")

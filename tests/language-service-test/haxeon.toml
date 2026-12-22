@@ -1,0 +1,13 @@
+version = 1
+compat = ["haxe"]
+entry = "app.LanguageServiceTestMain"
+sourceRoots = ["src"]
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-language-service-test"
+
+[dependencies]
+pragtical_hx = { path = "../.." }

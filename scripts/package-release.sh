@@ -31,7 +31,7 @@ done
 # CMake builds the VM, with the runtime in it, from vendor/hashlink. The language server is built by stage-runtime.sh.
 (cd "$haxeon_root" && ./scripts/build-native.sh) >&2
 python3 "$root_dir/scripts/build.py" >&2
-"$haxeon_root/scripts/haxeon" build --project "$root_dir/agent/haxeon.json" >&2
+"$haxeon_root/scripts/haxeon" build --project "$root_dir/agent/haxeon.toml" >&2
 
 short_revision=$(git -C "$root_dir" rev-parse --short=12 HEAD)
 name="exosuit-$short_revision-linux-x86_64"

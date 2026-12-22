@@ -1,0 +1,24 @@
+version = 1
+compat = ["haxe"]
+entry = "app.Main"
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "pragtical_hx"
+
+[dependencies]
+haxeon-compiler = { path = "haxeon/embed" }
+haxeon-credentials = { path = "haxeon/packages/credentials" }
+haxeon-editor = { path = "haxeon/packages/editor" }
+haxeon-gpu = { path = "haxeon/packages/gpu" }
+haxeon-http = { path = "haxeon/packages/http" }
+haxeon-platform = { path = "haxeon/packages/platform" }
+haxeon-ui = { path = "haxeon/packages/ui" }
+noisekit = { path = "native-packages/noise" }
+pluginhost = { path = "native-packages/plugin-host" }
+terminalsession = { path = "native-packages/terminal/session" }
+textmateregex = { path = "native-packages/oniguruma" }

@@ -1,0 +1,13 @@
+version = 1
+compat = ["haxe"]
+entry = "ProjectScanYieldTest"
+sourceRoots = ["src"]
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-project-scan-yield"
+
+[dependencies]
+pragtical_hx = { path = "../.." }

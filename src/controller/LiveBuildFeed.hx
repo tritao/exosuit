@@ -271,6 +271,11 @@ class LiveBuildFeed {
 	}
 
 	static function addRoots(directory:String, depth:Int, result:Array<String>):Void {
+		var tomlPath = directory + "/haxeon.toml";
+		if (FileSystem.exists(tomlPath)) {
+			addTomlRoots(directory, tomlPath, depth, result);
+			return;
+		}
 		var manifest:Dynamic = null;
 		try manifest = haxe.Json.parse(File.getContent(directory + "/haxeon.json")) catch (_:Dynamic) {}
 		if (manifest == null) return;
@@ -286,5 +291,34 @@ class LiveBuildFeed {
 			if (dependency != null && Std.isOfType(dependency.path, String))
 				addRoots(haxe.io.Path.normalize(directory + "/" + Std.string(dependency.path)), depth + 1, result);
 		} catch (_:Dynamic) {}
+	}
+
+	static function addTomlRoots(directory:String, tomlPath:String, depth:Int, result:Array<String>):Void {
+		var content:String;
+		try content = File.getContent(tomlPath) catch (_:Dynamic) return;
+		var section = "";
+		var inSourceRoots = false;
+		var quoted = ~/"([^"]+)"/g;
+		var pathPattern = ~/path\s*=\s*"([^"]+)"/;
+		for (rawLine in content.lines()) {
+			var line = rawLine.trim();
+			if (line.length == 0 || line.startsWith("#")) continue;
+			if (line.startsWith("[")) {
+				section = line;
+				inSourceRoots = false;
+				continue;
+			}
+			if (section == "" && (inSourceRoots || ~/^sourceRoots\s*=/.match(line))) {
+				var rest = inSourceRoots ? line : line.substr(line.indexOf("=") + 1);
+				while (quoted.match(rest)) {
+					var candidate = haxe.io.Path.normalize(directory + "/" + quoted.matched(1));
+					if (!result.contains(candidate)) result.push(candidate);
+					rest = quoted.matchedRight();
+				}
+				inSourceRoots = rest.indexOf("]") < 0 && (inSourceRoots || line.indexOf("[") >= 0);
+			} else if (depth == 0 && (section == "[dependencies]" || section.startsWith("[dependencies.")) && pathPattern.match(line)) {
+				addRoots(haxe.io.Path.normalize(directory + "/" + pathPattern.matched(1)), depth + 1, result);
+			}
+		}
 	}
 }

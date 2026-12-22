@@ -1,0 +1,14 @@
+version = 1
+compat = ["haxe"]
+entry = "app.DynamicPluginTestMain"
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-dynamic-plugin-test"
+
+[dependencies]
+exosuit-ui-tests = { path = "../ui-support" }

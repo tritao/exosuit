@@ -831,11 +831,11 @@ def test_helper_markers(fixture: Fixture, directory: Path) -> None:
 
 
 def start_run_py(fixture: Fixture, directory: Path) -> tuple[subprocess.Popen, int]:
-    """A stand-in `python scripts/run.py --live` that runs a run session of this checkout's graphical/haxeon.json; returns
+    """A stand-in `python scripts/run.py --live` that runs a run session of this checkout's graphical/haxeon.toml; returns
     the launcher and, once it started, the session's pid."""
     scripts = directory / "scripts"; scripts.mkdir(parents=True, exist_ok=True)
     (scripts / "run.py").write_text("\n".join(["import json, os, subprocess, sys, time", _START, "time.sleep(300)", ""]))
-    session = [str(HL), str(EXOHOST), "watch", "--fake=haxeon-cli.hl", "run", "--project", str(ROOT / "graphical" / "haxeon.json"),
+    session = [str(HL), str(EXOHOST), "watch", "--fake=haxeon-cli.hl", "run", "--project", str(ROOT / "graphical" / "haxeon.toml"),
                "--watch", "--live"]
     launcher = fixture.spawn([sys.executable, str(scripts / "run.py"), json.dumps([session])], fixture.environment)
     wait_until(lambda: len(child_pids(launcher.pid)) == 1, 20, "the run.py stand-in did not start its session")
@@ -845,7 +845,7 @@ def start_run_py(fixture: Fixture, directory: Path) -> tuple[subprocess.Popen, i
 
 def test_run_py_chain(fixture: Fixture, directory: Path, keep_terminals: bool) -> None:
     """`python scripts/run.py --live` and what it starts, as stand-ins: the launcher runs a run session of this checkout's
-    graphical/haxeon.json; a live host of this checkout's graphical/build and a compiler worker on this checkout's hl.exe,
+    graphical/haxeon.toml; a live host of this checkout's graphical/build and a compiler worker on this checkout's hl.exe,
     started after the session, run with no exosuit parent (as through `cmd /C` and `cmd /c start`). No editor is
     registered: exohost ties the chain by the checkout alone. A run session of another checkout, started by no run.py, stays
     not started by exosuit and out of every bulk stop; it runs on the same hl.exe, so while it runs the worker is shared
@@ -855,7 +855,7 @@ def test_run_py_chain(fixture: Fixture, directory: Path, keep_terminals: bool) -
                               fixture.environment)
     worker = fixture.spawn(WORKER, fixture.environment)
     stranger = fixture.spawn([str(HL), str(EXOHOST), "watch", "--fake=haxeon-cli.hl", "run", "--project",
-                              str(directory / "other" / "graphical" / "haxeon.json"), "--live"], fixture.environment)
+                              str(directory / "other" / "graphical" / "haxeon.toml"), "--live"], fixture.environment)
     scanning = dict(fixture.environment, EXOSUIT_EXOHOST_SCAN="1")
     try:
         listing = json.loads(run_exohost(scanning, "list", "--all", "--json"))
@@ -914,7 +914,7 @@ def test_terminal_build_shares_worker(fixture: Fixture, directory: Path) -> None
     launcher, session_pid = start_run_py(fixture, directory)
     worker = fixture.spawn(WORKER, fixture.environment)
     scanning = dict(fixture.environment, EXOSUIT_EXOHOST_SCAN="1")
-    build_command = [str(HL), str(EXOHOST), "watch", "--fake=haxeon-cli.hl", "build", "--project", str(directory / "mine" / "haxeon.json")]
+    build_command = [str(HL), str(EXOHOST), "watch", "--fake=haxeon-cli.hl", "build", "--project", str(directory / "mine" / "haxeon.toml")]
     build = None
     try:
         entry = find(scanned_listing(scanning), worker.pid)
@@ -1287,7 +1287,7 @@ def test_editor(fixture: Fixture, directory: Path) -> None:
 def run_unit_tests() -> None:
     """exohost's ownership rules over made-up processes (exohost/tests)."""
     result = subprocess.run([sys.executable, str(ROOT / "scripts" / "haxeon_cli.py"), "run", "--project",
-                             str(ROOT / "exohost" / "tests" / "haxeon.json")], capture_output=True, text=True, timeout=240)
+                             str(ROOT / "exohost" / "tests" / "haxeon.toml")], capture_output=True, text=True, timeout=240)
     assert result.returncode == 0 and "PASS: exohost unit tests" in result.stdout, f"exohost unit tests failed:\n{result.stdout}{result.stderr}"
     print("PASS unit tests")
 

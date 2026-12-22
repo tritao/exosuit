@@ -9,5 +9,5 @@ cmake --build "$build_dir" -j 4
 ctest --test-dir "$build_dir" --output-on-failure
 self_hosted=()
 if [[ ${HAXEON_SELF_HOSTED:-0} == 1 ]]; then self_hosted+=(--self-hosted); fi
-"$haxeon_root/scripts/haxeon" run --project "$package_dir/tests/haxeon.json" \
+"$haxeon_root/scripts/haxeon" run --project "$package_dir/tests/haxeon.toml" \
     ${self_hosted[@]+"${self_hosted[@]}"}

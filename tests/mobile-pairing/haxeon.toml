@@ -1,0 +1,14 @@
+version = 1
+compat = ["haxe"]
+entry = "app.MobilePairingAdminMain"
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-mobile-pairing-test"
+
+[dependencies]
+exosuit-agent = { path = "../../agent" }

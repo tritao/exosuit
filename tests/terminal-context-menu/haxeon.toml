@@ -1,0 +1,15 @@
+version = 1
+compat = ["haxe"]
+entry = "app.TerminalContextMenuTestMain"
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-terminal-context-menu-test"
+
+[dependencies]
+exosuit-graphical = { path = "../../graphical" }
+exosuit-model-tests = { path = "../support" }

@@ -1,0 +1,13 @@
+version = 1
+compat = ["haxe"]
+entry = "app.RealLanguageServiceSmokeMain"
+sourceRoots = ["src"]
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-real-language-service-smoke"
+
+[dependencies]
+pragtical_hx = { path = "../.." }

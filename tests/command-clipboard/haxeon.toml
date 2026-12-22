@@ -1,0 +1,13 @@
+version = 1
+compat = ["haxe"]
+entry = "app.CommandClipboardTestMain"
+sourceRoots = ["src"]
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-command-clipboard"
+
+[dependencies]
+pragtical_hx = { path = "../.." }

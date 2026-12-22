@@ -1,0 +1,16 @@
+version = 1
+compat = ["haxe"]
+sourceRoots = ["haxe"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+
+[package]
+name = "agenthost"
+
+[native]
+cmake = { target = "agenthost", inputs = ["CMakeLists.txt", "include/agenthost.h", "src/agenthost.c"], library = "agenthost", source = "." }
+
+[ffi]
+interfaces = ["bindings/agenthost.hxi"]
+projections = ["bindings/agenthost.hxmap"]

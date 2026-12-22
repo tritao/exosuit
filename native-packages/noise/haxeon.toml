@@ -1,0 +1,16 @@
+version = 1
+compat = ["haxe"]
+sourceRoots = ["haxe"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+
+[package]
+name = "noisekit"
+
+[native]
+cmake = { target = "noisekit", inputs = ["CMakeLists.txt", "include/noisekit.h", "src/noisekit.c", "src/random_wasm.c", "vendor/noise-c/src"], library = "noisekit", source = "." }
+
+[ffi]
+interfaces = ["bindings/noisekit.hxi"]
+projections = ["bindings/noisekit.hxmap"]

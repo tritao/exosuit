@@ -1,0 +1,16 @@
+version = 1
+compat = ["haxe"]
+entry = "app.AttachmentTestMain"
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-workspace-attachment-test"
+
+[dependencies]
+exosuit-agent = { path = "../../agent" }
+exosuit-model-tests = { path = "../support" }
+pragtical_hx = { path = "../.." }

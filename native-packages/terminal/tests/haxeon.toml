@@ -1,0 +1,13 @@
+version = 1
+compat = ["haxe"]
+entry = "app.Main"
+sourceRoots = ["haxe"]
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "terminalkit-test"
+
+[dependencies]
+terminalkit = { path = ".." }

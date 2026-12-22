@@ -1,0 +1,14 @@
+version = 1
+compat = ["haxe"]
+entry = "app.CodexHistoryTest"
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-codex-history-test"
+
+[dependencies]
+exosuit-agent = { path = "../../agent" }

@@ -1,9 +1,0 @@
-{
-  "version": 1,
-  "nullSafety": "off",
-  "package": { "name": "exosuit-ui-tests" },
-  "sourceRoots": ["haxe"],
-  "scopeSourceRoots": false,
-  "dependencies": { "exosuit-graphical": { "path": "../../graphical" } },
-  "target": "host"
-}

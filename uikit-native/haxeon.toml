@@ -1,0 +1,16 @@
+version = 1
+compat = ["haxe"]
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-ui-native"
+
+[dependencies]
+haxeon-nativekit = { path = "../haxeon/packages/nativekit" }
+
+[native]
+cmake = { target = "exosuit_ui_native", inputs = ["CMakeLists.txt", "clipboard.cpp", "thumbnail.cpp", "../haxeon/packages/ui/native/vendor/nanovg/src/stb_image.h", "artifact_preview.cpp", "windows/app-icon.rc.in", "../graphical/assets/exosuit.ico"], source = "." }

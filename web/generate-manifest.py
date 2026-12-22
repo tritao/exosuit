@@ -17,19 +17,33 @@ for directory in ("src", "graphical/src"):
         sources.append("../" + source.relative_to(root).as_posix())
 # LanguageServerCommand resolves the checkout's VM through Haxeon's HashLinkPath, which lives with the compiler's sources.
 sources += ["../haxeon/src/build/HashLinkPath.hx", "../haxeon/src/compiler/core/InternalError.hx"]
-manifest = {
-    "version": 1, "nullSafety": "off", "package": {"name": "exosuit-web"}, "entry": "app.WebMain",
-    "sourceRoots": ["src", "../src", "../graphical/src", "../haxeon/src"],
-    "scopeSourceRoots": False, "sources": sources,
-    "dependencies": {
-        "haxeon-platform": {"path": "../haxeon/packages/platform"},
-        "haxeon-ui": {"path": "../haxeon/packages/ui"},
-        "haxeon-editor": {"path": "../haxeon/packages/editor"},
-        "noisekit": {"path": "../native-packages/noise"},
-        "terminalkit": {"path": "../native-packages/terminal"},
-        "terminalsession": {"path": "../native-packages/terminal/session"},
-        "textmateregex": {"path": "../native-packages/oniguruma"},
-    },
-    "target": "wasm32", "outputDir": "build"
+deps = {
+    "haxeon-credentials": "../haxeon/packages/credentials",
+    "haxeon-editor": "../haxeon/packages/editor",
+    "haxeon-http": "../haxeon/packages/http",
+    "haxeon-platform": "../haxeon/packages/platform",
+    "haxeon-ui": "../haxeon/packages/ui",
+    "noisekit": "../native-packages/noise",
+    "terminalkit": "../native-packages/terminal",
+    "terminalsession": "../native-packages/terminal/session",
+    "textmateregex": "../native-packages/oniguruma",
 }
-(root / "web/haxeon.json").write_text(json.dumps(manifest, indent=2) + "\n")
+lines = [
+    'version = 1',
+    'compat = ["haxe"]',
+    'entry = "app.WebMain"',
+    'sourceRoots = ["src", "../src", "../graphical/src", "../haxeon/src"]',
+    'scopeSourceRoots = false',
+    'sources = [' + ', '.join(json.dumps(s) for s in sources) + ']',
+    'target = "wasm32"',
+    'nullSafety = "off"',
+    'outputDir = "build"',
+    '',
+    '[package]',
+    'name = "exosuit-web"',
+    '',
+    '[dependencies]',
+    *(f'{name} = {{ path = {json.dumps(path)} }}' for name, path in deps.items()),
+    '',
+]
+(root / "web/haxeon.toml").write_text("\n".join(lines))

@@ -23,16 +23,16 @@ noise-native              posix    bash     600      -                  native-p
 processes-native          posix    bash     600      -                  native-packages/processes/tests/run.sh                # Bash scripts that build with cc
 agent-host-native         posix    bash     600      -                  native-packages/agent-host/tests/run.sh               # Bash scripts that build with cc
 # The core entry checks shared document editing without a simulated native host.
-core                      all      haxeon   300      -                  haxeon.json
-plugin-host               all      haxeon   300      -                  tests/plugin-host/haxeon.json
-command-clipboard         all      haxeon   300      -                  tests/command-clipboard/haxeon.json
-haxeon-rpc                all      haxeon   300      -                  tests/haxeon-rpc/haxeon.json
-workspace-catalog         all      haxeon   300      -                  tests/workspace-catalog/haxeon.json
-scm-git                   all      haxeon   300      -                  tests/scm-git/haxeon.json
-scm-smartlog              all      haxeon   300      -                  tests/scm-smartlog/haxeon.json
-scm-watch                 all      haxeon   300      -                  tests/scm-watch/haxeon.json
+core                      all      haxeon   300      -                  haxeon.toml
+plugin-host               all      haxeon   300      -                  tests/plugin-host/haxeon.toml
+command-clipboard         all      haxeon   300      -                  tests/command-clipboard/haxeon.toml
+haxeon-rpc                all      haxeon   300      -                  tests/haxeon-rpc/haxeon.toml
+workspace-catalog         all      haxeon   300      -                  tests/workspace-catalog/haxeon.toml
+scm-git                   all      haxeon   300      -                  tests/scm-git/haxeon.toml
+scm-smartlog              all      haxeon   300      -                  tests/scm-smartlog/haxeon.toml
+scm-watch                 all      haxeon   300      -                  tests/scm-watch/haxeon.toml
 workspace-transport       posix    bash     600      -                  scripts/test-workspace-transport.sh                   # Bash wrapper around python3/wrangler (covered on POSIX and CI)
-workspace-transport-noise windows  python   300      -                  -c                                                    import sys; sys.path.insert(0, 'scripts'); import test_driver; sys.exit(test_driver.haxeon(['run', '--project', 'tests/workspace-transport/haxeon.json', *test_driver.MODE, '--', '--noise-only'], check=False))
+workspace-transport-noise windows  python   300      -                  -c                                                    import sys; sys.path.insert(0, 'scripts'); import test_driver; sys.exit(test_driver.haxeon(['run', '--project', 'tests/workspace-transport/haxeon.toml', *test_driver.MODE, '--', '--noise-only'], check=False))
 workspace-scm             all      python   600      -                  scripts/test-workspace-scm.py
 relay                     posix    bash     600      -                  scripts/test-relay.sh                                 # Bash wrapper around npm in relay/worker (covered on POSIX and CI relay-worker job)
 workspace-persistence     posix    bash     600      -                  scripts/test-workspace-persistence.sh                 # Bash scripts that build with cc
@@ -50,55 +50,55 @@ native-session-names      all      python   600      -                  scripts/
 pi-agents                 all      python   600      -                  scripts/test-pi-agents.py
 pi-inputs                 all      python   600      -                  scripts/test-pi-agents.py                    --inputs
 workspace-rpc-wasm        posix    bash     600      -                  scripts/test-workspace-rpc-wasm.sh                    # Bash scripts that build with cc
-application-test          all      haxeon   300      -                  tests/application-test/haxeon.json
-problems                  all      haxeon   300      -                  tests/problems/haxeon.json
-live-build-feed           all      haxeon   300      -                  tests/live-build-feed/haxeon.json
-host-capabilities-test    all      haxeon   300      portable           tests/host-capabilities-test/haxeon.json
-command-test              all      haxeon   300      -                  tests/command-test/haxeon.json
-editor-view-test          all      haxeon   300      -                  tests/editor-view-test/haxeon.json
-tab-tooltip               all      haxeon   300      -                  tests/tab-tooltip/haxeon.json
-quick-picker              all      haxeon   300      -                  tests/quick-picker/haxeon.json
-narrow-tabs               all      haxeon   300      -                  tests/narrow-tabs/haxeon.json
-port-probes               all      haxeon   120      -                  tests/port-probes/haxeon.json
-terminal-context-menu     all      haxeon   300      portable           tests/terminal-context-menu/haxeon.json
-phone-last-view           all      haxeon   300      portable           tests/phone-last-view/haxeon.json
-phone-client              all      haxeon   300      -                  tests/phone-client/haxeon.json
-terminal-keys             all      haxeon   300      -                  tests/terminal-keys/haxeon.json
-workbench-drag            all      haxeon   300      -                  tests/workbench-drag/haxeon.json
-workbench-tree            all      haxeon   300      -                  tests/workbench-tree/haxeon.json
-context-snapshots         all      haxeon   300      -                  tests/context-snapshots/haxeon.json
-remote-access-panel       all      haxeon   300      -                  tests/remote-access-panel/haxeon.json
-directory-scan            posix    haxeon   300      unreadable-folder  tests/directory-scan/haxeon.json                      # needs a folder made unreadable with chmod 000
-process-test              posix    haxeon   300      process-cwd        tests/process-test/haxeon.json                        # needs build/process-fixture (tests/process_fixture.c built with cc)
-json-rpc-transport-test   all      haxeon   300      fake-lsp           tests/json-rpc-transport-test/haxeon.json
-language-service-test     all      haxeon   300      fake-lsp-project   tests/language-service-test/haxeon.json
-language-controller-test  all      haxeon   300      fake-lsp-project   tests/language-controller-test/haxeon.json
-configuration-test        all      haxeon   300      configuration      tests/configuration-test/haxeon.json
-document-test             all      haxeon   300      document           tests/document-test/haxeon.json
+application-test          all      haxeon   300      -                  tests/application-test/haxeon.toml
+problems                  all      haxeon   300      -                  tests/problems/haxeon.toml
+live-build-feed           all      haxeon   300      -                  tests/live-build-feed/haxeon.toml
+host-capabilities-test    all      haxeon   300      portable           tests/host-capabilities-test/haxeon.toml
+command-test              all      haxeon   300      -                  tests/command-test/haxeon.toml
+editor-view-test          all      haxeon   300      -                  tests/editor-view-test/haxeon.toml
+tab-tooltip               all      haxeon   300      -                  tests/tab-tooltip/haxeon.toml
+quick-picker              all      haxeon   300      -                  tests/quick-picker/haxeon.toml
+narrow-tabs               all      haxeon   300      -                  tests/narrow-tabs/haxeon.toml
+port-probes               all      haxeon   120      -                  tests/port-probes/haxeon.toml
+terminal-context-menu     all      haxeon   300      portable           tests/terminal-context-menu/haxeon.toml
+phone-last-view           all      haxeon   300      portable           tests/phone-last-view/haxeon.toml
+phone-client              all      haxeon   300      -                  tests/phone-client/haxeon.toml
+terminal-keys             all      haxeon   300      -                  tests/terminal-keys/haxeon.toml
+workbench-drag            all      haxeon   300      -                  tests/workbench-drag/haxeon.toml
+workbench-tree            all      haxeon   300      -                  tests/workbench-tree/haxeon.toml
+context-snapshots         all      haxeon   300      -                  tests/context-snapshots/haxeon.toml
+remote-access-panel       all      haxeon   300      -                  tests/remote-access-panel/haxeon.toml
+directory-scan            posix    haxeon   300      unreadable-folder  tests/directory-scan/haxeon.toml                      # needs a folder made unreadable with chmod 000
+process-test              posix    haxeon   300      process-cwd        tests/process-test/haxeon.toml                        # needs build/process-fixture (tests/process_fixture.c built with cc)
+json-rpc-transport-test   all      haxeon   300      fake-lsp           tests/json-rpc-transport-test/haxeon.toml
+language-service-test     all      haxeon   300      fake-lsp-project   tests/language-service-test/haxeon.toml
+language-controller-test  all      haxeon   300      fake-lsp-project   tests/language-controller-test/haxeon.toml
+configuration-test        all      haxeon   300      configuration      tests/configuration-test/haxeon.toml
+document-test             all      haxeon   300      document           tests/document-test/haxeon.toml
 document-save-mode        posix    check    60       -                  -                                                     # checks the file mode document-test kept (chmod)
-plugin-test               posix    haxeon   300      process-fixture    tests/plugin-test/haxeon.json                         # needs build/process-fixture (tests/process_fixture.c built with cc)
-workspace-test            posix    haxeon   300      workspace          tests/workspace-test/haxeon.json                      # needs build/process-fixture and an unreadable file (chmod 000)
-file-deletion             all      haxeon   300      file-deletion      tests/file-deletion/haxeon.json
-active-context            all      haxeon   300      state-and-roots    tests/active-context/haxeon.json
-layout-controls           all      haxeon   300      -                  tests/layout-controls/haxeon.json
-layout-modes              all      haxeon   300      -                  tests/layout-modes/haxeon.json
-layout-mux                all      haxeon   300      -                  tests/layout-mux/haxeon.json
-agent-scope               all      haxeon   300      -                  tests/agent-scope/haxeon.json
-session-links             all      haxeon   300      -                  tests/session-links/haxeon.json
+plugin-test               posix    haxeon   300      process-fixture    tests/plugin-test/haxeon.toml                         # needs build/process-fixture (tests/process_fixture.c built with cc)
+workspace-test            posix    haxeon   300      workspace          tests/workspace-test/haxeon.toml                      # needs build/process-fixture and an unreadable file (chmod 000)
+file-deletion             all      haxeon   300      file-deletion      tests/file-deletion/haxeon.toml
+active-context            all      haxeon   300      state-and-roots    tests/active-context/haxeon.toml
+layout-controls           all      haxeon   300      -                  tests/layout-controls/haxeon.toml
+layout-modes              all      haxeon   300      -                  tests/layout-modes/haxeon.toml
+layout-mux                all      haxeon   300      -                  tests/layout-mux/haxeon.toml
+agent-scope               all      haxeon   300      -                  tests/agent-scope/haxeon.toml
+session-links             all      haxeon   300      -                  tests/session-links/haxeon.toml
 # session-chat-ui also runs ButtonThemeTestMain, SidebarLayoutTestMain, StatusBarTestMain, CodexMarkdownLayoutMain and SessionProjectionTestMain.
-session-chat-ui           all      haxeon   300      -                  tests/session-chat-ui/haxeon.json
-session-diff-regression   all      haxeon   300      -                  tests/session-diff-regression/haxeon.json
-agent-content-store       all      haxeon   300      content-store      tests/agent-content-store/haxeon.json
+session-chat-ui           all      haxeon   300      -                  tests/session-chat-ui/haxeon.toml
+session-diff-regression   all      haxeon   300      -                  tests/session-diff-regression/haxeon.toml
+agent-content-store       all      haxeon   300      content-store      tests/agent-content-store/haxeon.toml
 # The native Codex adapter and proxy bridge against the deterministic fake peer; never a real inference turn.
-codex-history             all      haxeon   300      codex-history      tests/codex-history/haxeon.json
-path-key                  all      haxeon   300      -                  tests/path-key/haxeon.json
-workspace-target          all      haxeon   300      -                  tests/workspace-target/haxeon.json
-workspace-catalog-pool    all      haxeon   300      -                  tests/workspace-catalog-pool/haxeon.json
-project-scan-yield        all      haxeon   300      -                  tests/project-scan-yield/haxeon.json
+codex-history             all      haxeon   300      codex-history      tests/codex-history/haxeon.toml
+path-key                  all      haxeon   300      -                  tests/path-key/haxeon.toml
+workspace-target          all      haxeon   300      -                  tests/workspace-target/haxeon.toml
+workspace-catalog-pool    all      haxeon   300      -                  tests/workspace-catalog-pool/haxeon.toml
+project-scan-yield        all      haxeon   300      -                  tests/project-scan-yield/haxeon.toml
 # Source compilation, compatible patches, structural reloads and failure rollback.
-dynamic-plugin-test       all      haxeon   300      dynamic-plugin     tests/dynamic-plugin-test/haxeon.json
+dynamic-plugin-test       all      haxeon   300      dynamic-plugin     tests/dynamic-plugin-test/haxeon.toml
 # exohost unit tests (ownership, remote framing, pairing) run on every platform.
-exohost-unit              all      haxeon   300      -                  exohost/tests/haxeon.json
+exohost-unit              all      haxeon   300      -                  exohost/tests/haxeon.toml
 # Machine-level remote access end-to-end against local wrangler dev + isolated exohost + workspace services.
 machine-remote            all      python   600      -                  scripts/test-machine-remote.py
 # exohost itself, with its own isolated home and a real workspace service; not the editor window (--editor).

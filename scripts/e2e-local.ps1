@@ -96,7 +96,7 @@ function Invoke-Build {
     Say 'building the desktop apps, the admin tool and the APK'
     & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'build-windows.ps1') -SkipBootstrap
     if ($LASTEXITCODE -ne 0) { throw 'desktop build failed' }
-    & $python (Join-Path $RepoRoot 'scripts\haxeon_cli.py') build --project (Join-Path $RepoRoot 'tests\mobile-pairing\haxeon.json')
+    & $python (Join-Path $RepoRoot 'scripts\haxeon_cli.py') build --project (Join-Path $RepoRoot 'tests\mobile-pairing\haxeon.toml')
     if ($LASTEXITCODE -ne 0) { throw 'admin tool build failed' }
     & (Join-Path $AndroidRoot 'scripts\build.ps1') -Abi x86_64
     if ($LASTEXITCODE -ne 0) { throw 'Android build failed' }

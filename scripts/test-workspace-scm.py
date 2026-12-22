@@ -37,7 +37,7 @@ def main() -> int:
             haxeon = os.environ.get("HAXEON_BIN", str(haxeon_root / "scripts" / "haxeon"))
             command_line = [haxeon, "run"]
         compiler_mode = ["--self-hosted"] if os.environ.get("HAXEON_SELF_HOSTED") == "1" else []
-        command_line.extend(["--project", str(ROOT / "tests" / "workspace-scm" / "haxeon.json"), *compiler_mode, "--",
+        command_line.extend(["--project", str(ROOT / "tests" / "workspace-scm" / "haxeon.toml"), *compiler_mode, "--",
             str(root), str(directory / "scm-trust.json")])
         subprocess.run(command_line, cwd=ROOT, check=True, timeout=300)
     return 0

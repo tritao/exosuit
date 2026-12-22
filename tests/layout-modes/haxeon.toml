@@ -1,0 +1,14 @@
+version = 1
+compat = ["haxe"]
+entry = "app.LayoutModesTestMain"
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-layout-modes-test"
+
+[dependencies]
+exosuit-graphical = { path = "../../graphical" }

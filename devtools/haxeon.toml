@@ -1,0 +1,14 @@
+version = 1
+compat = ["haxe"]
+entry = "app.DevToolsMain"
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "haxeon-devtools"
+
+[dependencies]
+pragtical_hx = { path = ".." }

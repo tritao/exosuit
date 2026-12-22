@@ -19,23 +19,24 @@ if [[ ${HAXEON_SELF_HOSTED:-0} == 1 ]]; then
     compiler_mode+=(--self-hosted)
 fi
 
-cat > "$smoke_dir/haxeon.json" <<'JSON'
-{
-  "version": 1,
-  "package": { "name": "real-language-service-fixture" },
-  "entry": "Main",
-  "sourceRoots": ["."],
-  "scopeSourceRoots": false,
-  "target": "host",
-  "outputDir": "build"
-}
-JSON
+cat > "$smoke_dir/haxeon.toml" <<'TOML'
+version = 1
+compat = ["haxe"]
+entry = "Main"
+sourceRoots = ["."]
+scopeSourceRoots = false
+target = "host"
+outputDir = "build"
 
-"$haxeon" run --project "$root_dir/tests/real-language-service-smoke/haxeon.json" \
+[package]
+name = "real-language-service-fixture"
+TOML
+
+"$haxeon" run --project "$root_dir/tests/real-language-service-smoke/haxeon.toml" \
     ${compiler_mode[@]+"${compiler_mode[@]}"} -- "$language_server" "$smoke_dir"
-"$haxeon" build --project "$smoke_dir/haxeon.json" ${compiler_mode[@]+"${compiler_mode[@]}"}
+"$haxeon" build --project "$smoke_dir/haxeon.toml" ${compiler_mode[@]+"${compiler_mode[@]}"}
 set +e
-"$haxeon" run --project "$smoke_dir/haxeon.json" ${compiler_mode[@]+"${compiler_mode[@]}"}
+"$haxeon" run --project "$smoke_dir/haxeon.toml" ${compiler_mode[@]+"${compiler_mode[@]}"}
 status=$?
 set -e
 if [[ $status -ne 42 ]]; then
@@ -44,5 +45,5 @@ if [[ $status -ne 42 ]]; then
 fi
 echo "PASS: real language-service edit, diagnose, fix, save, build and execution"
 
-"$haxeon" run --project "$root_dir/tests/real-language-service-smoke/haxeon.json" \
+"$haxeon" run --project "$root_dir/tests/real-language-service-smoke/haxeon.toml" \
     ${compiler_mode[@]+"${compiler_mode[@]}"} -- "$language_server" "$root_dir" repository

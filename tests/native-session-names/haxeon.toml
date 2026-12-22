@@ -1,0 +1,14 @@
+version = 1
+compat = ["haxe"]
+entry = "app.NativeSessionNamesTestMain"
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-native-session-names-test"
+
+[dependencies]
+exosuit-agent = { path = "../../agent" }

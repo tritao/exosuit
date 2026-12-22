@@ -1,0 +1,13 @@
+version = 1
+compat = ["haxe"]
+entry = "app.ProblemTestMain"
+sourceRoots = ["src"]
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-problems-test"
+
+[dependencies]
+pragtical_hx = { path = "../.." }

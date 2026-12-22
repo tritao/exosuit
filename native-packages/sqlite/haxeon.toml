@@ -1,0 +1,16 @@
+version = 1
+compat = ["haxe"]
+sourceRoots = ["haxe"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+
+[package]
+name = "sqlitekit"
+
+[native]
+cmake = { target = "sqlitekit", inputs = ["CMakeLists.txt", "include/sqlitekit.h", "src/sqlitekit.c", "vendor/sqlite3.c", "vendor/sqlite3.h"], library = "sqlitekit", source = "." }
+
+[ffi]
+interfaces = ["bindings/sqlitekit.hxi"]
+projections = ["bindings/sqlitekit.hxmap"]

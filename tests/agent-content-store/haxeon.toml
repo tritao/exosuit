@@ -1,0 +1,14 @@
+version = 1
+compat = ["haxe"]
+entry = "app.AgentContentStorageTest"
+sourceRoots = ["../workspace-agents/src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-agent-content-store-test"
+
+[dependencies]
+exosuit-agent = { path = "../../agent" }

@@ -1,0 +1,16 @@
+version = 1
+compat = ["haxe"]
+entry = "app.PhoneClientTestMain"
+sourceRoots = ["src", "../../android/haxe/src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-phone-client-test"
+
+[dependencies]
+exosuit-graphical = { path = "../../graphical" }
+exosuit-model-tests = { path = "../support" }
+noisekit = { path = "../../native-packages/noise" }

@@ -1,5 +1,0 @@
-{
- "version":1,"nullSafety":"off","package":{"name":"exosuit-pi-agents-test"},
- "entry":"app.RealPiSmokeMain","sourceRoots":["src"],"scopeSourceRoots":false,
- "dependencies":{"exosuit-agent":{"path":"../../agent"}},"target":"host","outputDir":"build"
-}

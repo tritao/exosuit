@@ -1,0 +1,16 @@
+version = 1
+compat = ["haxe"]
+sourceRoots = ["haxe"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+
+[package]
+name = "textmateregex"
+
+[native]
+cmake = { target = "textmate_regex", inputs = ["CMakeLists.txt", "include/textmate_regex.h", "src/textmate_regex.c", "vendor/oniguruma/CMakeLists.txt", "vendor/oniguruma/src"], library = "textmate_regex", source = "." }
+
+[ffi]
+interfaces = ["bindings/textmate_regex.hxi"]
+projections = ["bindings/textmate_regex.hxmap"]

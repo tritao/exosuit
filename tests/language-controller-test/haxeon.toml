@@ -1,0 +1,14 @@
+version = 1
+compat = ["haxe"]
+entry = "app.LanguageControllerTestMain"
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-language-controller-test"
+
+[dependencies]
+exosuit-ui-tests = { path = "../ui-support" }

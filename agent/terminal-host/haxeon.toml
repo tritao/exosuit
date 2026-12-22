@@ -1,0 +1,16 @@
+version = 1
+compat = ["haxe"]
+entry = "app.TerminalHostEntry"
+sourceRoots = ["src", "../src", "../../src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "../build/terminal-host"
+
+[package]
+name = "exosuit-terminal-host"
+
+[dependencies]
+agenthost = { path = "../../native-packages/agent-host" }
+haxeon-platform = { path = "../../haxeon/packages/platform" }
+terminalsession = { path = "../../native-packages/terminal/session" }

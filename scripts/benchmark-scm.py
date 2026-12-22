@@ -105,7 +105,7 @@ def main() -> int:
             str(ROOT / "scripts" / "haxeon_cli.py"),
             "run",
             "--project",
-            str(ROOT / "tests" / "scm-git" / "haxeon.json"),
+            str(ROOT / "tests" / "scm-git" / "haxeon.toml"),
             "--",
             "--scm-benchmark",
         ]

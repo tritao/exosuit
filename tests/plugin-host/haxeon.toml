@@ -1,0 +1,13 @@
+version = 1
+compat = ["haxe"]
+entry = "PluginHostTestMain"
+sourceRoots = ["src"]
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-plugin-host-test"
+
+[dependencies]
+pluginhost = { path = "../../native-packages/plugin-host" }

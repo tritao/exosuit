@@ -1,0 +1,14 @@
+version = 1
+compat = ["haxe"]
+entry = "app.RemoteAccessPanelTestMain"
+sourceRoots = ["src"]
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-remote-access-panel-test"
+
+[dependencies]
+exosuit-graphical = { path = "../../graphical" }
+exosuit-model-tests = { path = "../support" }

@@ -13,8 +13,8 @@ appears, Ctrl-C, or 24 minutes pass. It prints JSON lines (also to DIR/host.log)
 DIR/ready.json (invitation URL, machine id, workspace ids). Build first:
 
   python scripts/build.py --only agent
-  python scripts/haxeon_cli.py build --project exohost/haxeon.json
-  python scripts/haxeon_cli.py build --project tests/mobile-pairing/haxeon.json     (the admin tool, to make sessions)
+  python scripts/haxeon_cli.py build --project exohost/haxeon.toml
+  python scripts/haxeon_cli.py build --project tests/mobile-pairing/haxeon.toml     (the admin tool, to make sessions)
 
 What it starts, all under DIR and all loopback:
 - the local Wrangler relay (relay/worker) on 127.0.0.1:PORT, EXOSUIT_RELAY_ALLOW_LOOPBACK_HTTP=1;
@@ -108,7 +108,7 @@ def start(arguments) -> int:
         old.unlink()
     log = Log(out / "host.log")
     assert arguments.public_relay or harness.WRANGLER.is_file(), f"run `npm ci` in relay/worker first ({harness.WRANGLER} is missing)"
-    assert ADMIN.is_file(), "build tests/mobile-pairing first (scripts/haxeon_cli.py build --project tests/mobile-pairing/haxeon.json)"
+    assert ADMIN.is_file(), "build tests/mobile-pairing first (scripts/haxeon_cli.py build --project tests/mobile-pairing/haxeon.toml)"
     for built in (harness.EXOHOST, harness.AGENT):
         assert built.is_file(), f"build first: {built}"
     runtime, bytecode = runtime_paths(ROOT)

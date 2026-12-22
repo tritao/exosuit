@@ -78,7 +78,7 @@ JSON
 # The compiler runs as HashLink bytecode: Haxeon's tool cache builds it again when its sources change.
 compiler=$("$haxeon_dir/scripts/haxeon" dev tool-path compiler.driver.HaxeonCompiler)
 python3 "$app_dir/web/generate-manifest.py"
-python3 "$materia_dir/tools/web/guest-arguments.py" "$app_dir/web/haxeon.json" "$build_dir/hxi" > "$build_dir/guest-arguments.txt"
+python3 "$materia_dir/tools/web/guest-arguments.py" "$app_dir/web/haxeon.toml" "$build_dir/hxi" > "$build_dir/guest-arguments.txt"
 guest_arguments=()
 while IFS= read -r line; do guest_arguments+=("$line"); done < "$build_dir/guest-arguments.txt"
 (cd "$haxeon_dir" && LD_LIBRARY_PATH="$haxeon_dir/out:$hashlink_dir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" \

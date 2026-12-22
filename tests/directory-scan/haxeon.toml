@@ -1,0 +1,13 @@
+version = 1
+compat = ["haxe"]
+entry = "app.DirectoryScanTestMain"
+sourceRoots = ["src"]
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-directory-scan-test"
+
+[dependencies]
+pragtical_hx = { path = "../.." }

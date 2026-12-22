@@ -1,0 +1,16 @@
+version = 1
+compat = ["haxe"]
+entry = "app.ExohostUnitTests"
+sourceRoots = ["src", "../src", "../../src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-exohost-tests"
+
+[dependencies]
+haxeon-credentials = { path = "../../haxeon/packages/credentials" }
+haxeon-platform = { path = "../../haxeon/packages/platform" }
+processkit = { path = "../../native-packages/processes" }

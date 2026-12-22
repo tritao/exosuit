@@ -1,0 +1,14 @@
+version = 1
+compat = ["haxe"]
+entry = "app.EditorViewTestMain"
+sourceRoots = ["src"]
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-editor-view-test"
+
+[dependencies]
+exosuit-model-tests = { path = "../support" }
+pragtical_hx = { path = "../.." }

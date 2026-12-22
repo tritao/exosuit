@@ -1,0 +1,14 @@
+version = 1
+compat = ["haxe"]
+entry = "app.QuickPickerTestMain"
+sourceRoots = ["src"]
+scopeSourceRoots = false
+target = "host"
+nullSafety = "off"
+outputDir = "build"
+
+[package]
+name = "exosuit-quick-picker-test"
+
+[dependencies]
+exosuit-graphical = { path = "../../graphical" }
