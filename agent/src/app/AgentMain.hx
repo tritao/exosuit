@@ -205,7 +205,8 @@ class AgentMain {
 
 	/** The idle limit: `EXOSUIT_SERVICE_IDLE_SECONDS`, else ten minutes. */
 	static function idleMilliseconds():Int {
-		var configured = Std.parseFloat(Sys.getEnv("EXOSUIT_SERVICE_IDLE_SECONDS"));
+		var rawIdle = Sys.getEnv("EXOSUIT_SERVICE_IDLE_SECONDS");
+		var configured = rawIdle == null ? Math.NaN : Std.parseFloat(rawIdle);
 		return Std.int((Math.isNaN(configured) || configured < 1 ? IDLE_SECONDS : configured) * 1000);
 	}
 

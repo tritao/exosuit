@@ -123,8 +123,9 @@ class ExohostDaemon {
 			daemon.dispose();
 		} catch (error:Dynamic) {
 			code = 1;
-			Sys.stderr().writeString("exohost: " + Std.string(error) + "\n");
-			try sys.io.File.saveContent(Path.join([home, "daemon-error.txt"]), Std.string(error) + "\n") catch (_:Dynamic) {}
+			var detail = Std.string(error) + "\n" + haxe.CallStack.toString(haxe.CallStack.exceptionStack()) + "\n";
+			Sys.stderr().writeString("exohost: " + detail);
+			try sys.io.File.saveContent(Path.join([home, "daemon-error.txt"]), detail) catch (_:Dynamic) {}
 		}
 		try FileSystem.deleteFile(Path.join([home, "daemon.json"])) catch (_:Dynamic) {}
 		lock.release();
@@ -149,7 +150,8 @@ class ExohostDaemon {
 
 	function new(login:Bool) {
 		resident = login;
-		var configured = Std.parseFloat(Sys.getEnv("EXOSUIT_EXOHOST_IDLE_SECONDS"));
+		var rawIdle = Sys.getEnv("EXOSUIT_EXOHOST_IDLE_SECONDS");
+		var configured = rawIdle == null ? Math.NaN : Std.parseFloat(rawIdle);
 		idleSeconds = Math.isNaN(configured) || configured < 1 ? 120 : configured;
 		spareOff = Sys.getEnv("EXOSUIT_EXOHOST_SPARE") == "0";
 		idleSince = Sys.time();
