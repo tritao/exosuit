@@ -136,6 +136,9 @@ int terminalkit_alternate_screen(terminalkit_handle *kit) {
 int terminalkit_win32_input_mode(terminalkit_handle *kit) {
     return kit && terminal_emulator_win32_input_mode(kit->emulator);
 }
+int terminalkit_keyboard_flags(terminalkit_handle *kit) {
+    return kit ? terminal_emulator_keyboard_flags(kit->emulator) : 0;
+}
 const char *terminalkit_title(terminalkit_handle *kit) {
     return kit ? terminal_emulator_name(kit->emulator) : NULL;
 }

@@ -113,6 +113,15 @@ class CommandView {
 		if (selected >= results.length) selected = 0;
 	}
 
+	/** Advances selection by 1, wrapping within the first `limit` results when given (or all results otherwise). */
+	public function cycleNext(?limit:Int):Void {
+		if (!active || results.length == 0) return;
+		var count = limit != null && limit > 0 && limit < results.length ? limit : results.length;
+		var next = (selected + 1) % count;
+		select(next);
+		onChanged();
+	}
+
 	public function mouseMove(pointerX:Int, pointerY:Int, windowWidth:Int, windowHeight:Int):Void {
 		var index = resultAt(pointerX, pointerY, windowWidth, windowHeight);
 		if (index >= 0) select(index);
@@ -244,8 +253,10 @@ class CommandView {
 			}
 		}
 		results.sort(function(left, right) {
-			if (left.score != right.score) return right.score - left.score;
 			if (query.length == 0) return left.order - right.order;
+			if (left.priority != right.priority) return right.priority - left.priority;
+			if (left.score != right.score) return right.score - left.score;
+			if (left.priority > 0) return left.order - right.order;
 			var label = Reflect.compare(left.label.toLowerCase(), right.label.toLowerCase());
 			return label != 0 ? label : left.order - right.order;
 		});
@@ -267,10 +278,11 @@ class CommandView {
 			if (found < 0) return -1;
 			score += found == previous + 1 ? 20 : 2;
 			if (found == 0 || text.charAt(found - 1) == "/" || text.charAt(found - 1) == ":"
-				|| text.charAt(found - 1) == "-" || text.charAt(found - 1) == "_") score += 12;
+				|| text.charAt(found - 1) == "-" || text.charAt(found - 1) == "_" || text.charAt(found - 1) == " ") score += 12;
 			previous = found;
 			position = found + 1;
 		}
-		return score - text.length;
+		var total = 10000 + score - text.length;
+		return total < 0 ? 0 : total;
 	}
 }

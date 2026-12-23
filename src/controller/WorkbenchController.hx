@@ -26,10 +26,19 @@ class WorkbenchController {
 	final openDocument:String->Void;
 	public var openPath:String->Void = function(path) {};
 	final recentCommands:Array<String> = [];
+	/** Maximum number of recently active open tabs placed at the top of Quick Open (`Ctrl+P`). `0` means all open tabs. */
+	public static inline final RECENT_TAB_LIMIT = 0;
+	/** Non-path prefix identifying a recent-tab Quick Open entry (never collides with file paths). */
+	public static inline final RECENT_TAB_PREFIX = "\x01tab:";
+
 	/** Hosts can supply their full command catalog while sharing palette history and behavior. */
 	public var commandPaletteSource:Null<commandview.CommandPaletteSource>;
+	/** Hosts can supply MRU open tabs for Quick Open (`Ctrl+P`) tab swapping and cycling. */
+	public var recentTabsSource:Null<commandview.RecentTabsSource>;
 	/** The open file picker while the project index it lists is still growing. */
 	var growingFileView:Null<{provider:CommandViewProvider, indexed:Int}>;
+	/** Tracks the currently active Quick Open file provider so repeated `files:open` advances selection. */
+	var activeFileProvider:Null<CommandViewProvider>;
 
 	public function new(workspace:Workspace, root:WorkbenchHost, commands:CommandRegistry, keymap:Keymap, context:CommandContext,
 		completions:CompletionRegistry, errors:ErrorLog, search:SearchController, openDocument:String->Void) {
@@ -73,13 +82,30 @@ class WorkbenchController {
 		root.clearComposition();
 
 	public function openFileCommandView():Void {
-		var provider = new CommandViewProvider("", fileEntries(), function(query) {}, function(entry, query, backwards) {
+		if (root.isCommandViewActive() && activeFileProvider != null) {
+			root.commandViewKeyPressed(Platform.KEY_DOWN, 0);
+			return;
+		}
+		var provider:CommandViewProvider = null;
+		provider = new CommandViewProvider("", fileEntries(), function(query) {}, function(entry, query, backwards) {
 			growingFileView = null;
-			if (entry != null) openDocument(entry.value);
+			if (activeFileProvider == provider) activeFileProvider = null;
+			if (entry != null) {
+				if (StringTools.startsWith(entry.value, RECENT_TAB_PREFIX)) {
+					var source = recentTabsSource;
+					if (source != null) source.activate(entry.value.substring(RECENT_TAB_PREFIX.length));
+				} else {
+					openDocument(entry.value);
+				}
+			}
 			root.closeCommandView();
-		}, function() { growingFileView = null; }, null, function(query, entry) {
+		}, function() {
+			growingFileView = null;
+			if (activeFileProvider == provider) activeFileProvider = null;
+		}, null, function(query, entry) {
 			return entry == null ? query : entry.label;
 		});
+		activeFileProvider = provider;
 		growingFileView = indexing() ? {provider: provider, indexed: indexedFileCount()} : null;
 		root.openCommandView(provider);
 	}
@@ -120,6 +146,33 @@ class WorkbenchController {
 			var depth = right.root.length - left.root.length;
 			return depth != 0 ? depth : Reflect.compare(left.root, right.root);
 		});
+		var recentSource = recentTabsSource;
+		if (recentSource != null) {
+			for (tab in recentSource.recentTabs(RECENT_TAB_LIMIT)) {
+				var label = tab.label;
+				var detail = tab.detail;
+				var baseSearch = tab.searchText != null && tab.searchText.length > 0 ? tab.searchText : label + " " + detail;
+				var search = baseSearch;
+				if (tab.path != null && tab.path.length > 0) {
+					var normalized = haxe.io.Path.normalize(StringTools.replace(tab.path, "\\", "/"));
+					seen.set(normalized, true);
+					var matched = false;
+					for (project in projects) {
+						var prefix = StringTools.endsWith(project.root, "/") ? project.root : project.root + "/";
+						if (StringTools.startsWith(normalized, prefix)) {
+							label = normalized.substring(prefix.length);
+							var projectLabel = fileProjectLabel(project, projects);
+							detail = detail.length > 0 ? projectLabel + " · " + detail : projectLabel;
+							search = normalized + " " + projectLabel + " " + baseSearch;
+							matched = true;
+							break;
+						}
+					}
+					if (!matched) { label = normalized; search = normalized + " " + baseSearch; }
+				}
+				entries.push(new CommandViewEntry(label, detail, RECENT_TAB_PREFIX + tab.id, tab.kind, search, "Open Tabs", 1));
+			}
+		}
 		for (project in projects) {
 			var projectLabel = fileProjectLabel(project, projects);
 			for (node in project.files()) {

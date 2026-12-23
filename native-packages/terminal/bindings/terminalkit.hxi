@@ -38,6 +38,7 @@ interface TerminalKit @target("portable-abi64") @library("terminalkit") {
 	 */
 	extern fn terminalkit_input_text(kit: ptr<terminalkit_handle>, bytes: ptr<const<u8>>, size: u64) -> c_int;
 	extern fn terminalkit_keyboard(kit: ptr<terminalkit_handle>, key_name: utf8, modifiers: u32, unicode: u32) -> c_int;
+	extern fn terminalkit_keyboard_flags(kit: ptr<terminalkit_handle>) -> c_int;
 	extern fn terminalkit_modes(
 		kit: ptr<terminalkit_handle>,
 		cursor_keys: ptr<c_int> @out,

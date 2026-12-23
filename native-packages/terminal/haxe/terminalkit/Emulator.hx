@@ -60,6 +60,9 @@ class Emulator {
     /** Whether the application asked for keys as Win32 key events (the Windows pseudoconsole does). */
     public function win32InputMode():Bool
         return TerminalKit.terminalkit_win32_input_mode(live()) != 0;
+    /** Active Kitty keyboard enhancement flags (`CSI > Ps u`), 0 when inactive. */
+    public function keyboardFlags():Int
+        return TerminalKit.terminalkit_keyboard_flags(live());
 
     /** Scrollback position counts lines above the live viewport. */
     public function scrollback(position:Int):{current:Int, total:Int} {
@@ -206,7 +209,7 @@ class Emulator {
         var output = new BytesOutput();
         output.write(Bytes.ofString("PTSMVTS"));
         output.writeByte(0);
-        writeU32(output, 2);
+        writeU32(output, 3);
         writeU32(output, columns());
         writeU32(output, rows());
         // A wide character written in the last column leaves the cursor one past the grid's end (a pending
@@ -223,7 +226,8 @@ class Emulator {
         writeU32(output, alternateScreen() ? 1 : 0);
         writeU32(output, synchronizedOutput() ? 1 : 0);
         writeU32(output, win32InputMode() ? 1 : 0);
-        var size = 68;
+        writeU32(output, keyboardFlags());
+        var size = 72;
         var cells = new CellRow();
         var space = Bytes.ofString(" ");
         for (row in 0...rows()) {

@@ -63,6 +63,8 @@ TERMINALKIT_API int terminalkit_alternate_screen(terminalkit_handle *kit);
  * characters missing from the keyboard layout into OEM code page Alt+Numpad
  * input and shells such as PowerShell lose them. */
 TERMINALKIT_API int terminalkit_win32_input_mode(terminalkit_handle *kit);
+/* Active Kitty keyboard enhancement flags (CSI > Ps u), 0 when inactive. */
+TERMINALKIT_API int terminalkit_keyboard_flags(terminalkit_handle *kit);
 TERMINALKIT_API const char *terminalkit_title(terminalkit_handle *kit) TK_RETURNS_BORROWED_UTF8;
 TERMINALKIT_API void terminalkit_focus(terminalkit_handle *kit, int focused);
 /* Set host default colours, 0xRRGGBB. Does not clear content or reset VT modes. */

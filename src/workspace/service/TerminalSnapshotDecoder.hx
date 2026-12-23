@@ -11,7 +11,7 @@ typedef DecodedScreen = {
 }
 
 /**
-	Pure-Haxe decoder for `terminalkit.Emulator.screenSnapshot()` (`PTSMVTS` v1/v2 binary grid) and
+	Pure-Haxe decoder for `terminalkit.Emulator.screenSnapshot()` (`PTSMVTS` v1/v2/v3 binary grid) and
 	`historySnapshot()` VT escape streams. Allows `exohost` to read terminal screens and scrollback
 	without linking native `terminalkit`.
 **/
@@ -40,8 +40,8 @@ class TerminalSnapshotDecoder {
 		if (offset < 0 || len < 64 || offset + len > bytes.length) return null;
 		if (bytes.getString(offset, 7) != "PTSMVTS" || bytes.get(offset + 7) != 0) return null;
 		var version = readU32(bytes, offset + 8);
-		if (version != 1 && version != 2) return null;
-		var headerSize = version == 1 ? 64 : 68;
+		if (version != 1 && version != 2 && version != 3) return null;
+		var headerSize = version == 1 ? 64 : (version == 2 ? 68 : 72);
 		if (len < headerSize) return null;
 		var columns = readU32(bytes, offset + 12);
 		var rows = readU32(bytes, offset + 16);
