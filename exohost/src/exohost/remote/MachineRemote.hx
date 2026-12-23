@@ -366,8 +366,17 @@ class MachineRemote implements MachineSessionHost {
 				Sys.stderr().writeString("exohost: device session " + session.deviceId + " failed: " + Std.string(error) + "\n");
 				try session.close() catch (_:Dynamic) {}
 			}
-			if (!session.isOpen())
+			if (!session.isOpen()) {
 				sessions.splice(index, 1);
+				if (session.unresponsive) {
+					Sys.stderr().writeString("exohost: device " + session.deviceId + " does not answer; its session was ended\n");
+					// Should it be there after all, its closed socket tells it to connect again.
+					var relay = host;
+					if (relay != null)
+						relay.endPairingChannel(session.deviceId);
+					version++;
+				}
+			}
 		}
 		var at = deferred.length;
 		while (at-- > 0) {

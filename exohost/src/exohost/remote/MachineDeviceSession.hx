@@ -16,6 +16,7 @@ import workspace.service.MachineGrants;
 import workspace.service.WorkspaceCatalogProtocol.WorkspaceRef;
 import workspace.transport.ClockTimeSource;
 import workspace.transport.NativeRpcTransport;
+import workspace.transport.RpcCalls;
 import workspace.transport.StreamMultiplexer;
 import workspace.transport.StreamMultiplexer.MuxStream;
 import workspace.service.WorkspaceErrorCodes;
@@ -50,14 +51,53 @@ private typedef ServiceStream = {
 	var toDevice:Null<Bytes>;
 }
 
+/** The device's channel, noting when the device was last heard. */
+private class HeardTransport implements MessageTransport {
+	public var heardAt(default, null):Float;
+
+	final inner:MessageTransport;
+	final clock:Void->Float;
+
+	public function new(inner:MessageTransport, clock:Void->Float) {
+		this.inner = inner;
+		this.clock = clock;
+		heardAt = clock();
+	}
+
+	public function isOpen():Bool
+		return inner.isOpen();
+
+	public function send(message:Bytes):Bool
+		return inner.send(message);
+
+	public function receive():Null<Bytes> {
+		var message = inner.receive();
+		if (message != null)
+			heardAt = clock();
+		return message;
+	}
+
+	public function close():Void
+		inner.close();
+}
+
 /**
 	A paired device's authenticated channel (ADR 0005 section 4). Stream frames run on it, split by the same
 	`StreamMultiplexer` the device uses: stream 0 is the machine directory, an RPC connection with this process, and
 	OPEN adds a stream that exohost forwards, message for message and unread, to a workspace service's local pipe. The service enforces the device's grants per request;
 	exohost decides only which workspaces open. A grant that changes or goes closes that workspace's streams.
+
+	An open socket does not mean a device is there: a phone that lost power, or an emulator that was killed (its network
+	daemon outlives it and keeps the connection), leaves one the relay sees as healthy, and the streams behind it would
+	hold their terminals' control for good. So a silent device is asked, and one that does not answer is let go. An app
+	in the background answers nothing either: it is let go too, and connects again when it is shown.
 **/
 class MachineDeviceSession {
 	static inline final MESSAGES_PER_POLL = 64;
+	/** A device not heard for this long is asked whether it is there. */
+	public static inline final SILENCE_MS = 25000.0;
+	/** How long it then has to send anything at all. */
+	public static inline final ANSWER_MS = 25000.0;
 	/**
 		Streams one device may hold in one workspace, open or opening. Each is a connection to the workspace's service, and
 		the service has a bounded pool of them for all devices.
@@ -67,6 +107,11 @@ class MachineDeviceSession {
 	static inline final SESSIONS_RESPONSE_BUDGET = MachineStreamFrame.MAX_PAYLOAD - 512;
 
 	public final deviceId:String;
+	/** The session ended because the device stopped answering; the relay may still hold its socket. */
+	public var unresponsive(default, null):Bool = false;
+	final heard:HeardTransport;
+	/** When the silent device was asked, or < 0. */
+	var pingedAt:Float = -1.0;
 	final mux:StreamMultiplexer;
 	final host:MachineSessionHost;
 	final clock:Void->Float;
@@ -83,7 +128,8 @@ class MachineDeviceSession {
 
 	public function new(deviceId:String, secure:MessageTransport, host:MachineSessionHost, clock:Void->Float) {
 		this.deviceId = deviceId;
-		this.mux = new StreamMultiplexer(secure);
+		heard = new HeardTransport(secure, clock);
+		this.mux = new StreamMultiplexer(heard);
 		this.host = host;
 		this.clock = clock;
 		var options = new RpcPeerOptions(MachineDirectoryProtocol.APPLICATION,
@@ -148,6 +194,11 @@ class MachineDeviceSession {
 			}
 		}
 		pumpStreams();
+		if (current != null && !answers(current)) {
+			unresponsive = true;
+			close();
+			return;
+		}
 		checkGrants();
 		answerSessions();
 		var revision = host.revision();
@@ -155,6 +206,20 @@ class MachineDeviceSession {
 			if (current.notify(MachineDirectoryProtocol.CHANGED, {revision: revision}, MachineDirectoryProtocol.encodeChange))
 				shownRevision = revision;
 		}
+	}
+
+	/** Asks a silent device whether it is there; false once it has not answered. Runs after this turn's messages were read. */
+	function answers(current:RpcConnection):Bool {
+		var now = clock();
+		if (pingedAt >= 0.0 && heard.heardAt >= pingedAt)
+			pingedAt = -1.0;
+		if (pingedAt >= 0.0)
+			return now - pingedAt < ANSWER_MS;
+		if (now - heard.heardAt >= SILENCE_MS) {
+			pingedAt = now;
+			RpcCalls.call(current, MachineDirectoryProtocol.PING, {machine: null}, Std.int(ANSWER_MS), function(_) {}, function(_) {});
+		}
+		return true;
 	}
 
 	/** Moves messages between each device stream and its service's pipe, holding one that a side refused. */

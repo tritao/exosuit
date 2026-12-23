@@ -128,6 +128,14 @@ class MachineDirectoryProtocol {
 		function(b:Bytes):Result<CloseWorkspace, WireError> return MessagePack.decode(b), function(v:CloseWorkspace) return MessagePack.encode(v),
 		function(b:Bytes):Result<CloseWorkspace, WireError> return MessagePack.decode(b));
 
+	/**
+		Machine to device: are you there? Any answer will do, so a device needs no handler: `unknown_method`, which every
+		RPC peer answers by itself, says it as well (MachineDeviceSession).
+	**/
+	public static final PING = new RpcMethod<MachineQuery, MachineQuery>(185, function(v:MachineQuery) return MessagePack.encode(v),
+		function(b:Bytes):Result<MachineQuery, WireError> return MessagePack.decode(b), function(v:MachineQuery) return MessagePack.encode(v),
+		function(b:Bytes):Result<MachineQuery, WireError> return MessagePack.decode(b));
+
 	public static function encodeChange(value:DirectoryChange):Bytes
 		return MessagePack.encode(value);
 

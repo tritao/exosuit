@@ -285,6 +285,7 @@ name). The methods:
 | 181 | method `OPEN` | `OpenWorkspace {1 ref}` -> `WorkspaceStream {1 ref, 2 stream, 3 grants}` |
 | 182 | method `CLOSE` | `CloseWorkspace {1 stream}` -> `CloseWorkspace` |
 | 183 | notification `CHANGED` | `DirectoryChange {1 revision}` |
+| 185 | method `PING`, exohost to a silent device; any answer counts, `unknown_method` too | `MachineQuery` -> `MachineQuery` |
 
 `MachineWorkspaceEntry`: 1 workspace (id), 2 name, 3 status (`running` or `idle`), 4 grants (capability names).
 

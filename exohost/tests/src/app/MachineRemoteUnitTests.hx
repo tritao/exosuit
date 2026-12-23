@@ -48,6 +48,7 @@ class MachineRemoteUnitTests {
 		forwardedIntro();
 		machineDeviceSession();
 		pushCapabilityAndIdleSilence();
+		silentDeviceIsLetGo();
 		deleteWorkspaceRevisionMonotonic();
 		sessionsResponseFit();
 		streamMultiplexerFragmentationAndClose();
@@ -490,6 +491,83 @@ class MachineRemoteUnitTests {
 		}
 		check(notifications.length == 1, "no duplicate CHANGED notifications after revision is delivered");
 		session.close();
+		streams.close();
+	}
+
+	/**
+		A device that is gone behind a connection that stays open (a killed emulator) is let go, which closes its service
+		pipes; one that is only idle stays, also when it knows no PING. Time is the test's own.
+	**/
+	static function silentDeviceIsLetGo():Void {
+		granted = ["w1" => MachineGrants.preset("edit")];
+		revision = 1;
+		servicePipes = [];
+		var now = 1000.0;
+		var clock = function() return now;
+		var channel = MemoryTransport.pair();
+		var session = new MachineDeviceSession("dev", channel.server, new FakeMachine(), clock);
+		var streams = new StreamMultiplexer(channel.client);
+		var offered = [MachineDirectoryProtocol.CAPABILITY];
+		var options = new RpcPeerOptions("test/1", offered, offered, 5000, 65000, 16, 400000);
+		var shake = RpcHandshake.client(streams.machineStream(), new ClockTimeSource(clock), options, offered);
+		var device:Null<RpcConnection> = null;
+		function turn():Void {
+			streams.poll();
+			var connected = device;
+			if (connected != null)
+				connected.poll(32, 400000);
+			else {
+				shake.poll();
+				if (shake.isFinished()) device = shake.connection;
+			}
+			session.poll();
+		}
+		for (_ in 0...20) turn();
+		var connected = device;
+		check(connected != null, "device without a PING handler completes the machine handshake");
+		if (connected == null) return;
+		var opened = false;
+		RpcCalls.call(connected, MachineDirectoryProtocol.OPEN, {ref: {machine: "machine-1", workspace: "w1"}, start: true}, 2000,
+			function(_) opened = true, function(_) {});
+		for (_ in 0...20) turn();
+		check(opened && servicePipes.length == 1, "device opens a service stream");
+
+		// Ten idle minutes with the app running: only its RPC peer answers.
+		for (_ in 0...600) {
+			now += 1000;
+			turn();
+			turn();
+		}
+		check(session.isOpen() && servicePipes[0].isOpen(), "an idle device that is there keeps its session and streams");
+
+		// The app is gone, its connection is not: nothing reads or answers any more.
+		var goneAt = now;
+		while (session.isOpen() && now - goneAt < 600000) {
+			now += 1000;
+			session.poll();
+		}
+		var limit = MachineDeviceSession.SILENCE_MS + MachineDeviceSession.ANSWER_MS;
+		check(!session.isOpen() && session.unresponsive, "a device that does not answer is let go");
+		check(now - goneAt <= limit + 2000, "it is let go within " + limit + " ms, took " + (now - goneAt));
+		check(!servicePipes[0].isOpen(), "its service pipe closes, so the service frees what it held");
+
+		// A machine that was not polled for long (a stall) asks first instead of ending the session unasked.
+		var second = MemoryTransport.pair();
+		var stalled = new MachineDeviceSession("dev", second.server, new FakeMachine(), clock);
+		var other = new StreamMultiplexer(second.client);
+		var greeting = RpcHandshake.client(other.machineStream(), new ClockTimeSource(clock), options, offered);
+		for (_ in 0...20) {
+			other.poll();
+			if (!greeting.isFinished()) greeting.poll();
+			stalled.poll();
+		}
+		check(greeting.connection != null, "second device completes the machine handshake");
+		now += 300000;
+		stalled.poll();
+		check(stalled.isOpen(), "a stalled machine asks before it lets a device go");
+		stalled.close();
+		check(!stalled.unresponsive, "a session closed for another reason is not reported as unresponsive");
+		other.close();
 		streams.close();
 	}
 

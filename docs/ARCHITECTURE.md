@@ -158,7 +158,7 @@ the protocol are in [RPC-VECTORS.md](RPC-VECTORS.md).
 | 153 | the workspace's folders | `workspace.folders.manage` (local only) |
 | 160–169 | source control | `workspace.scm.read`, `.write`, `.remote` |
 | 170–172 | catalog watch: CATALOG, UNWATCH, CHANGED | `workspace.catalog` |
-| 180–183 | machine directory (devices, exohost's stream 0): DIRECTORY, OPEN, CLOSE, CHANGED | `machine.directory` |
+| 180–185 | machine directory (devices, exohost's stream 0): DIRECTORY, OPEN, CLOSE, CHANGED, SESSIONS, and PING from exohost to a silent device | `machine.directory` |
 
 ## Devices: the phone and the browser
 
