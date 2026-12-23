@@ -431,7 +431,7 @@ class TerminalContextMenuTestMain {
 		var frame = new haxeon.ui.LayoutFrame(900, 600);
 		app.submit(frame);
 
-		// 1. Ctrl+K then P opens the Workspace Switcher with current at index 0 and last active at index 1.
+		// 1. Ctrl+K then P opens the Workspace Switcher with current at index 0 and last active at index 1 pre-selected.
 		app.ui.key(UiEventKind.KeyDown, haxeon.ui.core.UiKey.K, haxeon.ui.core.UiEvent.UiModifier.Control);
 		require(app.pendingCtrlKChord && !app.host.isCommandViewActive(), "Ctrl+K did not arm chord");
 		app.ui.key(UiEventKind.KeyDown, haxeon.ui.core.UiKey.P);
@@ -442,26 +442,39 @@ class TerminalContextMenuTestMain {
 		var results = app.host.commandView.results;
 		require(results.length >= 3 && results[0].value == "ws:ws-current" && results[1].value == "ws:ws-last" && results[2].value == "ws:ws-older",
 			"Workspace switcher order wrong: " + [for (r in results) r.value].join(", "));
-		// Down-arrow moves selection to index 1 (last active workspace).
-		app.host.commandViewKeyPressed(platform.Platform.KEY_DOWN, 0);
+		// Previous most recently active workspace (index 1) must be selected immediately on open.
 		var selIdx = app.host.commandView.selected;
 		require(selIdx == 1 && results[selIdx].value == "ws:ws-last",
-			"Ctrl+K P + Down did not select last active workspace");
+			"Ctrl+K P did not pre-select previous most recently active workspace (selected=" + selIdx + ")");
+		// Down-arrow advances to index 2 (older workspace); Up-arrow returns to index 1.
+		app.host.commandViewKeyPressed(platform.Platform.KEY_DOWN, 0);
+		require(app.host.commandView.selected == 2 && results[app.host.commandView.selected].value == "ws:ws-older",
+			"Ctrl+K P + Down did not select older workspace");
 		app.host.closeCommandView();
 
-		// 2. Ctrl+K then Ctrl+P also opens the Workspace Switcher.
+		// 2. Ctrl+K then Ctrl+P also opens the Workspace Switcher with previous most recently active pre-selected.
 		app.ui.key(UiEventKind.KeyDown, haxeon.ui.core.UiKey.K, haxeon.ui.core.UiEvent.UiModifier.Control);
 		app.ui.key(UiEventKind.KeyDown, haxeon.ui.core.UiKey.P, haxeon.ui.core.UiEvent.UiModifier.Control);
-		require(app.host.isCommandViewActive() && app.host.commandView.results[1].value == "ws:ws-last",
-			"Ctrl+K Ctrl+P did not open Workspace Switcher");
+		require(app.host.isCommandViewActive() && app.host.commandView.selected == 1
+			&& app.host.commandView.results[1].value == "ws:ws-last",
+			"Ctrl+K Ctrl+P did not open Workspace Switcher with last active pre-selected");
 		app.host.closeCommandView();
 
-		// 3. Ctrl+K then Escape cancels the chord without opening the switcher.
+		// 3. Single-workspace case keeps index 0 selected.
+		active.recent.truncate(0);
+		active.updateWorkspace("ws-current", "Current WS", [cwd]);
+		app.contexts.openWorkspaceSwitcher();
+		require(app.host.isCommandViewActive() && app.host.commandView.results.length == 1
+			&& app.host.commandView.selected == 0 && app.host.commandView.results[0].value == "ws:ws-current",
+			"Single-workspace switcher did not keep current workspace selected");
+		app.host.closeCommandView();
+
+		// 4. Ctrl+K then Escape cancels the chord without opening the switcher.
 		app.ui.key(UiEventKind.KeyDown, haxeon.ui.core.UiKey.K, haxeon.ui.core.UiEvent.UiModifier.Control);
 		app.ui.key(UiEventKind.KeyDown, haxeon.ui.core.UiKey.Escape);
 		require(!app.pendingCtrlKChord && !app.host.isCommandViewActive(), "Ctrl+K Escape did not cancel chord cleanly");
 
-		Sys.println("PASS: Ctrl+K P / Ctrl+K Ctrl+P workspace switcher lists workspaces in MRU order with Down selecting last active");
+		Sys.println("PASS: Ctrl+K P / Ctrl+K Ctrl+P workspace switcher lists workspaces in MRU order with last active pre-selected");
 	}
 
 	static function testCopyActiveFilePath(app:ui.ExosuitApp):Void {

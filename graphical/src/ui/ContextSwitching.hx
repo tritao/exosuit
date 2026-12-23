@@ -150,8 +150,8 @@ class ContextSwitching {
 	}
 	/**
 		Workspace switcher (`Ctrl+K P` / `Ctrl+K Ctrl+P`): non-archived workspaces in MRU descending order with the
-		current workspace at index 0 and the last active workspace at index 1, so `Ctrl+K P`, Down, Enter switches
-		directly to the last active workspace.
+		current workspace at index 0 and the previous most recently active workspace at index 1 (pre-selected when
+		available), so `Ctrl+K P`, Enter switches directly to the last active workspace.
 	**/
 	public function openWorkspaceSwitcher():Void {
 		var entries:Array<commandview.CommandViewEntry> = [];
@@ -165,6 +165,7 @@ class ContextSwitching {
 			entries.push(new commandview.CommandViewEntry(label, detail, "ws:" + id, null, null, "Workspaces"));
 		}
 		// Index 0: current workspace (if present and not archived).
+		var hasCurrentAtZero = false;
 		if (activeWsId != null && activeWsId.length > 0) {
 			var currentEntry = machine == null ? null : app.machineClient.workspaceById(activeWsId);
 			if (currentEntry == null || currentEntry.archived != true) {
@@ -175,6 +176,7 @@ class ContextSwitching {
 				if (currentLabel == null || currentLabel.length == 0)
 					currentLabel = active.label.length > 0 ? active.label : activeWsId;
 				addWorkspace(activeWsId, currentLabel, "current");
+				hasCurrentAtZero = entries.length == 1;
 			}
 		}
 		// Index 1..N: recently visited workspaces in MRU descending order (deduplicated by workspace id).
@@ -210,6 +212,7 @@ class ContextSwitching {
 			}
 			app.requestFrame();
 		}));
+		if (hasCurrentAtZero && entries.length > 1) app.host.commandView.cycleNext();
 	}
 	/** The quick switch: recent contexts first, then the machine's workspaces and the current workspace's groups. */
 	public function openContextSwitcher():Void {
