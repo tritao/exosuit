@@ -151,16 +151,16 @@ class DevToolsApp implements UiApplication implements UiDiagnosticsProvider {
 			properties.push(key("events-title", text("Widget work in frame " + frameEvents.id + (frameEvents.truncated == true ? " (truncated)" : ""))));
 			var events:Array<Dynamic> = frameEvents.events;
 			for (i in 0...events.length) {
-				var event = events[i]; var NodeId:Int = event.id;
-				properties.push(key("event-" + i, new Button("#" + NodeId + " " + event.kind + " "
+				var event = events[i]; var nodeId:Int = event.id;
+				properties.push(key("event-" + i, new Button("#" + nodeId + " " + event.kind + " "
 					+ (event.kind == "paint" ? ms(event.milliseconds) : dirtyNames(event.flags)), null,
-					function() { client.select(NodeId); client.picking = false; host.requestFrame(); })));
+					function() { client.select(nodeId); client.picking = false; host.requestFrame(); })));
 			}
 		}
 		if (profiler != null) {
 			var activeProfiler:devtools.ProfilerProcess = cast profiler;
 			properties.push(key("profiler-state", text("HLDI profiler: " + activeProfiler.status)));
-			properties.push(key("profiler-controls", new Row("profiler-controls", [
+			properties.push(key("profiler-controls", new Row([
 				key("start", new Button("Start sampling", null, function() activeProfiler.command("start", {sampleRate:250, pollIntervalMs:250}))),
 				key("pause", new Button("Pause sampling", null, function() activeProfiler.command("pause"))),
 				key("capture", new Button(activeProfiler.recording ? "Stop capture" : "Record HLPC", null, function() {

@@ -54,30 +54,47 @@ build_haxe() {
     local out="$BUILD_ROOT/haxe"
     [ -x "$HL" ] && [ -f "$CLI" ] || { echo "haxeon is not built ($HL / $CLI); see haxeon/scripts/build-native.sh" >&2; exit 1; }
     mkdir -p "$out" "$ASSETS/fonts"
-    python3 - "$out/haxeon.json" "$HAXEON_ROOT" "$REPO_ROOT" "$ANDROID_ROOT" <<'PY'
+    python3 - "$out/haxeon.toml" "$HAXEON_ROOT" "$REPO_ROOT" "$ANDROID_ROOT" <<'PY'
 import json, os, sys
 path, haxeon, repo, android = sys.argv[1:]
-j = lambda *p: os.path.join(*p)
-project = {
-    "version": 1, "nullSafety": "off", "package": {"name": "exosuit-android"}, "entry": "Main",
-    "sourceRoots": [j(android, "haxe/src"), j(repo, "src"), j(repo, "graphical/src")],
-    "scopeSourceRoots": False,
-    "dependencies": {
-        "haxeon-ui": {"path": j(haxeon, "packages/ui")}, "haxeon-platform": {"path": j(haxeon, "packages/platform")},
-        "haxeon-gpu": {"path": j(haxeon, "packages/gpu")}, "haxeon-editor": {"path": j(haxeon, "packages/editor")},
-        "haxeon-compiler": {"path": j(haxeon, "embed")}, "pluginhost": {"path": j(repo, "native-packages/plugin-host")},
-        "noisekit": {"path": j(repo, "native-packages/noise")}, "terminalsession": {"path": j(repo, "native-packages/terminal/session")},
-        "textmateregex": {"path": j(repo, "native-packages/oniguruma")},
-    },
-    "target": "host", "outputDir": "output",
+j = lambda *p: os.path.join(*p).replace("\\", "/")
+deps = {
+    "haxeon-ui": j(haxeon, "packages/ui"),
+    "haxeon-platform": j(haxeon, "packages/platform"),
+    "haxeon-gpu": j(haxeon, "packages/gpu"),
+    "haxeon-http": j(haxeon, "packages/http"),
+    "haxeon-editor": j(haxeon, "packages/editor"),
+    "haxeon-compiler": j(haxeon, "embed"),
+    "pluginhost": j(repo, "native-packages/plugin-host"),
+    "noisekit": j(repo, "native-packages/noise"),
+    "terminalsession": j(repo, "native-packages/terminal/session"),
+    "textmateregex": j(repo, "native-packages/oniguruma"),
 }
-text = json.dumps(project, indent=2)
+roots = [j(android, "haxe/src"), j(repo, "src"), j(repo, "graphical/src")]
+lines = [
+    'version = 1',
+    'compat = ["haxe"]',
+    'entry = "Main"',
+    'sourceRoots = [' + ', '.join(json.dumps(r) for r in roots) + ']',
+    'scopeSourceRoots = false',
+    'target = "host"',
+    'nullSafety = "off"',
+    'outputDir = "output"',
+    '',
+    '[package]',
+    'name = "exosuit-android"',
+    '',
+    '[dependencies]',
+    *(f'{k} = {{ path = {json.dumps(v)} }}' for k, v in deps.items()),
+    '',
+]
+text = "\n".join(lines)
 # Rewriting an identical file would look like a project change to the resident compiler.
 if not os.path.exists(path) or open(path).read() != text:
     open(path, "w").write(text)
 PY
     HAXEON_HOME="$HAXEON_ROOT" HAXEON_SDK="$HAXEON_ROOT/out/sdk" DYLD_LIBRARY_PATH="$HAXEON_ROOT/out:${DYLD_LIBRARY_PATH:-}" LD_LIBRARY_PATH="$HAXEON_ROOT/out:${LD_LIBRARY_PATH:-}" \
-        "$HL" "$CLI" build --compiler-only --project "$out/haxeon.json" > "$out/compile.log" 2>&1 || { tail -40 "$out/compile.log" >&2; exit 1; }
+        "$HL" "$CLI" build --compiler-only --project "$out/haxeon.toml" > "$out/compile.log" 2>&1 || { tail -40 "$out/compile.log" >&2; exit 1; }
     python3 - "$out/output/host/main.hl" "$ASSETS" "$BUILD_TYPE" <<'PY'
 import shutil, sys
 module, assets, build_type = sys.argv[1:]

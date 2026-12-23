@@ -27,7 +27,7 @@ class LiveBuildFeedTestMain {
 		var temporary = Sys.getEnv("TEMP");
 		var project = haxe.io.Path.join([temporary != null ? temporary : "/tmp", "exosuit-live-feed-" + Std.random(1000000)]);
 		for (directory in [project, project + "/src", project + "/src/ui"]) FileSystem.createDirectory(directory);
-		File.saveContent(project + "/haxeon.json", '{"version":1,"package":{"name":"fixture"},"entry":"Main","sourceRoots":["src"]}');
+		File.saveContent(project + "/haxeon.toml", 'version = 1\nentry = "Main"\nsourceRoots = ["src"]\n\n[package]\nname = "fixture"\n');
 		File.saveContent(project + "/src/ui/EditorPane.hx", "package ui;\n\nclass EditorPane {\n\tpublic function build(context:Int):Int {\n\t\treturn 0;\n\t}\n}\n");
 		var events = project + "/live.hl.watch-events.jsonl";
 
@@ -101,7 +101,7 @@ class LiveBuildFeedTestMain {
 		require(feed.update(6) && feed.state == "building", "a restarted watch is followed from its start");
 
 		application.shutdown();
-		for (path in [events, project + "/src/ui/EditorPane.hx", project + "/haxeon.json"]) FileSystem.deleteFile(path);
+		for (path in [events, project + "/src/ui/EditorPane.hx", project + "/haxeon.toml"]) FileSystem.deleteFile(path);
 		for (path in [project + "/src/ui", project + "/src", project]) FileSystem.deleteDirectory(path);
 		Sys.println("PASS: live watch events reach Build Output, Problems and notifications");
 		return 0;
