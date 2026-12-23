@@ -1776,9 +1776,14 @@ class PhoneClientTestMain {
 		endpoint.generation = "owner";
 		endpoint.grants = null;
 
-		function termInfo(id:String):TerminalInfo
-			return {id: id, name: "Build shell", cwd: "/tmp", state: "running", exitCode: 0, columns: 80, rows: 24,
-				start: Int64.ofInt(0), end: Int64.ofInt(0), restartable: true, historyAvailable: true, controller: true, controlled: true, notifications: true};
+		// The lease and the size, as the service keeps them.
+		var controlled:Map<String, Bool> = [];
+		var termColumns = 80, termRows = 24;
+		function termInfo(id:String):TerminalInfo {
+			var held = controlled.get(id) == true;
+			return {id: id, name: "Build shell", cwd: "/tmp", state: "running", exitCode: 0, columns: termColumns, rows: termRows,
+				start: Int64.ofInt(0), end: Int64.ofInt(0), restartable: true, historyAvailable: true, controller: held, controlled: held, notifications: true};
+		}
 		var termRecord:TerminalRecord = {id: "term-1", name: "Build shell", group: "g1", cwd: "/tmp", workspaceRoot: "/tmp",
 			instance: "owner", state: "running", exitCode: 0, available: true, revision: Int64.ofInt(1)};
 		server.register(WorkspaceTerminalProtocol.LIST, function(_, ctx) ctx.respond({
@@ -1789,10 +1794,26 @@ class PhoneClientTestMain {
 				{id: "g2", name: "Sub", cwd: "/tmp", revision: 1, parent: "g1"}
 			]
 		}));
-		server.register(WorkspaceTerminalProtocol.OPEN, function(q, ctx) ctx.respond(termInfo(q.id)));
+		server.register(WorkspaceTerminalProtocol.OPEN, function(q, ctx) {
+			if (q.noControl != true) controlled.set(q.id, true);
+			ctx.respond(termInfo(q.id));
+		});
+		server.register(WorkspaceTerminalProtocol.SNAPSHOT, function(q, ctx) {
+			var emulator = terminalkit.Emulator.open(termColumns, termRows);
+			var screen = emulator.screenSnapshot();
+			emulator.close();
+			ctx.respond({terminal: termInfo(q.id), data: screen, cursor: Int64.ofInt(0)});
+		});
 		server.register(WorkspaceTerminalProtocol.REPLAY, function(q, ctx) ctx.respond({terminal: termInfo(q.id), events: [], next: Int64.ofInt(0), end: Int64.ofInt(0)}));
-		server.register(WorkspaceTerminalProtocol.SET_CONTROL, function(q, ctx) ctx.respond(termInfo(q.id)));
-		server.register(WorkspaceTerminalProtocol.RESIZE, function(q, ctx) ctx.respond(termInfo(q.id)));
+		server.register(WorkspaceTerminalProtocol.SET_CONTROL, function(q, ctx) {
+			controlled.set(q.id, q.claim);
+			ctx.respond(termInfo(q.id));
+		});
+		server.register(WorkspaceTerminalProtocol.RESIZE, function(q, ctx) {
+			termColumns = q.columns;
+			termRows = q.rows;
+			ctx.respond(termInfo(q.id));
+		});
 		server.register(WorkspaceTerminalProtocol.UNWATCH, function(q, ctx) ctx.respond(q));
 
 		var client = new RpcWorkspaceWorkbenchClient(endpoint, clock);
@@ -1814,7 +1835,7 @@ class PhoneClientTestMain {
 				conn.poll();
 				client.poll();
 				app.terminalTabs.pollTerminals();
-				root = app.submit(new haxeon.ui.LayoutFrame(390, 800));
+				root = app.submit(new haxeon.ui.LayoutFrame(390, 800) { deltaSeconds = 0.016 }); // the time lets page slides end
 			}
 			return root;
 		}
@@ -1972,6 +1993,29 @@ class PhoneClientTestMain {
 			require(core.canOperate(termEntry), "PhoneCore.canOperate() must be true for controllable catalog terminal");
 			var termView = core.open(termEntry);
 			require(termView != null && core.panelLive(termView), "PhoneCore.open() must return live view for catalog terminal");
+
+			// Leaving a terminal's screen gives its control back, by a tab or by Back; its pane stays open.
+			var termPane = Std.downcast(termView, TerminalPane);
+			if (termPane == null) throw "The catalog terminal's view is not a TerminalPane";
+			function untilControl(want:Bool, message:String):Void {
+				for (_ in 0...40) {
+					submitPhone();
+					// As ExosuitApp.pollBackground does; not in submitPhone, because it also consumes core.pollNew().
+					phoneShell.poll();
+					if (termPane.controlling() == want) return;
+				}
+				throw message + ": " + termPane.controlStatus() + " (shown: " + phoneShell.focusedView() + ")";
+			}
+			phoneShell.openSession(termEntry);
+			untilControl(true, "The shown terminal did not get control");
+			phoneShell.showTab("machines");
+			untilControl(false, "A terminal left for the Machines tab kept control");
+			require(controlled.get("term-1") == false && core.panelLive(termPane), "Leaving must release control and keep the pane open");
+			phoneShell.showTab("sessions");
+			phoneShell.openSession(termEntry);
+			untilControl(true, "The terminal shown again did not claim control");
+			phoneShell.back();
+			untilControl(false, "A terminal left with Back kept control");
 
 			// Creating a Terminal session resolves via pollNew().
 			core.create(SessionKind.Terminal);

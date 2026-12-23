@@ -39,6 +39,7 @@ class TerminalRpcTestMain {
     TerminalHistoryTests.run(root);
     TerminalServiceTests.run(root);
     TerminalControlTests.run(root);
+    TerminalHiddenTests.run(root);
     TerminalCatalogTests.run(root);
     TerminalActivityTests.run(root);
     ServesRootTests.run(root, runtime);
@@ -66,6 +67,11 @@ class TerminalRpcTestMain {
     TestTerminals.events = runtime.events;
     if (mode == "host-steal") {
       TerminalHostTests.steal(runtime, args[3]);
+      processes.shutdown(); runtime.dispose(); return;
+    }
+    if (mode == "control") {
+      try { TerminalControlTests.run(root); TerminalHiddenTests.run(root); } catch (failure:Dynamic) { TestTerminals.endAll(); throw failure; }
+      TestTerminals.endAll();
       processes.shutdown(); runtime.dispose(); return;
     }
     if (mode == "flow") {

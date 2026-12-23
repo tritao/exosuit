@@ -86,6 +86,8 @@ class PhoneShell implements Shell implements PhoneHost {
 	final tabScreens:Map<String, View> = [];
 	/** Open document/image views keyed by ShellView.id so focus() and shell swaps can reopen them. */
 	final docScreens:Map<String, ShellView> = [];
+	/** Reused by syncShownTerminals on every poll. */
+	final terminalTabs:Array<ui.UiTerminalTab> = [];
 	/** Last observed active workspace id for syncing cold-start workspace restores before the user picks a scope. */
 	var lastCurrentWorkspace:Null<String>;
 	/** True once the user explicitly chose "All workspaces" or opened a session from AllSessionsScreen. */
@@ -260,6 +262,7 @@ class PhoneShell implements Shell implements PhoneHost {
 				scheduleRedraw(message.until + 0.05);
 			}
 		}
+		syncShownTerminals(focusedView(), false);
 		var deadline = phoneCore.nextDeadline();
 		if (deadline > 0.0) scheduleRedraw(deadline);
 	}
@@ -305,6 +308,8 @@ class PhoneShell implements Shell implements PhoneHost {
 	}
 
 	public function dispose():Void {
+		// The next shell (a phone unfolded to a tablet) shows panes its own way.
+		syncShownTerminals(null, true);
 		tabScreens.clear();
 		docScreens.clear();
 		app.shellBack = null;
@@ -717,6 +722,16 @@ class PhoneShell implements Shell implements PhoneHost {
 	function dismissKeyboard():Void {
 		app.context().textInput.deactivate();
 		app.ui.clearFocus();
+	}
+
+	/** Leaving a terminal's screen keeps its pane open, so the pane is told: only the shown one may hold control. */
+	function syncShownTerminals(shown:Null<String>, all:Bool):Void {
+		for (terminal in app.host.collectTerminalTabs(terminalTabs)) {
+			if (!terminal.remote || terminal.disposed) continue;
+			var pane = Std.downcast(terminal.panel, ui.TerminalPane);
+			if (pane != null) pane.setShown(all || terminal.resourceId == shown);
+		}
+		terminalTabs.truncate(0);
 	}
 
 	function prunePopped(entryId:String):Void {

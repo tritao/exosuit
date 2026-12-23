@@ -497,10 +497,22 @@ class WorkspaceTerminalManager implements WorkspaceTerminals {
     return owner;
   }
   function setController(id:String, connection:RpcConnection, key:Null<String>):Void {
+    var previous = controllers.exists(id) ? holderName(controllerKeys.get(id)) : "nobody";
+    if (controllers.get(id) != connection)
+      ServiceLog.note('terminal $id: control goes to ${holderName(key)}, from $previous');
     controllers.set(id, connection);
     if (key == null) controllerKeys.remove(id); else controllerKeys.set(id, key);
   }
+  /** Names a lease holder in the log: local or remote, and a short digest, because the key itself regains a lease. */
+  static function holderName(key:Null<String>):String {
+    if (key == null) return "a client without a key";
+    var slash = key.indexOf("/");
+    return (slash > 0 ? key.substr(0, slash) : "unscoped") + " client " + haxe.crypto.Sha256.encode(key).substr(0, 8);
+  }
   function clearController(id:String):Void {
+    var owner = controllers.get(id);
+    if (owner != null)
+      ServiceLog.note('terminal $id: ${holderName(controllerKeys.get(id))} ${owner.isOpen() ? "released control" : "disconnected and lost control"}');
     controllers.remove(id);
     controllerKeys.remove(id);
   }

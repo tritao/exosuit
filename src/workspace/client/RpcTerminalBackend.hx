@@ -36,6 +36,8 @@ class RpcTerminalBackend implements TerminalBackend {
   var controlReleased:Bool = false;
   var controlUnavailable:Bool = false;
   var controlOffered:Bool = false;
+  /** Its screen is not the one shown (setShown). */
+  var hidden:Bool = false;
   var terminalState:String = "running";
   var terminalActivity:Null<String> = null;
   var historyAvailable:Bool = true;
@@ -310,6 +312,26 @@ class RpcTerminalBackend implements TerminalBackend {
     controlReleased = true;
     notifyControlChanged();
   }
+  /**
+    For a host that shows one screen at a time and keeps the others open (the phone). A view nobody sees must not keep
+    the lease from the people who see the terminal elsewhere: hidden, it gives control back once its typed input is
+    delivered, and with none left to deliver neither a freed lease nor a reconnect puts it in control. Shown again, it
+    claims a free lease as a view that was just opened does, and never takes it from another client.
+  **/
+  public function setShown(shown:Bool):Void {
+    if (closed || hidden != shown) return;
+    hidden = !shown;
+    if (hidden) yieldHidden();
+    else claimFree();
+  }
+  function yieldHidden():Void {
+    if (controller && terminalState == "running" && writeBytes == 0 && inFlightInputs == 0) setControl(false);
+  }
+  /** The view may claim the lease now that nobody holds it: it is shown, or it still has typed input to deliver. */
+  function claimsFree():Bool
+    return autoClaimControl && (!hidden || writeBytes > 0) && !controlReleased && !controlOffered && attached && !controlled
+      && terminalState == "running" && !controlUnavailable && hasControlGrant();
+  function claimFree():Void if (claimsFree()) setControl(true);
   function asking():Bool
     return controlOffered && failure == null && attached && synchronized && terminalState == "running" && !controlUnavailable && hasControlGrant() && !controlPending && !controller;
   /** Attaches again after a failure, from the service's current screen, as a view that was just opened does. */
@@ -436,7 +458,8 @@ class RpcTerminalBackend implements TerminalBackend {
     resizePending = terminalState == "running" && controller && (chooser == null || chooser == this)
       && (columns != observedColumns || rows != observedRows);
     if (terminalState == "running" || terminalState == "starting") restoreStreamGeometry();
-    if (attached && !controller) {
+    // Input typed before the view attached waits for the claim below; without one it can never be sent.
+    if (attached && !controller && !claimsFree()) {
       writes.truncate(0);
       writeBytes = 0;
     }
@@ -444,8 +467,7 @@ class RpcTerminalBackend implements TerminalBackend {
         || prevActivity != terminalActivity || prevRestartable != restartable || prevOffered != controlOffered) {
       notifyControlChanged();
     }
-    if (autoClaimControl && !controlReleased && !controlOffered && attached && !controlled && info.state == "running")
-      setControl(true);
+    claimFree();
     return true;
   }
   /** Whether `endpoint`'s service holds this terminal: same root, or a workspace service serving this root among its folders. */
@@ -541,7 +563,7 @@ class RpcTerminalBackend implements TerminalBackend {
     var epoch = attachEpoch;
     // Pipeline small keystrokes (up to MAX_IN_FLIGHT_INPUTS within one INPUT_PART window) so fast typing does not
     // stall behind the previous keystroke's acknowledgement, while large pastes keep one 48 KiB part in flight at a time.
-    while (writeBytes > 0 && inFlightInputs < MAX_IN_FLIGHT_INPUTS && !resizePending && !themePending && synchronized && attached && controller) {
+    while (writeBytes > 0 && inFlightInputs < MAX_IN_FLIGHT_INPUTS && !resizePending && !themePending && !controlPending && synchronized && attached && controller) {
       if (inFlightInputs > 0 && inFlightInputBytes + writes[0].length > INPUT_PART) return;
       var budget = inFlightInputs == 0 ? INPUT_PART : INPUT_PART - inFlightInputBytes;
       var count = 0, size = 0;
@@ -722,6 +744,7 @@ class RpcTerminalBackend implements TerminalBackend {
     }
     if (!attached && failure == null && disconnectedSince < 0.0) disconnectedSince = Sys.time();
     if (c != null && attached) flushInput(c);
+    if (hidden) yieldHidden();
     if (resumePages != null) { var resume = resumePages; resumePages = null; resume(); }
     if (c != null && !pending) {
       if (instance.length > 0 && instance != client.serviceGeneration()) {
@@ -752,7 +775,8 @@ class RpcTerminalBackend implements TerminalBackend {
           rows: rows,
           group: group, directory: directory, watch: true, paced: true, theme: theme, agentProvider: agentProvider,
           agentSession: agentSession, parentRef: parentRef,
-          clientKey: autoClaimControl ? clientKey() : null
+          clientKey: autoClaimControl ? clientKey() : null,
+          noControl: hidden && writeBytes == 0 ? true : null
         }, rpcTimeout(), function(info) {
           // The daemon owns the resource even if its view closed before the reply.
           // Keep this on the captured connection's router across reconnects.

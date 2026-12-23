@@ -348,6 +348,8 @@ class TerminalPane implements AgentTerminalPanel {
 	public function controlStatus():Null<String> return remoteBackend == null ? null : remoteBackend.controlStatus();
 	/** A workspace terminal whose view holds the control lease. */
 	public function controlling():Bool return remoteBackend != null && remoteBackend.isController();
+	/** Whether the shell shows this pane; a hidden one gives its control back. See RpcTerminalBackend.setShown. */
+	public function setShown(shown:Bool):Void if (remoteBackend != null) remoteBackend.setShown(shown);
 	/** The view asks "Take control back?" instead of an observer's plain notice; see RpcTerminalBackend.offerControlBack. */
 	public function offerControlBack():Void if (remoteBackend != null) remoteBackend.offerControlBack();
 	/** The offer was made and the person has not answered it yet. */
