@@ -20,6 +20,7 @@ class TerminalShortcutPolicy {
 		"workbench:toggle-sidebar", "workspace:search", "sidebar:files", "sidebar:search",
 		"navigation:go-back", "navigation:go-forward", "navigation:go-to-line",
 		"layout:focus-left", "layout:focus-right", "layout:focus-up", "layout:focus-down",
+		"layout:focus-next-pane", "layout:focus-previous-pane",
 		"layout:move-tab-left", "layout:move-tab-right", "layout:move-tab-up", "layout:move-tab-down",
 		"layout:reorder-tab-left", "layout:reorder-tab-right"
 	];

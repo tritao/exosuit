@@ -1044,7 +1044,9 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		application.commands.add("layout:move-tab-new-split-down", function(_) host.moveActiveTabToNewSplit(DockDropZone.Bottom),
 			function(_) return host.activePane.items.length > 1, "Layout: Move Tab to New Split Down");
 		application.commands.add("layout:focus-next-pane", function(_) host.focusNextPane(1),
-			function(_) return host.panes.length > 1, "Layout: Focus Next Split Pane");
+			function(_) return host.panes.length > 1, "Layout: Focus Next Pane");
+		application.commands.add("layout:focus-previous-pane", function(_) host.focusNextPane(-1),
+			function(_) return host.panes.length > 1, "Layout: Focus Previous Pane");
 		application.commands.add("layout:swap-left", function(_) host.swapPane(-1, 0),
 			function(_) return host.panes.length > 1, "Layout: Swap Pane Left");
 		application.commands.add("layout:swap-right", function(_) host.swapPane(1, 0),
@@ -1103,6 +1105,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		}
 		application.keymap.add(platform.Platform.KEY_Z, platform.Platform.MOD_CTRL | platform.Platform.MOD_ALT, ["layout:toggle-zoom-pane"]);
 		application.keymap.add(platform.Platform.KEY_TAB, platform.Platform.MOD_CTRL | platform.Platform.MOD_ALT, ["layout:focus-next-pane"]);
+		application.keymap.add(platform.Platform.KEY_TAB, platform.Platform.MOD_CTRL | platform.Platform.MOD_ALT | platform.Platform.MOD_SHIFT, ["layout:focus-previous-pane"]);
 		application.commands.add("settings:open", function(_) settingsTab.openSettings());
 		ui.commands.register(new Command("preferences.open", "Settings", settingsTab.openSettings,
 			new Shortcut(UiKey.Comma, UiModifier.Control)));

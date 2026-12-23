@@ -6,6 +6,7 @@ import haxeon.ui.docking.DockNode.DockDropZone;
 import haxeon.ui.docking.DockNode.DockSplitAxis;
 import ui.ExosuitApp;
 import ui.ExosuitPalette;
+import ui.TerminalShortcutPolicy;
 import ui.UiEditorTabs;
 
 @:access(ui.ExosuitApp)
@@ -41,8 +42,16 @@ class LayoutMuxTestMain {
 			}
 			pump(2);
 			require(app.host.panes.length == 1, "expected 1 initial editor pane");
+			require(!app.application.commands.isValid("layout:focus-next-pane", app.application.context),
+				"layout:focus-next-pane should be disabled with 1 pane");
+			require(!app.application.commands.isValid("layout:focus-previous-pane", app.application.context),
+				"layout:focus-previous-pane should be disabled with 1 pane");
+			require(TerminalShortcutPolicy.allows("layout:focus-next-pane"),
+				"TerminalShortcutPolicy should allow layout:focus-next-pane");
+			require(TerminalShortcutPolicy.allows("layout:focus-previous-pane"),
+				"TerminalShortcutPolicy should allow layout:focus-previous-pane");
 
-			// 1. Commands: split right, move tab to new split down, focus next, swap, equalize, zoom, collapse.
+			// 1. Commands: split right, move tab to new split down, focus next/previous, swap, equalize, zoom, collapse.
 			require(app.application.commands.perform("root:split-right", app.application.context), "root:split-right failed");
 			pump(2);
 			require(app.host.panes.length == 2, "root:split-right did not create 2nd pane");
@@ -56,6 +65,40 @@ class LayoutMuxTestMain {
 			require(app.application.commands.perform("layout:move-tab-new-split-down", app.application.context), "move-tab-new-split-down failed");
 			pump(2);
 			require(app.host.panes.length == 3, "move-tab-new-split-down did not create 3rd pane");
+
+			// Verify command palette exposes both Focus Next Pane and Focus Previous Pane.
+			var palette = app.paletteEntries();
+			var hasFocusNext = false;
+			var hasFocusPrev = false;
+			for (entry in palette) {
+				if (entry.value == "exosuit.layout:focus-next-pane" && entry.label == "Layout: Focus Next Pane") hasFocusNext = true;
+				if (entry.value == "exosuit.layout:focus-previous-pane" && entry.label == "Layout: Focus Previous Pane") hasFocusPrev = true;
+			}
+			require(hasFocusNext, "palette missing Layout: Focus Next Pane");
+			require(hasFocusPrev, "palette missing Layout: Focus Previous Pane");
+
+			// Cycle forward and backward across all 3 panes, including wrap-around.
+			var p0 = app.host.panes[0].id;
+			var p1 = app.host.panes[1].id;
+			var p2 = app.host.panes[2].id;
+			var startIdx = app.host.panes.indexOf(app.host.activePane);
+			require(startIdx >= 0, "active pane not found in host.panes");
+			var expectedNext1 = app.host.panes[(startIdx + 1) % 3].id;
+			var expectedNext2 = app.host.panes[(startIdx + 2) % 3].id;
+			var expectedStart = app.host.panes[startIdx].id;
+			require(app.application.commands.perform("layout:focus-next-pane", app.application.context), "focus-next-pane #1 failed");
+			require(app.host.activePane.id == expectedNext1, "focus-next-pane #1 landed on wrong pane");
+			require(app.application.commands.perform("layout:focus-next-pane", app.application.context), "focus-next-pane #2 failed");
+			require(app.host.activePane.id == expectedNext2, "focus-next-pane #2 landed on wrong pane");
+			require(app.application.commands.perform("layout:focus-next-pane", app.application.context), "focus-next-pane #3 wrap failed");
+			require(app.host.activePane.id == expectedStart, "focus-next-pane #3 did not wrap back to start");
+			require(app.application.commands.perform("layout:focus-previous-pane", app.application.context), "focus-previous-pane #1 wrap failed");
+			require(app.host.activePane.id == expectedNext2, "focus-previous-pane #1 did not wrap backward");
+			require(app.application.commands.perform("layout:focus-previous-pane", app.application.context), "focus-previous-pane #2 failed");
+			require(app.host.activePane.id == expectedNext1, "focus-previous-pane #2 landed on wrong pane");
+			require(app.application.commands.perform("layout:focus-previous-pane", app.application.context), "focus-previous-pane #3 failed");
+			require(app.host.activePane.id == expectedStart, "focus-previous-pane #3 did not return to start");
+			require(p0 != p1 && p1 != p2 && p0 != p2, "expected 3 distinct pane IDs");
 
 			// Swap panes and verify zoom toggle.
 			var beforeSwapSnap = app.dock.snapshotJson();
