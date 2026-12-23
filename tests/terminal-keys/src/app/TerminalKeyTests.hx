@@ -222,6 +222,18 @@ class TerminalKeyTests {
 		require(backend.replies == "\x1b[127;5u",
 			"Ctrl+Backspace in POSIX+kitty(5) reached the PTY as " + show(backend.replies));
 		emulator.feedString("\x1b[<u\x1b[<u");
+		// Antigravity (agy) and OpenCode harnesses always use Kitty CSI u for modified Backspace even if
+		// reattached through an older v2 terminal-host snapshot whose keyboardFlags is 0; shells and other
+		// providers keep Win32/legacy encoding until keyboardFlags is set.
+		require(ui.TerminalPane.usesKittyBackspace(0, "antigravity"), "antigravity must use Kitty Backspace when keyboardFlags == 0");
+		require(ui.TerminalPane.usesKittyBackspace(0, "opencode"), "opencode must use Kitty Backspace when keyboardFlags == 0");
+		require(!ui.TerminalPane.usesKittyBackspace(0, null), "plain shell must not use Kitty Backspace when keyboardFlags == 0");
+		require(!ui.TerminalPane.usesKittyBackspace(0, "claude"), "claude must rely on keyboardFlags, not provider fallback");
+		require(!ui.TerminalPane.usesKittyBackspace(0, "codex"), "codex must not use Kitty Backspace when keyboardFlags == 0");
+		require(ui.TerminalPane.usesKittyBackspace(1, null) && ui.TerminalPane.usesKittyBackspace(5, null) && ui.TerminalPane.usesKittyBackspace(8, null),
+			"Kitty disambiguate/all-keys flags must enable Kitty Backspace for any terminal");
+		require(ui.TerminalPane.encodeModifiedControlKey(UiKey.Backspace, control, 1) == "\x1b[127;5u",
+			"Ctrl+Backspace with fallback Kitty flag 1 must encode as CSI 127;5u");
 		// Plain Backspace is DEL in every keyboard mode: BS would be read as Ctrl+Backspace and delete a word. Kitty's
 		// disambiguate mode (Claude Code turns it on) keeps the legacy byte; report-all-keys mode sends CSI 127 ; 1 u.
 		for (mode in [{flags: "\x1b[<u", bytes: "\x7f"}, {flags: "\x1b[>1u", bytes: "\x7f"}, {flags: "\x1b[>8u", bytes: "\x1b[127;1u"}]) {

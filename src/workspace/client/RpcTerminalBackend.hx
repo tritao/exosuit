@@ -229,6 +229,8 @@ class RpcTerminalBackend implements TerminalBackend {
   public function id():String return terminalId;
   /** A Claude Code, Codex, Pi, Antigravity or OpenCode terminal: restarting it continues the same conversation. */
   public function resumesConversation():Bool return agentProvider != null;
+  /** The agent harness running in this terminal (`"antigravity"`, `"claude"`, `"codex"`, `"opencode"`, `"pi"`), or null. */
+  public function agentProviderName():Null<String> return agentProvider;
   public function configureAgent(provider:String, ?session:String):Void {
     if (!create || attached || pending || ["codex","claude","pi","antigravity","opencode"].indexOf(provider) < 0)
       throw "Agent launch mode must be selected before creating the terminal";

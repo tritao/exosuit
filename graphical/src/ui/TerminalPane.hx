@@ -2745,6 +2745,14 @@ class TerminalPane implements AgentTerminalPanel {
 		return null;
 	}
 
+	/**
+		Whether modified Backspace should be encoded as Kitty CSI u: when the emulator reports Kitty disambiguation or
+		report-all-keys, OR when the terminal is an `antigravity` (`agy`) / `opencode` harness (which always run in Kitty
+		keyboard mode, even if reattached via an older PTSMVTS v2 host snapshot that did not carry `keyboardFlags`).
+	**/
+	static function usesKittyBackspace(keyboardFlags:Int, provider:Null<String>):Bool
+		return (keyboardFlags & (1 | 8)) != 0 || provider == "antigravity" || provider == "opencode";
+
 	/** A to Z, which NativeKit numbers as their capital letters. */
 	static inline function isLetter(key:UiKey):Bool
 		return key.rawValue >= UiKey.A.rawValue && key.rawValue <= UiKey.Z.rawValue;
@@ -2753,15 +2761,16 @@ class TerminalPane implements AgentTerminalPanel {
 		if (clearSuppressed) suppressedCommit = null;
 		if (!canSendInput()) { event.preventDefault(); return; }
 		var keyboardFlags = session.emulator.keyboardFlags();
+		var kittyBackspace = usesKittyBackspace(keyboardFlags, remoteBackend == null ? null : remoteBackend.agentProviderName());
 		var special:Null<String> = null;
-		if (event.key == UiKey.Enter
-				|| (event.key == UiKey.Backspace && (keyboardFlags & (1 | 8)) != 0)) {
+		if (event.key == UiKey.Enter || (event.key == UiKey.Backspace && kittyBackspace)) {
 			// Windows inbox ConPTY flattens Win32 modified-Enter records to plain CR and Win32
 			// Ctrl+Backspace records to plain BS (0x08) in VT input mode. Sending CSI u directly
 			// passes through ConPTY intact: always for modified Enter, and for modified Backspace
-			// whenever the app enabled Kitty keyboard protocol (CSI > Ps u), preserving Win32
-			// key records for native console shells (pwsh, cmd) that have keyboardFlags == 0.
-			special = encodeModifiedControlKey(event.key, event.modifiers, keyboardFlags);
+			// whenever Kitty keyboard mode is active (or on antigravity/opencode harnesses),
+			// preserving Win32 key records for native console shells (pwsh, cmd) that have keyboardFlags == 0.
+			special = encodeModifiedControlKey(event.key, event.modifiers,
+				kittyBackspace && keyboardFlags == 0 ? 1 : keyboardFlags);
 		} else if (session.emulator.win32InputMode()) {
 			special = encodeWin32Key(event.key, event.modifiers);
 		} else {
