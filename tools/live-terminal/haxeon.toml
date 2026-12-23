@@ -1,0 +1,9 @@
+version = 1
+entry = "Main"
+sourceRoots = ["src"]
+nullSafety = "strict"
+outputDir = "build"
+
+[package]
+name = "exosuit-live-terminal"
+version = "0.1.0"
