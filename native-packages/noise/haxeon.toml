@@ -14,3 +14,12 @@ cmake = { target = "noisekit", inputs = ["CMakeLists.txt", "include/noisekit.h",
 [ffi]
 interfaces = ["bindings/noisekit.hxi"]
 projections = ["bindings/noisekit.hxmap"]
+
+[[ffi.audit]]
+header = "bindings/noisekit_import.h"
+output = "bindings/noisekit.hxi"
+library = "noisekit"
+interface = "NoiseKit"
+profile = "portable-abi64"
+includes = ["include"]
+sourceLabel = "native-packages/noise/bindings/noisekit_import.h"

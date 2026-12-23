@@ -14,3 +14,12 @@ cmake = { target = "agenthost", inputs = ["CMakeLists.txt", "include/agenthost.h
 [ffi]
 interfaces = ["bindings/agenthost.hxi"]
 projections = ["bindings/agenthost.hxmap"]
+
+[[ffi.audit]]
+header = "bindings/agenthost_import.h"
+output = "bindings/agenthost.hxi"
+library = "agenthost"
+interface = "AgentHost"
+profile = "portable-abi64"
+includes = ["include"]
+sourceLabel = "native-packages/agent-host/bindings/agenthost_import.h"

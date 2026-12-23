@@ -14,3 +14,11 @@ cmake = { target = "exosuit_plugin_host", inputs = ["CMakeLists.txt", "include/e
 [ffi]
 interfaces = ["bindings/exosuit_plugin_host.hxi"]
 projections = ["bindings/exosuit_plugin_host.hxmap"]
+
+[[ffi.audit]]
+header = "include/exosuit_plugin_host.h"
+output = "bindings/exosuit_plugin_host.hxi"
+library = "exosuit_plugin_host"
+interface = "ExosuitPluginHost"
+profile = "portable-abi64"
+sourceLabel = "include/exosuit_plugin_host.h"

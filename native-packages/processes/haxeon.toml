@@ -14,3 +14,12 @@ cmake = { target = "processkit", inputs = ["CMakeLists.txt", "include/processkit
 [ffi]
 interfaces = ["bindings/processkit.hxi"]
 projections = ["bindings/processkit.hxmap"]
+
+[[ffi.audit]]
+header = "bindings/processkit_import.h"
+output = "bindings/processkit.hxi"
+library = "processkit"
+interface = "ProcessKit"
+profile = "portable-abi64"
+includes = ["include"]
+sourceLabel = "native-packages/processes/bindings/processkit_import.h"

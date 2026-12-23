@@ -14,3 +14,12 @@ cmake = { target = "terminalkit", inputs = ["CMakeLists.txt", "include/terminalk
 [ffi]
 interfaces = ["bindings/terminalkit.hxi"]
 projections = ["bindings/terminalkit.hxmap"]
+
+[[ffi.audit]]
+header = "bindings/terminalkit_import.h"
+output = "bindings/terminalkit.hxi"
+library = "terminalkit"
+interface = "TerminalKit"
+profile = "portable-abi64"
+includes = ["include"]
+sourceLabel = "native-packages/terminal/bindings/terminalkit_import.h"

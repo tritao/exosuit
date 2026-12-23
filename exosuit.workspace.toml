@@ -1,0 +1,48 @@
+version = 1
+buildDir = "build/workspace"
+
+[dependencies]
+agenthost = { path = "native-packages/agent-host" }
+exosuit-ui-native = { path = "uikit-native" }
+haxeon-compiler = { path = "haxeon/embed" }
+haxeon-credentials = { path = "haxeon/packages/credentials" }
+haxeon-editor = { path = "haxeon/packages/editor" }
+haxeon-filesystem = { path = "native-packages/filesystem" }
+haxeon-gpu = { path = "haxeon/packages/gpu" }
+haxeon-http = { path = "haxeon/packages/http" }
+haxeon-nativekit = { path = "haxeon/packages/nativekit" }
+haxeon-platform = { path = "haxeon/packages/platform" }
+haxeon-ui = { path = "haxeon/packages/ui" }
+noisekit = { path = "native-packages/noise" }
+pluginhost = { path = "native-packages/plugin-host" }
+pragtical_hx = { path = "." }
+processkit = { path = "native-packages/processes" }
+sqlitekit = { path = "native-packages/sqlite" }
+terminalkit = { path = "native-packages/terminal" }
+terminalsession = { path = "native-packages/terminal/session" }
+textmateregex = { path = "native-packages/oniguruma" }
+
+[[projects]]
+path = "haxeon.toml"
+name = "pragtical_hx"
+tags = ["core", "app"]
+
+[[projects]]
+path = "agent/haxeon.toml"
+name = "exosuit-agent"
+tags = ["core", "app"]
+
+[[projects]]
+path = "agent/terminal-host/haxeon.toml"
+name = "exosuit-terminal-host"
+tags = ["core", "app"]
+
+[[projects]]
+path = "exohost/haxeon.toml"
+name = "exosuit-exohost"
+tags = ["core", "app"]
+
+[[projects]]
+path = "graphical/haxeon.toml"
+name = "exosuit-graphical"
+tags = ["app", "ui"]

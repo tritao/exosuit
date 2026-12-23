@@ -14,3 +14,12 @@ cmake = { target = "textmate_regex", inputs = ["CMakeLists.txt", "include/textma
 [ffi]
 interfaces = ["bindings/textmate_regex.hxi"]
 projections = ["bindings/textmate_regex.hxmap"]
+
+[[ffi.audit]]
+header = "bindings/textmate_regex_import.h"
+output = "bindings/textmate_regex.hxi"
+library = "textmate_regex"
+interface = "TextMateRegex"
+profile = "portable-abi64"
+includes = ["include"]
+sourceLabel = "native-packages/oniguruma/bindings/textmate_regex_import.h"

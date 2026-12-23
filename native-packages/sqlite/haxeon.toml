@@ -14,3 +14,12 @@ cmake = { target = "sqlitekit", inputs = ["CMakeLists.txt", "include/sqlitekit.h
 [ffi]
 interfaces = ["bindings/sqlitekit.hxi"]
 projections = ["bindings/sqlitekit.hxmap"]
+
+[[ffi.audit]]
+header = "bindings/sqlitekit_import.h"
+output = "bindings/sqlitekit.hxi"
+library = "sqlitekit"
+interface = "SqliteKit"
+profile = "portable-abi64"
+includes = ["include"]
+sourceLabel = "native-packages/sqlite/bindings/sqlitekit_import.h"
