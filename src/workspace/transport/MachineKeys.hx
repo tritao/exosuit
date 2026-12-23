@@ -2,6 +2,8 @@ package workspace.transport;
 
 import haxe.crypto.Sha256;
 import haxe.io.Bytes;
+import std.crypto.Hmac;
+import std.encoding.Hex;
 
 /**
 	Values derived from a machine's Noise static public key (32 bytes). exohost, the phone and the relay Worker
@@ -33,7 +35,8 @@ class MachineKeys {
 
 	/** Whether `relayId` was derived from this key (relays set up before ids were derived keep the catalog id, which was not). */
 	public static function derived(relayId:String, publicKey:Bytes):Bool
-		return publicKey != null && publicKey.length == 32 && relayId == MachineKeys.relayId(publicKey);
+		return publicKey != null && publicKey.length == 32 && relayId != null
+			&& Hmac.constantTimeEquals(Bytes.ofString(relayId), Bytes.ofString(MachineKeys.relayId(publicKey)));
 
 	/** True for 32 lowercase hex digits, the shape of a fingerprint. */
 	public static function isFingerprint(value:Null<String>):Bool
@@ -51,32 +54,22 @@ class MachineKeys {
 	public static function hmacSha256(key:Bytes, message:Bytes):Bytes {
 		if (key == null || key.length > 64)
 			throw "Invalid HMAC key";
-		var inner = Bytes.alloc(64), outer = Bytes.alloc(64);
-		for (index in 0...64) {
-			var value = index < key.length ? key.get(index) : 0;
-			inner.set(index, value ^ 0x36);
-			outer.set(index, value ^ 0x5c);
-		}
-		return Sha256.make(concat([outer, Sha256.make(concat([inner, message]))]));
+		return Hmac.sha256(key, message);
 	}
 
 	public static function hex(bytes:Bytes, length:Int):String {
-		var output = new StringBuf();
-		for (index in 0...length) {
-			var value = bytes.get(index);
-			output.addChar("0123456789abcdef".charCodeAt(value >>> 4));
-			output.addChar("0123456789abcdef".charCodeAt(value & 0xf));
-		}
-		return output.toString();
+		if (length <= 0)
+			return "";
+		return Hex.encode(length == bytes.length ? bytes : Bytes.view(bytes, 0, length));
 	}
 
 	public static function fromHex(value:String):Bytes {
-		if (value == null || value.length % 2 != 0 || !~/^[0-9a-f]*$/.match(value))
+		if (value == null || !~/^[0-9a-f]*$/.match(value))
 			throw "invalid_hex_bytes";
-		var result = Bytes.alloc(Std.int(value.length / 2));
-		for (index in 0...result.length)
-			result.set(index, ("0123456789abcdef".indexOf(value.charAt(index * 2)) << 4) | "0123456789abcdef".indexOf(value.charAt(index * 2 + 1)));
-		return result;
+		return switch Hex.decode(value) {
+			case Ok(bytes): bytes;
+			case Err(_): throw "invalid_hex_bytes";
+		};
 	}
 
 	static function requireKey(publicKey:Bytes):Void {
