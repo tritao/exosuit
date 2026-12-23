@@ -155,8 +155,10 @@ class TerminalContextMenuTestMain {
 		TerminalCloseTests.run(app);
 		testActiveTerminalCloseAndArchiveCommands(app);
 		CopySessionGuidTests.run(app);
-		testCloseToRightAndMarkdownPreview(app);
 		testQuickOpenRecentTabSwitching(app);
+		testCtrlKPWorkspaceSwitcher(app);
+		testCopyActiveFilePath(app);
+		testCloseToRightAndMarkdownPreview(app);
 		app.dispose();
 		fonts.dispose();
 		Sys.println("PASS: terminal action permissions, lifecycle states, clicked targets, rename, placement, stop and close");
@@ -323,10 +325,7 @@ class TerminalContextMenuTestMain {
 	}
 
 	static function testActiveTerminalCloseAndArchiveCommands(app:ui.ExosuitApp):Void {
-		// Palette and shortcut policy expose both Close Terminal and Archive Terminal.
-		var paletteNames = [for (entry in app.paletteEntries()) entry.label];
-		require(paletteNames.indexOf("Close Terminal") >= 0, "Close Terminal missing from command palette");
-		require(paletteNames.indexOf("Archive Terminal") >= 0, "Archive Terminal missing from command palette");
+		// Shortcut policy allows both terminal:close and terminal:archive.
 		require(ui.TerminalShortcutPolicy.allows("terminal:close"), "terminal:close blocked by TerminalShortcutPolicy");
 		require(ui.TerminalShortcutPolicy.allows("terminal:archive"), "terminal:archive blocked by TerminalShortcutPolicy");
 
@@ -334,6 +333,8 @@ class TerminalContextMenuTestMain {
 		var localPanel = new TerminalFixture();
 		var localTab = new ui.UiTerminalTab("local-close-cmd", "Local Close", "/tmp", localPanel);
 		app.host.attachTerminal(localTab);
+		var localPaletteNames = [for (entry in app.paletteEntries()) entry.label];
+		require(localPaletteNames.indexOf("Close Terminal") >= 0, "Close Terminal missing from command palette");
 		require(app.application.commands.isValid("terminal:close", app.application.context),
 			"terminal:close should be valid for an active local terminal");
 		require(!app.application.commands.isValid("terminal:archive", app.application.context),
@@ -388,6 +389,9 @@ class TerminalContextMenuTestMain {
 		var archTab = new ui.UiTerminalTab("cmd-arch-tab", "Archive Me", "/tmp", archView, true, recArchive.id, "/tmp");
 		archTab.retainOnClose = true;
 		app.host.attachTerminal(archTab);
+		var remotePaletteNames = [for (entry in app.paletteEntries()) entry.label];
+		require(remotePaletteNames.indexOf("Close Terminal") >= 0, "Close Terminal missing from command palette for remote terminal");
+		require(remotePaletteNames.indexOf("Archive Terminal") >= 0, "Archive Terminal missing from command palette for remote terminal");
 		require(app.application.commands.isValid("terminal:archive", app.application.context),
 			"terminal:archive should be valid for an active remote terminal");
 		require(app.application.commands.perform("terminal:archive", app.application.context),
@@ -413,5 +417,92 @@ class TerminalContextMenuTestMain {
 		connection.close();
 		server.close();
 		Sys.println("PASS: terminal:close and terminal:archive commands work for active local and workspace terminals");
+	}
+
+	static function testCtrlKPWorkspaceSwitcher(app:ui.ExosuitApp):Void {
+		require(ui.TerminalShortcutPolicy.allows("workspace:switch"), "workspace:switch blocked by TerminalShortcutPolicy");
+		var active = app.application.activeContext;
+		var cwd = Sys.getCwd();
+		// Seed 3 workspaces in MRU order: ws-current (active), ws-last (last active), ws-older.
+		active.recent.truncate(0);
+		active.updateWorkspace("ws-current", "Current WS", [cwd]);
+		active.recent.push(new workspace.ContextInfo(active.machineId, "ws-last", "", "Last Active WS", "Last Active WS", cwd));
+		active.recent.push(new workspace.ContextInfo(active.machineId, "ws-older", "", "Older WS", "Older WS", cwd));
+		var frame = new haxeon.ui.LayoutFrame(900, 600);
+		app.submit(frame);
+
+		// 1. Ctrl+K then P opens the Workspace Switcher with current at index 0 and last active at index 1.
+		app.ui.key(UiEventKind.KeyDown, haxeon.ui.core.UiKey.K, haxeon.ui.core.UiEvent.UiModifier.Control);
+		require(app.pendingCtrlKChord && !app.host.isCommandViewActive(), "Ctrl+K did not arm chord");
+		app.ui.key(UiEventKind.KeyDown, haxeon.ui.core.UiKey.P);
+		// Trailing TextInput("p") right after Ctrl+K P must be swallowed.
+		app.ui.text(UiEventKind.TextInput, "p");
+		require(!app.pendingCtrlKChord && app.host.isCommandViewActive(), "Ctrl+K P did not open Workspace Switcher");
+		require(app.host.commandView.query == "", "Ctrl+K P leaked 'p' into switcher query: " + app.host.commandView.query);
+		var results = app.host.commandView.results;
+		require(results.length >= 3 && results[0].value == "ws:ws-current" && results[1].value == "ws:ws-last" && results[2].value == "ws:ws-older",
+			"Workspace switcher order wrong: " + [for (r in results) r.value].join(", "));
+		// Down-arrow moves selection to index 1 (last active workspace).
+		app.host.commandViewKeyPressed(platform.Platform.KEY_DOWN, 0);
+		var selIdx = app.host.commandView.selected;
+		require(selIdx == 1 && results[selIdx].value == "ws:ws-last",
+			"Ctrl+K P + Down did not select last active workspace");
+		app.host.closeCommandView();
+
+		// 2. Ctrl+K then Ctrl+P also opens the Workspace Switcher.
+		app.ui.key(UiEventKind.KeyDown, haxeon.ui.core.UiKey.K, haxeon.ui.core.UiEvent.UiModifier.Control);
+		app.ui.key(UiEventKind.KeyDown, haxeon.ui.core.UiKey.P, haxeon.ui.core.UiEvent.UiModifier.Control);
+		require(app.host.isCommandViewActive() && app.host.commandView.results[1].value == "ws:ws-last",
+			"Ctrl+K Ctrl+P did not open Workspace Switcher");
+		app.host.closeCommandView();
+
+		// 3. Ctrl+K then Escape cancels the chord without opening the switcher.
+		app.ui.key(UiEventKind.KeyDown, haxeon.ui.core.UiKey.K, haxeon.ui.core.UiEvent.UiModifier.Control);
+		app.ui.key(UiEventKind.KeyDown, haxeon.ui.core.UiKey.Escape);
+		require(!app.pendingCtrlKChord && !app.host.isCommandViewActive(), "Ctrl+K Escape did not cancel chord cleanly");
+
+		Sys.println("PASS: Ctrl+K P / Ctrl+K Ctrl+P workspace switcher lists workspaces in MRU order with Down selecting last active");
+	}
+
+	static function testCopyActiveFilePath(app:ui.ExosuitApp):Void {
+		var copied:Array<String> = [];
+		app.copyPathWriter = function(value) copied.push(value);
+
+		// 1. Untitled document with no path: command is disabled.
+		var untitled = app.application.documents.createUntitled();
+		app.host.openDocument(untitled);
+		require(!app.application.commands.isValid("file:copy-path", app.application.context),
+			"file:copy-path should be disabled for an untitled document");
+
+		// 2. File-backed document: command appears in palette, is enabled, and copies its path.
+		var filePath = haxe.io.Path.join([Sys.getCwd(), "README.md"]);
+		var doc = app.application.documents.createUntitled();
+		doc.setPath(filePath);
+		app.host.openDocument(doc);
+		var paletteNames = [for (entry in app.paletteEntries()) entry.label];
+		require(paletteNames.indexOf("Copy Path of Active File") >= 0, "Copy Path of Active File missing from command palette");
+		require(app.application.commands.isValid("file:copy-path", app.application.context),
+			"file:copy-path should be enabled for a file-backed document");
+		require(app.application.commands.perform("file:copy-path", app.application.context),
+			"file:copy-path command failed on document tab");
+		require(copied.length == 1 && copied[0] == filePath, "file:copy-path copied wrong path: " + Std.string(copied));
+
+		// 3. Markdown preview tab of a file-backed document: also copies the file path.
+		require(app.application.commands.perform("markdown:open-preview", app.application.context),
+			"markdown:open-preview failed");
+		require(app.application.commands.isValid("file:copy-path", app.application.context),
+			"file:copy-path should be enabled for a Markdown preview tab");
+		require(app.application.commands.perform("file:copy-path", app.application.context),
+			"file:copy-path command failed on Markdown preview tab");
+		require(copied.length == 2 && copied[1] == filePath, "file:copy-path on preview copied wrong path: " + Std.string(copied));
+
+		// 4. Terminal tab: command is disabled.
+		var termTab = new ui.UiTerminalTab("copy-path-term", "Term", "/tmp", new TerminalFixture());
+		app.host.attachTerminal(termTab);
+		require(!app.application.commands.isValid("file:copy-path", app.application.context),
+			"file:copy-path should be disabled for a terminal tab");
+		app.terminalTabs.closeTerminalView(termTab);
+		app.copyPathWriter = null;
+		Sys.println("PASS: file:copy-path copies active file path for file view tabs and disables on untitled/terminal tabs");
 	}
 }

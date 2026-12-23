@@ -7,6 +7,8 @@ package ui;
 class TerminalShortcutPolicy {
 	static final defaults:Array<String> = [
 		"view.toggle-palette", "commands:open", "files:open",
+		"chord:ctrl-k", "chord:ctrl-k-p", "chord:ctrl-k-cancel",
+		"workspace:switch", "context:switch", "context:previous",
 		"file.new", "file.open", "file.open-folder",
 		"view.terminal", "terminal:new", "terminal:browse",
 		"terminal:close", "terminal:archive",

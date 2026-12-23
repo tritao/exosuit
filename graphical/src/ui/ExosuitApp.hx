@@ -1021,6 +1021,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		application.keymap.add(platform.Platform.KEY_ENTER, platform.Platform.MOD_CTRL, ["scm:commit"]);
 		application.commands.add("context:previous", function(_) contexts.switchToPreviousContext(), function(_) return contexts.previousContext() != null, "Goto Previous Workspace");
 		application.commands.add("context:switch", function(_) contexts.openContextSwitcher(), null, "Switch Workspace or Group…");
+		application.commands.add("workspace:switch", function(_) contexts.openWorkspaceSwitcher(), null, "Switch Workspace…");
 		application.commands.add("context:new-window", function(_) contexts.openActiveContextInNewWindow(), function(_) return machineClient != null, "Open Current Workspace or Group in New Window");
 		// The keymap takes platform key codes; UiKey.A (65) matches nothing, so these chords did nothing until now.
 		application.keymap.add(platform.Platform.KEY_D, platform.Platform.MOD_CTRL | platform.Platform.MOD_SHIFT, ["context:previous"]);
@@ -1031,6 +1032,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 			function(_) return canOpenMarkdownPreview(), "Markdown: Open Preview to the Side");
 		application.commands.add("markdown:open-source", function(_) openActiveMarkdownSource(),
 			function(_) return activeMarkdownPreview() != null, "Markdown: Open Source");
+		application.commands.add("file:copy-path", function(_) copyActiveFilePath(),
+			function(_) return activeFilePath() != null, "Copy Path of Active File");
 		application.keymap.add(platform.Platform.KEY_V, platform.Platform.MOD_CTRL | platform.Platform.MOD_SHIFT, ["markdown:open-preview"]);
 		application.commands.add("layout:move-tab-new-split-left", function(_) host.moveActiveTabToNewSplit(DockDropZone.Left),
 			function(_) return host.activePane.items.length > 1, "Layout: Move Tab to New Split Left");
@@ -1104,6 +1107,19 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		ui.commands.register(new Command("preferences.open", "Settings", settingsTab.openSettings,
 			new Shortcut(UiKey.Comma, UiModifier.Control)));
 		CommandBridge.install(ui.commands, application.commands, application.keymap, application.context);
+		// Register Ctrl+K chord commands after CommandBridge so Ctrl+K Ctrl+P takes precedence over Ctrl+P while armed.
+		ui.commands.register(new Command("chord:ctrl-k", "Ctrl+K Chord Prefix", armCtrlKChord,
+			new Shortcut(UiKey.K, UiModifier.Control), function() return !isCtrlKChordArmed()));
+		ui.commands.register(new Command("chord:ctrl-k-p", "Switch Workspace (Ctrl+K P)", function() {
+			clearCtrlKChord();
+			suppressChordTextUntil = Sys.time() + 0.15;
+			contexts.openWorkspaceSwitcher();
+			requestFrame();
+		}, new Shortcut(UiKey.P, UiModifier.empty()), isCtrlKChordArmed).addShortcut(new Shortcut(UiKey.P, UiModifier.Control)));
+		ui.commands.register(new Command("chord:ctrl-k-cancel", "Cancel Ctrl+K Chord", function() {
+			clearCtrlKChord();
+			requestFrame();
+		}, new Shortcut(UiKey.Escape, UiModifier.empty()), isCtrlKChordArmed));
 		application.workbench.commandPaletteSource = new commandview.CommandPaletteSource(paletteEntries,
 			function(id) { ui.commands.executeContext(id, ui.commandContext); });
 		application.workbench.recentTabsSource = new commandview.RecentTabsSource(recentQuickOpenTabs, activateQuickOpenTab);
@@ -1571,6 +1587,108 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		var result:View = new LiftedTooltipHost(new Stack(layers, rootStyle));
 		return hostContext != null && hostContext.windowControls != null
 			? new haxeon.ui.widgets.WindowFrame(result, hostContext.windowControls) : result;
+	}
+
+	/** Optional clipboard writer override for tests; defaults to `ui.clipboard.writeText`. */
+	public var copyPathWriter:Null<String->Void> = null;
+
+	function activeFilePath():Null<String>
+		return UiEditorTabs.filePath(host.activeTab());
+
+	function copyActiveFilePath():Void {
+		var path = activeFilePath();
+		if (path == null) return;
+		if (copyPathWriter != null) copyPathWriter(path);
+		else ui.clipboard.writeText(path);
+		statusMessage = "Copied path: " + path;
+		host.getNotifications().publish("Copied path to clipboard", feedback.NotificationKind.Information, "file");
+		requestFrame();
+	}
+
+	var pendingCtrlKChord:Bool = false;
+	var pendingCtrlKChordAt:Float = 0.0;
+	var suppressChordTextUntil:Float = 0.0;
+	static inline final CHORD_TIMEOUT_SECONDS:Float = 1.5;
+	static inline final CHORD_STATUS_HINT:String = "(Ctrl+K) was pressed. Waiting for second key of chord…";
+
+	function isCtrlKChordArmed():Bool {
+		if (!pendingCtrlKChord) return false;
+		if (Sys.time() - pendingCtrlKChordAt > CHORD_TIMEOUT_SECONDS) {
+			clearCtrlKChord();
+			return false;
+		}
+		return true;
+	}
+
+	function armCtrlKChord():Void {
+		pendingCtrlKChord = true;
+		pendingCtrlKChordAt = Sys.time();
+		statusMessage = CHORD_STATUS_HINT;
+		requestFrame();
+	}
+
+	function clearCtrlKChord():Void {
+		pendingCtrlKChord = false;
+		if (statusMessage == CHORD_STATUS_HINT) statusMessage = "";
+	}
+
+	static function isModifierKey(key:UiKey):Bool {
+		return switch key {
+			case UiKey.LeftShift | UiKey.RightShift | UiKey.LeftControl | UiKey.RightControl
+				| UiKey.LeftAlt | UiKey.RightAlt | UiKey.LeftSuper | UiKey.RightSuper: true;
+			default: false;
+		};
+	}
+
+	function handleRootKeyDown(event:UiEvent):Void {
+		if (event.defaultPrevented) return;
+		suppressChordTextUntil = 0.0;
+		var mods = event.modifiers & (UiModifier.Control | UiModifier.Shift | UiModifier.Alt | UiModifier.Super);
+		if (isCtrlKChordArmed()) {
+			if (isModifierKey(event.key)) return;
+			clearCtrlKChord();
+			if (event.key == UiKey.P && (mods.isEmpty() || mods == UiModifier.Control)) {
+				if (mods.isEmpty()) suppressChordTextUntil = Sys.time() + 0.15;
+				event.preventDefault();
+				event.stopPropagation();
+				contexts.openWorkspaceSwitcher();
+				requestFrame();
+				return;
+			}
+			if (event.key == UiKey.Escape && mods.isEmpty()) {
+				event.preventDefault();
+				event.stopPropagation();
+				requestFrame();
+				return;
+			}
+			// Any other key (including a second Ctrl+K, e.g. bash kill-to-EOL) passes through normally.
+			return;
+		}
+		if (event.key == UiKey.K && mods == UiModifier.Control) {
+			armCtrlKChord();
+			event.preventDefault();
+			event.stopPropagation();
+		}
+	}
+
+	function handleRootTextEvent(event:UiEvent):Void {
+		if (suppressChordTextUntil <= 0.0) return;
+		if (Sys.time() > suppressChordTextUntil) {
+			suppressChordTextUntil = 0.0;
+			return;
+		}
+		var text:Null<String> = event.text;
+		if (event.kind == UiEventKind.TextEdit) {
+			text = switch event.data {
+				case Composition(edit) if (edit != null && edit.action == nativekit.ffi.NativeKitTypes.TextEditAction.Commit): edit.text;
+				default: null;
+			};
+		}
+		if (text == "p" || text == "P") {
+			suppressChordTextUntil = 0.0;
+			event.preventDefault();
+			event.stopPropagation();
+		}
 	}
 
 	/** Performance-counter ticks at the start and end of the last `submit` (build and layout), read by the switch trace's F mark. */
@@ -3736,6 +3854,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 					}
 					entries.push(new CommandMenuEntry("doc:save", "Save"));
 					entries.push(new CommandMenuEntry("doc:save-as", "Save As…"));
+					entries.push(new CommandMenuEntry("file:copy-path", "Copy Path"));
 					entries.push(new CommandMenuEntry("root:close", "Close Tab"));
 					entries.push(new CommandMenuEntry("root:close-to-right", "Close All to the Right"));
 					showContextMenu(entries, event, function() return host.activeView() == view);
@@ -3753,6 +3872,8 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 						entries.push(new CommandMenuEntry("layout:move-tab-new-split-right", "Move Tab to New Split Right"));
 						entries.push(new CommandMenuEntry("layout:move-tab-new-split-down", "Move Tab to New Split Down"));
 					}
+					if (UiEditorTabs.filePath(item) != null)
+						entries.push(new CommandMenuEntry("file:copy-path", "Copy Path"));
 					entries.push(new CommandMenuEntry("root:close", "Close Tab"));
 					entries.push(new CommandMenuEntry("root:close-to-right", "Close All to the Right"));
 					showContextMenu(entries, event, function() {
@@ -4167,7 +4288,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 						searchText: title + " markdown preview recent"};
 				case WorkspaceFile(wf):
 					var rel = wf.rootName + "/" + wf.path;
-					{label: rel, detail: "Recent", id: id, kind: "file", searchText: rel + " recent"};
+					{label: rel, detail: "Recent", id: id, kind: "file", path: UiEditorTabs.filePath(entry.tab), searchText: rel + " recent"};
 				case Image(img):
 					{label: img.title, detail: "Image · Recent", id: id, kind: "image", path: img.path,
 						searchText: img.title + " image recent"};
@@ -4206,6 +4327,7 @@ class ExosuitApp implements UiApplication implements UiDiagnosticsProvider {
 		CommandBridge.install(ui.commands, application.commands, application.keymap, application.context);
 		var entries:Array<commandview.CommandViewEntry> = [];
 		for (id in ui.commands.ids()) {
+			if (StringTools.startsWith(id, "chord:")) continue;
 			var command = ui.commands.get(id);
 			if (command == null || !command.isEnabled(ui.commandContext)) continue;
 			var shortcuts = ui.commands.shortcutsFor(id);
@@ -4295,8 +4417,13 @@ private struct ExosuitRoot implements haxeon.ui.core.Component implements Equata
 	public function kind():StyleType
 		return Kind;
 
-	public function body(context:haxeon.ui.core.BuildContext):ViewRoot
-		return context.build(app.value.view());
+	public function body(context:haxeon.ui.core.BuildContext):ViewRoot {
+		var modifier = new haxeon.ui.core.RootModifier();
+		modifier.on(UiEventKind.KeyDown, app.value.handleRootKeyDown, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
+		modifier.on(UiEventKind.TextInput, app.value.handleRootTextEvent, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
+		modifier.on(UiEventKind.TextEdit, app.value.handleRootTextEvent, haxeon.ui.core.UiEvent.UiEventPhase.Capture);
+		return context.build(app.value.view(), modifier);
+	}
 }
 
 /**

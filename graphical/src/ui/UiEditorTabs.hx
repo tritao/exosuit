@@ -63,6 +63,26 @@ class UiEditorTabs {
 			case Terminal(value): value;
 		};
 
+	/** Full path of a file-backed editor tab (document, diff, workspace file, image, markdown preview, unsupported file), or null. */
+	public static function filePath(tab:Null<UiEditorTab>):Null<String> {
+		if (tab == null) return null;
+		var path:Null<String> = switch tab {
+			case Document(view):
+				view.diffDocument != null && view.diffDocument.path != null && view.diffDocument.path.length > 0
+					? view.diffDocument.path : view.document.path;
+			case WorkspaceFile(file):
+				file.root != null && file.root.length > 0 && file.path != null && file.path.length > 0 && !haxe.io.Path.isAbsolute(file.path)
+					? haxe.io.Path.join([file.root, file.path]) : file.path;
+			case Image(image): image.path;
+			case MarkdownPreview(preview):
+				preview.document != null ? preview.document.path
+					: (preview.workspaceFile != null ? filePath(UiEditorTab.WorkspaceFile(preview.workspaceFile)) : null);
+			case UnsupportedFile(unsupported): unsupported.file.path;
+			case Settings(_), SmartLog(_), Terminal(_), Agent(_): null;
+		};
+		return path != null && path.length > 0 ? path : null;
+	}
+
 	public static function key(tab:UiEditorTab):String
 		return switch tab {
 			case Document(view): view.diffDocument == null ? "doc:" + view.document.id :

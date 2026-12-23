@@ -148,6 +148,69 @@ class ContextSwitching {
 		if (machine == null) return;
 		app.application.activeContext.catalogChanged([for (entry in machine.workspaces) entry.id], function(path) return sys.FileSystem.exists(path));
 	}
+	/**
+		Workspace switcher (`Ctrl+K P` / `Ctrl+K Ctrl+P`): non-archived workspaces in MRU descending order with the
+		current workspace at index 0 and the last active workspace at index 1, so `Ctrl+K P`, Down, Enter switches
+		directly to the last active workspace.
+	**/
+	public function openWorkspaceSwitcher():Void {
+		var entries:Array<commandview.CommandViewEntry> = [];
+		var active = app.application.activeContext;
+		var activeWsId = active.contextWorkspaceId;
+		var machine = app.machineClient == null ? null : app.machineClient.machine;
+		var seen:Map<String, Bool> = [];
+		function addWorkspace(id:String, label:String, detail:String):Void {
+			if (id == null || id.length == 0 || seen.exists(id)) return;
+			seen.set(id, true);
+			entries.push(new commandview.CommandViewEntry(label, detail, "ws:" + id, null, null, "Workspaces"));
+		}
+		// Index 0: current workspace (if present and not archived).
+		if (activeWsId != null && activeWsId.length > 0) {
+			var currentEntry = machine == null ? null : app.machineClient.workspaceById(activeWsId);
+			if (currentEntry == null || currentEntry.archived != true) {
+				var currentLabel = currentEntry != null ? currentEntry.name : null;
+				if (currentLabel == null || currentLabel.length == 0) {
+					for (info in active.recent) if (info.workspace == activeWsId && info.workspaceLabel.length > 0) { currentLabel = info.workspaceLabel; break; }
+				}
+				if (currentLabel == null || currentLabel.length == 0)
+					currentLabel = active.label.length > 0 ? active.label : activeWsId;
+				addWorkspace(activeWsId, currentLabel, "current");
+			}
+		}
+		// Index 1..N: recently visited workspaces in MRU descending order (deduplicated by workspace id).
+		for (info in active.recent) {
+			if (info.workspace == null || info.workspace.length == 0 || seen.exists(info.workspace)) continue;
+			var known = machine == null ? null : app.machineClient.workspaceById(info.workspace);
+			if (machine != null && (known == null || known.archived == true)) continue;
+			if (machine == null && (!contextStillExists(info) || isArchivedContext(info))) continue;
+			var name = known != null ? known.name : info.workspaceLabel;
+			var warm = app.host.contextIsWarm(workspace.ContextKey.make(info.machine, info.workspace, ""));
+			addWorkspace(info.workspace, name, warm ? "open" : "workspace");
+		}
+		// Remaining non-archived workspaces from the machine catalog.
+		if (machine != null) for (entry in machine.workspaces)
+			if (entry.archived != true)
+				addWorkspace(entry.id, entry.name, "workspace");
+		app.host.openCommandView(new commandview.CommandViewProvider("Switch Workspace: ", entries, function(_) {}, function(entry, _, _) {
+			if (entry == null) return;
+			app.host.closeCommandView();
+			var value = entry.value;
+			if (StringTools.startsWith(value, "ws:")) {
+				var id = value.substr(3);
+				var root:Null<workspace.ContextInfo> = null;
+				var fallback:Null<workspace.ContextInfo> = null;
+				for (info in app.application.activeContext.recent) if (info.workspace == id) {
+					if (info.isRoot()) { root = info; break; }
+					if (fallback == null) fallback = info;
+				}
+				var known = app.machineClient == null ? null : app.machineClient.workspaceById(id);
+				if (root != null) switchToContext(root);
+				else if (known != null) switchToContext(new workspace.ContextInfo(active.machineId, id, "", known.name, known.name, ""));
+				else if (fallback != null) switchToContext(fallback);
+			}
+			app.requestFrame();
+		}));
+	}
 	/** The quick switch: recent contexts first, then the machine's workspaces and the current workspace's groups. */
 	public function openContextSwitcher():Void {
 		var entries:Array<commandview.CommandViewEntry> = [];
