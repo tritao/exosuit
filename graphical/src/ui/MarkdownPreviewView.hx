@@ -93,7 +93,6 @@ class MarkdownPreviewView implements Stateful<MarkdownPreviewState> {
 	public function body(context:BuildContext, state:MarkdownPreviewState):ViewRoot {
 		var scrollCtrl = state.scrollCtrl;
 		var markdownView = state.markdownView;
-		var faces = state.faces;
 		var virtualState = state.virtualState;
 
 		var tokens = context.theme.tokens;
@@ -165,7 +164,7 @@ class MarkdownPreviewView implements Stateful<MarkdownPreviewState> {
 				children.push(new Keyed(blockKey,
 					new MarkdownPreviewBlock(blockKey, idx, block, virtualState.blockSignatures[idx],
 						paletteBg, paletteFg, paletteLightSyntax, paletteStyleRevision, textPrimaryRgba,
-						markdownView, faces, virtualState)));
+						markdownView, virtualState)));
 			}
 			if (range.after > 0.0) {
 				var botStyle = new LayoutStyle();
@@ -206,10 +205,9 @@ class MarkdownPreviewView implements Stateful<MarkdownPreviewState> {
 }
 
 @:access(ui.MarkdownPreviewView)
-private class MarkdownPreviewState implements Disposable {
+private class MarkdownPreviewState {
 	public final scrollCtrl:ScrollController = new ScrollController();
 	public final markdownView:CodexMarkdownView;
-	public final faces:MarkdownEmphasis;
 	public final virtualState:MarkdownPreviewVirtualState = new MarkdownPreviewVirtualState();
 	public var activate:Void->Void;
 	public var resolved:Null<(Rect, NodeId)->Void>;
@@ -225,7 +223,6 @@ private class MarkdownPreviewState implements Disposable {
 		openLink = view.openLink;
 		resolveImage = view.resolveImage;
 		requestFrame = view.requestFrame;
-		faces = MarkdownEmphasis.acquire();
 		markdownView = new CodexMarkdownView(view.tab.markdownText(), view.editorPalette, view.syntaxes,
 			function(dest) { var fn = openLink; if (fn != null) fn(dest); },
 			function(target) { var fn = resolveImage; return fn == null ? null : fn(target); },
@@ -239,10 +236,6 @@ private class MarkdownPreviewState implements Disposable {
 		openLink = view.openLink;
 		resolveImage = view.resolveImage;
 		requestFrame = view.requestFrame;
-	}
-
-	public function dispose():Void {
-		faces.dispose();
 	}
 }
 
@@ -260,12 +253,11 @@ private struct MarkdownPreviewBlock implements Component implements Equatable {
 	final paletteStyleRevision:Int;
 	final textPrimaryRgba:Int;
 	final renderer:CodexMarkdownView;
-	final faces:MarkdownEmphasis;
 	final virtualState:MarkdownPreviewVirtualState;
 
 	public function new(blockKey:String, index:Int, block:CodexMarkdownBlock, signature:String,
 			paletteBg:Int, paletteFg:Int, paletteLightSyntax:Bool, paletteStyleRevision:Int, textPrimaryRgba:Int,
-			renderer:CodexMarkdownView, faces:MarkdownEmphasis, virtualState:MarkdownPreviewVirtualState) {
+			renderer:CodexMarkdownView, virtualState:MarkdownPreviewVirtualState) {
 		this.blockKey = blockKey;
 		this.index = index;
 		this.block = block;
@@ -276,7 +268,6 @@ private struct MarkdownPreviewBlock implements Component implements Equatable {
 		this.paletteStyleRevision = paletteStyleRevision;
 		this.textPrimaryRgba = textPrimaryRgba;
 		this.renderer = renderer;
-		this.faces = faces;
 		this.virtualState = virtualState;
 	}
 
@@ -301,7 +292,7 @@ private struct MarkdownPreviewBlock implements Component implements Equatable {
 			var h = geometry.height;
 			if (h > 0.0) virtualState.recordMeasuredHeight(idx, sig, h);
 		});
-		return context.build(new MarkdownSingleBlockView(blockKey, block, renderer, faces), mod);
+		return context.build(new MarkdownSingleBlockView(blockKey, block, renderer), mod);
 	}
 }
 
@@ -309,17 +300,15 @@ private class MarkdownSingleBlockView implements View {
 	final blockKey:String;
 	final block:CodexMarkdownBlock;
 	final renderer:CodexMarkdownView;
-	final faces:MarkdownEmphasis;
 
-	public function new(blockKey:String, block:CodexMarkdownBlock, renderer:CodexMarkdownView, faces:MarkdownEmphasis) {
+	public function new(blockKey:String, block:CodexMarkdownBlock, renderer:CodexMarkdownView) {
 		this.blockKey = blockKey;
 		this.block = block;
 		this.renderer = renderer;
-		this.faces = faces;
 	}
 
 	public function build(context:BuildContext):ViewRoot
-		return renderer.buildSingleBlock(context, block, blockKey, faces);
+		return renderer.buildSingleBlock(context, block, blockKey);
 }
 
 /** Persistent parsed-block and height-estimate cache for virtualized Markdown previews. */

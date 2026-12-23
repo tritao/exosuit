@@ -5,6 +5,7 @@ import haxeon.ui.CornerRadii;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.Length;
+import haxeon.ui.LengthUnit;
 import haxeon.ui.style.Decoration.BackgroundDecoration;
 import haxeon.ui.style.Decoration.BorderDecoration;
 import haxeon.ui.style.Decoration.DecorationChain;
@@ -39,7 +40,10 @@ class ExosuitPalette {
 		to.info = from.info; to.success = from.success; to.warning = from.warning; to.danger = from.danger;
 		to.overlayBackdrop = from.overlayBackdrop; to.tooltipBackground = from.tooltipBackground;
 		to.selectionPopupShadow = from.selectionPopupShadow;
+		to.textHighlight = from.textHighlight; to.codeBackground = from.codeBackground;
+		to.rootFontSize = from.rootFontSize;
 		to.bodyFontSize = from.bodyFontSize; to.headingFontSize = from.headingFontSize;
+		to.headingFontWeight = from.headingFontWeight; to.strongFontWeight = from.strongFontWeight;
 		to.labelFontSize = from.labelFontSize; to.captionFontSize = from.captionFontSize;
 		to.tooltipFontSize = from.tooltipFontSize; to.tabHeaderHeight = from.tabHeaderHeight;
 		to.tabHeaderFontSize = from.tabHeaderFontSize;
@@ -47,8 +51,8 @@ class ExosuitPalette {
 		to.spacingSmall = from.spacingSmall; to.spacingMedium = from.spacingMedium; to.spacingLarge = from.spacingLarge;
 		to.controlHeight = from.controlHeight; to.controlWidth = from.controlWidth; to.choiceHeight = from.choiceHeight;
 		to.choicePadding = from.choicePadding; to.choiceLabelGap = from.choiceLabelGap; to.fieldHeight = from.fieldHeight;
-		to.fieldPadding = from.fieldPadding; to.sliderWidth = from.sliderWidth; to.progressWidth = from.progressWidth;
-		to.progressThickness = from.progressThickness; to.spinnerSize = from.spinnerSize;
+		to.buttonPadding = from.buttonPadding; to.fieldPadding = from.fieldPadding; to.sliderWidth = from.sliderWidth;
+		to.progressWidth = from.progressWidth; to.progressThickness = from.progressThickness; to.spinnerSize = from.spinnerSize;
 	}
 
 	public static function theme(dark:Bool, ?target:Theme):Theme {
@@ -59,8 +63,8 @@ class ExosuitPalette {
 			result = target;
 		}
 		var tokens = result.tokens;
-		// Compact workbench chrome leaves content as the visual focus.
-		tokens.tabHeaderFontSize = Length.px(13.0);
+		// Compact workbench chrome leaves content as the visual focus (0.8125rem = 13px at default 16px root).
+		tokens.tabHeaderFontSize = Length.rem(13.0 / 16.0);
 		tokens.radiusSmall = 3.0;
 		tokens.radiusMedium = 5.0;
 		tokens.radiusLarge = 8.0;
@@ -105,11 +109,11 @@ class ExosuitPalette {
 		sheet.rule(StyleSelector.widget(Button.Kind).className(Button.NavigationClass).className(ChromeActionClass).state(StyleState.Selected), [StyleValue.background(tokens.surfaceHover)]);
 		sheet.rule(StyleSelector.widget(Button.Kind).className(ChromeActionClass).state(StyleState.Disabled), [StyleValue.background(transparent)]);
 
-		// Menu rows and tooltips keep the look they had before haxeon refined them (rows 8/4 padding, square, focus on
-		// the sunken surface; tooltips outlined).
+		// Menu rows and tooltips keep the look they had before haxeon refined them (rows 8/4 padding at 16px root,
+		// square, focus on the sunken surface; tooltips outlined).
 		sheet.rule(StyleSelector.widget(Button.Kind).className(Menu.ItemClass), [
 			StyleValue.height(LayoutAxis.fit()),
-			StyleValue.padding(new Insets(8.0, 4.0, 8.0, 4.0)),
+			StyleValue.padding(new Insets(0.5, 0.25, 0.5, 0.25), LengthUnit.Rem),
 			StyleValue.radius(CornerRadii.all(0.0))
 		]);
 		sheet.rule(StyleSelector.widget(Button.Kind).className(Menu.ItemClass).state(StyleState.Focused),

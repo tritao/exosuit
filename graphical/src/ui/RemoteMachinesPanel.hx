@@ -2,10 +2,14 @@ package ui;
 
 import workspace.client.RemoteMachine;
 import workspace.client.RemoteMachines;
+import haxeon.ui.GridTemplate;
+import haxeon.ui.GridTemplate.GridTrack;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.LayoutStyle.LayoutAlignmentY;
 import haxeon.ui.Length;
+import haxeon.ui.LengthUnit;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RenderNode;
@@ -16,7 +20,7 @@ import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.layout.Column;
-import haxeon.ui.widgets.layout.Row;
+import haxeon.ui.widgets.layout.Grid;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.text.Text;
 import haxeon.ui.widgets.text.TextField;
@@ -55,7 +59,7 @@ class RemoteMachinesPanel implements View {
 		for (machine in remote.machines) machineRows(rows, machine, context);
 		if (remote.authenticationCode != null) {
 			rows.push(new Keyed("code-instruction", new Text("Compare this code with the machine, then confirm.")));
-			rows.push(new Keyed("code", new Text(remote.authenticationCode, null, tokens.textPrimary, new TextStyleOverride(fontSize: Length.px(28), wrap: TextWrap.None))));
+			rows.push(new Keyed("code", new Text(remote.authenticationCode, null, tokens.textPrimary, new TextStyleOverride(fontSize: Length.rem(1.75), wrap: TextWrap.None))));
 			rows.push(new Keyed("key-check", remote.machineKeyVerified ? new Text("The machine's key matches the invitation.", null, tokens.textSecondary)
 				: new Text("This invitation carries no machine key (it comes from an older desktop), so comparing the code is the only check.",
 					null, tokens.textSecondary)));
@@ -87,10 +91,13 @@ class RemoteMachinesPanel implements View {
 					requestFrame();
 				}) catch (_:Dynamic) {}
 			}, styleId: "phone-pairing-paste");
-			var addressRowStyle = new LayoutStyle();
-			addressRowStyle.width = LayoutAxis.stretch();
-			addressRowStyle.childGap = 8;
-			rows.push(new Keyed("url", new Row([new Keyed("field", address), new Keyed("paste", paste)], addressRowStyle, styleId: "phone-pairing-url-row")));
+			var addressRowStyle = new LayoutStyle {
+				width = LayoutAxis.stretch(),
+				columnGap = context.rem(0.5),
+				childAlignY = LayoutAlignmentY.Center,
+			};
+			var addressTemplate = GridTemplate.of([GridTrack.fraction(1.0), GridTrack.fit()], unit: LengthUnit.Rem);
+			rows.push(new Keyed("url", new Grid([new Keyed("field", address), new Keyed("paste", paste)], addressTemplate, addressRowStyle, styleId: "phone-pairing-url-row")));
 			var pair = new Button("Pair", null, function() {
 				if (remote.beginPairing(pairingUrl)) pairingUrl = "";
 				requestFrame();
@@ -106,8 +113,8 @@ class RemoteMachinesPanel implements View {
 		if (remote.error != null) rows.push(new Keyed("error", new Text(remote.error, null, tokens.danger)));
 		var contentStyle = new LayoutStyle();
 		contentStyle.width = LayoutAxis.stretch();
-		contentStyle.childGap = 10;
-		contentStyle.padding = new Insets(12, 8, 12, 8);
+		contentStyle.childGap = context.rem(10.0 / 16.0);
+		contentStyle.padding = new Insets(context.rem(0.75), context.rem(0.5), context.rem(0.75), context.rem(0.5));
 		var viewportStyle = new LayoutStyle();
 		viewportStyle.width = LayoutAxis.stretch();
 		viewportStyle.height = LayoutAxis.grow();

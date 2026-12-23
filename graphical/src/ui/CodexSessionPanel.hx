@@ -1267,9 +1267,9 @@ class CodexSessionPanel implements View {
         new Keyed("models", new Row(modelControls, modelControlsStyle))
       ];
     }
-    var composerChildren:Array<Keyed> = [new Keyed("content", new Column(composerBodyRows, composerStyle))];
+    var composerChildren:Array<Keyed> = [new Keyed("content", new Column(composerBodyRows, composerStyle, styleId: "codex-composer"))];
     if (showWorkspaceFooter && workspaceStrip != null) composerChildren.push(workspaceStrip);
-    rows.push(new Keyed("composer", new Column(composerChildren, composerFrame)));
+    rows.push(new Keyed("composer", new Column(composerChildren, composerFrame, styleId: "codex-composer-frame")));
     if (turnInputActive && !touch) rows.push(new Keyed("composer-hint", hint));
     var viewport = new LayoutStyle();
     var minSessionHeight = touch ? MIN_TOUCH_SESSION_HEIGHT : (MIN_SESSION_HEIGHT + inputStyle.height.value - 56);
@@ -1365,7 +1365,7 @@ class CodexSessionPanel implements View {
     stripStyle.background = tokens.surfaceRaised;
     stripStyle.radius = CornerRadii.bottom(7);
     stripStyle.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center;
-    return new Keyed("workspace-strip", new Row(stripItems, stripStyle));
+    return new Keyed("workspace-strip", new Row(stripItems, stripStyle, styleId: "agent-workspace-strip"));
   }
 
   /** The queued, steering and provider-pending inputs, appended at the bottom of the transcript `activity`. */
@@ -1792,7 +1792,7 @@ class CodexSessionPanel implements View {
           });
           anchored = restore;
         }
-        activity.push(new Keyed("message-" + key, new RequestAnchor(new Column(message, messageStyle),
+        activity.push(new Keyed("message-" + key, new RequestAnchor(new Column(message, messageStyle, styleId: "codex-message-" + key),
           function(node) historyNodes.set(key, node), anchored)));
       }
     }
@@ -2119,21 +2119,15 @@ private class AgentTranscript implements View {
     // Set while building, so this build's layout places the content there (the bottom the last layout measured).
     if (follow && controller.hasMetrics) controller.jumpTo(controller.offsetX, controller.maxScrollY);
     // The history's own root, read for its natural extent and followed once laid out.
-    var history:Null<ViewRoot> = null;
     var measured = new RootModifier();
-    measured.onRoot(function(root) history = root);
     measured.onResolved(function(_) {
       // A geometry callback changes no layout (haxeon 0a8e039a9), and a layout it asks for is not kept: when the history
       // grew past the bottom, the session scope builds again before the frame is published and follows it then.
       if (follow && controller.maxScrollY - controller.offsetY > 0.5) followAgain();
       else if (forceFollow) followed();
     });
-    var scroll = new ScrollView(measured.modify(content),style, haxeon.ui.widgets.scroll.ScrollView.ScrollAxis.Vertical, controller,
-      onScroll: function(_) invalidate(),
-      contentExtentProvider: function(width,height) {
-        var geometry = history == null ? null : history.resolved;
-        return {width:width,height:geometry == null ? height : Math.max(geometry.height,geometry.contentBounds.y+geometry.contentBounds.height)};
-      });
+    var scroll = new ScrollView(measured.modify(content), style, haxeon.ui.widgets.scroll.ScrollView.ScrollAxis.Vertical, controller,
+      onScroll: function(_) invalidate());
     var transcript = new RootModifier();
     transcript.on(UiEventKind.KeyDown, function(_) invalidate());
     transcript.on(UiEventKind.PointerUp, function(_) invalidate());

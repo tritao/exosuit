@@ -4,9 +4,11 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Length;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
@@ -18,7 +20,8 @@ import haxeon.ui.widgets.text.MiddleEllipsisText;
 import workspace.PathKey;
 
 /** One-line group name and subdued directory; accessibility keeps the complete path and names the workspace. */
-class WorkbenchGroupLabel implements View {
+struct WorkbenchGroupLabel implements Component implements Equatable {
+	public static final Kind = new StyleType("workbench-group-label");
 	final name:String;
 	final directory:Null<String>;
 	final root:Null<String>;
@@ -29,7 +32,8 @@ class WorkbenchGroupLabel implements View {
 	public function new(name:String, directory:Null<String>, root:Null<String>, ?workspaceName:String, anotherWindow:Bool = false, archived:Bool = false) {
 		this.name = name; this.directory = directory; this.root = root; this.workspaceName = workspaceName; this.anotherWindow = anotherWindow; this.archived = archived;
 	}
-	public function build(context:BuildContext):ViewRoot {
+	public function kind():StyleType return Kind;
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle(); style.width = LayoutAxis.stretch(); style.childGap = 6;
 		style.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center; style.clipHorizontal = true;
 		var nameView:View = archived ? new MutedName(name)

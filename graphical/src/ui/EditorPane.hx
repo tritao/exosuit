@@ -14,8 +14,6 @@ import haxeon.ui.widgets.scroll.ScrollView.ScrollAxis;
 import haxeon.ui.Color;
 import haxeon.ui.Point;
 import haxeon.ui.Insets;
-import haxeon.ui.TextStyle.TextPaint;
-import haxeon.ui.TextStyle.TextPaintRun;
 import haxeon.ui.core.Key;
 import haxeon.ui.core.Shared;
 import haxeon.ui.style.StyleType;
@@ -108,7 +106,7 @@ class EditorPane implements View {
 	public var onGutterMarkerClick:Null<PluginGutterMarker->Void>;
 	final searchMatches:Void->Array<SearchMatch>;
 	final searchRevision:Void->Int;
-	final foregroundProvider:(Int, Int)->Array<TextPaintRun>;
+	final colorRunBufferProvider:(Int, Int, Array<Int>)->Void;
 	final decorationProvider:(Int, Int)->Array<TextDecoration>;
 	final caretPresentation = new CaretPresentation();
 	var presentationRevision:Int = 0;
@@ -179,7 +177,7 @@ class EditorPane implements View {
 		this.gutterMarkers = gutterMarkers == null ? new PluginGutterMarkerRegistry() : gutterMarkers;
 		this.searchMatches = searchMatches == null ? function() return [] : searchMatches;
 		this.searchRevision = searchRevision == null ? function() return 0 : searchRevision;
-		foregroundProvider = provideForeground;
+		colorRunBufferProvider = provideColorRunBuffer;
 		decorationProvider = provideDecorations;
 		this.onEdited = onEdited;
 		this.editorTheme = editorTheme == null ? new style.Theme() : editorTheme;
@@ -210,9 +208,12 @@ class EditorPane implements View {
 			(value >>> 8) & 255, value & 255);
 	}
 
-	function provideForeground(start:Int, end:Int):Array<TextPaintRun> {
-		return [for (range in editor.SemanticPresentation.foreground(document, editorTheme, semanticSnapshot, start, end))
-			new TextPaintRun(range.start, range.end, TextPaint.colored(color(range.color)))];
+	function provideColorRunBuffer(start:Int, end:Int, out:Array<Int>):Void {
+		for (range in editor.SemanticPresentation.foreground(document, editorTheme, semanticSnapshot, start, end)) {
+			out.push(range.start);
+			out.push(range.end);
+			out.push(range.color);
+		}
 	}
 
 	function provideDecorations(start:Int, end:Int):Array<TextDecoration> {
@@ -425,6 +426,7 @@ class EditorPane implements View {
 		}
 		previousWrap = editSettings.wordWrap;
 		var layoutResolved = function(layout:TextEditorLayout, geometry:haxeon.ui.ResolvedLayoutItem):Void {
+			layout.colorRunBufferProvider = colorRunBufferProvider;
 			editingLayout = layout;
 			editingRevision = document.buffer.document.revision;
 			gutter.resolveTextLayout(layout, geometry);
@@ -505,7 +507,7 @@ class EditorPane implements View {
 			onSelectionDragScroll:function(delta) return scrollController.jumpTo(scrollController.offsetX, scrollController.offsetY + delta),
 			onEditIntent:editIntentHandler, onTextPointerDown:textPointerDown, onTextPointerMove:textPointerMove,
 			selectionProvider:selectionProvider, additionalSelectionProvider:additionalProvider,
-			selectionTextProvider:selectedTextProvider, paintRunProvider:foregroundProvider,
+			selectionTextProvider:selectedTextProvider,
 			decorationProvider:decorationProvider, pageHeightProvider:function() return scrollController.viewportHeight,
 			styleId:"editor:" + document.id);
 		var scrollStyle = new LayoutStyle();

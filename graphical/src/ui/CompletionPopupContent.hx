@@ -81,7 +81,7 @@ class CompletionPopupContent implements View {
 		var detailsHeight = description.length == 0 ? 0.0 : Math.min(64.0, availableHeight * 0.25);
 		var viewport = new LayoutStyle(); viewport.width = LayoutAxis.fixed(width);
 		viewport.height = LayoutAxis.fit(0.0, Math.max(1.0, Math.min(MaxListHeight, availableHeight - hintHeight - detailsHeight)));
-		var content:Array<Keyed> = [new Keyed("list", new ScrollView(list, viewport, ScrollAxis.Vertical, scroll, styleId: "language-scroll"))];
+		var content:Array<Keyed> = [new Keyed("list", new ScrollView(list, viewport, ScrollAxis.Vertical, scroll, styleId: "language-scroll", containScroll: true))];
 		if (description.length > 0) {
 			var details = new LayoutStyle(); details.width = LayoutAxis.grow(); details.height = LayoutAxis.fixed(detailsHeight);
 			details.padding = new Insets(12.0, 6.0, 12.0, 6.0); details.clipVertical = true; details.clipHorizontal = true;

@@ -4,10 +4,12 @@ import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.Length;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.RenderNode;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.semantics.Semantics;
@@ -20,7 +22,8 @@ import exohost.MachineCatalog.MachineWorkspace;
 import ui.WorkbenchMachineView.WorkbenchWorkspaceState;
 
 /** The Workbench tree's machine rows: a workspace, a status line, New Workspace…. */
-class WorkbenchMachineLabel implements View {
+struct WorkbenchMachineLabel implements Component implements Equatable {
+	public static final Kind = new StyleType("workbench-machine-label");
 	/** The marker of a workspace or group another editor window has focused, and its tooltip. */
 	public static inline final OTHER_WINDOW = "another window";
 	public static inline final OTHER_WINDOW_TIP = "Open in another window";
@@ -81,7 +84,9 @@ class WorkbenchMachineLabel implements View {
 	public static function status(message:String, warning:Bool = false):WorkbenchMachineLabel
 		return new WorkbenchMachineLabel(warning ? IconName.AlertTriangle : null, message, null, message, true, warning);
 
-	public function build(context:BuildContext):ViewRoot {
+	public function kind():StyleType return Kind;
+
+	public function body(context:BuildContext):ViewRoot {
 		var tokens = context.theme.tokens;
 		var style = new LayoutStyle(); style.width = LayoutAxis.stretch(); style.height = LayoutAxis.fixed(WorkbenchSessionLabel.ROW_HEIGHT);
 		style.childGap = 6; style.childAlignY = haxeon.ui.LayoutStyle.LayoutAlignmentY.Center; style.clipHorizontal = true;

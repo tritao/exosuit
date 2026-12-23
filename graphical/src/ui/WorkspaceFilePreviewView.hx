@@ -169,10 +169,12 @@ class WorkspaceFilePreviewView implements View {
 				wrap:wrapped ? TextWrap.WordCharacter : TextWrap.None,
 				presentationRevision:file.textModel.presentationRevision,
 				onSelectionChange:searched ? function(_) file.clearSearchSelection() : null,
-				onLayoutResolved:gutter == null ? null : function(layout, geometry) gutter.resolveTextLayout(layout, geometry),
+				onLayoutResolved:function(layout, geometry) {
+					layout.colorRunBufferProvider = file.textModel.colorRunBufferProvider;
+					if (gutter != null) gutter.resolveTextLayout(layout, geometry);
+				},
 				onSelectionDragScroll:function(delta) return scrollCtrl.jumpTo(scrollCtrl.offsetX, scrollCtrl.offsetY + delta),
 				selectionProvider:searched ? function():TextSelection return file.searchSelection : null,
-				paintRunProvider:file.textModel.foregroundProvider,
 				pageHeightProvider:function() return scrollCtrl.viewportHeight,
 				styleId:"workspace-preview:" + file.id + ":" + file.revision);
 			var scrollStyle = new LayoutStyle();

@@ -6,9 +6,11 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.Length;
 import haxeon.ui.Rect;
 import haxeon.ui.core.BuildContext;
+import haxeon.ui.core.Component;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.core.View;
+import haxeon.ui.style.StyleType;
 import haxeon.ui.icons.IconName;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.semantics.Semantics;
@@ -20,7 +22,8 @@ import haxeon.ui.widgets.text.Text;
 import ui.WorkbenchRows.RowRollup;
 
 /** Fixed-height session row: the name gets remaining space; status and optional child rollup keep compact slots. */
-class WorkbenchSessionLabel implements View {
+struct WorkbenchSessionLabel implements Component implements Equatable {
+	public static final Kind = new StyleType("workbench-session-label");
 	public static inline final ROW_HEIGHT:Float = 30;
 	final name:String;
 	final state:String;
@@ -29,7 +32,9 @@ class WorkbenchSessionLabel implements View {
 	final activity:Null<String>;
 	final isTerminal:Bool;
 	final indicatorKey:Null<String>;
-	final rollup:Null<RowRollup>;
+	final rollupChildCount:Int;
+	final rollupRunningChildren:Int;
+	final rollupAttentionChildren:Int;
 
 	public function new(name:String, state:String, status:String, archived:Bool = false, ?activity:Null<String>, isTerminal:Bool = false, ?indicatorKey:String, ?rollup:RowRollup) {
 		this.name = name;
@@ -39,10 +44,14 @@ class WorkbenchSessionLabel implements View {
 		this.activity = activity;
 		this.isTerminal = isTerminal;
 		this.indicatorKey = indicatorKey;
-		this.rollup = rollup;
+		this.rollupChildCount = rollup == null ? 0 : rollup.childCount;
+		this.rollupRunningChildren = rollup == null ? 0 : rollup.runningChildren;
+		this.rollupAttentionChildren = rollup == null ? 0 : rollup.attentionChildren;
 	}
 
-	public function build(context:BuildContext):ViewRoot {
+	public function kind():StyleType return Kind;
+
+	public function body(context:BuildContext):ViewRoot {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.stretch();
 		style.height = LayoutAxis.fixed(ROW_HEIGHT);
@@ -58,19 +67,19 @@ class WorkbenchSessionLabel implements View {
 			: new MiddleEllipsisText(name, false, TextStyleOverride.text(Length.px(ExosuitPalette.WORKBENCH_TEXT_SIZE)));
 		var children:Array<Keyed> = [new Keyed("name", nameView)];
 		var description = name + " · " + (archived ? "archived" : status);
-		if (rollup != null && rollup.childCount > 0) {
-			var badgeText = !archived && rollup.runningChildren > 0
-				? rollup.runningChildren + "/" + rollup.childCount
-				: Std.string(rollup.childCount);
-			if (!archived && rollup.attentionChildren > 0) badgeText += "!";
+		if (rollupChildCount > 0) {
+			var badgeText = !archived && rollupRunningChildren > 0
+				? rollupRunningChildren + "/" + rollupChildCount
+				: Std.string(rollupChildCount);
+			if (!archived && rollupAttentionChildren > 0) badgeText += "!";
 			var badgeColor = archived ? context.theme.tokens.textSecondary
-				: rollup.attentionChildren > 0 ? context.theme.tokens.warning
-				: rollup.runningChildren > 0 ? context.theme.tokens.accent
+				: rollupAttentionChildren > 0 ? context.theme.tokens.warning
+				: rollupRunningChildren > 0 ? context.theme.tokens.accent
 				: context.theme.tokens.textSecondary;
 			children.push(new Keyed("rollup", new RollupBadge(badgeText, badgeColor)));
-			description += " · " + rollup.childCount + (rollup.childCount == 1 ? " child" : " children");
-			if (!archived && rollup.runningChildren > 0) description += " (" + rollup.runningChildren + " running)";
-			if (!archived && rollup.attentionChildren > 0) description += " (" + rollup.attentionChildren + " attention)";
+			description += " · " + rollupChildCount + (rollupChildCount == 1 ? " child" : " children");
+			if (!archived && rollupRunningChildren > 0) description += " (" + rollupRunningChildren + " running)";
+			if (!archived && rollupAttentionChildren > 0) description += " (" + rollupAttentionChildren + " attention)";
 		}
 		if (archived) {
 			children.push(new Keyed("archived", new MutedSessionText("archived", true, 12)));

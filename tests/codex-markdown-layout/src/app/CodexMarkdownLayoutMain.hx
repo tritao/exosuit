@@ -113,18 +113,16 @@ class CodexMarkdownLayoutMain {
     require(codeModel(streamContext).syntax==syntaxes.plainText,"Unknown fence inferred a grammar from content");
     streamContext.dispose();
     var view = new CodexMarkdownView("Pushed `main` to `origin`. It now points to `e53ac13`, and the local branch is up to date with the remote.", new style.Theme(), syntaxes);
-    var root = context.submit(view, new LayoutFrame(1400, 400));
-    for (pair in [["Pushed", "main"], ["main", "to"], ["It", "now"], ["now", "points"]]) {
-      var before = find(root, pair[0]).globalBounds(), after = find(root, pair[1]).globalBounds();
-      require(after.x - before.x - before.width > 2, "Missing space between " + pair.join(" and "));
-    }
-    var code = find(root, "origin").globalBounds(), punctuation = find(root, ".").globalBounds();
-    require(Math.abs(punctuation.x - code.x - code.width) < 0.5, "Added a space before punctuation");
-    root = context.submit(view, new LayoutFrame(180, 600));
-    require(find(root, "remote.").globalBounds().y > find(root, "Pushed").globalBounds().y, "Prose did not wrap");
+    var wideRoot = context.submit(view, new LayoutFrame(1400, 400));
+    var expectedProse = "Pushed main to origin. It now points to e53ac13, and the local branch is up to date with the remote.";
+    var wideNode = find(wideRoot, expectedProse);
+    require(wideNode.textRuns != null && wideNode.textRuns.shaping.length >= 3, "Inline code spans did not produce styled runs");
+    var narrowRoot = context.submit(view, new LayoutFrame(180, 600));
+    require(find(narrowRoot, expectedProse).globalBounds().height > wideNode.globalBounds().height, "Prose did not wrap");
     view.update("First `line`.\nSecond `line`.");
-    root = context.submit(view, new LayoutFrame(1000, 400));
-    require(find(root, "Second").globalBounds().y > find(root, "First").globalBounds().y + 10, "Merged explicit lines");
+    var root = context.submit(view, new LayoutFrame(1000, 400));
+    var multiLine = find(root, "First line.\nSecond line.");
+    require(multiLine.globalBounds().height > wideNode.globalBounds().height, "Merged explicit lines");
     var boundarySource = "# Result\nBody text\n> Quoted text\n- First item\n- Second item\nNext paragraph";
     var boundaryBlocks = workspace.client.CodexMarkdown.parse(boundarySource);
     require(boundaryBlocks.length == 5 && boundaryBlocks[0].text == "# Result" && boundaryBlocks[1].text == "Body text"
@@ -163,17 +161,9 @@ class CodexMarkdownLayoutMain {
     require(opened == destination, "Keyboard activation did not open the link");
     var emphasis = new CodexMarkdownView("Normal **strong** and *italic* with **[bold link](src/Main.hx)**.\n\nA second **paragraph**.", new style.Theme(), syntaxes, function(url) opened=url);
     root = context.submit(emphasis, new LayoutFrame(400, 400));
-    var strong = find(root, "strong"), italic = find(root, "italic"), emphasizedLink = find(root, "bold link");
-    if (Sys.systemName() == "Windows" && sys.FileSystem.exists("C:/Windows/Fonts/segoeuib.ttf") && sys.FileSystem.exists("C:/Windows/Fonts/segoeuii.ttf")) {
-      require(strong.styleType == "markdown-emphasis" && italic.styleType == "markdown-emphasis", "Emphasis did not use real font faces");
-      var faces = ui.MarkdownEmphasis.acquire(), boldFonts = faces.face(true, false);
-      var normalFonts = FontCollection.create(); normalFonts.add("C:/Windows/Fonts/segoeui.ttf");
-      var normal = haxeon.ui.TextLayout.create(normalFonts, "Strong emphasis sample", 1000, new haxeon.ui.TextStyle(16));
-      var bold = haxeon.ui.TextLayout.create(boldFonts, "Strong emphasis sample", 1000, new haxeon.ui.TextStyle(16));
-      var end = new haxeon.ui.TextLayout.TextPosition("Strong emphasis sample".length, 0);
-      require(Math.abs(normal.caret(end).x - bold.caret(end).x) > 0.1, "Bold font metrics matched regular font");
-      normal.dispose(); bold.dispose(); normalFonts.dispose(); faces.dispose();
-    }
+    var emphasizedParagraph = find(root, "Normal strong and italic with bold link.");
+    var emphasizedLink = find(root, "bold link");
+    require(emphasizedParagraph.textRuns != null && emphasizedParagraph.textRuns.shaping.length >= 4, "Emphasis did not produce styled shaping runs");
     var emphasizedSemantics:haxeon.ui.semantics.Semantics = cast emphasizedLink.semantics;
     require(emphasizedLink.focusable && emphasizedSemantics.role == haxeon.ui.semantics.Semantics.AccessibilityRole.Link,
       "Emphasized link lost its accessible action");
@@ -184,19 +174,15 @@ class CodexMarkdownLayoutMain {
     var changing = new CodexMarkdownView("**tone**", new style.Theme(), syntaxes);
     var changingRoot = context.submit(changing, new LayoutFrame(400, 200));
     var boldNode = find(changingRoot, "tone");
-    var boldPaintRevision = boldNode.paintRevision;
+    var boldRuns = boldNode.textRuns;
     changing.update("*tone*"); changingRoot = context.submit(changing, new LayoutFrame(400, 200));
     var italicNode = find(changingRoot, "tone");
-    require(italicNode != boldNode || italicNode.paintRevision != boldPaintRevision, "Changing emphasis retained the old paint cache");
-    root = context.submit(emphasis, new LayoutFrame(160, 400));
-    require(find(root, "italic").globalBounds().y >= find(root, "Normal").globalBounds().y, "Emphasis wrapping lost text");
+    require(italicNode != boldNode || italicNode.textRuns != boldRuns, "Changing emphasis retained the old styled runs");
+    var narrowEmphasis = context.submit(emphasis, new LayoutFrame(160, 400));
+    require(find(narrowEmphasis, "Normal strong and italic with bold link.").globalBounds().height >= emphasizedParagraph.globalBounds().height, "Emphasis wrapping lost text");
     var international = new CodexMarkdownView("**Résumé 日本語**", new style.Theme(), syntaxes);
     root = context.submit(international, new LayoutFrame(400, 200));
-    find(root, "Résumé"); find(root, "日本語");
-    ui.MarkdownEmphasis.unavailable.set("bold", true);
-    root = context.submit(new CodexMarkdownView("**Readable**", new style.Theme(), syntaxes), new LayoutFrame(400, 200));
-    require(find(root, "Readable").styleType != "markdown-emphasis", "Missing face did not use readable text fallback");
-    ui.MarkdownEmphasis.unavailable.remove("bold");
+    find(root, "Résumé 日本語");
     root = context.submit(new CodexMarkdownView("   ## Indented heading", new style.Theme(), syntaxes), new LayoutFrame(400, 200));
     find(root, "Indented heading");
     view.update("```python\nprint('hello')\n```");

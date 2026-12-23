@@ -30,7 +30,7 @@ class SessionSvgView implements Stateful<SvgState> {
   return cachedDigest;
  }
  public function kind():StyleType return Kind;
- public function createState(context:BuildContext):SvgState return new SvgState();
+ public function createState(context:BuildContext):SvgState return new SvgState(sourceDigest());
  public function updateState(state:SvgState):Void state.target(sourceDigest());
  public function body(context:BuildContext, state:SvgState):ViewRoot {
   state.revision.value;
@@ -73,7 +73,7 @@ private class SvgState implements Disposable {
  public var paths:Array<Path> = [];
  public var error:Null<String>;
  var digest:Null<String>;
- public function new() {}
+ public function new(digest:String) this.digest = digest;
  public function bump():Void revision.value = revision.value + 1;
  public function target(nextDigest:String):Void {
   if (digest == nextDigest) return;

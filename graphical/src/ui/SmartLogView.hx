@@ -3,11 +3,13 @@ package ui;
 import haxeon.ui.Color;
 import haxeon.ui.CornerRadii;
 import haxeon.ui.FontCollection.FontFamily;
+import haxeon.ui.GridTemplate;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
 import haxeon.ui.LayoutStyle.LayoutAlignmentY;
 import haxeon.ui.Length;
+import haxeon.ui.LengthUnit;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.core.RootModifier;
@@ -23,6 +25,7 @@ import haxeon.ui.widgets.Keyed;
 import haxeon.ui.widgets.controls.Button;
 import haxeon.ui.widgets.controls.Button.ButtonVariant;
 import haxeon.ui.widgets.layout.Column;
+import haxeon.ui.widgets.layout.Grid;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.layout.Spacer;
 import haxeon.ui.widgets.scroll.ScrollController;
@@ -272,7 +275,7 @@ class SmartLogView implements Stateful<SmartLogViewState> {
 		var parts:Array<Keyed> = [];
 		var prefix = info.isSubmodule ? "sub · " : info.isWorktree ? "wt · " : "";
 		parts.push(new Keyed("name", new Text(prefix + info.displayName, null,
-			selected ? tokens.accent : tokens.textPrimary, TextStyleOverride.text(Length.px(12.5)))));
+			selected ? tokens.accent : tokens.textPrimary, TextStyleOverride.text(Length.rem(12.5 / 16.0)))));
 		if (info.branchLabel.length > 0)
 			parts.push(new Keyed("br", SmartLogGraphPainter.pill(info.branchLabel, tokens.textSecondary, 0.14)));
 		if (info.draftCount > 0)
@@ -321,20 +324,21 @@ class SmartLogView implements Stateful<SmartLogViewState> {
 		headerStyle.padding = new Insets(10.0, 12.0, 8.0, 12.0);
 		headerStyle.childGap = 3.0;
 		cards.push(new Keyed("hdr", new Column([
-			new Keyed("t", new Text("Workspace Git Overview", null, tokens.textPrimary, TextStyleOverride.text(Length.px(14.5)))),
+			new Keyed("t", new Text("Workspace Git Overview", null, tokens.textPrimary, TextStyleOverride.text(Length.rem(14.5 / 16.0)))),
 			new Keyed("s", new Text("All repositories, submodules, and linked worktrees — click any card to inspect its SmartLog stacks.",
-				null, tokens.textSecondary, new TextStyleOverride(fontSize: Length.px(12.0), wrap: TextWrap.WordCharacter)))
+				null, tokens.textSecondary, new TextStyleOverride(fontSize: Length.rem(12.0 / 16.0), wrap: TextWrap.WordCharacter)))
 		], headerStyle)));
 
 		if (repos.length == 0) {
 			cards.push(new Keyed("none", SmartLogGraphPainter.paddedMessage("No Git repositories discovered in this workspace.", tokens.textSecondary)));
 		} else {
+			var repoCards:Array<Keyed> = [];
 			for (i in 0...repos.length) {
 				var info = repos[i];
 				var targetId = info.targetId;
 				var topLine:Array<Keyed> = [
 					new Keyed("name", new MiddleEllipsisText(info.displayName, false,
-						new TextStyleOverride(fontSize: Length.px(13.5), wrap: TextWrap.None, color: tokens.textPrimary))),
+						new TextStyleOverride(fontSize: Length.rem(13.5 / 16.0), wrap: TextWrap.None, color: tokens.textPrimary))),
 					new Keyed("kind", SmartLogGraphPainter.pill(info.kindLabel, tokens.textSecondary, 0.14))
 				];
 				if (info.branchLabel.length > 0)
@@ -359,7 +363,7 @@ class SmartLogView implements Stateful<SmartLogViewState> {
 				if (info.activeSessions.length > 0)
 					badges.push(new Keyed("ag", SmartLogGraphPainter.pill("active: " + info.activeSessions.join(", "), tokens.success, 0.16)));
 				if (badges.length == 0)
-					badges.push(new Keyed("clean", new Text("Clean · up to date with trunk", null, tokens.textSecondary, TextStyleOverride.text(Length.px(11.5)))));
+					badges.push(new Keyed("clean", new Text("Clean · up to date with trunk", null, tokens.textSecondary, TextStyleOverride.text(Length.rem(11.5 / 16.0)))));
 
 				var badgeRowStyle = new LayoutStyle();
 				badgeRowStyle.width = LayoutAxis.stretch();
@@ -390,7 +394,7 @@ class SmartLogView implements Stateful<SmartLogViewState> {
 					new Keyed("in", new Column([
 						new Keyed("top", new Row(topLine, topStyle)),
 						new Keyed("path", new MiddleEllipsisText(info.root, true,
-							new TextStyleOverride(FontFamily.Monospace, Length.px(11.0), wrap: TextWrap.None, color: tokens.textSecondary))),
+							new TextStyleOverride(FontFamily.Monospace, Length.rem(11.0 / 16.0), wrap: TextWrap.None, color: tokens.textSecondary))),
 						new Keyed("badges", new Row(badges, badgeRowStyle))
 					], cardInnerStyle))
 				], cardFrameStyle);
@@ -399,8 +403,16 @@ class SmartLogView implements Stateful<SmartLogViewState> {
 				mod.on(UiEventKind.PointerDown, function(e) {
 					if (e.button == 0) callbacks.selectRepository(targetId);
 				});
-				cards.push(new Keyed("card:" + targetId, mod.modify(card)));
+				repoCards.push(new Keyed("card:" + targetId, mod.modify(card)));
 			}
+			var cardsGridStyle = new LayoutStyle {
+				width = LayoutAxis.stretch(),
+				clipHorizontal = true,
+				columnGap = context.rem(0.5),
+				rowGap = context.rem(0.5),
+			};
+			cards.push(new Keyed("repo-cards-grid",
+				new Grid(repoCards, GridTemplate.fill(18.0, unit: LengthUnit.Rem), cardsGridStyle)));
 		}
 
 		var listStyle = new LayoutStyle();
@@ -440,8 +452,8 @@ class SmartLogView implements Stateful<SmartLogViewState> {
 		hdrStyle.padding = new Insets(8.0, 12.0, 6.0, 12.0);
 		hdrStyle.childGap = 2.0;
 		sections.push(new Keyed("hdr", new Column([
-			new Keyed("t", new Text(titleText, null, tokens.textPrimary, TextStyleOverride.text(Length.px(14.5)))),
-			new Keyed("s", new Text(subText, subTextStyle, tokens.textSecondary, new TextStyleOverride(fontSize: Length.px(11.0), wrap: TextWrap.WordCharacter)))
+			new Keyed("t", new Text(titleText, null, tokens.textPrimary, TextStyleOverride.text(Length.rem(14.5 / 16.0)))),
+			new Keyed("s", new Text(subText, subTextStyle, tokens.textSecondary, new TextStyleOverride(fontSize: Length.rem(11.0 / 16.0), wrap: TextWrap.WordCharacter)))
 		], hdrStyle)));
 
 		if (activeRepo != null && !activeRepo.trusted) {
@@ -451,7 +463,7 @@ class SmartLogView implements Stateful<SmartLogViewState> {
 			untrustedStyle.background = SmartLogGraphPainter.tint(tokens.warning, 0.14);
 			sections.push(new Keyed("untrusted-banner", new Text(
 				"Restricted mode (untrusted repo): read-only inspection; checkout disabled until trusted.",
-				untrustedStyle, tokens.warning, new TextStyleOverride(fontSize: Length.px(11.5), wrap: TextWrap.WordCharacter))));
+				untrustedStyle, tokens.warning, new TextStyleOverride(fontSize: Length.rem(11.5 / 16.0), wrap: TextWrap.WordCharacter))));
 		}
 
 		if (snapshot != null && (snapshot.rebaseInProgress || snapshot.mergeInProgress)) {
@@ -463,7 +475,7 @@ class SmartLogView implements Stateful<SmartLogViewState> {
 				? "Rebase in progress — resolve conflicts or finish/abort the rebase."
 				: "Merge in progress — resolve conflicts and commit or abort.";
 			sections.push(new Keyed("op-banner", new Text(bannerText, bannerStyle, tokens.danger,
-				new TextStyleOverride(fontSize: Length.px(12.0), wrap: TextWrap.WordCharacter))));
+				new TextStyleOverride(fontSize: Length.rem(12.0 / 16.0), wrap: TextWrap.WordCharacter))));
 		}
 
 		if (snapshot != null && snapshot.submodules.length > 0) {
@@ -482,7 +494,7 @@ class SmartLogView implements Stateful<SmartLogViewState> {
 				smBannerStyle.padding = new Insets(5.0, 12.0, 5.0, 12.0);
 				smBannerStyle.background = SmartLogGraphPainter.tint(tokens.warning, 0.14);
 				sections.push(new Keyed("sm-banner", new Text("Submodules out of sync: " + drifted.join(", "),
-					smBannerStyle, tokens.warning, new TextStyleOverride(fontSize: Length.px(11.5), wrap: TextWrap.WordCharacter))));
+					smBannerStyle, tokens.warning, new TextStyleOverride(fontSize: Length.rem(11.5 / 16.0), wrap: TextWrap.WordCharacter))));
 			}
 		}
 
@@ -529,13 +541,13 @@ class SmartLogView implements Stateful<SmartLogViewState> {
 				elStyle.childGap = 6.0;
 				return new Row([
 					new Keyed("g", new SmartLogGraphGutter(row, maxColumns, false, false)),
-					new Keyed("lbl", new Text("~ " + hint, null, tokens.textSecondary, TextStyleOverride.text(Length.px(11.0))))
+					new Keyed("lbl", new Text("~ " + hint, null, tokens.textSecondary, TextStyleOverride.text(Length.rem(11.0 / 16.0))))
 				], elStyle);
 
 			case WorkingCopy(_, summary):
 				var isSelected = switch diffState.activeScope { case WorkingCopy: true; case _: false; };
 				var badges:Array<Keyed> = [
-					new Keyed("t", new Text("Working Copy", null, tokens.warning, TextStyleOverride.text(Length.px(13.0))))
+					new Keyed("t", new Text("Working Copy", null, tokens.warning, TextStyleOverride.text(Length.rem(13.0 / 16.0))))
 				];
 				if (summary.conflicts > 0)
 					badges.push(new Keyed("cf", SmartLogGraphPainter.pill(summary.conflicts + " conflicts", tokens.danger, 0.18)));
@@ -571,7 +583,7 @@ class SmartLogView implements Stateful<SmartLogViewState> {
 					new Keyed("c", new Column([
 						new Keyed("top", new Row(badges, topRowStyle)),
 						new Keyed("sub", new Text("Uncommitted changes above HEAD · click to view all diffs",
-							null, tokens.textSecondary, new TextStyleOverride(fontSize: Length.px(11.0), wrap: TextWrap.None)))
+							null, tokens.textSecondary, new TextStyleOverride(fontSize: Length.rem(11.0 / 16.0), wrap: TextWrap.None)))
 					], contentColStyle))
 				], rowStyle);
 
@@ -592,7 +604,7 @@ class SmartLogView implements Stateful<SmartLogViewState> {
 				}
 				metaItems.push(new Keyed("hash", new Text(commit.shortHash, null,
 					commit.isPublic ? tokens.textSecondary : SmartLogGraphPainter.laneColor(row.colorIndex, context.theme),
-					TextStyleOverride.text(Length.px(11.5), null, null, FontFamily.Monospace))));
+					TextStyleOverride.text(Length.rem(11.5 / 16.0), null, null, FontFamily.Monospace))));
 
 				var maxRefs = Std.int(Math.min(commit.refs.length, 2));
 				for (ri in 0...maxRefs) {
@@ -667,9 +679,9 @@ class SmartLogView implements Stateful<SmartLogViewState> {
 				var subjectColor = commit.isPublic ? tokens.textSecondary : tokens.textPrimary;
 				var subjectRow = new Row([
 					new Keyed("title", new MiddleEllipsisText(subjectText, false,
-						new TextStyleOverride(fontSize: Length.px(13.0), wrap: TextWrap.None, color: subjectColor))),
+						new TextStyleOverride(fontSize: Length.rem(13.0 / 16.0), wrap: TextWrap.None, color: subjectColor))),
 					new Keyed("tail", new Text(tailText, null, tokens.textSecondary,
-						new TextStyleOverride(FontFamily.Monospace, Length.px(11.0), wrap: TextWrap.None)))
+						new TextStyleOverride(FontFamily.Monospace, Length.rem(11.0 / 16.0), wrap: TextWrap.None)))
 				], subjectRowStyle);
 
 				var contentStyle = new LayoutStyle();

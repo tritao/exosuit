@@ -71,14 +71,14 @@ class SessionQuestionForm implements View {
   if (isTouch) {
    var s = new LayoutStyle();
    s.width = LayoutAxis.grow();
-   s.height = LayoutAxis.fit(44.0);
-   s.padding = new Insets(4, 6, 4, 6);
+   s.height = LayoutAxis.fit(context.rem(2.75));
+   s.padding = new Insets(context.rem(0.25), context.rem(0.375), context.rem(0.25), context.rem(0.375));
    optionStyle = s;
   }
   if (questions != null) for (index in 0...questions.length) {
    var question=questions[index], draft:QuestionDraft=cast drafts.get(question.id);
    var children:Array<Keyed> = [];
-   if (question.header != "") children.push(new Keyed("header",new Text(question.header,null,tokens.textSecondary,TextStyleOverride.text(Length.px(12)))));
+   if (question.header != "") children.push(new Keyed("header",new Text(question.header,null,tokens.textSecondary,TextStyleOverride.text(Length.rem(0.75)))));
    var questionStyle=new LayoutStyle(); questionStyle.width=LayoutAxis.grow();
    children.push(new Keyed("question",new Text(question.question,questionStyle,tokens.textPrimary)));
    if (question.secret) children.push(new Keyed("secret",new Text("Secret answers require a client with a protected input field.",questionStyle,tokens.textSecondary)));
@@ -98,8 +98,8 @@ class SessionQuestionForm implements View {
       children.push(new Keyed("option-"+optionIndex,radio));
      }
      if (option.description != "") {
-      var description=new LayoutStyle(); description.width=LayoutAxis.grow(); description.padding=new Insets(30,0,0,4);
-      children.push(new Keyed("description-"+optionIndex,new Text(option.description,description,tokens.textSecondary,TextStyleOverride.text(Length.px(12)))));
+      var description=new LayoutStyle(); description.width=LayoutAxis.grow(); description.padding=new Insets(context.rem(30.0 / 16.0),0,0,context.rem(0.25));
+      children.push(new Keyed("description-"+optionIndex,new Text(option.description,description,tokens.textSecondary,TextStyleOverride.text(Length.rem(0.75)))));
      }
     }
     if (question.allowOther) {
@@ -115,14 +115,14 @@ class SessionQuestionForm implements View {
       }
      }
      if (question.options.length == 0 || draft.other) {
-      var inputStyle=new LayoutStyle(); inputStyle.width=LayoutAxis.grow(); inputStyle.height=LayoutAxis.fixed(isTouch ? 44 : 36);
+      var inputStyle=new LayoutStyle(); inputStyle.width=LayoutAxis.grow(); inputStyle.height=LayoutAxis.fixed(isTouch ? context.rem(2.75) : context.rem(2.25));
       var input=new TextField(draft.custom,function(value) { draft.custom=value; frame(); },inputStyle,
        "Answer for "+(question.header == "" ? question.question : question.header),placeholder:"Type your answer",enabled:enabled);
       children.push(new Keyed("custom",input));
      }
     }
    }
-   var questionLayout=new LayoutStyle(); questionLayout.width=LayoutAxis.grow(); questionLayout.childGap=isTouch ? 6 : 3;
+   var questionLayout=new LayoutStyle(); questionLayout.width=LayoutAxis.grow(); questionLayout.childGap=isTouch ? context.rem(0.375) : context.rem(3.0 / 16.0);
    children.push(new Keyed("space",new Text("")));
    rows.push(new Keyed("question-"+index,new Column(children,questionLayout)));
   }
@@ -131,13 +131,13 @@ class SessionQuestionForm implements View {
   if (isTouch) {
    var s = new LayoutStyle();
    s.width = LayoutAxis.grow();
-   s.height = LayoutAxis.fixed(44.0);
+   s.height = LayoutAxis.fixed(context.rem(2.75));
    submitStyle = s;
   }
   var button=new Button("Submit answers",submitStyle,function() { var current=payload(); if (current != null) submit(current); }, enabled: answer != null);
   rows.push(new Keyed("submit",button));
-  if (enabled && answer == null) rows.push(new Keyed("hint",new Text(oversized ? "Answers exceed the 8 KiB limit." : commaRestricted ? "Claude multiple-choice answers cannot contain commas." : "Answer each question to continue.",null,tokens.textSecondary,TextStyleOverride.text(Length.px(12)))));
-  var layout=new LayoutStyle(); layout.width=LayoutAxis.grow(); layout.childGap=8;
+  if (enabled && answer == null) rows.push(new Keyed("hint",new Text(oversized ? "Answers exceed the 8 KiB limit." : commaRestricted ? "Claude multiple-choice answers cannot contain commas." : "Answer each question to continue.",null,tokens.textSecondary,TextStyleOverride.text(Length.rem(0.75)))));
+  var layout=new LayoutStyle(); layout.width=LayoutAxis.grow(); layout.childGap=context.rem(0.5);
   return new Column(rows,layout).build(context);
  }
 }

@@ -26,7 +26,7 @@ class SessionMessageImageView implements Stateful<SentImageState> {
   this.key=key;this.identity=identity;this.load=load;this.open=open;this.frame=frame;
  }
  public function kind():StyleType return Kind;
- public function createState(context:BuildContext):SentImageState return new SentImageState();
+ public function createState(context:BuildContext):SentImageState return new SentImageState(identity);
  public function updateState(state:SentImageState):Void state.target(identity);
  public function body(context:BuildContext, state:SentImageState):ViewRoot {
   state.revision.value;
@@ -85,7 +85,7 @@ private class SentImageState implements Disposable {
  public final revision = new std.reactive.Signal<Int>(0);
  public var image:Null<Image>;public var error:Null<String>;public var loading=false;public var closed=false;public var generation=0;
  var identity:Null<String>;
- public function new() {}
+ public function new(identity:String) this.identity=identity;
  public function bump():Void revision.value = revision.value + 1;
  public function target(value:String):Void {
   if(identity==value) return;identity=value;generation++;loading=false;error=null;

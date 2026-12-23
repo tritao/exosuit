@@ -8,21 +8,17 @@ import haxeon.ui.LayoutStyle;
 import haxeon.ui.Length;
 import haxeon.ui.Insets;
 import haxeon.ui.FontCollection.FontFamily;
+import haxeon.ui.StyledText;
 import haxeon.ui.TextStyle;
-import haxeon.ui.TextLayout;
-import haxeon.ui.TextLayout.TextPosition;
-import haxeon.ui.theme.TextRole;
+import haxeon.ui.TextStyle.FontStyle;
+import haxeon.ui.TextStyle.FontWeight;
 import haxeon.ui.core.BuildContext;
 import haxeon.ui.style.StyleEnvironment.EnvironmentPointer;
 import haxeon.ui.style.StyleType;
-import haxeon.ui.core.RenderNode;
-import haxeon.ui.core.RootModifier;
 import haxeon.ui.core.Stateful;
 import haxeon.ui.core.ViewRoot;
 import haxeon.ui.core.View;
 import haxeon.ui.core.TextStyleOverride;
-import haxeon.ui.core.RenderNode.CursorShape;
-import haxeon.ui.core.UiEvent.UiEventKind;
 import haxeon.ui.semantics.Semantics;
 import haxeon.ui.semantics.Semantics.AccessibilityRole;
 import haxeon.ui.semantics.Semantics.AccessibilityAction;
@@ -47,8 +43,6 @@ class CodexMarkdownView implements View {
   var parsedValue:Null<String> = null;
   var parsedBlocks:Array<CodexMarkdownBlock> = [];
   final diffs:Map<String, SessionDiffView> = [];
-  final spaceWidths:Map<String, Float> = [];
-  var spaceWidthsFonts:Null<haxeon.ui.FontCollection> = null;
   final palette:style.Theme;
   final syntaxes:SyntaxRegistry;
   final openLink:String->Void;
@@ -97,12 +91,9 @@ class CodexMarkdownView implements View {
   }
 
   public function build(context:BuildContext):ViewRoot
-    return context.build(new CodexMarkdownHost(this, value));
+    return buildBody(context);
 
-  @:allow(ui._CodexMarkdownView.CodexMarkdownHost)
-  function buildBody(context:BuildContext, state:CodexMarkdownState):ViewRoot {
-    var faces = state.faces;
-    var emphasisRuns = { value: 0 };
+  function buildBody(context:BuildContext):ViewRoot {
     var isTouch = touch || context.environment.pointer == EnvironmentPointer.Coarse;
     var actionHeight = isTouch ? 44.0 : 30.0;
     var rows:Array<Keyed> = [];
@@ -119,31 +110,25 @@ class CodexMarkdownView implements View {
     }
     for (block in parsedBlocks) {
       var key = "block-" + index++;
-      appendBlock(context, block, key, faces, isTouch, actionHeight, emphasisRuns, rows);
+      appendBlock(context, block, key, isTouch, actionHeight, rows);
     }
     var layout = new LayoutStyle(); layout.width = LayoutAxis.grow(); layout.childGap = 12;
     return new Column(rows, layout).build(context);
   }
 
   /** Renders a single parsed Markdown block for virtualized document previews. */
-  public function buildSingleBlock(context:BuildContext, block:CodexMarkdownBlock, key:String, faces:MarkdownEmphasis):ViewRoot {
+  public function buildSingleBlock(context:BuildContext, block:CodexMarkdownBlock, key:String):ViewRoot {
     var isTouch = touch || context.environment.pointer == EnvironmentPointer.Coarse;
     var actionHeight = isTouch ? 44.0 : 30.0;
     var rows:Array<Keyed> = [];
-    appendBlock(context, block, key, faces, isTouch, actionHeight, { value: 0 }, rows);
+    appendBlock(context, block, key, isTouch, actionHeight, rows);
     if (rows.length == 1) return context.build(rows[0].view.view);
     var layout = new LayoutStyle(); layout.width = LayoutAxis.grow(); layout.childGap = 12;
     return new Column(rows, layout).build(context);
   }
 
-  function appendBlock(context:BuildContext, block:CodexMarkdownBlock, key:String, faces:MarkdownEmphasis,
-      isTouch:Bool, actionHeight:Float, emphasisRuns:{value:Int}, rows:Array<Keyed>):Void {
-    function emphasisFace(value:String, bold:Bool, italic:Bool):Null<haxeon.ui.FontCollection> {
-      if ((!bold && !italic) || emphasisRuns.value >= 256 || haxe.io.Bytes.ofString(value).length > 512) return null;
-      var face = faces.face(bold, italic);
-      if (face != null) emphasisRuns.value++;
-      return face;
-    }
+  function appendBlock(context:BuildContext, block:CodexMarkdownBlock, key:String,
+      isTouch:Bool, actionHeight:Float, rows:Array<Keyed>):Void {
       if (block.kind == "rule") {
         var ruleWrap = new LayoutStyle();
         ruleWrap.width = LayoutAxis.grow();
@@ -220,80 +205,47 @@ class CodexMarkdownView implements View {
         text = ~/^[-*+] \[[xX]\] /gm.replace(text, "☑ ");
         text = ~/^[-*+] /gm.replace(text, "• ");
         var headingBold = documentMode && headingLevel > 0;
+        var paragraphStyle = TextStyleOverride.text(Length.px(size), null, null, null,
+          headingBold ? FontWeight.Bold : null);
         var blockView:View;
-        if (!headingBold && text.indexOf("`") < 0 && text.indexOf("](") < 0 && text.indexOf("*") < 0 && text.indexOf("_") < 0) {
-          blockView = new Text(text, prose, null, TextStyleOverride.text(Length.px(size)));
+        if (text.indexOf("`") < 0 && text.indexOf("](") < 0 && text.indexOf("*") < 0 && text.indexOf("_") < 0) {
+          blockView = new Text(text, prose, null, paragraphStyle);
         } else {
-          var lines:Array<Keyed> = [], lineIndex = 0;
-          for (line in text.split("\n")) {
-            var lineKey = key + "-line-" + lineIndex++;
-            var pieces:Array<Keyed> = [], word:Array<Keyed> = [], part = 0;
-            // Whitespace separates layout groups; adjacent punctuation and code
-            // stay together. Trailing spaces on Text widgets are not measurable.
-            function flushWord():Void {
-              if (word.length == 0) return;
-              if (word.length == 1) {
-                pieces.push(word[0]);
+          var styled = StyledText.of();
+          var textLines = text.split("\n");
+          for (lineIndex in 0...textLines.length) {
+            if (lineIndex > 0) styled = styled.plain("\n");
+            for (span in CodexMarkdown.inlineSpans(textLines[lineIndex])) {
+              var isBold = span.bold == true;
+              var isItalic = span.italic == true;
+              if (span.destination != null) {
+                var destination:String = span.destination;
+                var isCode = span.kind == "code";
+                var linkStyle:Null<TextStyleOverride> = (isCode || isBold || isItalic)
+                  ? TextStyleOverride.text(isCode ? Length.px(size - 1) : null, null, null,
+                    isCode ? FontFamily.Monospace : null,
+                    isBold ? FontWeight.Bold : null,
+                    isItalic ? FontStyle.Italic : null)
+                  : null;
+                styled = styled.link(span.text, destination, linkStyle);
+              } else if (span.kind == "code") {
+                var codeStyle = TextStyleOverride.text(Length.px(size - 1), null, null, null,
+                  isBold ? FontWeight.Bold : null, isItalic ? FontStyle.Italic : null);
+                styled = styled.span(Text.CodeClass, span.text, codeStyle);
+              } else if (isBold && isItalic) {
+                styled = styled.spanOf([Text.StrongClass, Text.EmphasisClass], span.text);
+              } else if (isBold) {
+                styled = styled.span(Text.StrongClass, span.text);
+              } else if (isItalic) {
+                styled = styled.span(Text.EmphasisClass, span.text);
               } else {
-                var wordStyle = new LayoutStyle(); wordStyle.width = LayoutAxis.fit();
-                pieces.push(new Keyed("word-" + part++, new Row(word, wordStyle)));
-              }
-              word = [];
-            }
-            function appendText(value:String, bold:Bool, italic:Bool):Void {
-              var tokens = ~/\s+|\S+/g, offset = 0;
-              while (tokens.matchSub(value, offset)) {
-                var token = tokens.matched(0), position = tokens.matchedPos();
-                offset = position.pos + position.len;
-                if (~/^\s/.match(token)) flushWord();
-                else {
-                  var face = emphasisFace(token, bold || headingBold, italic);
-                  var run:View = face == null ? new Text(token, null, null, TextStyleOverride.text(Length.px(size))) :
-                    new ui.MarkdownEmphasis.MarkdownEmphasisText(token, size, context.theme.tokens.textPrimary, face, ((bold || headingBold) ? "b" : "") + (italic ? "i" : ""));
-                  word.push(new Keyed("text-" + part++, run));
-                }
+                styled = styled.plain(span.text);
               }
             }
-            for (span in CodexMarkdown.inlineSpans(line)) {
-              if (span.kind == "text") appendText(span.text, span.bold == true, span.italic == true);
-              else if (span.destination != null) word.push(new Keyed("link-" + part++,
-                new CodexMarkdownLink(span.text, span.destination, size, openLink,
-                  span.kind == "code" ? null : emphasisFace(span.text, span.bold == true || headingBold, span.italic == true), span.kind == "code",
-                  ((span.bold == true || headingBold) ? "b" : "") + (span.italic == true ? "i" : ""))));
-              else {
-                var chip = new LayoutStyle(); chip.padding = new Insets(4, 1, 4, 1); chip.background = context.theme.tokens.surfaceSunken;
-                word.push(new Keyed("inline-" + part++, new Text(span.text, chip, null,
-                  TextStyleOverride.text(Length.px(size - 1), null, null, FontFamily.Monospace))));
-              }
-            }
-            flushWord();
-            if (spaceWidthsFonts != context.fonts) {
-              spaceWidths.clear();
-              spaceWidthsFonts = context.fonts;
-            }
-            var spaceKey = Std.string(size) + (context.fonts != null ? ":f" : ":n");
-            var spaceWidth = spaceWidths.get(spaceKey);
-            if (spaceWidth == null) {
-              spaceWidth = size / 3;
-              if (context.fonts != null) {
-                var computed = context.resolveStyle(Text.roleTarget(TextRole.Body), null);
-                var overrideStyle = TextStyleOverride.text(Length.px(size));
-                var resolvedText = overrideStyle.applyText(computed.textStyle(), context.rootSize());
-                var probe = TextLayout.create(context.fonts, "x x", 1000,
-                  resolvedText, overrideStyle.applyParagraph(computed.paragraphStyle(), resolvedText.fontSize, context.rootSize()));
-                spaceWidth = probe.caret(new TextPosition(2, 0)).x - probe.caret(new TextPosition(1, 0)).x;
-                probe.dispose();
-              }
-              spaceWidths.set(spaceKey, spaceWidth);
-            }
-            var lineStyle = new LayoutStyle(); lineStyle.width = LayoutAxis.grow();
-            lineStyle.childGap = spaceWidth;
-            lineStyle.wrapMode = LayoutWrapMode.Wrap;
-            lineStyle.rowGap = 3;
-            lines.push(new Keyed(lineKey, new Row(pieces, lineStyle)));
           }
-          prose.childGap = 3;
-          blockView = new Column(lines, prose);
+          blockView = styled.hasLinks()
+            ? new CodexMarkdownParagraph(styled, prose, paragraphStyle, openLink)
+            : new Text(styled, prose, null, paragraphStyle);
         }
         if (documentMode && quoted) {
           var barStyle = new LayoutStyle();
@@ -326,12 +278,6 @@ class CodexMarkdownView implements View {
         }
       }
   }
-}
-
-private class CodexMarkdownState implements Disposable {
-  public final faces:MarkdownEmphasis;
-  public function new(faces:MarkdownEmphasis) this.faces = faces;
-  public function dispose():Void faces.dispose();
 }
 
 /** Stateful code block: owns copy feedback, artifact toggle, and native grammar scanner. */
@@ -458,47 +404,37 @@ private class CodexCodeBlockState implements Disposable {
   public function dispose():Void { copyTimer.cancel(); disposeModel(); }
 }
 
-private class CodexMarkdownLink implements View {
-  final label:String;
-  final destination:String;
-  final size:Float;
+/** Single-paragraph styled text view that preserves link destination in AccessibilityRole.Link semantics. */
+private class CodexMarkdownParagraph implements View {
+  final value:StyledText;
+  final style:LayoutStyle;
+  final textStyle:TextStyleOverride;
   final openLink:String->Void;
-  final face:Null<haxeon.ui.FontCollection>;
-  final code:Bool;
-  final variant:String;
 
-  public function new(label:String, destination:String, size:Float, openLink:String->Void, ?face:haxeon.ui.FontCollection, code:Bool = false, variant:String = "") {
-    this.label = label; this.destination = destination; this.size = size; this.openLink = openLink; this.face = face; this.code = code; this.variant = variant;
+  public function new(value:StyledText, style:LayoutStyle, textStyle:TextStyleOverride, openLink:String->Void) {
+    this.value = value;
+    this.style = style;
+    this.textStyle = textStyle;
+    this.openLink = openLink;
   }
 
   public function build(context:BuildContext):ViewRoot {
-    var layout = new LayoutStyle(); layout.width = LayoutAxis.fit();
-    var view:View = face == null || code ? new Text(label, layout, context.theme.tokens.accent,
-      TextStyleOverride.text(Length.px(size), null, null, code ? FontFamily.Monospace : FontFamily.Default)) :
-      new ui.MarkdownEmphasis.MarkdownEmphasisText(label, size, context.theme.tokens.accent, face, variant);
-    var link = new RootModifier();
-    link.focusable = true;
-    link.cursor = CursorShape.Hand;
-    var semantics = new Semantics(AccessibilityRole.Link, label, destination, actions: AccessibilityAction.Activate);
-    link.semantics = semantics;
-    link.on(UiEventKind.Click, function(_) openLink(destination));
-    link.on(UiEventKind.Activate, function(_) openLink(destination));
-    return context.build(view, link);
+    var node = new Text(value, style, null, textStyle).makeNode(context, openLink);
+    var spans = value.spans;
+    if (spans != null) {
+      var linkNodes = [for (child in node.children)
+        if (child.semantics != null && child.semantics.role == AccessibilityRole.Link) child];
+      var linkIndex = 0;
+      for (span in spans) {
+        var destination = span.link;
+        if (destination == null) continue;
+        if (linkIndex < linkNodes.length) {
+          linkNodes[linkIndex].semantics = new Semantics(AccessibilityRole.Link, value.spanText(span), destination,
+            actions: AccessibilityAction.Activate);
+        }
+        linkIndex++;
+      }
+    }
+    return node;
   }
-}
-
-@:access(ui.CodexMarkdownView)
-private struct CodexMarkdownHost implements Stateful<CodexMarkdownState> implements Equatable {
-  static final Kind = StyleType("codex-markdown-view");
-  final owner:haxeon.ui.core.Shared<CodexMarkdownView>;
-  final text:String;
-  public function new(owner:CodexMarkdownView, text:String) {
-    this.owner = new haxeon.ui.core.Shared(owner);
-    this.text = text;
-  }
-  public function kind():StyleType return Kind;
-  public function createState(context:BuildContext):CodexMarkdownState
-    return new CodexMarkdownState(MarkdownEmphasis.acquire());
-  public function body(context:BuildContext, state:CodexMarkdownState):ViewRoot
-    return owner.value.buildBody(context, state);
 }

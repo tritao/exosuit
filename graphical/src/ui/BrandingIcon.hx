@@ -13,7 +13,7 @@ import haxeon.ui.core.ViewRoot;
 import haxeon.ui.style.StyleType;
 
 /** Decorative brand mark; the adjacent EXOSUIT label owns the accessible name. */
-class BrandingIcon implements Stateful<BrandingPaths> {
+struct BrandingIcon implements Stateful<BrandingPaths> implements Equatable {
 	static final WidgetType = new StyleType("brand-icon");
 	final background:Color;
 	public function new(background:Color) { this.background = background; }

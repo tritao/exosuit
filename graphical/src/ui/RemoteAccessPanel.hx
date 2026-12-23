@@ -1,9 +1,13 @@
 package ui;
 
+import haxeon.ui.GridTemplate;
+import haxeon.ui.GridTemplate.GridTrack;
 import haxeon.ui.Insets;
 import haxeon.ui.LayoutAxis;
 import haxeon.ui.LayoutStyle;
+import haxeon.ui.LayoutStyle.LayoutAlignmentY;
 import haxeon.ui.Length;
+import haxeon.ui.LengthUnit;
 import haxeon.ui.TextStyle.TextWrap;
 import haxeon.ui.core.TextStyleOverride;
 import haxeon.ui.widgets.text.TextField;
@@ -18,6 +22,7 @@ import haxeon.ui.widgets.controls.Checkbox;
 import haxeon.ui.widgets.controls.Select;
 import haxeon.ui.widgets.controls.Select.SelectOption;
 import haxeon.ui.widgets.layout.Column;
+import haxeon.ui.widgets.layout.Grid;
 import haxeon.ui.widgets.layout.Row;
 import haxeon.ui.widgets.scroll.ScrollView;
 import haxeon.ui.widgets.text.Text;
@@ -79,7 +84,7 @@ class RemoteAccessPanel implements View {
 		var style = new LayoutStyle();
 		style.width = LayoutAxis.stretch();
 		return new Text(value, style, secondary ? context.theme.tokens.textSecondary : context.theme.tokens.textPrimary,
-			new TextStyleOverride(fontSize: Length.px(13), letterSpacing: Length.px(0), wrap: TextWrap.WordCharacter));
+			new TextStyleOverride(fontSize: Length.rem(13.0 / 16.0), letterSpacing: Length.px(0), wrap: TextWrap.WordCharacter));
 	}
 
 	function permissionStyle():LayoutStyle {
@@ -131,8 +136,9 @@ class RemoteAccessPanel implements View {
 		return result;
 	}
 
-	function pickSelectors(id:String, workspaces:Array<{id:String, name:String}>, prefix:String):Array<Keyed> {
-		var picks = picksOf(id, workspaces), result:Array<Keyed> = [];
+	function pickSelectors(id:String, workspaces:Array<{id:String, name:String}>, prefix:String, context:BuildContext):Array<Keyed> {
+		if (workspaces.length == 0) return [];
+		var picks = picksOf(id, workspaces), cells:Array<Keyed> = [];
 		for (entry in workspaces) {
 			var workspaceId = entry.id, current = picks.get(workspaceId);
 			var options = [for (choice in presetChoices) new SelectOption(choice.id, choice.label, choice.id)];
@@ -141,10 +147,17 @@ class RemoteAccessPanel implements View {
 				if (value != "custom") picks.set(workspaceId, value);
 				requestFrame();
 			}, sectionStyle(), true, "Access to " + entry.name);
-			result.push(new Keyed("pick-name:" + workspaceId, new Text(entry.name)));
-			result.push(new Keyed("pick:" + workspaceId, select));
+			cells.push(new Keyed("pick-name:" + workspaceId, new Text(entry.name)));
+			cells.push(new Keyed("pick:" + workspaceId, select));
 		}
-		return result;
+		var gridStyle = new LayoutStyle {
+			width = LayoutAxis.stretch(),
+			columnGap = context.rem(0.5),
+			rowGap = context.rem(0.375),
+			childAlignY = LayoutAlignmentY.Center,
+		};
+		var template = GridTemplate.of([GridTrack.fit(0.0, 6.5), GridTrack.fraction(1.0, 8.0)], unit: LengthUnit.Rem);
+		return [new Keyed(prefix + "grid:" + id, new Grid(cells, template, gridStyle))];
 	}
 
 	function workspaceName(workspaces:Array<{id:String, name:String}>, id:String):String {
@@ -254,14 +267,14 @@ class RemoteAccessPanel implements View {
 				}, enabled: !view.busy(), styleId: "pairing-reject-" + id);
 				var details:Array<Keyed> = [
 					new Keyed("code-heading", paragraph("Compare this code on both devices", context)),
-					new Keyed("code", new Text(pending.authenticationCode, null, context.theme.tokens.textPrimary, new TextStyleOverride(fontSize: Length.px(24), letterSpacing: Length.px(0), wrap: TextWrap.None))),
+					new Keyed("code", new Text(pending.authenticationCode, null, context.theme.tokens.textPrimary, new TextStyleOverride(fontSize: Length.rem(1.5), letterSpacing: Length.px(0), wrap: TextWrap.None))),
 					new Keyed("id", paragraph("Device " + id.substr(0, 16) + " · expires in " + pending.expiresInSeconds + " seconds", context, true)),
 					new Keyed("confirmed", new Checkbox("I checked both codes", confirmed.get(id) == true,
 						function(value) { confirmed.set(id, value); requestFrame(); }, styleId: "pairing-confirm-" + id)),
 					new Keyed("workspaces-title", paragraph("Workspaces this device may use", context)),
 					new Keyed("workspaces-hint", paragraph(workspaces.length == 0 ? "This machine has no workspaces yet." : "Nothing is selected by default. A device sees only the workspaces you give it access to.", context, true))
 				];
-				for (entry in pickSelectors(id, workspaces, "pairing-workspace-")) details.push(entry);
+				for (entry in pickSelectors(id, workspaces, "pairing-workspace-", context)) details.push(entry);
 				details.push(new Keyed("actions", new Row([new Keyed("approve", approve), new Keyed("reject", reject)], sectionStyle(), styleId: "pairing-actions-" + id)));
 				rows.push(new Keyed("request:" + id, new Column(details, sectionStyle(), styleId: "pairing-request-" + id)));
 			}
@@ -280,7 +293,7 @@ class RemoteAccessPanel implements View {
 					}, styleId: "pairing-edit-grants-" + deviceId)));
 				} else {
 					children.push(new Keyed("permissions-title", paragraph("Workspaces this device may use", context)));
-					for (entry in pickSelectors(deviceId, workspaces, "pairing-device-workspace-")) children.push(entry);
+					for (entry in pickSelectors(deviceId, workspaces, "pairing-device-workspace-", context)) children.push(entry);
 					children.push(new Keyed("save-permissions", new Button(view.busy() ? "Saving…" : "Save workspaces", null, function() {
 						view.grant(deviceId, pickList(deviceId, workspaces), function(error) {
 							if (error == null) editing.set(deviceId, false);

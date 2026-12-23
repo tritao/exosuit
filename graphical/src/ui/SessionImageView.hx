@@ -28,7 +28,7 @@ class SessionImageView implements Stateful<SessionImageState> {
   this.key=key; this.alt=alt; this.destination=destination; this.resolvePath=resolvePath; this.openLink=openLink; this.frame=frame; this.loadImage=loadImage;
  }
  public function kind():StyleType return Kind;
- public function createState(context:BuildContext):SessionImageState return new SessionImageState();
+ public function createState(context:BuildContext):SessionImageState return new SessionImageState(destination);
  public function updateState(state:SessionImageState):Void state.target(destination);
  public function body(context:BuildContext, state:SessionImageState):ViewRoot {
   state.revision.value;
@@ -92,7 +92,7 @@ private class SessionImageState implements Disposable {
  public var image:Null<Image>; public var error:Null<String>;
  public var loading:Bool=false; public var closed:Bool=false; public var generation:Int=0;
  var destination:Null<String>;
- public function new() {}
+ public function new(destination:String) this.destination = destination;
  public function bump():Void revision.value = revision.value + 1;
  public function target(next:String):Void {
   if (destination == next) return;
