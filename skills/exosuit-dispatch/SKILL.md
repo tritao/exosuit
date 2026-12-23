@@ -76,7 +76,7 @@ Pass `--json` for machine-readable output, `--mode terminal|chat` to cross modes
 
 - **Spawn first, wait once**: Launch independent children, then call `dispatch_wait` to wake on the first completion or `needs-attention` event rather than polling.
 - **Resolve `needs-attention`**: Inspect `pendingApprovals` with `dispatch_read` and resolve with `dispatch_approve` (or escalate risky requests to the user).
-- **Stop background children**: Archive or stop long-running child terminals (servers, watchers) before ending your turn.
+- **Stop temporary children**: Archive or stop temporary background child terminals (test runners, one-off watchers) before ending your turn; leave user-requested persistent launches (such as relaunching `scripts/run.py --live`) running.
 - **Push notifications for Chat parents**: Pass `notifyParent: true` on `dispatch_spawn` to receive an automatic summary turn when a child finishes or needs attention.
 
 ## Related References & Skills
